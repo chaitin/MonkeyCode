@@ -1,1 +1,7 @@
 @import "@monkeyai/ui/globals.css";
+@import "streamdown/styles.css";
+
+/* Streamdown 用的是 Tailwind 类，扫它的产物才会生成样式（依赖装在 apps/web） */
+@source "../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/@streamdown/code/dist/*.js";
+@source "../../node_modules/@streamdown/cjk/dist/*.js";

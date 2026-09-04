@@ -31,6 +31,7 @@ export interface AuthUser {
   id: string
   name: string
   email?: string
+  avatarUrl?: string
 }
 
 /**
@@ -67,10 +68,13 @@ export interface HostApi {
   setPrefs(patch: Prefs): Promise<Prefs>
   getAuthStatus(): Promise<AuthStatus>
   /**
-   * 登录到指定服务器。宿主负责整个流程（系统浏览器 OAuth、凭证入密钥库），
-   * 前端只拿到结果。登录成功即创建或激活对应账号的 profile。骨架阶段是模拟登录。
+   * 登录到指定服务器。宿主负责整个流程：在 127.0.0.1 上临时监听回调、用系统浏览器打开授权页、
+   * PKCE 换 token、拉用户信息、凭证加密落盘。前端只拿到结果；登录成功即创建或激活对应账号的 profile。
+   * 用户在浏览器里没完成时会一直等，直到 cancelLogin 或超时（5 分钟）。
    */
   login(server: ServerConfig): Promise<AuthStatus>
+  /** 取消正在等待浏览器回调的登录；没有进行中的登录时无事发生 */
+  cancelLogin(): Promise<void>
   /** 退出当前账号：解绑当前指针，凭证作废，本地数据保留 */
   logout(): Promise<AuthStatus>
   listAccounts(): Promise<AccountList>
@@ -80,7 +84,17 @@ export interface HostApi {
   removeAccount(id: string): Promise<AccountList>
   /** 用系统浏览器打开外部链接 */
   openExternal(url: string): Promise<void>
+  /** 系统文件夹选择框；取消返回 null */
+  pickFolder(): Promise<string | null>
+  /**
+   * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
+   * window.postMessage({ type: ACP_PORT_MESSAGE }, '*', [port]) 交给页面；浏览器版没有本地运行时，reject。
+   */
+  connectAcp(): Promise<void>
 }
+
+/** 页面收到 ACP 端口时的 window message 类型 */
+export const ACP_PORT_MESSAGE = 'monkeyai:acp-port'
 
 declare global {
   interface Window {
@@ -151,6 +165,7 @@ export function createBrowserHost(): HostApi {
       writeAccounts(f)
       return statusOf(f)
     },
+    cancelLogin: async () => {},
     logout: async () => {
       const f = readAccounts()
       f.currentId = null
@@ -180,6 +195,10 @@ export function createBrowserHost(): HostApi {
     },
     openExternal: async (url) => {
       window.open(url, '_blank', 'noopener,noreferrer')
+    },
+    pickFolder: async () => null,
+    connectAcp: async () => {
+      throw new Error('no local runtime in the browser host')
     },
   }
 }

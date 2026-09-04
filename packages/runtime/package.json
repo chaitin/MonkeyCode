@@ -2,16 +2,21 @@
   "name": "@monkeyai/runtime",
   "version": "0.1.0",
   "private": true,
-  "description": "MonkeyAI agent runtime (independent entry; hosted by utilityProcess, CLI, or container)",
+  "description": "MonkeyAI agent runtime: speaks ACP to clients, drives an engine (ohmyagent first) underneath",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "stdio": "node src/index.ts --stdio",
+    "smoke": "node scripts/acp-smoke.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0"
   },
   "devDependencies": {
-    "typescript": "~6.0.3",
-    "@types/node": "^24"
+    "@types/node": "^24",
+    "typescript": "~6.0.3"
   }
 }

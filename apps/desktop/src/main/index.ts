@@ -10,11 +10,11 @@ import {
   protocol,
   shell,
   Tray,
-  utilityProcess,
-  type UtilityProcess,
+  dialog,
 } from 'electron'
-import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { setupAccounts } from './accounts'
+import { resourcesDir } from './paths'
+import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { setupPrefs } from './prefs'
 import { setupUpdater } from './updater'
 
@@ -29,10 +29,6 @@ protocol.registerSchemesAsPrivileged([
   { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ])
 
-// 开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/
-const resourcesDir = app.isPackaged
-  ? process.resourcesPath
-  : join(__dirname, '../../resources')
 const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
 const webDevUrl = app.isPackaged ? undefined : process.env.MONKEYAI_WEB_URL
 
@@ -50,23 +46,7 @@ function registerWebProtocol(): void {
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
-let runtime: UtilityProcess | null = null
-let runtimeStatus: 'starting' | 'ready' | 'exited' = 'starting'
 let quitting = false
-
-function startRuntime(): void {
-  runtime = utilityProcess.fork(runtimeEntry, [], { serviceName: 'monkeyai-runtime' })
-  runtime.on('message', (message: { type?: string }) => {
-    if (message?.type === 'ready') {
-      runtimeStatus = 'ready'
-      console.log('[main] runtime ready')
-    }
-  })
-  runtime.on('exit', (code) => {
-    runtimeStatus = 'exited'
-    console.log(`[main] runtime exited with code ${code}`)
-  })
-}
 
 function showMainWindow(): void {
   if (!mainWindow) {
@@ -106,9 +86,19 @@ function createWindow(): void {
     event.preventDefault()
     win.hide()
   })
+  // 渲染层里的链接（含模型输出的 Markdown）不允许把主窗口导航走：同源以外一律拦下，http(s) 交给系统浏览器
+  const openExternalOnly = (url: string) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    openExternalOnly(url)
     return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.webContents.getURL()
+    if (current && new URL(url).origin === new URL(current).origin) return
+    event.preventDefault()
+    openExternalOnly(url)
   })
 
   void win.loadURL(webDevUrl ?? `${WEB_SCHEME}://${WEB_HOST}/`)
@@ -154,13 +144,18 @@ void app.whenReady().then(() => {
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
-    runtime: runtimeStatus,
+    runtime: runtimeStatus(),
   }))
 
   registerWebProtocol()
   setupPrefs()
   setupAccounts()
-  startRuntime()
+  setupRuntime()
+  ipcMain.handle('dialog:pickFolder', async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  void syncRuntimeToAccount()
   createTray()
   createWindow()
   setupUpdater()
@@ -170,7 +165,6 @@ void app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   quitting = true
-  runtime?.kill()
 })
 
 // 常驻托盘：所有窗口关闭也不退出

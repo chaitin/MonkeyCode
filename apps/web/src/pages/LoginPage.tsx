@@ -9,7 +9,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { ToggleGroup, ToggleGroupItem } from '@monkeyai/ui/components/toggle-group'
 import { OFFICIAL_SERVER, OFFICIAL_SERVER_URL, PRIVACY_URL, TERMS_URL, normalizeServerUrl } from '@/features/auth/servers'
-import { useAuth } from '@/features/auth/store'
+import { hostErrorMessage, useAuth } from '@/features/auth/store'
 import { host } from '@/services/host'
 import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
 
@@ -18,6 +18,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const lastServer = useAuth((s) => s.lastServer)
   const login = useAuth((s) => s.login)
+  const cancelLogin = useAuth((s) => s.cancelLogin)
 
   const [kind, setKind] = useState<ServerKind>(lastServer?.kind ?? 'official')
   const [privateUrl, setPrivateUrl] = useState(lastServer?.kind === 'private' ? lastServer.url : '')
@@ -36,8 +37,10 @@ export function LoginPage() {
     try {
       await login(kind === 'official' ? OFFICIAL_SERVER : { kind: 'private', url: normalizedPrivate! })
       navigate('/', { replace: true })
-    } catch {
-      setError(t('login.failed'))
+    } catch (err) {
+      const message = hostErrorMessage(err)
+      // 用户自己点的取消不算错误
+      if (!/^登录已取消$|cancelled/.test(message)) setError(message || t('login.failed'))
     } finally {
       setBusy(false)
     }
@@ -128,7 +131,15 @@ export function LoginPage() {
           <Button type="submit" className="w-full" disabled={!canLogin}>
             {busy ? t('login.busy') : t('login.button')}
           </Button>
-          {error && <p className="text-center text-xs text-destructive">{error}</p>}
+          {busy && (
+            <div className="flex flex-col items-center gap-1">
+              <p className="text-center text-xs text-muted-foreground">{t('login.browserHint')}</p>
+              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void cancelLogin()}>
+                {t('login.cancel')}
+              </Button>
+            </div>
+          )}
+          {error && <p className="text-center text-xs break-all text-destructive">{error}</p>}
         </div>
       </form>
     </main>

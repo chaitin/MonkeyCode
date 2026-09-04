@@ -13,6 +13,7 @@ interface AuthState {
   accounts: Account[]
   hydrate(): Promise<void>
   login(server: ServerConfig): Promise<void>
+  cancelLogin(): Promise<void>
   logout(): Promise<void>
   switchAccount(id: string): Promise<void>
   removeAccount(id: string): Promise<void>
@@ -38,6 +39,7 @@ export const useAuth = create<AuthState>((set) => ({
     const list = await host.listAccounts()
     set({ ...project(s), accounts: list.accounts })
   },
+  cancelLogin: () => host.cancelLogin(),
   logout: async () => {
     const s = await host.logout()
     set(project(s))
@@ -53,6 +55,12 @@ export const useAuth = create<AuthState>((set) => ({
     set({ ...project(s), accounts: list.accounts })
   },
 }))
+
+/** IPC 抛过来的错误带一层 Electron 前缀，取出服务端/宿主给的那句 */
+export function hostErrorMessage(err: unknown): string {
+  const m = err instanceof Error ? err.message : String(err)
+  return m.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(?:OAuthError|Error): /, '')
+}
 
 /** 账号在列表里的显示：用户名 + 服务器主机名 */
 export function accountLabel(a: Account): { name: string; host: string } {

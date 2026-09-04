@@ -31,7 +31,7 @@ import {
 import { cn } from '@monkeyai/ui/lib/utils'
 import { accountLabel, useAuth } from '@/features/auth/store'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
-import { MOCK_SESSIONS, type SessionStatus } from '@/features/sessions/mock'
+import { useSessions, type SessionStatus } from '@/features/sessions/store'
 
 const STATUS_DOT: Record<SessionStatus, string> = {
   created: 'bg-muted-foreground/40',
@@ -49,8 +49,9 @@ export function AppSidebar() {
   const accounts = useAuth((s) => s.accounts)
   const logout = useAuth((s) => s.logout)
   const switchAccount = useAuth((s) => s.switchAccount)
-  const running = MOCK_SESSIONS.filter((s) => s.status === 'running')
-  const recent = MOCK_SESSIONS.filter((s) => s.status !== 'running')
+  const sessions = useSessions((s) => s.sessions)
+  const running = sessions.filter((s) => s.status === 'running')
+  const recent = sessions.filter((s) => s.status !== 'running')
 
   return (
     <Sidebar collapsible="offcanvas">
@@ -74,7 +75,9 @@ export function AppSidebar() {
         {[
           { label: t('nav.running'), items: running },
           { label: t('nav.recent'), items: recent },
-        ].map((group) => (
+        ]
+          .filter((group) => group.items.length > 0)
+          .map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -85,7 +88,7 @@ export function AppSidebar() {
                     <SidebarMenuItem key={s.id}>
                       <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} />}>
                         <span className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[s.status])} />
-                        <span className="truncate">{s.title}</span>
+                        <span className="truncate">{s.title || s.cwd.split('/').pop() || s.id}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )

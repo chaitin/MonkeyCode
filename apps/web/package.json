@@ -11,17 +11,22 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0",
     "@hugeicons/core-free-icons": "^4.3.0",
     "@hugeicons/react": "^1.1.10",
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/protocol": "workspace:*",
     "@monkeyai/ui": "workspace:*",
+    "@streamdown/cjk": "^1.0.3",
+    "@streamdown/code": "^1.1.1",
     "i18next": "^26.4.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "^17.0.13",
     "react-resizable-panels": "^4.12.3",
     "react-router": "^8.3.1",
+    "streamdown": "^2.6.0",
+    "use-stick-to-bottom": "^1.1.6",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

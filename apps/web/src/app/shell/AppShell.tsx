@@ -1,7 +1,9 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Outlet, useNavigate } from 'react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
+import { useAuth } from '@/features/auth/store'
+import { useSessions } from '@/features/sessions/store'
 import { usePrefs } from '@/shared/prefs/store'
 import { useHotkey } from '@/shared/hotkeys/useHotkey'
 import { useContextPanel } from '@/shared/layout/useContextPanel'
@@ -15,6 +17,15 @@ export function AppShell() {
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const context = useContextPanel()
+  const accountId = useAuth((s) => s.account?.id)
+
+  // 运行时按账号 profile 启动；账号一变，主进程会重启运行时，前端这边重建连接和会话列表
+  useEffect(() => {
+    const store = useSessions.getState()
+    store.reset()
+    void store.init()
+    return () => store.reset()
+  }, [accountId])
 
   useHotkey('mod+n', useCallback(() => navigate('/'), [navigate]))
   useHotkey('mod+,', useCallback(() => navigate('/settings'), [navigate]))
