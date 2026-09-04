@@ -1,0 +1,76 @@
+# 三平台打包。push tag 或手动触发；产物作为 workflow artifact 上传，测试时直接下载。
+# 签名和公证暂未接入：mac 产物未签名，Windows 产物未签名（测试机会弹 SmartScreen）。
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: --mac
+            artifact: macos
+          - os: windows-latest
+            target: --win
+            artifact: windows
+          - os: ubuntu-latest
+            target: --linux
+            artifact: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # 版本 = 日期 YY.MDD.N。tag 触发用 tag（vYY.MDD.N）；
+      # 手动触发用当天 UTC 日期，N 取 run_number，同一天多次触发也唯一且递增
+      - name: Set version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            pnpm version:date "${GITHUB_REF#refs/tags/}"
+          else
+            pnpm version:date --build "${GITHUB_RUN_NUMBER}"
+          fi
+
+      - name: Build and package
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm build && pnpm exec electron-builder ${{ matrix.target }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monkeyai-${{ matrix.artifact }}
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/*.blockmap
+            apps/desktop/dist/latest*.yml
+          if-no-files-found: error

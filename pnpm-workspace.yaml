@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  electron: true
+  esbuild: true
+  electron-winstaller: false
+  sharp: set this to true or false
+minimumReleaseAgeExclude:
+  - '@types/react-dom@19.2.7'

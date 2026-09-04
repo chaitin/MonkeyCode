@@ -1,0 +1,40 @@
+{
+  "name": "@monkeyai/desktop",
+  "productName": "MonkeyAI",
+  "version": "26.904.2",
+  "private": true,
+  "description": "MonkeyAI desktop client",
+  "author": "Chaitin",
+  "homepage": "https://github.com/xiaomakuaiz/MonkeyAI",
+  "desktopName": "monkeyai.desktop",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "package": "electron-vite build && electron-builder --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
+  },
+  "devDependencies": {
+    "@monkeyai/protocol": "workspace:*",
+    "@monkeyai/runtime": "workspace:*",
+    "@monkeyai/ui": "workspace:*",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^5",
+    "electron": "^44.1.1",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~6.0.3",
+    "vite": "^7.3.6"
+  }
+}

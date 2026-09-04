@@ -1,0 +1,29 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+out/
+dist/
+.turbo/
+*.tsbuildinfo
+.eslintcache
+coverage/
+
+# 运行时与日志
+*.log
+logs/
+
+# 环境变量与本地配置
+.env
+.env.*
+!.env.example
+*.local
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,17 @@
+{
+  "name": "@monkeyai/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MonkeyAI agent runtime (independent entry; hosted by utilityProcess, CLI, or container)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "@types/node": "^24"
+  }
+}

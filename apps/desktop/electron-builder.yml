@@ -1,0 +1,53 @@
+appId: com.chaitin.monkeyai
+productName: MonkeyAI
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**
+asar: true
+# 所有平台统一产物名：MonkeyAI-<版本>-<平台>-<架构>.<后缀>，版本即日期 YY.MDD.N（scripts/version.mjs）
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
+extraResources:
+  - from: resources/tray
+    to: tray
+  - from: resources/icon.png
+    to: icon.png
+npmRebuild: false
+mac:
+  icon: resources/icon-mac.png
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: true
+win:
+  icon: resources/icon.png
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+linux:
+  icon: resources/icon.png
+  # Linux 默认用 package 名推导可执行文件名，@monkeyai/desktop 会变成非法的 @monkeyaidesktop
+  executableName: monkeyai
+  # .desktop 文件名与 executableName / WM_CLASS 对齐（package.json 的 desktopName）
+  syncDesktopName: true
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  maintainer: Chaitin
+deb:
+  packageName: monkeyai
+# 更新源：generic = 任意静态 HTTP 目录（nginx / S3 / OSS / 团队控制面的 /updates）。
+# 有它 electron-builder 才会生成 latest.yml / latest-mac.yml / latest-linux.yml。
+# 打包时用 --publish never 只生成元数据不上传；上传由 CI 或运维自己做。
+# 运行时可用环境变量 MONKEYAI_UPDATE_URL 覆盖（私有化部署 / 本地测试）。
+publish:
+  provider: generic
+  url: https://updates.monkeyai.example.com/${os}
+  channel: latest
