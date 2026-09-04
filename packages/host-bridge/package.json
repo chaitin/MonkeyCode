@@ -1,0 +1,16 @@
+{
+  "name": "@monkeyai/host-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Host capability interface: implemented by the Electron preload, stubbed in the browser",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

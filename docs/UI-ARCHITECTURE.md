@@ -1,0 +1,172 @@
+# MonkeyAI 桌面端页面架构
+
+> 配合 ARCHITECTURE.md 阅读。那份定的是运行时与壳的边界；这份定的是 renderer 里的页面、布局、状态与技术栈。
+> 不变量 3 在这里的含义：renderer 没有持久状态，会话数据是运行时给的投影，偏好经 IPC 由 main 落盘。
+> 核心决定：**renderer 自己是 ACP client**，直连运行时；main 不在会话数据路径上。
+
+## 1. 页面清单（信息架构）
+
+```
+主窗口（唯一常驻窗口）
+├── 登录态未就绪 ── /login            系统浏览器 OAuth 的等待/失败页
+└── 工作台 AppShell（三栏，右栏可折叠）
+    ├── 左栏 Sidebar                会话列表（进行中 / 最近 / 归档、搜索）、新建、专家入口、设置、账号
+    ├── 中栏 Main（路由出口）
+    │   ├── /                      首页：选专家画像、选工作区目录、选模型，快捷任务模板，最近会话
+    │   ├── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
+    │   └── /settings/*            设置：账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 / 工作区授权 /
+    │                                    外观(主题·语言·缩放) / 更新 / 诊断(日志·运行时状态)
+    └── 右栏 ContextPanel（Tabs）   浏览器（WebContentsView 宿主）/ 产物预览 / 任务进度与子代理树
+                                   （终端是开发者模式的可选 tab，不是一级功能）
+
+叠加层
+├── 审批弹层 PermissionSheet      工具·资源·动作；允许一次 / 本会话 / 本工作区 / 永久 / 拒绝
+├── 命令面板 CommandPalette       Cmd+K：新建、切换会话、跳设置、执行快捷任务
+├── 更新提示 UpdateBanner          已下载 → 立即重启 / 稍后
+└── 引擎状态横幅 RuntimeBanner     运行时崩溃 / 重启中 / 熔断，带"打开日志目录"
+
+第二阶段
+└── 托盘快捷面板（独立小窗）       最近会话 + 快速输入
+```
+
+导航是单窗口、路由驱动。会话切换只换中栏，右栏保持（浏览器标签页不随会话销毁）。
+
+## 2. 布局与窗口 chrome
+
+- 三栏用 `react-resizable-panels`，尺寸落到偏好（经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
+- 标题栏自绘：macOS `titleBarStyle: hiddenInset`，Windows / Linux `titleBarStyle: hidden` + `titleBarOverlay`。AppShell 顶部预留拖拽区（`-webkit-app-region: drag`），控件区标记 `no-drag`。
+- 右栏的浏览器标签页是原生 WebContentsView，不在 DOM 里。`BrowserHost` 组件用 ResizeObserver 把矩形经 IPC 同步给 main 做 setBounds；面板折叠、切到别的 tab、弹层盖住时先隐藏视图。这是布局里唯一的原生层，第一周封装。
+- 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+K 面板、Cmd+, 设置、Cmd+Enter 发送、Cmd+Shift+B 切右栏、Esc 取消当前轮。
+
+## 3. 数据流与状态
+
+### 3.1 renderer 直连运行时
+
+```
+                 MessageChannelMain
+main ──────────────────────────────▶ renderer ── ACP client（官方 TS SDK）
+  │   把一端 port 交给运行时、另一端交给 renderer          │
+  │                                                     ▼
+  └── 自己也开一条 ACP 连接 ──────────────────▶ 运行时（多客户端）
+      只管宿主的事：托盘状态、系统通知、窗口不在时接住审批
+```
+
+- 运行时支持多客户端。会话更新广播给所有连接；审批请求（`session/request_permission`）发给最近活跃的客户端，renderer 不在时落到 main，main 发系统通知，点击后开窗口重连，pending 的审批随投影再送一次。
+- Web 版把 MessagePort 换成 WebSocket，ACP client 代码一行不改。这就是"传输层抽象"的全部：`AcpTransport = MessagePort | WebSocket`，没有自定义的会话 IPC。
+- main 与 renderer 之间只剩宿主 IPC（第 7 节）。
+
+### 3.2 三类状态
+
+| 状态 | 例子 | 工具 |
+|---|---|---|
+| 会话数据（投影） | 会话列表、当前会话的消息、工具调用、计划、审批、用量 | Zustand store，数据来自 ACP 方法与通知 |
+| 控制面只读数据 | 账单、任务历史、个人资料 | TanStack Query，直连控制面 HTTP |
+| UI 偏好 | 面板尺寸、主题、语言、缩放、右栏 tab | Zustand，经宿主 IPC persist 到 main |
+
+会话列表不用 Query 轮询：`_monkeyai/session/list` 取一次，之后靠 `session.status` 通知维护。
+
+### 3.3 历史由运行时物化，UI 只拼实时尾部
+
+- 打开会话：`_monkeyai/session/messages`（按**消息**分页，不是按事件）返回已经折叠好的消息列表，工具调用带状态与截断的输出头。运行时有 SQLite，折叠在它那里做一次。
+- 实时：ACP `session/update` 的增量只作用于尾部那条正在生成的消息。renderer 的 reducer 只做这一件事，十几行。
+- 大字段：工具输出是资源，投影里只有 URI 与头部，卡片展开时经 `_monkeyai/resource/read` 取全文。
+- 不存在"回放"：UI 永远不看原始事件，也就没有回放等价性这回事。
+
+### 3.4 渲染性能
+
+不做任何预先的批量层。文本增量直接进 store，React 19 自动批处理；消息流虚拟化；Markdown 只重渲正在生成的那条。量到问题再在 store 里合并增量，不在传输层动手。
+
+## 4. 会话视图的组件分解
+
+```
+SessionView
+├── SessionHeader        标题、专家画像、模型选择、工作区、状态、用量条
+├── MessageStream        @tanstack/react-virtual 虚拟列表，按消息分块渲染
+│   ├── UserMessage      文本 + 附件缩略
+│   ├── AssistantMessage Markdown（streamdown，流式安全）+ 代码块（shiki）+ 数学（KaTeX，懒加载）+ Mermaid（懒加载）
+│   ├── ToolCallCard     按工具类型分发
+│   │   ├── FileCard     读写与 diff（@git-diff-view/react）
+│   │   ├── ShellCard    命令与输出，长输出折叠，可"在终端里打开"
+│   │   ├── BrowserCard  快照 / 截图缩略，点击定位到右栏浏览器 tab
+│   │   └── McpCard      通用 JSON 输入输出
+│   ├── PermissionCard   内联审批（与 PermissionSheet 同一数据源：投影里的 pendingAsks）
+│   ├── PlanCard         计划与待办勾选态
+│   └── SubagentCard     子会话入口，展开显示子会话投影
+└── Composer             多行输入、附件拖拽、@技能、/命令、选专家与模型、发送与取消
+```
+
+Markdown 只有一个组件，放在 `packages/ui`，管理端以后也用它。
+
+## 5. 技术栈落地
+
+| 层 | 选型 | 备注 |
+|---|---|---|
+| 路由 | react-router 7（data router） | renderer 经自定义 `app://` 协议加载（`protocol.handle`，标准 scheme），标准 history 路由，与 Web 版同一套；不用 hash 路由 |
+| 布局 | react-resizable-panels、shadcn Sidebar | |
+| 组件 | shadcn（Base UI 底座）+ `@monkeyai/ui` | 与管理端同一个包 |
+| 图标 | hugeicons | preset 决定 |
+| 请求状态 | TanStack Query | |
+| 流式与偏好 | Zustand | |
+| 表单 | react-hook-form + zod + shadcn Field | 设置页 |
+| Markdown | streamdown + shiki + KaTeX + Mermaid | 后两者懒加载 |
+| Diff | @git-diff-view/react | |
+| 终端（可选） | @xterm/xterm | 开发者模式的右栏 tab，不进 M1 |
+| 虚拟列表 | @tanstack/react-virtual | 消息流与会话列表 |
+| 命令面板 | cmdk | |
+| i18n | i18next + react-i18next | 公共命名空间在 `@monkeyai/ui`，应用命名空间在 app 内；语言列表与管理端对齐 |
+| 主题 | shadcn token；ThemeProvider 支持 system / light / dark | 替换现在的 theme.ts 桩 |
+| 测试 | Vitest + Testing Library（store 与组件）、Playwright Electron（端到端） | M1 用假运行时（一个最小 ACP agent 脚本）驱动全部页面测试 |
+
+## 6. 前端目录（apps/web）
+
+前端是独立应用，不在 Electron 项目里。内部六层，依赖只能向下，features 之间不许互相 import，只有 services 允许做 I/O：
+
+```
+apps/web/src/
+  app/          组合根：入口、路由、providers（Query / Theme / I18n / Acp / Host）、AppShell
+  pages/        路由级页面，薄，只组装 features
+  features/     业务切片：home、sessions、browser、artifacts、settings、auth、updates
+                每个切片内含自己的组件、store、hooks
+  entities/     领域模型与投影类型：Session、Message、ToolCall、Ask —— 纯 TS，无 React
+  services/     与外界的适配层，前端唯一的 I/O 出口
+    acp/        ACP client（官方 SDK）+ AcpTransport（MessagePort / WebSocket）
+    host/       宿主能力：@monkeyai/host-bridge 的 HostApi，Electron 由 preload 注入，浏览器降级
+    api/        控制面 HTTP（api-client 生成）
+  shared/       ui 二次封装、hooks、hotkeys、i18n、utils
+```
+
+`packages/protocol` 放 ACP 扩展方法的类型与 Zod schema；`packages/host-bridge` 放 HostApi 接口；`packages/ui` 放组件、Markdown、主题、公共 i18n。
+
+## 7. 两条协议面
+
+**ACP（renderer ↔ 运行时）**，标准方法直接用，扩展方法统一 `_monkeyai/` 前缀：
+
+| 方法 | 用途 |
+|---|---|
+| `session/new` `session/prompt` `session/cancel` `session/request_permission` | 标准 |
+| `_monkeyai/session/list` `_monkeyai/session/messages` `_monkeyai/session/delete` | 会话索引与按消息分页的历史 |
+| `_monkeyai/resource/read` | 工具输出等大字段全文 |
+| `_monkeyai/config/get` | 生效配置快照（模型、技能、专家、工具） |
+| 通知：`session/update`（标准）`_monkeyai/session/status` `_monkeyai/config/changed` `_monkeyai/runtime/status` | |
+
+**宿主能力（前端 ↔ main，经 `@monkeyai/host-bridge` 的 HostApi）**，只有宿主的事：
+
+HostApi 的方法即通道，preload 实现、Zod 校验：
+
+| 类型 | 通道 |
+|---|---|
+| invoke | `app.info` `prefs.get` `prefs.set` `window.minimize/maximize/close` |
+| invoke | `browser.setBounds` `browser.show` `browser.hide` `browser.tabs` `browser.navigate` |
+| invoke | `auth.login`（唤起系统浏览器）`update.check` `update.install` `shell.openPath` `dialog.pickFolder` |
+| event | `update.state` `window.state` |
+
+会话相关的东西一个都不在这里。
+
+## 8. 分期
+
+1. **M1 骨架**：AppShell、路由、侧栏、主题与 i18n、设置页骨架、会话视图接一个**假运行时**（几十行的 ACP agent 脚本，按剧本吐 session/update）。页面和 store 不用等真运行时。
+2. **M2 真实会话**：接 IPC 传输层、流式归约、工具卡、审批卡、Composer 完整能力。
+3. **M3 右栏**：BrowserHost、产物预览、子代理树；终端作为开发者模式可选项。
+4. **M4 团队与运维**：设置页接配置快照与团队只读数据、更新提示、诊断页、托盘快捷面板。
+
+假运行时是关键：它讲的是真 ACP，所以 M2 换成真运行时时 renderer 一行不改。

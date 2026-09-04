@@ -38,7 +38,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 
 | 边界 | 协议 | 说明 |
 |---|---|---|
-| 客户端 ↔ 运行时 | ACP（JSON-RPC） | 官方 TS SDK 两侧共用；运行时支持多客户端同时连接 |
+| 客户端 ↔ 运行时 | ACP（JSON-RPC） | 官方 TS SDK 两侧共用；renderer 经 MessagePort、Web 经 WebSocket、main 另开一条做宿主事务；运行时支持多客户端 |
 | 运行时 ↔ 能力 | MCP | 团队 Hub、本地 server、宿主能力（浏览器/密钥库/通知）一视同仁 |
 | 运行时 ↔ 控制面 | OpenAPI + SSE | 类型从 schema 生成，不手写 |
 
@@ -47,22 +47,24 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 ```
 ┌─ main（宿主，只做宿主的事）──────────────────────────────────────┐
 │ 窗口 / 托盘 / 快捷键 / 深链 / 单实例 / 更新器                        │
-│ RuntimeSupervisor：拉起、守护、退避重启运行时；作为 ACP client 路由   │
+│ RuntimeSupervisor：拉起、守护、退避重启运行时；把 MessagePort 递给 renderer │
+│ 自己也是一个 ACP client，只管托盘状态、系统通知、窗口不在时接住审批       │
 │ BrowserController：WebContentsView 标签页 + CDP                    │
 │ 本地 MCP server "host"：browser_*、secrets_*、notify（loopback + token）│
 │ IPC Router：Zod 校验的 invoke / event，对 renderer 的唯一出口         │
 └──────┬────────────────────────┬─────────────────────┬─────────────┘
-       │ 类型化 IPC              │ ACP over stdio        │ MCP loopback
+       │ 宿主 IPC                │ ACP（main 的连接）     │ MCP loopback
 ┌──────▼──────────┐   ┌─────────▼────────────┐   ┌──────▼───────────┐
 │ renderer        │   │ utilityProcess        │   │ WebContentsView  │
-│ React，无 Node  │   │ Agent 运行时（独立入口）│──▶│ 内嵌浏览器        │
-│ preload 只暴露  │   │ 同一文件可做 CLI / 容器 │   │ 独立 partition   │
-│ 一个 api 对象   │   └──────────────────────┘   └──────────────────┘
-└─────────────────┘
+│ React，无 Node  │══▶│ Agent 运行时（独立入口）│──▶│ 内嵌浏览器        │
+│ ACP client，经  │   │ 多客户端；同一文件可做  │   │ 独立 partition   │
+│ MessagePort 直连│   │ CLI / 容器            │   └──────────────────┘
+└─────────────────┘   └──────────────────────┘
 ```
 
-main 是 ACP client 而不是让 renderer 直连运行时，原因：窗口关掉进托盘时任务还在跑，审批要变成系统通知，多窗口共享会话，renderer 刷新不能丢会话。
-但 main **只路由不持有**：不存标题、摘要、帧日志，renderer 要历史就经 main 向运行时要。
+renderer 自己是 ACP client，经 main 递过来的 MessagePort 直连运行时，Web 版换成 WebSocket，协议不变。
+main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事：托盘状态、系统通知、窗口不在时接住审批请求。
+运行时支持多客户端：更新广播给所有连接，审批发给最近活跃的客户端，没有则落到 main。
 
 ## 3. 运行时内部
 
@@ -126,9 +128,8 @@ main 是 ACP client 而不是让 renderer 直连运行时，原因：窗口关�
 ```
 登录     运行时起 loopback 回调 → 系统浏览器 OAuth（PKCE）→ refresh token 经宿主密钥库存储
 配置     运行时拉 bootstrap（ETag）→ SSE 变更 → diff 热应用 → 客户端经 ACP 拿快照
-会话     renderer ─IPC→ main ─ACP→ 运行时（唯一权威）
-         流式更新 运行时 ─ACP→ main 按 30ms 批量 ─IPC→ renderer rAF 归约
-审批     运行时 session/request_permission → main：窗口可见转卡片，不可见发通知
+会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
+审批     运行时 session/request_permission → 最近活跃的客户端；renderer 不在时落到 main 发系统通知
 浏览器   运行时 ─MCP loopback→ main BrowserController（CDP）
 上报     运行时 → 控制面：元数据 + 用量；本地文件内容不出机器，管理员有开关
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
@@ -182,22 +183,31 @@ bootstrap 文档（服务端算好的本人生效集）：
 | 日志 | electron-log（壳），pino（运行时），按大小轮转 |
 | 测试 | Vitest；Playwright Electron 模式端到端；CI 三平台矩阵；运行时 CLI 跑评测集 |
 
-## 9. 仓库结构
+## 9. 仓库结构与依赖方向
 
 ```
-monkeyai/
-  apps/admin               管理端（现有）
-  apps/desktop             Electron 壳：src/main  src/preload  src/renderer
-  apps/cli                 运行时的 CLI 宿主（同一入口，另一个 host adapter）
-  apps/server              控制面
-  apps/mobile              第二阶段
-  packages/runtime         Agent 运行时：session / loop / policy / tools / context / provider / config / scheduler
-  packages/protocol        ACP 扩展定义、事件类型、IPC contracts（Zod）
-  packages/config-schema   bootstrap 文档 schema（Zod），admin / server / runtime 共用
-  packages/host-tools      MCP server：CDP 封装的 browser_*、secrets_*、notify（壳侧 import）
-  packages/ui              shadcn 组件、主题、i18n
-  packages/api-client      OpenAPI 生成
+apps/web                 前端：独立的 Vite + React 应用，浏览器里能单独跑；桌面只是它的一个宿主
+apps/desktop             Electron 宿主：只有 main 与 preload，没有 React 代码；开发时加载 web 的 dev server，打包时把 web 的产物装进 Resources/web
+apps/admin               管理端（现有）
+apps/cli                 运行时的 CLI 宿主（以后）
+apps/server              控制面（以后）
+packages/runtime         Agent 运行时，独立进程
+packages/protocol        ACP 扩展方法的类型与 schema：运行时与前端共用
+packages/host-bridge     宿主能力接口（窗口、偏好、浏览器矩形、更新、登录唤起）：前端依赖接口，desktop 的 preload 实现，浏览器版降级实现
+packages/ui              组件、Markdown、主题、公共 i18n：前端与管理端共用
+packages/config-schema   bootstrap 文档 schema：控制面、运行时、管理端共用
 ```
+
+依赖只能向下，横向不许：
+
+```
+apps/web      → protocol, host-bridge, ui, api-client
+apps/desktop  → runtime, host-bridge
+apps/admin    → ui, config-schema, api-client
+runtime       → protocol, config-schema
+```
+
+前端与 desktop 互不 import；前端永远不知道 Electron 的存在，它看到的宿主只是 `HostApi` 接口。
 
 ## 10. 实施顺序
 

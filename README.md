@@ -5,22 +5,29 @@
 ## 目录
 
 ```
-apps/desktop             Electron 壳：main / preload / renderer
+apps/web                 前端，独立 Vite + React 应用，浏览器里能单独跑
+apps/desktop             Electron 宿主：main / preload，加载 web 的 dev server 或产物
 packages/runtime         Agent 运行时（utilityProcess 里跑，独立入口）
-packages/protocol        ACP 扩展、事件类型、IPC contracts
+packages/protocol        ACP 扩展、事件类型
+packages/host-bridge     宿主能力接口（preload 实现，浏览器降级）
 packages/config-schema   bootstrap 文档 schema
 packages/ui              组件、主题、i18n
 ```
+
+分层与依赖方向见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 第 9 节，前端内部分层见 [docs/UI-ARCHITECTURE.md](docs/UI-ARCHITECTURE.md)。
 
 ## 运行
 
 ```bash
 pnpm install
-pnpm dev          # 开发模式，带 HMR
+pnpm dev          # 同时起前端 dev server（5180）和 Electron 壳，带 HMR
+pnpm dev:web      # 只起前端，在浏览器里开 http://localhost:5180（宿主降级为 browser）
 pnpm typecheck
-pnpm build        # electron-vite 构建到 apps/desktop/out
-pnpm package      # electron-builder 打安装包到 apps/desktop/dist
+pnpm build        # 前端构建到 apps/web/dist，壳构建到 apps/desktop/out
+pnpm package      # 先构建前端，再打安装包到 apps/desktop/dist
 ```
+
+不带 dev server 直接跑壳时，壳经 `app://` 协议加载 `apps/web/dist`（先 `pnpm --filter @monkeyai/web build`）。
 
 本机没有签名证书时跳过签名：
 
@@ -98,11 +105,11 @@ shadcn 按 monorepo 方式接入：组件、主题、`cn` 工具都在 `packages
 主题来自 preset `bIkfIDw`（Vega 风格、neutral、hugeicons、JetBrains Mono），已应用到 `packages/ui/src/styles/globals.css`。
 
 ```bash
-# 在 apps/desktop 下执行，组件会落到 packages/ui/src/components/
-pnpm dlx shadcn@latest add button -c apps/desktop
+# 在 apps/web 下执行，组件会落到 packages/ui/src/components/
+pnpm dlx shadcn@latest add button -c apps/web
 
 # 重新应用或换 preset
-pnpm dlx shadcn@latest apply --preset <code> -y -c apps/desktop
+pnpm dlx shadcn@latest apply --preset <code> -y -c apps/web
 ```
 
 应用侧引用方式：
@@ -136,4 +143,4 @@ pnpm brand new-logo.png --radius 0.22            # 圆角自动测量不准时�
 
 应用图标要 `pnpm package` 重新打包才会更新；macOS 替换 app 后图标缓存可能要 `killall Dock` 才刷新。
 
-`apps/desktop/vite.config.ts` 是 renderer 的 Vite 配置，electron.vite.config.ts 复用它；shadcn CLI 和 Vitest 也靠它探测框架。
+前端的 Vite 配置在 `apps/web/vite.config.ts`；shadcn CLI 和 Vitest 也用它。

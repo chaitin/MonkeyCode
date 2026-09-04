@@ -3,11 +3,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// renderer 的 Vite 配置。electron.vite.config.ts 复用它作为 renderer 段；
-// 工具链（shadcn CLI 的框架探测、Vitest）也读这个文件。
 export default defineConfig({
+  // 桌面壳用 app:// 协议按相对路径加载产物，Web 版按根路径部署；相对 base 两边都能用
+  base: './',
   resolve: {
-    alias: { '@': resolve(import.meta.dirname, 'src/renderer/src') },
+    alias: { '@': resolve(import.meta.dirname, 'src') },
   },
   plugins: [react(), tailwindcss()],
+  build: { outDir: 'dist', emptyOutDir: true },
 })

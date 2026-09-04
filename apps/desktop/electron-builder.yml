@@ -10,6 +10,9 @@ asar: true
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
 extraResources:
+  # 前端产物（apps/web 先 build）
+  - from: ../web/dist
+    to: web
   - from: resources/tray
     to: tray
   - from: resources/icon.png

@@ -1,0 +1,30 @@
+{
+  "name": "@monkeyai/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MonkeyAI frontend: a standalone web app; the desktop shell is just one of its hosts",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5180 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@monkeyai/host-bridge": "workspace:*",
+    "@monkeyai/protocol": "workspace:*",
+    "@monkeyai/ui": "workspace:*",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~6.0.3",
+    "vite": "^7.3.6"
+  }
+}

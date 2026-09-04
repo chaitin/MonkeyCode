@@ -1,10 +1,13 @@
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
   ipcMain,
   Menu,
   nativeImage,
+  net,
+  protocol,
   shell,
   Tray,
   utilityProcess,
@@ -14,12 +17,34 @@ import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { setupUpdater } from './updater'
 
 // 骨架阶段：main 只做宿主的事——窗口、托盘、拉起运行时、暴露一个只读的 app:info。
+// 前端是独立应用 apps/web：开发时加载它的 dev server（MONKEYAI_WEB_URL），
+// 否则经 app:// 协议加载它的构建产物（打包后在 Resources/web，未打包时在 ../web/dist）。
 // 业务逻辑一律不进这里，见 docs/ARCHITECTURE.md。
+
+const WEB_SCHEME = 'app'
+const WEB_HOST = 'monkeyai'
+protocol.registerSchemesAsPrivileged([
+  { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+])
 
 // 开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
   : join(__dirname, '../../resources')
+const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
+const webDevUrl = app.isPackaged ? undefined : process.env.MONKEYAI_WEB_URL
+
+// app://monkeyai/<path> → webDir/<path>，找不到的路径回落到 index.html（SPA 路由）
+function registerWebProtocol(): void {
+  protocol.handle(WEB_SCHEME, (request) => {
+    const url = new URL(request.url)
+    let pathname = decodeURIComponent(url.pathname)
+    if (pathname === '/' || !/\.[a-z0-9]+$/i.test(pathname)) pathname = '/index.html'
+    const file = resolve(webDir, `.${pathname}`)
+    if (!file.startsWith(webDir)) return new Response('forbidden', { status: 403 })
+    return net.fetch(pathToFileURL(file).toString())
+  })
+}
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -82,11 +107,7 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  void win.loadURL(webDevUrl ?? `${WEB_SCHEME}://${WEB_HOST}/`)
 }
 
 function createTray(): void {
@@ -129,6 +150,7 @@ void app.whenReady().then(() => {
     runtime: runtimeStatus,
   }))
 
+  registerWebProtocol()
   startRuntime()
   createTray()
   createWindow()

@@ -8,16 +8,19 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @monkeyai/desktop dev",
+    "dev": "concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
+    "dev:web": "pnpm --filter @monkeyai/web dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
-    "package": "pnpm --filter @monkeyai/desktop package",
+    "package": "pnpm --filter @monkeyai/web build && pnpm --filter @monkeyai/desktop package",
     "brand": "node scripts/brand.mjs",
     "version:date": "node scripts/version.mjs"
   },
   "devDependencies": {
+    "concurrently": "^10.0.5",
     "sharp": "^0.35.4",
     "turbo": "^2.10.12",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "wait-on": "^9.1.0"
   }
 }
