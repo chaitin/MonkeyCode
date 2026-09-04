@@ -14,6 +14,8 @@ import {
   type UtilityProcess,
 } from 'electron'
 import runtimeEntry from '@monkeyai/runtime?modulePath'
+import { setupAccounts } from './accounts'
+import { setupPrefs } from './prefs'
 import { setupUpdater } from './updater'
 
 // 骨架阶段：main 只做宿主的事——窗口、托盘、拉起运行时、暴露一个只读的 app:info。
@@ -80,6 +82,8 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 960,
+    minHeight: 600,
     show: false,
     title: 'MonkeyAI',
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
@@ -128,8 +132,11 @@ function createTray(): void {
   })
 }
 
-// 开发版用独立的 userData，和已安装的正式版互不干扰（单实例锁、缓存、配置都按 userData 隔离）
-if (!app.isPackaged) {
+// 开发版用独立的 userData，和已安装的正式版互不干扰（单实例锁、缓存、配置都按 userData 隔离）。
+// MONKEYAI_USER_DATA 可再指定一个目录，用于同时跑多个测试实例。
+if (process.env.MONKEYAI_USER_DATA) {
+  app.setPath('userData', process.env.MONKEYAI_USER_DATA)
+} else if (!app.isPackaged) {
   app.setPath('userData', join(app.getPath('appData'), 'MonkeyAI-dev'))
 }
 
@@ -151,6 +158,8 @@ void app.whenReady().then(() => {
   }))
 
   registerWebProtocol()
+  setupPrefs()
+  setupAccounts()
   startRuntime()
   createTray()
   createWindow()

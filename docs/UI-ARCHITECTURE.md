@@ -8,7 +8,8 @@
 
 ```
 主窗口（唯一常驻窗口）
-├── 登录态未就绪 ── /login            系统浏览器 OAuth 的等待/失败页
+├── 未登录 ── /login（默认入口）   选择服务器（官方 / 私有化地址）、勾选用户协议与隐私政策、切换语言，
+│                                  然后由宿主发起系统浏览器 OAuth；登录态归宿主，前端只缓存结果做路由守卫
 └── 工作台 AppShell（三栏，右栏可折叠）
     ├── 左栏 Sidebar                会话列表（进行中 / 最近 / 归档、搜索）、新建、专家入口、设置、账号
     ├── 中栏 Main（路由出口）
@@ -16,7 +17,7 @@
     │   ├── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
     │   └── /settings/*            设置：账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 / 工作区授权 /
     │                                    外观(主题·语言·缩放) / 更新 / 诊断(日志·运行时状态)
-    └── 右栏 ContextPanel（Tabs）   浏览器（WebContentsView 宿主）/ 产物预览 / 任务进度与子代理树
+    └── 右栏 ContextPanel（Tabs）   只在会话路由存在。浏览器（WebContentsView 宿主）/ 产物预览 / 任务进度与子代理树
                                    （终端是开发者模式的可选 tab，不是一级功能）
 
 叠加层
@@ -34,7 +35,7 @@
 ## 2. 布局与窗口 chrome
 
 - 三栏用 `react-resizable-panels`，尺寸落到偏好（经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
-- 标题栏自绘：macOS `titleBarStyle: hiddenInset`，Windows / Linux `titleBarStyle: hidden` + `titleBarOverlay`。AppShell 顶部预留拖拽区（`-webkit-app-region: drag`），控件区标记 `no-drag`。
+- 标题栏用系统原生的，不自绘。应用内没有单独的顶部工具条：侧栏开关在侧栏头部，右栏关闭按钮在右栏头部；侧栏或右栏收起时在主区角上浮一个小按钮用于重新打开，页面标题由各页面自己的头部承担。
 - 右栏的浏览器标签页是原生 WebContentsView，不在 DOM 里。`BrowserHost` 组件用 ResizeObserver 把矩形经 IPC 同步给 main 做 setBounds；面板折叠、切到别的 tab、弹层盖住时先隐藏视图。这是布局里唯一的原生层，第一周封装。
 - 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+K 面板、Cmd+, 设置、Cmd+Enter 发送、Cmd+Shift+B 切右栏、Esc 取消当前轮。
 

@@ -21,12 +21,12 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 ```
 ┌──────────────── 团队控制面（管理端是它的前台）────────────────┐
 │ 身份（OIDC 联邦）  组织资源（模型/MCP/技能/规则/专家/知识库/分组）   │
-│ 生效配置计算 + bootstrap + 变更推送（SSE）                          │
+│ 生效配置计算 + Config API（ETag，客户端轮询）                        │
 │ LLM 网关（三协议透传、运行时 token、用量采集）                      │
 │ MCP Hub（streamable HTTP、三种授权模式、按次积分）                  │
 │ 知识库 RAG（pgvector）  积分与额度  任务历史与审计                  │
 └──────┬─────────────────────┬─────────────────────┬──────────────┘
-       │ OpenAPI / SSE        │ HTTPS                │ MCP streamable HTTP
+       │ OpenAPI（轮询）       │ HTTPS                │ MCP streamable HTTP
 ┌──────▼─────────────────────▼─────────────────────▼──────────────┐
 │ 桌面                                                              │
 │  Electron 宿主 ── Agent 运行时（utilityProcess）── 客户端           │
@@ -40,7 +40,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 |---|---|---|
 | 客户端 ↔ 运行时 | ACP（JSON-RPC） | 官方 TS SDK 两侧共用；renderer 经 MessagePort、Web 经 WebSocket、main 另开一条做宿主事务；运行时支持多客户端 |
 | 运行时 ↔ 能力 | MCP | 团队 Hub、本地 server、宿主能力（浏览器/密钥库/通知）一视同仁 |
-| 运行时 ↔ 控制面 | OpenAPI + SSE | 类型从 schema 生成，不手写 |
+| 运行时 ↔ 控制面 | OpenAPI，配置按 ETag 轮询 | 类型从 schema 生成，不手写 |
 
 ## 2. 桌面进程模型
 
@@ -114,6 +114,26 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 
 ## 4. 数据归属
 
+### 4.1 按账号隔离（profile）
+
+账号 = 服务器 + 用户。登录过的账号都保留在本机，切换不用重新登录；退出只解绑当前指针、数据保留；删除账号才删目录。
+
+```
+userData/
+  prefs.json              设备级界面偏好（主题、语言、窗口），不隔离
+  device.json             device_id 等设备身份，不隔离
+  accounts.json           账号索引：登录过的账号、当前账号、上次服务器
+  profiles/<accountId>/   按账号隔离的一切
+    auth.json               登录态与 refresh token 的密文引用
+    runtime/                运行时数据：会话、事件日志、产物索引
+    config/                 团队配置缓存与 ETag
+    skills/                 技能包缓存
+```
+
+accountId = sha256(server.url + "\n" + user.id) 的前 16 位。运行时按当前账号的 profile 目录启动，切换账号即重启运行时；内嵌浏览器用 `persist:<accountId>` 的 session partition，cookie 也按账号隔离。
+
+### 4.2 各类数据的主人
+
 | 数据 | 主人 | 形式 / 使用方式 |
 |---|---|---|
 | 会话、事件日志、产物索引、策略决策、用量 | 运行时 | SQLite 追加写；UI 只有内存投影 |
@@ -126,8 +146,12 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 ## 5. 六条数据流
 
 ```
-登录     运行时起 loopback 回调 → 系统浏览器 OAuth（PKCE）→ refresh token 经宿主密钥库存储
-配置     运行时拉 bootstrap（ETag）→ SSE 变更 → diff 热应用 → 客户端经 ACP 拿快照
+登录     壳在 127.0.0.1 起临时端口接收回调（备选自定义 scheme）→ 系统浏览器打开 {server}/oauth2/authorize（PKCE S256）
+         → 回调带 code → 壳换 token → refresh token 进密钥库 → access token 过期前主动刷新
+配置     运行时按 ETag 轮询 GET /api/agent/v1/config（登录后立即一次，之后约 5 分钟一次，前台化/网络恢复额外一次）
+         → diff 热应用 → 客户端经 ACP 拿快照；没有 SSE
+模型凭证 随 Config 的 models[] 下发的短时效代理凭证，过期前随 Config 轮换；不用 access token 调模型
+设备上报 壳在登录后、启动时和定期 PUT /api/agent/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
 会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
 审批     运行时 session/request_permission → 最近活跃的客户端；renderer 不在时落到 main 发系统通知
 浏览器   运行时 ─MCP loopback→ main BrowserController（CDP）

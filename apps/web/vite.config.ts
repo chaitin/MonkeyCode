@@ -4,8 +4,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  // 桌面壳用 app:// 协议按相对路径加载产物，Web 版按根路径部署；相对 base 两边都能用
-  base: './',
+  // 绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署
+  base: '/',
   resolve: {
     alias: { '@': resolve(import.meta.dirname, 'src') },
   },
