@@ -9,6 +9,10 @@ type Prefs = Record<string, unknown>
 
 const file = () => join(app.getPath('userData'), 'prefs.json')
 
+export function readPrefs(): Prefs {
+  return read()
+}
+
 function read(): Prefs {
   try {
     return JSON.parse(readFileSync(file(), 'utf8')) as Prefs

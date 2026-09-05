@@ -1,25 +1,34 @@
 import { join } from 'node:path'
 import { nativeImage } from 'electron'
 import { resourcesDir } from './paths'
+import { readPrefs } from './prefs'
 
-// 浏览器里 OAuth 回调落地页。只有这一页是"MonkeyAI 自己"出现在浏览器里的地方，
-// 所以要像应用：logo、卡片、跟随系统深浅色。文案中英双语，不依赖应用语言设置。
+// 浏览器里 OAuth 回调落地页：这是 MonkeyAI 唯一出现在浏览器里的一页，只说一件事。
+// 没有卡片和装饰，logo + 一行状态 + 一行说明，语言跟应用设置。
 
-export type CallbackPageKind = 'success' | 'error'
+type Locale = 'zh-CN' | 'en-US'
 
-interface CallbackPage {
-  kind: CallbackPageKind
-  title: string
-  titleEn: string
-  message: string
-  messageEn: string
+const TEXT: Record<Locale, { success: [string, string]; error: [string, (reason: string) => string] }> = {
+  'zh-CN': {
+    success: ['登录成功', '现在可以关闭这个页面，回到 MonkeyAI 继续。'],
+    error: ['登录失败', (reason) => `${reason}。请回到 MonkeyAI 重新登录。`],
+  },
+  'en-US': {
+    success: ['Signed in', 'You can close this tab and return to MonkeyAI.'],
+    error: ['Sign-in failed', (reason) => `${reason}. Return to MonkeyAI and try again.`],
+  },
 }
 
+function locale(): Locale {
+  return readPrefs().locale === 'en-US' ? 'en-US' : 'zh-CN'
+}
+
+// 图标带透明圆角，按 3 倍尺寸缩放、best 质量，页面里不再套圆角，避免双重边缘
 let logoCache: string | null = null
 function logoDataUrl(): string {
   if (logoCache !== null) return logoCache
   try {
-    logoCache = nativeImage.createFromPath(join(resourcesDir, 'icon.png')).resize({ width: 160 }).toDataURL()
+    logoCache = nativeImage.createFromPath(join(resourcesDir, 'icon.png')).resize({ width: 192, height: 192, quality: 'best' }).toDataURL()
   } catch {
     logoCache = ''
   }
@@ -28,63 +37,52 @@ function logoDataUrl(): string {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-export function renderCallbackPage(page: CallbackPage): string {
+const ICON = {
+  success:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#22c55e"/><path d="M7 12.4l3.3 3.3L17 9.2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  error:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#ef4444"/><path d="M12 7v6.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="1.4" fill="#fff"/></svg>',
+}
+
+function render(kind: 'success' | 'error', title: string, body: string, lang: Locale): string {
   const logo = logoDataUrl()
-  const ok = page.kind === 'success'
-  const icon = ok
-    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>'
-    : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 5v6M10 14.5v.5"/></svg>'
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>${escapeHtml(page.title)} · MonkeyAI</title>
+<title>${escapeHtml(title)} · MonkeyAI</title>
 <style>
-  :root{color-scheme:light dark;--bg:#f4f4f5;--card:#fff;--fg:#18181b;--muted:#71717a;--border:rgba(0,0,0,.08);--ok:#16a34a;--ok-bg:#dcfce7;--err:#dc2626;--err-bg:#fee2e2}
-  @media(prefers-color-scheme:dark){:root{--bg:#0c0c0d;--card:#18181b;--fg:#fafafa;--muted:#a1a1aa;--border:rgba(255,255,255,.1);--ok:#4ade80;--ok-bg:rgba(74,222,128,.28);--err:#f87171;--err-bg:rgba(248,113,113,.28)}}
-  *{box-sizing:border-box}
+  :root{--bg:#fff;--fg:#18181b;--muted:#71717a}
+  @media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fafafa;--muted:#a1a1aa}}
   html,body{height:100%;margin:0}
-  body{display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-  .card{width:100%;max-width:400px;padding:40px 32px 32px;border:1px solid var(--border);border-radius:20px;background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 40px -12px rgba(0,0,0,.12);text-align:center}
-  .logo{position:relative;width:80px;height:80px;margin:0 auto 20px}
-  .logo img{width:80px;height:80px;border-radius:20px;display:block}
-  .badge{position:absolute;right:-8px;bottom:-8px;width:30px;height:30px;padding:6px;border-radius:999px;border:3px solid var(--card);background:var(--ok-bg);color:var(--ok)}
-  .badge.err{background:var(--err-bg);color:var(--err)}
-  .badge svg{width:100%;height:100%;display:block}
-  h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}
-  .en{margin:2px 0 0;font-size:13px;color:var(--muted)}
-  p{margin:16px 0 0;color:var(--muted);font-size:14px}
-  .brand{margin-top:28px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);letter-spacing:.02em}
+  body{display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:380px;padding:32px 24px 64px;text-align:center}
+  .logo{width:64px;height:64px;margin:0 auto 28px;display:block}
+  h1{display:inline-flex;align-items:center;gap:10px;margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em}
+  h1 svg{width:22px;height:22px;flex:none}
+  p{margin:10px 0 0;color:var(--muted)}
 </style>
 </head>
 <body>
-  <main class="card">
-    <div class="logo">${logo ? `<img src="${logo}" alt="">` : ''}<span class="badge${ok ? '' : ' err'}">${icon}</span></div>
-    <h1>${escapeHtml(page.title)}</h1>
-    <div class="en">${escapeHtml(page.titleEn)}</div>
-    <p>${escapeHtml(page.message)}<br>${escapeHtml(page.messageEn)}</p>
-    <div class="brand">MonkeyAI</div>
+  <main>
+    ${logo ? `<img class="logo" src="${logo}" alt="MonkeyAI">` : ''}
+    <h1>${ICON[kind]}<span>${escapeHtml(title)}</span></h1>
+    <p>${escapeHtml(body)}</p>
   </main>
 </body>
 </html>`
 }
 
-export const successPage = (): string =>
-  renderCallbackPage({
-    kind: 'success',
-    title: '登录成功',
-    titleEn: 'Signed in',
-    message: '已经回到 MonkeyAI，这个页面可以关闭了。',
-    messageEn: 'You can close this tab and return to MonkeyAI.',
-  })
+export function successPage(): string {
+  const lang = locale()
+  const [title, body] = TEXT[lang].success
+  return render('success', title, body, lang)
+}
 
-export const errorPage = (message: string): string =>
-  renderCallbackPage({
-    kind: 'error',
-    title: '登录失败',
-    titleEn: 'Sign-in failed',
-    message: `${message}。请回到 MonkeyAI 重新登录。`,
-    messageEn: 'Return to MonkeyAI and try again.',
-  })
+export function errorPage(reason: string): string {
+  const lang = locale()
+  const [title, body] = TEXT[lang].error
+  return render('error', title, body(reason), lang)
+}
