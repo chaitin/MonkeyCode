@@ -17,6 +17,9 @@ extraResources:
     to: tray
   - from: resources/icon.png
     to: icon.png
+  # 引擎二进制（scripts/engine.mjs 产出，按目标平台/架构选目录）
+  - from: resources/bin/${os}-${arch}
+    to: bin
 npmRebuild: false
 mac:
   icon: resources/icon-mac.png

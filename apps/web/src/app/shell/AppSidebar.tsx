@@ -1,19 +1,34 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { CheckmarkCircle02Icon, Logout01Icon, PlusSignIcon, Settings02Icon, UserAdd01Icon, UserIcon } from '@hugeicons/core-free-icons'
-import logo from '@monkeyai/ui/assets/logo.png'
-import { Avatar, AvatarFallback } from '@monkeyai/ui/components/avatar'
-import { Button } from '@monkeyai/ui/components/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@monkeyai/ui/components/dropdown-menu'
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Delete02Icon,
+  Edit02Icon,
+  FolderAddIcon,
+  FolderOpenIcon,
+  MoreHorizontalIcon,
+  NoteEditIcon,
+  Search01Icon,
+  Settings02Icon,
+} from '@hugeicons/core-free-icons'
+import logo from '@monkeyai/ui/assets/logo.png'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@monkeyai/ui/components/alert-dialog'
+import { Button } from '@monkeyai/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { Input } from '@monkeyai/ui/components/input'
 import {
   Sidebar,
   SidebarContent,
@@ -22,16 +37,22 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
+  SidebarInput,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
   SidebarTrigger,
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { accountLabel, useAuth } from '@/features/auth/store'
+import { useSessions, type SessionStatus, type SessionSummary } from '@/features/sessions/store'
+import { useProjects } from '@/features/projects/store'
+import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
-import { useSessions, type SessionStatus } from '@/features/sessions/store'
+import './sidebar.css'
 
 const STATUS_DOT: Record<SessionStatus, string> = {
   created: 'bg-muted-foreground/40',
@@ -41,59 +62,172 @@ const STATUS_DOT: Record<SessionStatus, string> = {
   error: 'bg-destructive',
 }
 
+type GroupKey = 'today' | 'yesterday' | 'week' | 'older'
+
+/** 会话统一按最近活动时间分组。 */
+function groupSessions(sessions: SessionSummary[]): { key: GroupKey; items: SessionSummary[] }[] {
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const day = 24 * 60 * 60 * 1000
+  const buckets: Record<GroupKey, SessionSummary[]> = { today: [], yesterday: [], week: [], older: [] }
+  for (const s of sessions) {
+    const t = Date.parse(s.updatedAt) || 0
+    if (t >= startOfToday) buckets.today.push(s)
+    else if (t >= startOfToday - day) buckets.yesterday.push(s)
+    else if (t >= startOfToday - 7 * day) buckets.week.push(s)
+    else buckets.older.push(s)
+  }
+  return (Object.keys(buckets) as GroupKey[]).map((key) => ({ key, items: buckets[key] })).filter((g) => g.items.length > 0)
+}
+
+export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
+  s.title || (s.isDefaultWorkspace ? fallback : s.cwd.split('/').pop() || s.id)
+
 export function AppSidebar() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const account = useAuth((s) => s.account)
-  const accounts = useAuth((s) => s.accounts)
-  const logout = useAuth((s) => s.logout)
-  const switchAccount = useAuth((s) => s.switchAccount)
+  const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
   const sessions = useSessions((s) => s.sessions)
-  const running = sessions.filter((s) => s.status === 'running')
-  const recent = sessions.filter((s) => s.status !== 'running')
+  const ready = useSessions((s) => s.ready)
+  const projects = useProjects((s) => s.projects)
+  const projectsLoaded = useProjects((s) => s.loaded)
+  const projectsError = useProjects((s) => s.error)
+  const loadProjects = useProjects((s) => s.load)
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    if (ready && !projectsLoaded && !projectsError) void loadProjects()
+  }, [ready, projectsLoaded, projectsError, loadProjects])
+  const rename = useSessions((s) => s.rename)
+  const remove = useSessions((s) => s.remove)
+  const [query, setQuery] = useState('')
+  const [renaming, setRenaming] = useState<SessionSummary | null>(null)
+  const [deleting, setDeleting] = useState<SessionSummary | null>(null)
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return q ? sessions.filter((s) => sessionLabel(s, t('nav.newSession')).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)) : sessions
+  }, [sessions, query, t])
+  const groups = useMemo(() => groupSessions(filtered.filter((session) => !projects.some((project) => project.id === session.projectId))), [filtered, projects])
+  const visibleProjects = projects.filter(
+    (project) =>
+      !query.trim() || (project.name + ' ' + project.cwd).toLowerCase().includes(query.trim().toLowerCase()) || filtered.some((session) => session.projectId === project.id),
+  )
+  const renderSession = (session: SessionSummary) => (
+    <SessionSidebarItem key={session.id} session={session} pathname={pathname} onRename={() => setRenaming(session)} onDelete={() => setDeleting(session)} />
+  )
+
+  const groupLabel: Record<GroupKey, string> = {
+    today: t('nav.today'),
+    yesterday: t('nav.yesterday'),
+    week: t('nav.week'),
+    older: t('nav.older'),
+  }
 
   return (
-    <Sidebar collapsible="offcanvas">
-      <SidebarHeader className="h-12 flex-row items-center gap-2 px-3">
+    <Sidebar collapsible="offcanvas" className="app-sidebar">
+      <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
         <img src={logo} alt="" className="size-5 rounded-[5px]" draggable={false} />
         <span className="text-sm font-semibold">{t('app.name')}</span>
         <SidebarTrigger className="ml-auto" />
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="sidebar-content">
+        <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
           <SidebarGroupContent>
-            <Button className="w-full justify-start" variant="outline" onClick={() => navigate('/')}>
-              <HugeiconsIcon icon={PlusSignIcon} size={16} />
+            <Button className="sidebar-compose w-full justify-start" variant="ghost" onClick={() => navigate('/')}>
+              <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
               {t('nav.newSession')}
               <Shortcut combo="mod+n" className="ml-auto" />
             </Button>
           </SidebarGroupContent>
+          {sessions.length > 0 && (
+            <SidebarGroupContent className="sidebar-search relative">
+              <HugeiconsIcon icon={Search01Icon} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
+              <SidebarInput placeholder={t('nav.search')} value={query} onChange={(e) => setQuery(e.target.value)} className="sidebar-search-input pl-8" />
+            </SidebarGroupContent>
+          )}
         </SidebarGroup>
 
-        {[
-          { label: t('nav.running'), items: running },
-          { label: t('nav.recent'), items: recent },
-        ]
-          .filter((group) => group.items.length > 0)
-          .map((group) => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+        <SidebarGroup className="sidebar-section">
+          <SidebarGroupLabel className="flex items-center justify-between">
+            {t('projects.title')}
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<button type="button" className="sidebar-section-action" aria-label={t('projects.options')} title={t('projects.options')} />}>
+                <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="sidebar-popup">
+                <DropdownMenuItem disabled={!ready} onClick={() => setCreatingProject(true)}>
+                  <HugeiconsIcon icon={FolderAddIcon} size={15} strokeWidth={1.6} />
+                  {t('projects.create')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            {projectsError && (
+              <p role="alert" className="px-2 py-1 text-xs text-destructive">
+                {projectsError}
+                <button type="button" className="ml-2 underline" onClick={() => void loadProjects()}>
+                  {t('session.retry')}
+                </button>
+              </p>
+            )}
+            {projectsLoaded && projects.length === 0 && (
+              <button
+                type="button"
+                className="w-full cursor-pointer rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-sidebar-accent"
+                onClick={() => setCreatingProject(true)}
+              >
+                {t('projects.empty')}
+              </button>
+            )}
+            <SidebarMenu>
+              {visibleProjects.map((project) => {
+                const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
+                const expanded = expandedProjects[project.id] ?? active
+                const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(query.trim().toLowerCase())
+                const tasks = (nameMatches ? sessions : filtered).filter((session) => session.projectId === project.id)
+                return (
+                  <SidebarMenuItem key={project.id}>
+                    <SidebarMenuButton
+                      title={project.cwd}
+                      aria-expanded={expanded || !!query.trim()}
+                      onClick={() => setExpandedProjects((current) => ({ ...current, [project.id]: !expanded }))}
+                      className={cn('sidebar-project-toggle', active && 'font-medium')}
+                    >
+                      <HugeiconsIcon icon={expanded || query.trim() ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
+                      <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
+                      <span className="truncate">{project.name}</span>
+                    </SidebarMenuButton>
+                    <SidebarMenuAction
+                      showOnHover
+                      className="sidebar-project-action"
+                      aria-label={t('projects.newTaskIn', { name: project.name })}
+                      title={t('projects.newTask')}
+                      onClick={() => navigate(`/projects/${project.id}`)}
+                    >
+                      <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
+                    </SidebarMenuAction>
+                    {(expanded || query.trim()) && tasks.length > 0 && (
+                      <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border">{tasks.map(renderSession)}</SidebarMenu>
+                    )}
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        {sessions.length === 0 && projects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
+        {query.trim() && groups.length === 0 && visibleProjects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
+
+        {groups.map((group) => (
+          <SidebarGroup key={group.key} className="sidebar-section">
+            <SidebarGroupLabel>{groupLabel[group.key]}</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((s) => {
-                  const to = `/sessions/${s.id}`
-                  return (
-                    <SidebarMenuItem key={s.id}>
-                      <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} />}>
-                        <span className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[s.status])} />
-                        <span className="truncate">{s.title || s.cwd.split('/').pop() || s.id}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  )
-                })}
-              </SidebarMenu>
+              <SidebarMenu>{group.items.map(renderSession)}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
@@ -102,69 +236,124 @@ export function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton isActive={pathname.startsWith('/settings')} render={<NavLink to="/settings" />}>
+            <SidebarMenuButton isActive={settingsOpen} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} />
               <span>{t('nav.settings')}</span>
               <Shortcut combo="mod+," className="ml-auto" />
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton />}>
-                <Avatar className="size-6">
-                  <AvatarFallback>
-                    <HugeiconsIcon icon={UserIcon} size={14} />
-                  </AvatarFallback>
-                </Avatar>
-                <span className="truncate">{account?.user.name ?? t('nav.account')}</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-64">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>{t('nav.accounts')}</DropdownMenuLabel>
-                  {accounts.map((a) => {
-                    const label = accountLabel(a)
-                    const isCurrent = a.id === account?.id
-                    return (
-                      <DropdownMenuItem
-                        key={a.id}
-                        disabled={isCurrent}
-                        onClick={() => {
-                          void switchAccount(a.id).then(() => navigate('/', { replace: true }))
-                        }}
-                      >
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate">{label.name}</span>
-                          <span className="truncate text-xs text-muted-foreground">{label.host}</span>
-                        </span>
-                        {isCurrent && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} className="text-primary" />}
-                      </DropdownMenuItem>
-                    )
-                  })}
-                  <DropdownMenuItem onClick={() => navigate('/login?add=1')}>
-                    <HugeiconsIcon icon={UserAdd01Icon} size={16} />
-                    {t('nav.addAccount')}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate('/settings/account')}>
-                  <HugeiconsIcon icon={UserIcon} size={16} />
-                  {t('settings.sections.account')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    void logout().then(() => navigate('/login', { replace: true }))
-                  }}
-                >
-                  <HugeiconsIcon icon={Logout01Icon} size={16} />
-                  {t('nav.logout')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
+      {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`)} />}
+
+      <RenameDialog session={renaming} onClose={() => setRenaming(null)} onSave={(title) => rename(renaming!.id, title)} />
+
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('nav.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('nav.deleteDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const s = deleting
+                setDeleting(null)
+                if (!s) return
+                void remove(s.id).then(() => {
+                  if (pathname === `/sessions/${s.id}`) navigate('/', { replace: true })
+                })
+              }}
+            >
+              {t('nav.delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sidebar>
+  )
+}
+
+function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { session: SessionSummary; pathname: string; onRename(): void; onDelete(): void }) {
+  const { t } = useTranslation()
+  const to = `/sessions/${s.id}`
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} />} title={s.cwd}>
+        <span className="min-w-0 flex-1 truncate">{sessionLabel(s, t('nav.newSession'))}</span>
+        {s.status !== 'idle' && s.status !== 'created' && <span className={cn('sidebar-session-status', STATUS_DOT[s.status])} aria-label={t('status.' + s.status)} />}
+      </SidebarMenuButton>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
+          <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" className="sidebar-popup">
+          <DropdownMenuItem onClick={onRename}>
+            <HugeiconsIcon icon={Edit02Icon} size={16} />
+            {t('nav.rename')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void host.revealInFolder(s.cwd)}>
+            <HugeiconsIcon icon={FolderOpenIcon} size={16} />
+            {t('nav.revealWorkspace')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" disabled={s.status === 'running'} onClick={onDelete}>
+            <HugeiconsIcon icon={Delete02Icon} size={16} />
+            {t('nav.delete')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarMenuItem>
+  )
+}
+
+function RenameDialog({ session, onClose, onSave }: { session: SessionSummary | null; onClose: () => void; onSave: (title: string) => Promise<void> }) {
+  const { t } = useTranslation()
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const open = session !== null
+  // 受控打开：每次换会话就把当前标题填进去
+  useEffect(() => {
+    if (session) setTitle(sessionLabel(session, t('nav.newSession')))
+  }, [session, t])
+  const submit = async () => {
+    const v = title.trim()
+    if (!v || !session) return
+    setBusy(true)
+    try {
+      await onSave(v)
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t('nav.renameTitle')}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className="flex flex-col gap-4"
+        >
+          <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={busy || !title.trim()}>
+              {t('common.save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

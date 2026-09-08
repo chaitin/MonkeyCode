@@ -1,0 +1,40 @@
+import { CodeBlockNode, PreCodeNode, getLanguageIcon, languageMap, resolveLanguageId, type CodeBlockNodeProps } from 'markstream-react'
+import { cn } from '@monkeyai/ui/lib/utils'
+
+// markstream-react 内置的 CodeBlockNode 在流式期间会把每个 chunk 都交给 stream-diffs 的静态 File 面板，
+// 等于每来一个 chunk 就用 shiki 重新渲染整块（CPU 随代码长度二次方增长）。
+// 这里把两个阶段拆开：围栏未闭合时只渲染纯文本；闭合（或消息结束）后再交给内置组件高亮一次。
+
+const PRE_STYLE = {
+  fontSize: 12,
+  lineHeight: '18px',
+  fontFamily: 'var(--font-mono)',
+  '--markstream-pre-line-number-top': '8px',
+} as React.CSSProperties
+
+function displayLanguage(lang: string): string {
+  if (!lang) return languageMap[''] || 'Plain Text'
+  return languageMap[lang] || lang.charAt(0).toUpperCase() + lang.slice(1)
+}
+
+export function StreamingCodeBlock(props: CodeBlockNodeProps) {
+  if (!props.loading) return <CodeBlockNode {...props} />
+
+  const lang = resolveLanguageId(props.node.language)
+  return (
+    <div className={cn('code-block-container my-4 overflow-hidden rounded-lg border shadow-sm is-rendering', props.isDark && 'is-dark')}>
+      <div className="code-block-header">
+        <div className="code-header-main">
+          {/* 图标来自 markstream 内置资源，和内置头部保持一致 */}
+          <span className="icon-slot h-4 w-4 flex-shrink-0" dangerouslySetInnerHTML={{ __html: getLanguageIcon(lang) }} />
+          <div className="code-header-copy min-w-0">
+            <div className="code-header-title truncate">{displayLanguage(lang)}</div>
+          </div>
+        </div>
+      </div>
+      <div className="code-block-body">
+        <PreCodeNode className="code-fallback-plain m-0" node={props.node} showLineNumbers style={PRE_STYLE} />
+      </div>
+    </div>
+  )
+}

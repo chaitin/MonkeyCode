@@ -10,13 +10,15 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "stdio": "node src/index.ts --stdio",
-    "smoke": "node scripts/acp-smoke.mjs"
+    "smoke": "node scripts/acp-smoke.mjs",
+    "test": "node --test src/server/*.test.ts src/store/*.test.ts src/sync/*.test.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0"
   },
   "devDependencies": {
     "@types/node": "^24",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "@monkeyai/protocol": "workspace:*"
   }
 }

@@ -11,7 +11,7 @@ import { errorPage, successPage } from './oauth-page'
 //   2. 系统浏览器打开 {server}/oauth/authorize?...&redirect_uri=http://127.0.0.1:{port}/oauth/callback
 //   3. 服务端登录页完成后 302 回 loopback，带 code + state
 //   4. POST {server}/oauth/token 用 code_verifier 换 token
-//   5. GET {server}/api/agent/v1/me 取用户
+//   5. GET {server}/api/v1/me 取用户
 //
 // 端点优先从 /.well-known/oauth-authorization-server 发现，但只接受和服务器同源的地址，
 // 服务端 MONKEYAI_PUBLIC_URL 配错时退回约定路径而不是把用户带去别的主机。
@@ -116,7 +116,7 @@ export async function revokeToken(endpoints: OAuthEndpoints, token: string): Pro
 }
 
 export async function fetchMe(serverUrl: string, accessToken: string): Promise<AuthUser> {
-  const r = await fetch(`${serverUrl}/api/agent/v1/me`, {
+  const r = await fetch(`${serverUrl}/api/v1/me`, {
     headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
     signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
   })

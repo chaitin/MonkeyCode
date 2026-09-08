@@ -1,10 +1,18 @@
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { useNavigate } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
 import { accountLabel, useAuth } from '@/features/auth/store'
-import { SETTINGS_SECTIONS, type SettingsSectionId } from '@/features/settings/sections'
+import type { SettingsSectionId } from '@/features/settings/sections'
 import { LOCALES, setLocale } from '@/shared/i18n'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
+import { DiagnosticsSection } from './sections/DiagnosticsSection'
+import { ExpertsSection } from './sections/ExpertsSection'
+import { ModelsSection } from './sections/ModelsSection'
+import { RulesSection } from './sections/RulesSection'
+import { SkillsSection } from './sections/SkillsSection'
+import { ToolsSection } from './sections/ToolsSection'
+import { UpdatesSection } from './sections/UpdatesSection'
+import { WorkspaceSection } from './sections/WorkspaceSection'
 
 const THEMES: Theme[] = ['system', 'light', 'dark']
 
@@ -141,23 +149,31 @@ function AppearanceSection() {
   )
 }
 
-export function SettingsSection() {
+export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const { t } = useTranslation()
-  const { section } = useParams()
-  const known = SETTINGS_SECTIONS.some((s) => s.id === section)
-  if (!known) return <Navigate to="/settings/account" replace />
-  const id = section as SettingsSectionId
+  const showHint = ['models', 'skills', 'tools', 'rules', 'experts', 'workspace'].includes(section)
+
+  const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
+    account: AccountSection,
+    models: ModelsSection,
+    skills: SkillsSection,
+    tools: ToolsSection,
+    rules: RulesSection,
+    experts: ExpertsSection,
+    workspace: WorkspaceSection,
+    appearance: AppearanceSection,
+    updates: UpdatesSection,
+    diagnostics: DiagnosticsSection,
+  }
+  const Section = SECTIONS[section]
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="text-lg font-semibold">{t(`settings.sections.${id}`)}</h2>
-      {id === 'appearance' ? (
-        <AppearanceSection />
-      ) : id === 'account' ? (
-        <AccountSection />
-      ) : (
-        <p className="text-sm text-muted-foreground">{t('settings.placeholder')}</p>
-      )}
+      <div className="max-w-3xl space-y-2">
+        <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
+        {showHint && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
+      </div>
+      <Section />
     </div>
   )
 }

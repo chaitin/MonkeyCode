@@ -1,22 +1,20 @@
 import { create } from 'zustand'
-import type {
-  PermissionOption,
-  PlanEntry,
-  RequestPermissionRequest,
-  RequestPermissionResponse,
-  SessionNotification,
-  ToolCallUpdate,
-} from '@agentclientprotocol/sdk'
-import { connect, disconnect, methods, setHandlers } from '@/services/acp'
+import type { SessionHistoryPage, SessionStateNotification, StoredMessage, ModelThinking, NewSessionOptions } from '@monkeyai/protocol'
+import type { FileAttachment } from '@monkeyai/host-bridge'
+import type { PermissionOption, PlanEntry, PromptRequest, RequestPermissionRequest, RequestPermissionResponse, SessionNotification, ToolCallUpdate } from '@agentclientprotocol/sdk'
+import { connect, disconnect, methods, setHandlers, type Answer, type Question, type QuestionRequest, type QuestionResponse, type RequestCancelled } from '@/services/acp'
+import { useSettings } from '@/features/settings/store'
 
-// 会话数据的前端投影。来源只有两个：ACP 请求的结果、ACP session/update 通知。
-// 历史由运行时按消息分页物化（_monkeyai/session/messages），实时增量只拼到当前 assistant 消息尾部。
+// 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
+// 历史按消息分页读取；正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块。
 
 export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
 
 export interface SessionSummary {
   id: string
+  projectId?: string
   cwd: string
+  isDefaultWorkspace?: boolean
   title: string
   status: SessionStatus
   updatedAt: string
@@ -32,12 +30,7 @@ export interface ViewToolCall {
   output?: string
 }
 
-export interface ViewMessage {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  toolCalls: string[]
-}
+export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'parts'>
 
 export interface PermissionAsk {
   id: string
@@ -46,11 +39,22 @@ export interface PermissionAsk {
   resolve: (r: RequestPermissionResponse) => void
 }
 
+export interface QuestionAsk {
+  requestId: string
+  questions: Question[]
+  resolve: (r: QuestionResponse) => void
+}
+
 export interface SessionView {
   id: string
+  projectId?: string
   cwd: string
+  isDefaultWorkspace?: boolean
   title: string
   model?: string
+  thinking: ModelThinking | null
+  configuring: boolean
+  configError?: string
   mode: string
   status: SessionStatus
   messages: ViewMessage[]
@@ -58,8 +62,15 @@ export interface SessionView {
   plan: PlanEntry[]
   context?: { used: number; size: number }
   ask: PermissionAsk | null
+  question: QuestionAsk | null
   error?: string
   hasMore: boolean
+  nextCursor: string | null
+  historyCursor: string | null
+  newerCursors: (string | null)[]
+  loadingHistory: boolean
+  historyError?: string
+  newMessages: boolean
 }
 
 interface SessionsState {
@@ -71,11 +82,19 @@ interface SessionsState {
   reset(): void
   refresh(): Promise<void>
   open(id: string): Promise<void>
-  create(cwd: string, text: string): Promise<string>
-  send(id: string, text: string): Promise<void>
+  loadOlder(id: string): Promise<void>
+  loadNewer(id: string): Promise<void>
+  showLatest(id: string): Promise<void>
+  create(cwd: string, text: string, options?: NewSessionOptions, attachments?: FileAttachment[]): Promise<string>
+  send(id: string, text: string, attachments?: FileAttachment[]): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
+  answerQuestion(id: string, answers: Answer[]): void
+  dismissQuestion(id: string): void
   setMode(id: string, mode: string): Promise<void>
+  setModel(id: string, model: string, thinking?: ModelThinking | null): Promise<void>
+  setThinking(id: string, thinking: ModelThinking | null): Promise<void>
+  rename(id: string, title: string): Promise<void>
   remove(id: string): Promise<void>
 }
 
@@ -83,19 +102,40 @@ const emptyView = (id: string, cwd: string): SessionView => ({
   id,
   cwd,
   title: '',
+  thinking: null,
+  configuring: false,
   mode: 'auto',
   status: 'created',
   messages: [],
   toolCalls: {},
   plan: [],
   ask: null,
+  question: null,
   hasMore: false,
+  nextCursor: null,
+  historyCursor: null,
+  newerCursors: [],
+  loadingHistory: false,
+  newMessages: false,
 })
 
 let seq = 0
 const nextId = (p: string) => `${p}-${Date.now()}-${++seq}`
 
+function appendText(message: ViewMessage, type: 'text' | 'thought', text: string): ViewMessage {
+  if (!text) return message
+  const last = message.parts.at(-1)
+  return {
+    ...message,
+    parts: last?.type === type ? [...message.parts.slice(0, -1), { type, text: last.text + text }] : [...message.parts, { type, text }],
+  }
+}
+
 export const useSessions = create<SessionsState>((set, get) => {
+  let generation = 0
+  type Buffered = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number }
+  const historyBuffers = new Map<string, Buffered[]>()
+  const historyLoads = new Map<string, { cursor: string | null; promise: Promise<void> }>()
   const patchView = (id: string, fn: (v: SessionView) => SessionView) =>
     set((s) => {
       const v = s.views[id]
@@ -103,41 +143,77 @@ export const useSessions = create<SessionsState>((set, get) => {
     })
 
   /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
-  const withAssistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage): SessionView => {
+  const withAssistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage, messageId?: string): SessionView => {
     const last = v.messages.at(-1)
-    if (last?.role === 'assistant') return { ...v, messages: [...v.messages.slice(0, -1), fn(last)] }
-    return { ...v, messages: [...v.messages, fn({ id: nextId('a'), role: 'assistant', text: '', toolCalls: [] })] }
+    if (last?.role === 'assistant' && (!messageId || last.id === messageId || last.parts.length === 0))
+      return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id })] }
+    return { ...v, messages: [...v.messages, fn({ id: messageId ?? nextId('a'), role: 'assistant', parts: [] })] }
   }
 
-  const onUpdate = ({ sessionId, update: u }: SessionNotification) => {
+  const onUpdate = (notification: SessionNotification) => {
+    const { sessionId, update: u, _meta } = notification
+    historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
+    if (get().views[sessionId]?.historyCursor && !['session_info_update', 'current_mode_update', 'usage_update'].includes(u.sessionUpdate)) {
+      patchView(sessionId, (v) => ({ ...v, newMessages: true }))
+      return
+    }
+    const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
+    const assistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, messageId)
     switch (u.sessionUpdate) {
       case 'agent_message_chunk':
         if (u.content.type === 'text') {
           const text = u.content.text
-          patchView(sessionId, (v) => withAssistant(v, (m) => ({ ...m, text: m.text + text })))
+          patchView(sessionId, (v) => assistant(v, (m) => appendText(m, 'text', text)))
+        }
+        return
+      case 'agent_thought_chunk':
+        if (u.content.type === 'text') {
+          const text = u.content.text
+          patchView(sessionId, (v) => assistant(v, (m) => appendText(m, 'thought', text)))
         }
         return
       case 'user_message_chunk':
         if (u.content.type === 'text') {
           const text = u.content.text
-          patchView(sessionId, (v) => ({ ...v, messages: [...v.messages, { id: nextId('u'), role: 'user', text, toolCalls: [] }] }))
+          patchView(sessionId, (v) => {
+            const last = v.messages.at(-1)
+            return last?.role === 'user' && last.id === messageId
+              ? { ...v, messages: [...v.messages.slice(0, -1), appendText(last, 'text', text)] }
+              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', parts: [{ type: 'text', text }] }] }
+          })
+        }
+        if (u.content.type === 'resource_link') {
+          const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri }
+          patchView(sessionId, (v) => {
+            const last = v.messages.at(-1)
+            return last?.role === 'user' && last.id === messageId
+              ? { ...v, messages: [...v.messages.slice(0, -1), { ...last, parts: [...last.parts, file] }] }
+              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', parts: [file] }] }
+          })
         }
         return
-      case 'tool_call': {
-        const t: ViewToolCall = { id: u.toolCallId, title: u.title, name: u.name ?? undefined, kind: u.kind, status: u.status ?? 'in_progress', input: u.rawInput }
-        patchView(sessionId, (v) =>
-          withAssistant({ ...v, toolCalls: { ...v.toolCalls, [t.id]: t } }, (m) => (m.toolCalls.includes(t.id) ? m : { ...m, toolCalls: [...m.toolCalls, t.id] })),
-        )
-        return
-      }
+      case 'tool_call':
       case 'tool_call_update': {
         patchView(sessionId, (v) => {
-          const prev = v.toolCalls[u.toolCallId] ?? { id: u.toolCallId, title: u.title ?? u.toolCallId, status: 'in_progress' as const }
-          const text = u.content?.map((c) => (c.type === 'content' && c.content.type === 'text' ? c.content.text : '')).join('') || (typeof u.rawOutput === 'string' ? u.rawOutput : undefined)
-          const next: ViewToolCall = { ...prev, title: u.title ?? prev.title, kind: u.kind ?? prev.kind, status: u.status ?? prev.status, output: text ?? prev.output }
-          const attached = v.messages.some((m) => m.toolCalls.includes(next.id))
+          const prev: ViewToolCall = v.toolCalls[u.toolCallId] ?? { id: u.toolCallId, title: u.title ?? u.toolCallId, status: 'pending' }
+          const output =
+            u.rawOutput !== undefined
+              ? typeof u.rawOutput === 'string'
+                ? u.rawOutput
+                : JSON.stringify(u.rawOutput)
+              : u.content?.map((c) => (c.type === 'content' && c.content.type === 'text' ? c.content.text : '')).join('')
+          const next: ViewToolCall = {
+            ...prev,
+            title: u.title ?? prev.title,
+            name: u.name ?? prev.name,
+            kind: u.kind ?? prev.kind,
+            status: u.status ?? prev.status,
+            input: u.rawInput ?? prev.input,
+            output: output ?? prev.output,
+          }
+          const attached = v.messages.some((m) => m.parts.some((part) => part.type === 'tool_call' && part.toolCallId === next.id))
           const base = { ...v, toolCalls: { ...v.toolCalls, [next.id]: next } }
-          return attached ? base : withAssistant(base, (m) => ({ ...m, toolCalls: [...m.toolCalls, next.id] }))
+          return attached ? base : assistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }))
         })
         return
       }
@@ -147,13 +223,22 @@ export const useSessions = create<SessionsState>((set, get) => {
       case 'usage_update':
         patchView(sessionId, (v) => ({ ...v, context: { used: u.used, size: u.size } }))
         return
-      case 'session_info_update':
-        if (u.title) {
-          const title = u.title
-          patchView(sessionId, (v) => ({ ...v, title }))
-          set((s) => ({ sessions: s.sessions.map((x) => (x.id === sessionId ? { ...x, title } : x)) }))
-        }
+      case 'session_info_update': {
+        const title = u.title
+        if (typeof title === 'string') patchView(sessionId, (v) => ({ ...v, title }))
+        set((s) => ({
+          sessions: s.sessions.map((x) =>
+            x.id === sessionId
+              ? {
+                  ...x,
+                  ...(typeof title === 'string' ? { title } : {}),
+                  ...(typeof u.updatedAt === 'string' ? { updatedAt: u.updatedAt } : {}),
+                }
+              : x,
+          ),
+        }))
         return
+      }
       case 'current_mode_update':
         patchView(sessionId, (v) => ({ ...v, mode: u.currentModeId }))
         return
@@ -168,11 +253,169 @@ export const useSessions = create<SessionsState>((set, get) => {
       patchView(req.sessionId, (v) => ({ ...v, ask }))
     })
 
-  setHandlers({ onUpdate, onPermission })
+  const onQuestion = (req: QuestionRequest): Promise<QuestionResponse> =>
+    new Promise((resolve) => {
+      const ask: QuestionAsk = { requestId: req.requestId, questions: req.questions, resolve }
+      patchView(req.sessionId, (v) => ({ ...v, question: ask }))
+    })
+
+  const onRequestCancelled = (info: RequestCancelled) => {
+    patchView(info.sessionId, (v) => {
+      if (v.question?.requestId === info.requestId) {
+        v.question.resolve({ cancelled: true })
+        return { ...v, question: null }
+      }
+      return v
+    })
+  }
+
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  const onDisconnect = () => {
+    generation++
+    historyBuffers.clear()
+    historyLoads.clear()
+    useSettings.getState().reset()
+    set((st) => ({
+      ready: false,
+      connectError: null,
+      views: Object.fromEntries(
+        Object.entries(st.views).map(([id, v]) => {
+          v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
+          v.question?.resolve({ cancelled: true })
+          return [id, { ...v, loadingHistory: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
+        }),
+      ),
+      sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
+    }))
+    // 主进程会按需重启运行时；这里稍等一下再重连，避免在它退出的瞬间打空
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      void get().init()
+    }, 1500)
+  }
+
+  const onConfigChanged = () => {
+    // 已经拉过配置的话就刷新一遍；没拉过的等页面自己拉
+    if (useSettings.getState().config) void useSettings.getState().load()
+  }
+
+  const onSessionState = (notification: SessionStateNotification) => {
+    const { sessionId, state, finish, eventSeq } = notification
+    historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
+    patchView(sessionId, (v) => ({
+      ...v,
+      ...(state.status ? { status: state.status } : {}),
+      ...(state.title === undefined ? {} : { title: state.title }),
+      ...(state.model ? { model: state.model } : {}),
+      ...(Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
+      ...(state.mode ? { mode: state.mode } : {}),
+      ...(state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
+      ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError } : {}),
+    }))
+    if (state.status || state.title !== undefined || state.updatedAt !== undefined)
+      set((st) => ({
+        sessions: st.sessions.map((item) =>
+          item.id === sessionId
+            ? {
+                ...item,
+                ...(state.status ? { status: state.status } : {}),
+                ...(state.title === undefined ? {} : { title: state.title }),
+                ...(state.updatedAt === undefined ? {} : { updatedAt: state.updatedAt }),
+              }
+            : item,
+        ),
+      }))
+    const view = get().views[sessionId]
+    if (finish && view) {
+      if (view.historyCursor) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
+      else void loadPage(sessionId, null, [])
+    }
+  }
+
+  setHandlers({ onUpdate, onSessionState, onPermission, onQuestion, onRequestCancelled, onDisconnect, onConfigChanged })
 
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
     set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, status, updatedAt: new Date().toISOString() } : x)) }))
+  }
+
+  const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
+    const current = generation
+    patchView(id, (v) => ({ ...v, configuring: true, configError: undefined }))
+    try {
+      const agent = await connect()
+      if (current !== generation) return
+      const result = await agent.request<T>(method, params)
+      return current === generation ? result : undefined
+    } catch (error) {
+      if (current === generation) patchView(id, (v) => ({ ...v, configError: (error as Error).message }))
+      throw error
+    } finally {
+      if (current === generation) patchView(id, (v) => ({ ...v, configuring: false }))
+    }
+  }
+
+  const loadPage = async (id: string, cursor: string | null, newerCursors: (string | null)[]) => {
+    const current = generation
+    const pending = historyLoads.get(id)
+    if (pending) {
+      await pending.promise
+      if (current === generation && get().views[id] && pending.cursor !== cursor) await loadPage(id, cursor, newerCursors)
+      return
+    }
+    const loading = { cursor, promise: Promise.resolve() }
+    historyLoads.set(id, loading)
+    set((st) => ({
+      views: { ...st.views, [id]: { ...(st.views[id] ?? emptyView(id, st.sessions.find((s) => s.id === id)?.cwd ?? '')), loadingHistory: true, historyError: undefined } },
+    }))
+    const buffered: Buffered[] = []
+    historyBuffers.set(id, buffered)
+    loading.promise = (async () => {
+      try {
+        const agent = await connect()
+        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: id, limit: 100, ...(cursor ? { cursor } : {}) })
+        if (current !== generation || !get().views[id]) return
+        const info = page.session
+        patchView(id, (v) => ({
+          ...v,
+          title: info.title ?? '',
+          cwd: info.cwd,
+          isDefaultWorkspace: info.isDefaultWorkspace,
+          projectId: info.projectId,
+          model: info.model,
+          thinking: info.thinking ?? null,
+          mode: info.mode,
+          status: info.status,
+          messages: page.messages,
+          toolCalls: page.toolCalls,
+          context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
+          plan: (info.plan ?? []) as PlanEntry[],
+          hasMore: page.hasMore,
+          nextCursor: page.nextCursor,
+          historyCursor: cursor,
+          newerCursors,
+          error: info.lastError,
+          loadingHistory: false,
+          historyError: undefined,
+          newMessages: Boolean(cursor && (v.newMessages || buffered.some((event) => event.type === 'update' || event.value.finish))),
+        }))
+        set((st) => ({ sessions: st.sessions.map((item) => (item.id === id ? { ...item, title: info.title ?? '', status: info.status, updatedAt: info.updatedAt } : item)) }))
+        historyBuffers.delete(id)
+        historyLoads.delete(id)
+        for (const event of buffered)
+          if (event.seq > page.eventSeq) {
+            if (event.type === 'update') onUpdate(event.value)
+            else onSessionState(event.value)
+          }
+      } catch (error) {
+        if (current === generation) patchView(id, (v) => ({ ...v, loadingHistory: false, historyError: (error as Error).message }))
+      } finally {
+        if (historyBuffers.get(id) === buffered) historyBuffers.delete(id)
+        if (historyLoads.get(id) === loading) historyLoads.delete(id)
+      }
+    })()
+    await loading.promise
   }
 
   return {
@@ -182,27 +425,40 @@ export const useSessions = create<SessionsState>((set, get) => {
     views: {},
 
     init: async () => {
+      const current = generation
       try {
         await connect()
+        if (current !== generation) return
         set({ ready: true, connectError: null })
         await get().refresh()
       } catch (err) {
-        set({ ready: false, connectError: (err as Error).message })
+        if (current === generation) set({ ready: false, connectError: (err as Error).message })
       }
     },
 
     reset: () => {
+      generation++
+      historyBuffers.clear()
+      historyLoads.clear()
+      useSettings.getState().reset()
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      reconnectTimer = null
       disconnect()
       set({ ready: false, connectError: null, sessions: [], views: {} })
     },
 
     refresh: async () => {
+      const current = generation
       const agent = await connect()
+      if (current !== generation) return
       const r = await agent.request(methods.agent.session.list, {})
+      if (current !== generation) return
       set({
         sessions: r.sessions.map((s) => ({
           id: s.sessionId,
+          projectId: typeof s._meta?.projectId === 'string' ? s._meta.projectId : undefined,
           cwd: s.cwd,
+          isDefaultWorkspace: s._meta?.isDefaultWorkspace === true,
           title: s.title ?? '',
           status: ((s._meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
           updatedAt: s.updatedAt ?? '',
@@ -211,64 +467,108 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     open: async (id) => {
-      if (get().views[id]?.messages.length) return
+      const view = get().views[id]
+      await loadPage(id, view?.historyCursor ?? null, view?.newerCursors ?? [])
+    },
+    loadOlder: async (id) => {
+      const view = get().views[id]
+      if (view?.nextCursor) await loadPage(id, view.nextCursor, [...view.newerCursors, view.historyCursor])
+    },
+    loadNewer: async (id) => {
+      const view = get().views[id]
+      if (view?.newerCursors.length) await loadPage(id, view.newerCursors.at(-1) ?? null, view.newerCursors.slice(0, -1))
+    },
+    showLatest: (id) => loadPage(id, null, []),
+
+    create: async (cwd, text, options = {}, attachments = []) => {
+      const current = generation
       const agent = await connect()
-      const page = await agent.request<{
-        session: { id: string; cwd: string; title?: string; model?: string; mode: string; status: SessionStatus; context?: { used: number; window: number } }
-        messages: { id: string; role: 'user' | 'assistant'; text: string; toolCalls: string[] }[]
-        toolCalls: Record<string, { id: string; name: string; title: string; kind: string; status: ViewToolCall['status']; input?: unknown; output?: string }>
-        hasMore: boolean
-      }>('_monkeyai/session/messages', { sessionId: id, limit: 100 })
-      const s = page.session
+      if (current !== generation) throw new Error('Account changed')
+      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
+      if (current !== generation) throw new Error('Account changed')
+      const id = r.sessionId
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; thinking?: ModelThinking | null; projectId?: string }
+      const workspace = meta.cwd ?? cwd
       set((st) => ({
         views: {
           ...st.views,
           [id]: {
-            ...emptyView(id, s.cwd),
-            ...st.views[id],
-            title: s.title ?? '',
-            model: s.model,
-            mode: s.mode,
-            status: s.status === 'running' ? 'interrupted' : s.status, // 重开时运行时会自行和解，这里不假装还在跑
-            messages: page.messages,
-            toolCalls: Object.fromEntries(Object.entries(page.toolCalls).map(([k, t]) => [k, { id: t.id, name: t.name, title: t.title, kind: t.kind, status: t.status, input: t.input, output: t.output }])),
-            context: s.context ? { used: s.context.used, size: s.context.window } : undefined,
-            hasMore: page.hasMore,
+            ...emptyView(id, workspace),
+            isDefaultWorkspace: meta.isDefaultWorkspace,
+            projectId: meta.projectId,
+            model: meta.model,
+            thinking: meta.thinking ?? null,
+            mode: r.modes?.currentModeId ?? 'auto',
           },
         },
+        sessions: [
+          {
+            id,
+            cwd: workspace,
+            isDefaultWorkspace: meta.isDefaultWorkspace,
+            projectId: meta.projectId,
+            title: (text || attachments[0]?.name || '').slice(0, 60),
+            status: 'created',
+            updatedAt: new Date().toISOString(),
+          },
+          ...st.sessions,
+        ],
       }))
-    },
-
-    create: async (cwd, text) => {
-      const agent = await connect()
-      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [] })
-      const id = r.sessionId
-      const meta = (r._meta ?? {}) as { model?: string }
-      set((st) => ({
-        views: { ...st.views, [id]: { ...emptyView(id, cwd), model: meta.model, mode: r.modes?.currentModeId ?? 'auto' } },
-        sessions: [{ id, cwd, title: text.slice(0, 60), status: 'created', updatedAt: new Date().toISOString() }, ...st.sessions],
-      }))
-      void get().send(id, text)
+      void get()
+        .send(id, text, attachments)
+        .catch(() => {})
       return id
     },
 
-    send: async (id, text) => {
+    send: async (id, text, attachments = []) => {
+      const current = generation
+      if (get().views[id]?.historyCursor || get().views[id]?.loadingHistory) await loadPage(id, null, [])
+      if (current !== generation) throw new Error('Account changed')
+      if (!get().views[id]) throw new Error('Session not found')
+      if (get().views[id].historyError) throw new Error(get().views[id].historyError)
       const agent = await connect()
+      if (current !== generation) throw new Error('Account changed')
+      if (!get().views[id]) throw new Error('Session not found')
       patchView(id, (v) => ({
         ...v,
-        title: v.title || text.replace(/\s+/g, ' ').slice(0, 60),
+        title: v.title || (text || attachments[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60),
         error: undefined,
-        messages: [...v.messages, { id: nextId('u'), role: 'user', text, toolCalls: [] }, { id: nextId('a'), role: 'assistant', text: '', toolCalls: [] }],
+        messages: [
+          ...v.messages,
+          {
+            id: nextId('u'),
+            role: 'user',
+            parts: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'file' as const, uri: file.uri, name: file.name }))],
+          },
+          { id: nextId('a'), role: 'assistant', parts: [] },
+        ],
       }))
       setStatus(id, 'running')
+      let promptError: string | undefined
       try {
-        const r = await agent.request(methods.agent.session.prompt, { sessionId: id, prompt: [{ type: 'text', text }] })
+        const request: PromptRequest = {
+          sessionId: id,
+          prompt: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'resource_link' as const, uri: file.uri, name: file.name }))],
+        }
+        const r = await agent.request(methods.agent.session.prompt, request)
+        if (current !== generation) return
         setStatus(id, r.stopReason === 'cancelled' ? 'interrupted' : 'idle')
       } catch (err) {
-        patchView(id, (v) => ({ ...v, error: (err as Error).message }))
+        if (current !== generation) return
+        promptError = (err as Error).message
+        patchView(id, (v) => ({ ...v, error: promptError }))
         setStatus(id, 'error')
       } finally {
-        patchView(id, (v) => ({ ...v, ask: null }))
+        if (current === generation)
+          patchView(id, (v) => {
+            v.question?.resolve({ cancelled: true })
+            return { ...v, ask: null, question: null }
+          })
+      }
+      if (get().views[id] && !get().views[id].historyCursor) await loadPage(id, null, [])
+      if (current === generation && promptError) {
+        patchView(id, (v) => ({ ...v, error: promptError }))
+        throw new Error(promptError)
       }
     },
 
@@ -284,10 +584,45 @@ export const useSessions = create<SessionsState>((set, get) => {
       patchView(id, (v) => ({ ...v, ask: null }))
     },
 
+    answerQuestion: (id, answers) => {
+      const q = get().views[id]?.question
+      if (!q) return
+      q.resolve({ answers })
+      patchView(id, (v) => ({ ...v, question: null }))
+    },
+
+    dismissQuestion: (id) => {
+      const q = get().views[id]?.question
+      if (!q) return
+      q.resolve({ cancelled: true })
+      patchView(id, (v) => ({ ...v, question: null }))
+    },
+
     setMode: async (id, mode) => {
+      const result = await configure(id, methods.agent.session.setMode, { sessionId: id, modeId: mode })
+      if (result) patchView(id, (v) => ({ ...v, mode }))
+    },
+
+    setModel: async (id, model, thinking) => {
+      const r = await configure<{ model: string; thinking: ModelThinking | null; contextWindow: number | null }>(id, '_monkeyai/session/model/set', {
+        sessionId: id,
+        model,
+        ...(thinking === undefined ? {} : { thinking }),
+      })
+      if (!r) return
+      patchView(id, (v) => ({ ...v, model: r.model, thinking: r.thinking, context: r.contextWindow ? { used: v.context?.used ?? 0, size: r.contextWindow } : v.context }))
+    },
+
+    setThinking: async (id, thinking) => {
+      const r = await configure<{ thinking: ModelThinking | null }>(id, '_monkeyai/session/thinking/set', { sessionId: id, thinking })
+      if (r) patchView(id, (v) => ({ ...v, thinking: r.thinking }))
+    },
+
+    rename: async (id, title) => {
       const agent = await connect()
-      await agent.request(methods.agent.session.setMode, { sessionId: id, modeId: mode })
-      patchView(id, (v) => ({ ...v, mode }))
+      const r = await agent.request<{ title: string }>('_monkeyai/session/rename', { sessionId: id, title })
+      patchView(id, (v) => ({ ...v, title: r.title }))
+      set((st) => ({ sessions: st.sessions.map((x) => (x.id === id ? { ...x, title: r.title } : x)) }))
     },
 
     remove: async (id) => {

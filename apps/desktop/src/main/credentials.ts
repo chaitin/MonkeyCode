@@ -32,17 +32,37 @@ export function openTokens(sealed: SealedTokens | undefined): TokenSet | null {
   }
 }
 
+export function sealString(value: string): SealedTokens {
+  if (safeStorage.isEncryptionAvailable()) return { cipher: 'safeStorage', data: safeStorage.encryptString(value).toString('base64') }
+  return { cipher: 'none', data: Buffer.from(value, 'utf8').toString('base64') }
+}
+
+export function openString(sealed: SealedTokens | undefined): string | null {
+  if (!sealed) return null
+  try {
+    const raw = Buffer.from(sealed.data, 'base64')
+    return sealed.cipher === 'safeStorage' ? safeStorage.decryptString(raw) : raw.toString('utf8')
+  } catch {
+    return null
+  }
+}
+
 export interface AuthFile {
   loggedIn: boolean
   user: unknown
   server: unknown
   tokens?: SealedTokens
+  /** 本 profile 的数据密钥（base64 的 32 字节），用于本地 MCP；退出登录不删 */
+  dataKey?: SealedTokens
+  /** 网关调用密钥的 JSON，由 main 使用 safeStorage 加密，renderer 不可读取。 */
+  gatewayKey?: SealedTokens
 }
 
 export function readAuthFile(path: string): AuthFile | null {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as AuthFile
-  } catch {
-    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw new Error('Cannot read profile credentials', { cause: error })
   }
 }

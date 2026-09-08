@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import type { EngineMessage, ModelThinking } from '@monkeyai/protocol'
 import type {
   Engine,
   EngineCreateSessionParams,
@@ -10,9 +11,14 @@ import type {
   EngineSession,
   EngineTurnStopped,
   PermissionMode,
+  EngineAnswer,
+  EngineQuestion,
+  EngineExpertCard,
+  EngineModelConfig,
+  EngineExchange,
 } from '../types.ts'
 import { NdjsonRpc } from './rpc.ts'
-import { materializeSettings, resolveModels, type ModelsSource } from './settings.ts'
+import { materializeSettings } from './settings.ts'
 
 // ohmyagent 引擎适配器：拉起 `ohmyagent --stdio`，把它的 JSON-RPC 方法和通知映射到 Engine 接口。
 
@@ -24,6 +30,8 @@ export interface OhmyagentOptions {
   /** 进程级默认权限模式 */
   permissionMode?: PermissionMode
   readyTimeoutMs?: number
+  /** 引擎可访问的额外目录（设置页的工作区授权） */
+  additionalDirectories?: () => string[]
 }
 
 const READY_TIMEOUT_MS = 20_000
@@ -42,19 +50,23 @@ export function findOhmyagentBin(explicit?: string): string {
 
 export class OhmyagentEngine implements Engine {
   info: EngineInfo | null = null
-  modelsSource: ModelsSource = 'none'
   readonly engineDir: string
-  private readonly bin: string
+  readonly bin: string
   private readonly opts: OhmyagentOptions
   private rpc: NdjsonRpc | null = null
   private emitter = new EventEmitter()
+  private interactions = new Map<string, string>()
 
   constructor(opts: OhmyagentOptions) {
     this.opts = opts
     this.bin = findOhmyagentBin(opts.bin)
-    const { config, source } = resolveModels(opts.profileDir)
-    this.modelsSource = source
-    this.engineDir = materializeSettings(opts.profileDir, config, opts.permissionMode ?? 'auto')
+    this.engineDir = join(opts.profileDir, 'runtime', 'ohmyagent')
+    this.materialize()
+  }
+
+  /** 每次启动前重新把 profile 里的配置物化成 settings.json，设置页改完重启引擎即生效 */
+  private materialize(): void {
+    materializeSettings(this.opts.profileDir, this.opts.permissionMode ?? 'auto', this.opts.additionalDirectories?.() ?? [])
   }
 
   on<K extends keyof EngineEvents>(event: K, listener: EngineEvents[K]): void {
@@ -68,12 +80,15 @@ export class OhmyagentEngine implements Engine {
   }
 
   async start(): Promise<EngineInfo> {
+    this.materialize()
     const env: NodeJS.ProcessEnv = { ...process.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
     const rpc = new NdjsonRpc({ bin: this.bin, args: ['--stdio'], env })
     this.rpc = rpc
+    rpc.on('exchange', (exchange: EngineExchange) => this.emit('message', exchange))
     rpc.on('stderr', (line: string) => this.emit('log', line))
     rpc.on('exit', (code: number | null) => {
       this.rpc = null
+      this.interactions.clear()
       this.emit('exit', code)
     })
 
@@ -97,7 +112,10 @@ export class OhmyagentEngine implements Engine {
       })
     })
     this.info = info
-    rpc.on('notification', (method: string, params: Record<string, unknown>) => this.dispatch(method, params))
+    rpc.on('notification', (method: string, params: Record<string, unknown>, message: EngineMessage) => {
+      if (typeof params?.session_id === 'string') this.emit('message', { sessionId: params.session_id, direction: 'in', message })
+      this.dispatch(method, params)
+    })
     return info
   }
 
@@ -123,6 +141,7 @@ export class OhmyagentEngine implements Engine {
         this.emit('event', params as never)
         break
       case 'permission/request':
+        this.interactions.set(String(params.request_id), String(params.session_id))
         this.emit('permission', {
           requestId: String(params.request_id),
           sessionId: String(params.session_id),
@@ -132,7 +151,8 @@ export class OhmyagentEngine implements Engine {
         })
         break
       case 'question/request':
-        this.emit('question', { requestId: String(params.request_id), sessionId: String(params.session_id), questions: (params.questions as unknown[]) ?? [] })
+        this.interactions.set(String(params.request_id), String(params.session_id))
+        this.emit('question', { requestId: String(params.request_id), sessionId: String(params.session_id), questions: (params.questions as EngineQuestion[]) ?? [] })
         break
       case 'permission/cancelled':
       case 'question/cancelled':
@@ -169,6 +189,9 @@ export class OhmyagentEngine implements Engine {
       ...(params.resume ? { resume: params.resume } : { cwd: params.cwd }),
       ...(params.model ? { model: params.model } : {}),
       ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
+      ...(params.modelConfig ? { model_config: params.modelConfig } : {}),
+      ...(params.mcpConfig ? { mcp_config: params.mcpConfig } : {}),
+      ...(params.expertId && !params.resume ? { expert_id: params.expertId } : {}),
       interactive: true,
       execution_mode: 'interactive',
     })
@@ -176,26 +199,41 @@ export class OhmyagentEngine implements Engine {
   }
 
   async sendMessage(sessionId: string, message: string, mentions?: { type: 'file'; path: string }[]): Promise<void> {
-    await this.live.call('session/sendMessage', { session_id: sessionId, message, ...(mentions?.length ? { mentions } : {}) })
+    await this.live.call('session/sendMessage', { session_id: sessionId, message, ...(mentions?.length ? { mentions } : {}) }, sessionId)
   }
 
   async cancel(sessionId: string): Promise<{ stopped: boolean }> {
-    const r = await this.live.call<{ stopped: boolean }>('cancel', { session_id: sessionId })
+    const r = await this.live.call<{ stopped: boolean }>('cancel', { session_id: sessionId }, sessionId)
     return { stopped: Boolean(r.stopped) }
   }
 
   async destroySession(sessionId: string): Promise<void> {
-    await this.live.call('session/destroy', { session_id: sessionId })
+    await this.live.call('session/destroy', { session_id: sessionId }, sessionId)
   }
 
   async switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode> {
-    const r = await this.live.call<{ permission_mode: PermissionMode }>('session/switchMode', { session_id: sessionId, permission_mode: mode })
+    const r = await this.live.call<{ permission_mode: PermissionMode }>('session/switchMode', { session_id: sessionId, permission_mode: mode }, sessionId)
     return r.permission_mode
   }
 
-  async switchModel(sessionId: string, model: string): Promise<{ model: string; contextWindow?: number }> {
-    const r = await this.live.call<{ model: string; context_window?: number }>('session/switchModel', { session_id: sessionId, model })
+  async switchModel(sessionId: string, model: string, modelConfig?: EngineModelConfig): Promise<{ model: string; contextWindow?: number }> {
+    const r = await this.live.call<{ model: string; context_window?: number }>('session/switchModel', {
+      session_id: sessionId,
+      model,
+      ...(modelConfig ? { model_config: modelConfig } : {}),
+    })
     return { model: r.model, contextWindow: r.context_window }
+  }
+
+  async setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking> {
+    const r = await this.live.call<ModelThinking>('session/setThinking', { session_id: sessionId, enabled: thinking.enabled, effort: thinking.effort ?? '' }, sessionId)
+    return { enabled: r.enabled, ...(r.effort ? { effort: r.effort } : {}) }
+  }
+
+  async listExperts(cwd?: string): Promise<EngineExpertCard[]> {
+    if (!this.info?.capabilities.includes('expert/list')) return []
+    const r = await this.live.call<{ experts: EngineExpertCard[] }>('expert/list', cwd ? { cwd } : {})
+    return r.experts ?? []
   }
 
   async listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]> {
@@ -205,10 +243,18 @@ export class OhmyagentEngine implements Engine {
   }
 
   async respondPermission(requestId: string, approved: boolean, remember = false): Promise<void> {
-    await this.live.call('permission/respond', { request_id: requestId, approved, ...(remember && approved ? { remember: true } : {}) })
+    try {
+      await this.live.call('permission/respond', { request_id: requestId, approved, ...(remember && approved ? { remember: true } : {}) }, this.interactions.get(requestId))
+    } finally {
+      this.interactions.delete(requestId)
+    }
   }
 
-  async respondQuestion(requestId: string, answers: unknown[], cancelled = false): Promise<void> {
-    await this.live.call('question/respond', { request_id: requestId, ...(cancelled ? { cancelled: true } : { answers }) })
+  async respondQuestion(requestId: string, answers: EngineAnswer[], cancelled = false): Promise<void> {
+    try {
+      await this.live.call('question/respond', { request_id: requestId, ...(cancelled ? { cancelled: true } : { answers }) }, this.interactions.get(requestId))
+    } finally {
+      this.interactions.delete(requestId)
+    }
   }
 }

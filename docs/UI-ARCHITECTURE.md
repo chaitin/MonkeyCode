@@ -11,16 +11,16 @@
 ├── 未登录 ── /login（默认入口）   选择服务器（官方 / 私有化地址）、勾选用户协议与隐私政策、切换语言，
 │                                  然后由宿主发起系统浏览器 OAuth；登录态归宿主，前端只缓存结果做路由守卫
 └── 工作台 AppShell（三栏，右栏可折叠）
-    ├── 左栏 Sidebar                会话列表（进行中 / 最近 / 归档、搜索）、新建、专家入口、设置、账号
+    ├── 左栏 Sidebar                项目与会话列表（按时间分组、搜索）、新建、设置
     ├── 中栏 Main（路由出口）
     │   ├── /                      首页：选专家画像、选工作区目录、选模型，快捷任务模板，最近会话
-    │   ├── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
-    │   └── /settings/*            设置：账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 / 工作区授权 /
-    │                                    外观(主题·语言·缩放) / 更新 / 诊断(日志·运行时状态)
+    │   └── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
     └── 右栏 ContextPanel（Tabs）   只在会话路由存在。浏览器（WebContentsView 宿主）/ 产物预览 / 任务进度与子代理树
                                    （终端是开发者模式的可选 tab，不是一级功能）
 
 叠加层
+├── 设置弹窗 SettingsDialog       账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 / 工作区授权 /
+│                                  外观(主题·语言·缩放) / 更新 / 诊断(日志·运行时状态)
 ├── 审批弹层 PermissionSheet      工具·资源·动作；允许一次 / 本会话 / 本工作区 / 永久 / 拒绝
 ├── 命令面板 CommandPalette       Cmd+K：新建、切换会话、跳设置、执行快捷任务
 ├── 更新提示 UpdateBanner          已下载 → 立即重启 / 稍后
@@ -31,6 +31,14 @@
 ```
 
 导航是单窗口、路由驱动。会话切换只换中栏，右栏保持（浏览器标签页不随会话销毁）。
+
+设置通过当前页面的 `?settings=<分区>` 打开，工作台与会话保持挂载，输入草稿和滚动位置保留。切换分区替换当前历史记录，X、Esc 或遮罩关闭弹窗；编辑器等嵌套弹窗优先处理自己的 Esc。原来的 `/settings/:section?` 链接跳转到首页上的对应设置弹窗。
+
+普通弹窗与确认弹窗每层都有独立遮罩，尺寸限制在视口内，长内容在内部滚动。标题允许长名称换行并给关闭按钮留位；包含表单控件的内部滚动区域需保留至少 4px 内边距，避免裁切 3px 的焦点边框。
+
+模型、技能、工具、规则和专家统一按「团队 / 我的 / 与我共享」排列，空分类也保留。系统资源和内置专家归团队；当前用户拥有的资源归我的，共享给别人仍属于我的；他人共享给当前用户的资源归与我共享。操作名称使用「共享」。服务器目录的归属字段完整保留，旧目录缺少归属字段时按团队资源兼容。修改和删除只出现在支持编辑的自有资源上。
+
+“我的”模型可按用户名或邮箱搜索用户，一次追加最多 100 位共享接收者，并单独撤销已有授权。运行时调用 `GET /api/v1/users` 和 `POST/DELETE /api/v1/resources/shares`，只提交模型 UUID 和用户 ID；接收方仅可使用，不能编辑或转共享。已有授权由模型详情读取，目录中不再显示姓名的用户仍可撤销授权。
 
 ## 2. 布局与窗口 chrome
 
@@ -84,7 +92,7 @@ SessionView
 ├── SessionHeader        标题、专家画像、模型选择、工作区、状态、用量条
 ├── MessageStream        @tanstack/react-virtual 虚拟列表，按消息分块渲染
 │   ├── UserMessage      文本 + 附件缩略
-│   ├── AssistantMessage Markdown（streamdown，流式安全）+ 代码块（shiki）+ 数学（KaTeX，懒加载）+ Mermaid（懒加载）
+│   ├── AssistantMessage Markdown（markstream-react，流式安全）+ 代码块（stream-diffs，流结束后再高亮）+ 数学（KaTeX，懒加载）+ Mermaid（懒加载）
 │   ├── ToolCallCard     按工具类型分发
 │   │   ├── FileCard     读写与 diff（@git-diff-view/react）
 │   │   ├── ShellCard    命令与输出，长输出折叠，可"在终端里打开"
@@ -109,7 +117,7 @@ Markdown 只有一个组件，放在 `packages/ui`，管理端以后也用它。
 | 请求状态 | TanStack Query | |
 | 流式与偏好 | Zustand | |
 | 表单 | react-hook-form + zod + shadcn Field | 设置页 |
-| Markdown | streamdown + shiki + KaTeX + Mermaid | 后两者懒加载 |
+| Markdown | markstream-react + stream-diffs（shiki）+ KaTeX + Mermaid | 后两者懒加载 |
 | Diff | @git-diff-view/react | |
 | 终端（可选） | @xterm/xterm | 开发者模式的右栏 tab，不进 M1 |
 | 虚拟列表 | @tanstack/react-virtual | 消息流与会话列表 |

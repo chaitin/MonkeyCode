@@ -1,132 +1,447 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
+import type { SessionEvent, SessionHistoryPage, SessionInfo, StoredMessage, StoredToolCall, SessionStatus, ToolStatus } from '@monkeyai/protocol'
+import { writeJson } from './files.ts'
+import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
+import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
 
-// 会话投影存储（第一版：每会话一个 JSON 文件，内存为主、落盘节流）。
-// 运行时是会话的唯一权威：UI 打开历史会话时从这里按消息分页读，不看引擎的原始日志。
-// 后续换 SQLite 时只改这个文件。
-
-export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
-export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
-
-export interface StoredToolCall {
-  id: string
-  name: string
-  title: string
-  kind: string
-  status: ToolStatus
-  input?: unknown
-  /** 引擎推送的截断预览（≤500 字符）；全文以后经资源接口回读 */
-  output?: string
-  isError?: boolean
-  startedAt: number
-  endedAt?: number
+export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
+export type StoredSession = SessionInfo
+export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt'>
+export type EventInput = Omit<SessionEvent, 'version' | 'seq' | 'at'> & { at?: string }
+export interface RecordedEvent {
+  eventSeq: number
+  messageId?: string
+  finished: boolean
 }
 
-export interface StoredMessage {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  at: number
-  /** 本条 assistant 消息期间发生的工具调用 id，按发生顺序 */
-  toolCalls: string[]
+interface Checkpoint {
+  schema_version: 1
+  replay_version: typeof REPLAY_VERSION
+  engine: 'ohmyagent'
+  engine_session_id: string
+  replay_generation: string
+  last_event_seq: number
+  replay_applied_seq: number
+  events_offset: number
+  replay_bytes: number
+  message_count: number
+}
+interface State extends ProjectionState {
+  path: string
+  checkpoint: Checkpoint
+  lastSeq: number
+  eventBytes: number
+  replayBytes: number
+  messages: number
+  viewSeq: number
+  lastAt: string
+  lastMessageId?: string
+}
+const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
+const MAX_PAGE_BYTES = 8 * 1024 * 1024
+
+function validateId(id: string): void {
+  if (!ID.test(id)) throw new Error('Invalid session id')
+}
+function syncFile(path: string): void {
+  const fd = openSync(path, 'r+')
+  try {
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+function encodeLine(value: unknown): string {
+  return JSON.stringify(value) + '\n'
+}
+function infoFrom(raw: SessionInfo): SessionInfo {
+  return {
+    id: raw.id,
+    projectId: raw.projectId,
+    cwd: raw.cwd,
+    isDefaultWorkspace: raw.isDefaultWorkspace,
+    title: raw.title,
+    titleSource: raw.titleSource,
+    model: raw.model,
+    thinking: raw.thinking ? { ...raw.thinking } : null,
+    mode: raw.mode,
+    status: raw.status,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    context: raw.context,
+    lastError: raw.lastError,
+    plan: raw.plan,
+  }
 }
 
-export interface StoredSession {
-  id: string
-  cwd: string
-  title?: string
-  model?: string
-  mode: string
-  status: SessionStatus
-  createdAt: string
-  updatedAt: string
-  messages: StoredMessage[]
-  toolCalls: Record<string, StoredToolCall>
-  context?: { used: number; window: number }
-  lastError?: string
-}
+const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/switchMode', 'session/setThinking', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
 
-export interface SessionSummary {
-  id: string
-  cwd: string
-  title?: string
-  status: SessionStatus
-  updatedAt: string
-}
-
+/** 原始引擎消息生成 replay；meta 保存会话配置、运行状态和检查点。ACP 只在客户端出口生成。 */
 export class SessionStore {
-  private dir: string
-  private cache = new Map<string, StoredSession>()
-  private timers = new Map<string, NodeJS.Timeout>()
+  private readonly dir: string
+  private readonly cache = new Map<string, State>()
+  private readonly timers = new Map<string, NodeJS.Timeout>()
 
   constructor(profileDir: string) {
     this.dir = join(profileDir, 'runtime', 'sessions')
     mkdirSync(this.dir, { recursive: true })
   }
 
-  private file(id: string): string {
-    return join(this.dir, `${id}.json`)
+  private path(id: string): string {
+    validateId(id)
+    return join(this.dir, id)
   }
-
-  create(session: StoredSession): StoredSession {
-    this.cache.set(session.id, session)
-    this.flush(session.id)
-    return session
-  }
-
-  get(id: string): StoredSession | null {
-    const cached = this.cache.get(id)
-    if (cached) return cached
-    try {
-      const s = JSON.parse(readFileSync(this.file(id), 'utf8')) as StoredSession
-      this.cache.set(id, s)
-      return s
-    } catch {
-      return null
+  private newState(path: string, info: SessionInfo): State {
+    return {
+      path,
+      info: infoFrom(info),
+      pending: null,
+      lastSeq: 0,
+      eventBytes: 0,
+      replayBytes: 0,
+      messages: 0,
+      viewSeq: 0,
+      lastAt: info.createdAt,
+      checkpoint: {
+        schema_version: 1,
+        replay_version: REPLAY_VERSION,
+        engine: 'ohmyagent',
+        engine_session_id: info.id,
+        replay_generation: randomUUID(),
+        last_event_seq: 0,
+        replay_applied_seq: 0,
+        events_offset: 0,
+        replay_bytes: 0,
+        message_count: 0,
+      },
     }
   }
 
-  /** 标记脏并节流落盘 */
-  touch(session: StoredSession): void {
-    session.updatedAt = new Date().toISOString()
-    if (this.timers.has(session.id)) return
-    this.timers.set(
-      session.id,
-      setTimeout(() => {
-        this.timers.delete(session.id)
-        this.flush(session.id)
-      }, 300),
-    )
+  private createState(info: SessionInfo): State {
+    const destination = this.path(info.id)
+    if (existsSync(destination)) throw new Error('Session already exists')
+    const path = join(this.dir, `.${info.id}.${randomUUID()}.tmp`)
+    mkdirSync(path)
+    try {
+      writeFileSync(join(path, 'events.jsonl'), '', { mode: 0o600 })
+      writeFileSync(join(path, 'replay.jsonl'), '', { mode: 0o600 })
+      const state = this.newState(path, info)
+      this.persist(state)
+      renameSync(path, destination)
+      state.path = destination
+      return state
+    } finally {
+      rmSync(path, { recursive: true, force: true })
+    }
   }
 
+  create(info: SessionInfo): SessionInfo {
+    const state = this.createState(info)
+    this.cache.set(info.id, state)
+    return state.info
+  }
+
+  get(id: string): SessionInfo | null {
+    return this.state(id)?.info ?? null
+  }
+  hasPending(id: string): boolean {
+    return Boolean(this.state(id)?.pending)
+  }
+  activeMessage(id: string): StoredMessage | undefined {
+    return this.state(id)?.pending?.messages.at(-1)
+  }
+  sequence(id: string): number {
+    return this.state(id)?.viewSeq ?? 0
+  }
+  pendingTool(id: string, toolId: string): StoredToolCall | undefined {
+    return this.state(id)?.pending?.toolCalls[toolId]
+  }
+
+  private state(id: string): State | null {
+    const cached = this.cache.get(id)
+    if (cached) return cached
+    const path = this.path(id)
+    if (!existsSync(path)) return null
+    const eventPath = join(path, 'events.jsonl')
+    if (!existsSync(eventPath)) throw new Error('Session event log is missing')
+    let saved: SessionInfo & Checkpoint & { view_seq?: number }
+    try {
+      saved = JSON.parse(readFileSync(join(path, 'meta.json'), 'utf8'))
+    } catch (error) {
+      throw new Error('Session metadata is missing or invalid', { cause: error })
+    }
+    if (saved?.id !== id || typeof saved.cwd !== 'string' || typeof saved.createdAt !== 'string') throw new Error('Invalid session metadata')
+    const replay = join(path, 'replay.jsonl')
+    const eventSize = statSync(eventPath).size
+    const valid =
+      saved?.schema_version === 1 &&
+      saved.replay_version === REPLAY_VERSION &&
+      saved.id === id &&
+      typeof saved.replay_generation === 'string' &&
+      Number.isSafeInteger(saved.events_offset) &&
+      saved.events_offset >= 0 &&
+      saved.events_offset <= eventSize &&
+      Number.isSafeInteger(saved.replay_bytes) &&
+      saved.replay_bytes >= 0 &&
+      existsSync(replay) &&
+      statSync(replay).size >= saved.replay_bytes &&
+      Number.isSafeInteger(saved.replay_applied_seq) &&
+      saved.replay_applied_seq >= 0 &&
+      Number.isSafeInteger(saved.message_count) &&
+      saved.message_count >= 0
+    let state: State
+    const rebuild = !valid
+    if (valid) {
+      state = this.newState(path, saved)
+      state.checkpoint = {
+        schema_version: 1,
+        replay_version: REPLAY_VERSION,
+        engine: 'ohmyagent',
+        engine_session_id: id,
+        replay_generation: saved.replay_generation,
+        last_event_seq: saved.last_event_seq,
+        replay_applied_seq: saved.replay_applied_seq,
+        events_offset: saved.events_offset,
+        replay_bytes: saved.replay_bytes,
+        message_count: saved.message_count,
+      }
+      state.lastSeq = saved.replay_applied_seq
+      state.eventBytes = saved.events_offset
+      state.replayBytes = saved.replay_bytes
+      state.messages = saved.message_count
+      // replay 写入完成、meta 尚未更新时发生崩溃：截掉未提交投影，再按事件重做。
+      truncateSync(replay, saved.replay_bytes)
+    } else {
+      state = this.newState(path, { ...saved, status: 'created', updatedAt: saved.createdAt })
+    }
+    state.viewSeq = saved.view_seq ?? 0
+    const rebuiltPath = rebuild ? join(path, `replay.${randomUUID()}.tmp`) : replay
+    if (rebuild) writeFileSync(rebuiltPath, '', { mode: 0o600 })
+    try {
+      let completeBytes = state.eventBytes
+      for (const line of readJsonLines<SessionEvent>(eventPath, state.eventBytes)) {
+        const event = line.value
+        if (event.version !== 1 || event.seq !== state.lastSeq + 1 || typeof event.at !== 'string' || event.message?.jsonrpc !== '2.0')
+          throw new Error(`Invalid session event sequence at ${line.start}`)
+        state.lastSeq = event.seq
+        state.eventBytes = line.end
+        this.project(state, event, rebuiltPath)
+        completeBytes = line.end
+      }
+      // 最后一条没有换行的事件尚未提交。中间的损坏记录会报错，不会跳过。
+      if (completeBytes !== eventSize) truncateSync(eventPath, completeBytes)
+      if (rebuild) {
+        syncFile(rebuiltPath)
+        renameSync(rebuiltPath, replay)
+      }
+      this.cache.set(id, state)
+      if (state.pending || state.info.status === 'running') {
+        state.info.status = saved.last_event_seq === state.lastSeq && saved.status === 'error' ? 'error' : 'interrupted'
+        if (state.info.status === 'error') state.info.lastError = saved.lastError
+        this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), replay)
+        this.checkpoint(state)
+        state.viewSeq++
+      }
+      this.persist(state)
+      return state
+    } catch (error) {
+      this.cache.delete(id)
+      throw error
+    } finally {
+      if (rebuild) rmSync(rebuiltPath, { force: true })
+    }
+  }
+
+  private project(state: State, event: SessionEvent, replayPath: string): ReplayRecord[] {
+    const records = projectEvent(state, event)
+    state.lastAt = event.at
+    state.lastMessageId = state.pending?.messages.at(-1)?.id ?? records.at(-1)?.message.id
+    state.viewSeq++
+    this.appendReplay(state, records, replayPath)
+    this.checkpoint(state)
+    return records
+  }
+
+  private appendReplay(state: State, records: ReplayRecord[], replayPath: string): void {
+    for (const record of records) {
+      const line = encodeLine(record)
+      appendFileSync(replayPath, line, { mode: 0o600 })
+      state.replayBytes += Buffer.byteLength(line)
+      state.messages++
+    }
+  }
+
+  private checkpoint(state: State): void {
+    state.checkpoint.last_event_seq = state.lastSeq
+    if (!state.pending)
+      Object.assign(state.checkpoint, { replay_applied_seq: state.lastSeq, events_offset: state.eventBytes, replay_bytes: state.replayBytes, message_count: state.messages })
+  }
+
+  record(id: string, input: EventInput): RecordedEvent {
+    const state = this.state(id)
+    if (!state) throw new Error('Session not found')
+    const method = input.message.method ?? input.requestMethod
+    if (input.message.jsonrpc !== '2.0' || !method || method.startsWith('_monkeyai/') || method === 'session/update' || method === 'session/prompt')
+      throw new Error('Only original engine messages may be recorded')
+    if ((input.direction === 'out' || !input.message.method) && !CONVERSATION_REQUESTS.has(method)) throw new Error('Configuration requests are not session history')
+    const event: SessionEvent = {
+      version: 1,
+      seq: state.lastSeq + 1,
+      at: input.at ?? new Date().toISOString(),
+      direction: input.direction,
+      message: input.message,
+      ...(input.requestMethod ? { requestMethod: input.requestMethod } : {}),
+    }
+    const line = encodeLine(event)
+    appendFileSync(join(state.path, 'events.jsonl'), line, { mode: 0o600 })
+    state.lastSeq = event.seq
+    state.eventBytes += Buffer.byteLength(line)
+    const records = this.project(state, event, join(state.path, 'replay.jsonl'))
+    if (!state.pending || input.direction === 'out') this.flush(id)
+    else if (!this.timers.has(id))
+      this.timers.set(
+        id,
+        setTimeout(() => {
+          this.timers.delete(id)
+          this.flush(id)
+        }, 300),
+      )
+    return { eventSeq: state.viewSeq, messageId: state.lastMessageId, finished: records.length > 0 && !state.pending }
+  }
+
+  /** 本地配置或异常退出只改 meta/投影，不伪造引擎事件。 */
+  setState(id: string, patch: Partial<SessionInfo>, finish = false): number {
+    const state = this.state(id)
+    if (!state) throw new Error('Session not found')
+    Object.assign(state.info, patch)
+    if (patch.status === 'running') delete state.info.lastError
+    if (finish) this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), join(state.path, 'replay.jsonl'))
+    this.checkpoint(state)
+    state.viewSeq++
+    this.flush(id)
+    return state.viewSeq
+  }
+
+  private persist(state: State): void {
+    syncFile(join(state.path, 'events.jsonl'))
+    syncFile(join(state.path, 'replay.jsonl'))
+    writeJson(join(state.path, 'meta.json'), { ...state.info, ...state.checkpoint, view_seq: state.viewSeq })
+    syncFile(join(state.path, 'meta.json'))
+  }
   flush(id: string): void {
-    const s = this.cache.get(id)
-    if (!s) return
-    const target = this.file(id)
-    const tmp = `${target}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(s), { mode: 0o600 })
-    renameSync(tmp, target)
+    const timer = this.timers.get(id)
+    if (timer) clearTimeout(timer)
+    this.timers.delete(id)
+    const state = this.cache.get(id)
+    if (state) this.persist(state)
   }
-
   flushAll(): void {
     for (const id of this.cache.keys()) this.flush(id)
   }
+  release(id: string): void {
+    this.flush(id)
+    this.cache.delete(id)
+  }
+
+  page(id: string, options: { limit?: number; cursor?: string } = {}): SessionHistoryPage {
+    const state = this.state(id)
+    if (!state) throw new Error('Session not found')
+    this.flush(id)
+    // 当前轮次最多两条消息，一起返回，游标只定位已完成的 replay，追加新轮次不会移动旧游标。
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 2), 200)
+    if (!Number.isFinite(limit)) throw new Error('Invalid history limit')
+    let offset = state.replayBytes
+    if (options.cursor) {
+      let cursor: { session: string; generation: string; offset: number }
+      try {
+        cursor = JSON.parse(Buffer.from(options.cursor, 'base64url').toString('utf8'))
+      } catch {
+        throw new Error('Invalid history cursor')
+      }
+      if (
+        cursor.session !== id ||
+        cursor.generation !== state.checkpoint.replay_generation ||
+        !Number.isSafeInteger(cursor.offset) ||
+        cursor.offset < 0 ||
+        cursor.offset > state.replayBytes
+      )
+        throw new Error('Invalid or expired history cursor')
+      offset = cursor.offset
+    }
+    const messages: StoredMessage[] = options.cursor ? [] : (state.pending?.messages ?? []).map((m) => ({ ...m, parts: m.parts.map((part) => ({ ...part })) }))
+    const tools: Record<string, StoredToolCall> = options.cursor ? {} : { ...state.pending?.toolCalls }
+    let bytes = Buffer.byteLength(JSON.stringify([messages, tools]))
+    const rows = readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), offset)
+    try {
+      while (messages.length < limit && (messages.length === 0 || bytes < MAX_PAGE_BYTES)) {
+        const next = rows.next()
+        if (next.done) break
+        const line = next.value
+        if (messages.length && bytes + line.end - line.start > MAX_PAGE_BYTES) break
+        if (line.value.version !== REPLAY_VERSION) throw new Error('Invalid replay version')
+        messages.unshift(line.value.message)
+        for (const [key, tool] of Object.entries(line.value.toolCalls)) tools[key] ??= tool
+        bytes += line.end - line.start
+        offset = line.start
+      }
+    } finally {
+      rows.return(undefined)
+    }
+    return {
+      session: infoFrom(state.info),
+      eventSeq: state.viewSeq,
+      messages,
+      toolCalls: tools,
+      hasMore: offset > 0,
+      nextCursor: offset > 0 ? Buffer.from(JSON.stringify({ session: id, generation: state.checkpoint.replay_generation, offset })).toString('base64url') : null,
+    }
+  }
 
   list(): SessionSummary[] {
-    const out: SessionSummary[] = []
-    for (const name of readdirSync(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      const s = this.get(name.slice(0, -5))
-      if (s) out.push({ id: s.id, cwd: s.cwd, title: s.title, status: s.status, updatedAt: s.updatedAt })
-    }
-    return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+    return readdirSync(this.dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && ID.test(entry.name))
+      .map((entry) => {
+        const cached = this.cache.get(entry.name)
+        let info = cached?.info
+        if (!info) {
+          try {
+            info = JSON.parse(readFileSync(join(this.dir, entry.name, 'meta.json'), 'utf8')) as SessionInfo
+          } catch {
+            info = this.get(entry.name) ?? undefined
+          }
+        }
+        if (!info) throw new Error('Session metadata is missing')
+        return {
+          id: entry.name,
+          cwd: info.cwd,
+          isDefaultWorkspace: info.isDefaultWorkspace,
+          projectId: info.projectId,
+          title: info.title,
+          status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
+          updatedAt: info.updatedAt,
+        }
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 
   delete(id: string): void {
-    this.cache.delete(id)
-    const t = this.timers.get(id)
-    if (t) clearTimeout(t)
-    this.timers.delete(id)
-    if (existsSync(this.file(id))) rmSync(this.file(id))
+    this.release(id)
+    rmSync(this.path(id), { recursive: true, force: true })
   }
 }

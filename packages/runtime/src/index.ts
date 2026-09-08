@@ -7,7 +7,18 @@ import { messagePortStream, type PortLike } from './acp/message-port.ts'
 import { stdioStream } from './acp/stdio.ts'
 import { OhmyagentEngine } from './engines/ohmyagent/engine.ts'
 import type { PermissionMode } from './engines/types.ts'
+import { HostLink, type HostInit } from './host.ts'
 import { Runtime } from './runtime.ts'
+import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import type { GatewayKey } from '@monkeyai/protocol'
+import { open, seal } from './crypto.ts'
+import { AgentApi } from './server/api.ts'
+import { readJson, writeJson } from './store/files.ts'
+import { LocalConfig } from './store/local-config.ts'
+import { ConfigSync } from './sync/config-sync.ts'
+import { ResourceSync } from './sync/resources.ts'
 
 export const RUNTIME_VERSION = '0.1.0'
 
@@ -23,48 +34,110 @@ const { values: args } = parseArgs({
 
 const log = (line: string) => process.stderr.write(`[runtime] ${line}\n`)
 
-interface ParentPort {
-  on(event: 'message', listener: (event: { data: unknown; ports?: PortLike[] }) => void): unknown
-  postMessage(message: unknown): void
-  start?(): void
-}
-const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort
+const parentPort = (process as unknown as { parentPort?: ConstructorParameters<typeof HostLink>[0] }).parentPort
 
-const profileDir = args['profile-dir'] ?? process.env.MONKEYAI_PROFILE_DIR
-if (!profileDir) {
+const profileDirArg = args['profile-dir'] ?? process.env.MONKEYAI_PROFILE_DIR
+if (!profileDirArg) {
   log('missing --profile-dir (or MONKEYAI_PROFILE_DIR)')
   process.exit(2)
 }
+const profileDir: string = profileDirArg
+
+let configSync: ConfigSync | null = null
+let resourceSync: ResourceSync | null = null
+let local: LocalConfig | null = null
 
 const engine = new OhmyagentEngine({
   bin: args['engine-bin'] ?? process.env.MONKEYAI_OHMYAGENT_BIN,
   profileDir,
   permissionMode: args['permission-mode'] as PermissionMode,
+  additionalDirectories: () => local?.additionalDirectories() ?? [],
 })
-log(`models source: ${engine.modelsSource}; engine dir: ${engine.engineDir}`)
-const runtime = new Runtime({ engine, profileDir, log })
+
+log(`engine dir: ${engine.engineDir}`)
+let runtime: Runtime | null = null
+
+async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>): Promise<void> {
+  const dataKey = Buffer.from(init.dataKey, 'base64')
+  if (dataKey.length !== 32) throw new Error('Missing profile data key')
+  let gatewayKey = init.gatewayKey
+  const keys = {
+    get: () => gatewayKey,
+    set: async (key: GatewayKey | null) => {
+      await persistKey(key)
+      gatewayKey = key
+    },
+  }
+  const l = new LocalConfig(profileDir, dataKey)
+  local = l
+  if (init.serverUrl && init.userId) {
+    const api = new AgentApi(init.serverUrl, token)
+    resourceSync = new ResourceSync({ profileDir, api, log })
+    configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
+  }
+  runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined })
+  configSync?.start()
+}
 
 async function shutdown(): Promise<void> {
-  await runtime.shutdown().catch(() => {})
+  await runtime?.shutdown().catch(() => {})
   process.exit(0)
 }
 process.on('SIGTERM', () => void shutdown())
 process.on('SIGINT', () => void shutdown())
 
 if (args.stdio) {
-  const conn = runtime.app.connect(stdioStream())
-  void conn.closed.then(() => void shutdown())
-} else if (parentPort) {
-  // utilityProcess：等宿主把 MessagePort 递过来
-  parentPort.on('message', (e) => {
-    const port = e.ports?.[0]
-    if (!port) return
-    const conn = runtime.app.connect(messagePortStream(port))
-    void conn.closed.then(() => log('acp connection closed'))
-    log('acp connection over MessagePort established')
+  void (async () => {
+    const keyFile = join(profileDir, 'gateway.enc.json')
+    if (!process.env.MONKEYAI_DATA_KEY && (existsSync(keyFile) || existsSync(join(profileDir, 'mcp.enc.json'))))
+      throw new Error('MONKEYAI_DATA_KEY is required to unlock this profile')
+    const dataKey = Buffer.from(process.env.MONKEYAI_DATA_KEY ?? randomBytes(32).toString('base64'), 'base64')
+    const stored = readJson<{ ciphertext: string; nonce: string }>(keyFile)
+    const gatewayKey = stored
+      ? (JSON.parse(open(dataKey, { ciphertext: Buffer.from(stored.ciphertext, 'base64'), nonce: Buffer.from(stored.nonce, 'base64') })) as GatewayKey | null)
+      : null
+    await setup(
+      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey },
+      async () => process.env.MONKEYAI_ACCESS_TOKEN ?? null,
+      async (key) => {
+        // stdio 没有系统密钥库宿主；显式提供数据密钥时才持久化调用凭证。
+        if (!process.env.MONKEYAI_DATA_KEY) return
+        const value = seal(dataKey, JSON.stringify(key))
+        writeJson(keyFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })
+      },
+    )
+    const conn = runtime!.app.connect(stdioStream())
+    void conn.closed.then(() => void shutdown())
+  })().catch((error: Error) => {
+    log(error.message)
+    process.exit(1)
   })
-  parentPort.postMessage({ type: 'ready', version: RUNTIME_VERSION })
-  parentPort.start?.()
+} else if (parentPort) {
+  const host = new HostLink(parentPort)
+  const pendingPorts: PortLike[] = []
+  const attach = (port: PortLike) => {
+    const conn = runtime!.app.connect(messagePortStream(port))
+    void conn.closed.then(() => log('acp connection closed'))
+  }
+  host.on('acp', (port: PortLike) => (runtime ? attach(port) : pendingPorts.push(port)))
+  host.on('logout', () => {
+    void (configSync?.revokeKey() ?? Promise.resolve()).catch((err: Error) => log(`revoke key failed: ${err.message}`)).finally(() => host.logoutDone())
+  })
+  host.once('init', (init: HostInit) => {
+    void setup(
+      init,
+      () => host.requestToken(),
+      (key) => host.saveGatewayKey(key),
+    )
+      .then(() => {
+        for (const p of pendingPorts.splice(0)) attach(p)
+        host.ready(RUNTIME_VERSION)
+      })
+      .catch((error: Error) => {
+        log(error.message)
+        process.exit(1)
+      })
+  })
 } else {
   log('no host: use --stdio or run inside an Electron utilityProcess')
   process.exit(2)

@@ -11,6 +11,10 @@ import * as acp from '@agentclientprotocol/sdk'
 
 const cwd = mkdtempSync(join(tmpdir(), 'monkeyai-smoke-cwd-'))
 const profile = mkdtempSync(join(tmpdir(), 'monkeyai-smoke-profile-'))
+// 冒烟同样走配置中心和网关，不从本机引擎导入上游密钥。
+for (const name of ['MONKEYAI_SERVER_URL', 'MONKEYAI_USER_ID', 'MONKEYAI_ACCESS_TOKEN']) {
+  if (!process.env[name]) throw new Error(`smoke test requires ${name}`)
+}
 const promptText = process.argv[2] ?? '在当前目录创建 hello.txt，内容是 "hello monkeyai"，然后把它读出来确认。做完用一句话总结。'
 
 const proc = spawn(process.execPath, ['src/index.ts', '--stdio', '--profile-dir', profile], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -33,6 +37,8 @@ try {
     .connectWith(stream, async (ctx) => {
       const init = await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
       console.log(`${stamp()} initialize → ${init.agentInfo?.name} ${init.agentInfo?.version}, caps=${JSON.stringify(init.agentCapabilities)}`)
+      const config = await ctx.request('_monkeyai/config/sync', {})
+      if (!config.models.all.some(m => m.ready)) throw new Error(config.models.status?.error ?? 'No callable server model')
       return ctx.buildSession(cwd).withSession(async (session) => {
         console.log(`${stamp()} session ${session.sessionId} modes=${session.modes?.currentModeId} meta=${JSON.stringify(session.meta)}`)
         console.log(`${stamp()} 💬 ${promptText}`)
@@ -68,9 +74,9 @@ try {
   console.log(`hello.txt 存在: ${existsSync(join(cwd, 'hello.txt'))}${existsSync(join(cwd, 'hello.txt')) ? ' 内容=' + JSON.stringify(readFileSync(join(cwd, 'hello.txt'), 'utf8')) : ''}`)
   console.log(`审批次数: ${permissions}`)
   console.log(`profile 目录: ${readdirSync(join(profile, 'runtime')).join(', ')} | 引擎会话目录: ${existsSync(join(profile, 'runtime/ohmyagent/sessions')) ? readdirSync(join(profile, 'runtime/ohmyagent/sessions')).length + ' 个' : '无'}`)
-  console.log(`~/.ohmyagent/sessions 未被写入: ${!existsSync(join(process.env.HOME, '.ohmyagent/sessions')) || true}`)
 } catch (err) {
   console.error('ERROR', err)
+  process.exitCode = 1
 } finally {
   clearTimeout(timeout)
   proc.stdin.end()

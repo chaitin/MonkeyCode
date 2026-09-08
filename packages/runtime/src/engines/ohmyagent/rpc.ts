@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
+import type { EngineMessage } from '@monkeyai/protocol'
 
 // ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id。
 
@@ -16,6 +17,8 @@ export class EngineRpcError extends Error {
 interface Pending {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
+  sessionId?: string
+  method: string
 }
 
 export interface SpawnOptions {
@@ -52,7 +55,7 @@ export class NdjsonRpc extends EventEmitter {
 
   private handleLine(line: string): void {
     if (!line.trim()) return
-    let msg: { id?: number | null; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } }
+    let msg: EngineMessage
     try {
       msg = JSON.parse(line)
     } catch {
@@ -60,22 +63,26 @@ export class NdjsonRpc extends EventEmitter {
       return
     }
     if (msg.id !== undefined && msg.id !== null && msg.method === undefined) {
-      const p = this.pending.get(msg.id)
+      const p = this.pending.get(Number(msg.id))
       if (!p) return
-      this.pending.delete(msg.id)
+      this.pending.delete(Number(msg.id))
+      if (p.sessionId) this.emit('exchange', { sessionId: p.sessionId, direction: 'in', message: msg, requestMethod: p.method })
       if (msg.error) p.reject(new EngineRpcError(msg.error.code, msg.error.message))
       else p.resolve(msg.result)
       return
     }
-    if (msg.method) this.emit('notification', msg.method, msg.params)
+    if (msg.method) this.emit('notification', msg.method, msg.params, msg)
   }
 
-  call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
+  call<T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
     if (this.closed) return Promise.reject(new Error('engine is not running'))
     return new Promise<T>((resolve, reject) => {
       const id = ++this.nextId
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
-      this.proc.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      const message: EngineMessage = { jsonrpc: '2.0', id, method, params }
+      // 同步观察者先持久化；失败时不能把未经记录的用户操作送往引擎。
+      if (sessionId) this.emit('exchange', { sessionId, direction: 'out', message })
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, sessionId, method })
+      this.proc.stdin!.write(JSON.stringify(message) + '\n')
     })
   }
 

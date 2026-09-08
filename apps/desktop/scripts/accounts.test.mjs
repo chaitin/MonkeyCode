@@ -1,0 +1,204 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
+const bridgePath = fileURLToPath(new URL('../../../packages/host-bridge/src/index.ts', import.meta.url))
+const userId = '00000000-0000-4000-8000-000000000010'
+const otherId = '00000000-0000-4000-8000-000000000020'
+const oldServer = { kind: 'private', url: 'https://old.invalid' }
+const newServer = { kind: 'private', url: 'https://new.invalid' }
+const tokenSet = label => ({ accessToken: `${label}-access`, refreshToken: `${label}-refresh`, expiresAt: '2099-01-01T00:00:00Z' })
+
+function loadModule(path, dependencies = {}) {
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  return module.exports
+}
+
+const bridge = loadModule(bridgePath)
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const handlers = new Map()
+  const electron = {
+    app: { getPath: () => dir, on: () => {} },
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    shell: {},
+    safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
+  }
+  const credentials = loadModule(join(desktop, 'credentials.ts'), { electron })
+  let user = { id: userId, name: 'User' }
+  let tokens = tokenSet('login')
+  let refresh = async () => tokenSet('refreshed')
+  const oauth = { loginWithBrowser: async () => ({ user, tokens }), cancelLogin: () => {}, discoverEndpoints: async url => ({ token: url + '/oauth/token' }), refreshTokens: (...args) => refresh(...args), revokeToken: async () => {} }
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth })
+  accounts.setupAccounts()
+  const authPath = id => join(dir, 'profiles', id, 'auth.json')
+  const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
+  const readIndex = () => JSON.parse(readFileSync(join(dir, 'accounts.json'), 'utf8'))
+  const seed = (id, server = oldServer, oldTokens = tokenSet('old')) => {
+    const account = { id, server, user: { id: userId, name: 'Old name' }, lastUsedAt: '2026-01-01T00:00:00Z' }
+    mkdirSync(join(dir, 'profiles', id), { recursive: true })
+    writeFileSync(join(dir, 'accounts.json'), JSON.stringify({ accounts: [account], currentId: id, lastServer: server }))
+    writeFileSync(authPath(id), JSON.stringify({ loggedIn: true, server, user: account.user, tokens: credentials.sealTokens(oldTokens), dataKey: credentials.sealString('data-key'), gatewayKey: credentials.sealString(JSON.stringify({ id: 'gateway-id', api_key: 'old-gateway' })) }))
+  }
+  return { dir, accounts, handlers, credentials, seed, readAuth, readIndex, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setRefresh: value => { refresh = value } }
+}
+
+test('new account IDs are exactly the stable user ID and remain unchanged across server address changes', async t => {
+  const f = fixture(t)
+  const a = await f.login(oldServer)
+  const b = await f.login(newServer)
+  assert.equal(a.account.id, userId)
+  assert.equal(b.account.id, userId)
+  assert.equal(b.account.server.url, newServer.url)
+  assert.equal(f.readIndex().accounts.length, 1)
+  assert.equal(f.accounts.profileDir(userId), join(f.dir, 'profiles', userId))
+})
+
+test('legacy account ID, profile files and data key survive re-login through a new URL', async t => {
+  const f = fixture(t)
+  const legacyId = '0123456789abcdef'
+  f.seed(legacyId)
+  const history = join(f.dir, 'profiles', legacyId, 'history.json')
+  writeFileSync(history, '{"preserved":true}')
+  let before = false
+  f.accounts.setBeforeAccountUpdate(async id => {
+    assert.equal(id, legacyId)
+    assert.equal(f.readAuth(id).server.url, oldServer.url)
+    before = true
+  })
+  const result = await f.login(newServer)
+  assert.equal(before, true)
+  assert.equal(result.account.id, legacyId)
+  assert.equal(f.readIndex().currentId, legacyId)
+  assert.equal(f.readAuth(legacyId).server.url, newServer.url)
+  assert.equal(f.accounts.getDataKey(legacyId), 'data-key')
+  assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+  assert.equal(existsSync(join(f.dir, 'profiles', userId)), false)
+  assert.equal(f.accounts.getGatewayKey(legacyId), null)
+})
+
+test('same-address re-login preserves gateway credentials, different users stay isolated', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let interrupted = false
+  f.accounts.setBeforeAccountUpdate(async () => { interrupted = true })
+  await f.login(oldServer)
+  assert.equal(interrupted, false)
+  assert.equal(f.accounts.getGatewayKey(userId).api_key, 'old-gateway')
+  f.setUser({ id: otherId, name: 'Other' })
+  const result = await f.login(oldServer)
+  assert.equal(result.account.id, otherId)
+  assert.equal(f.readIndex().accounts.length, 2)
+  assert.equal(f.accounts.getGatewayKey(otherId), null)
+  assert.equal(f.accounts.getDataKey(userId), 'data-key')
+})
+
+test('an old in-flight refresh cannot overwrite tokens after changing the server address', async t => {
+  const f = fixture(t)
+  f.seed(userId, oldServer, { ...tokenSet('old'), expiresAt: '2000-01-01T00:00:00Z' })
+  let finishRefresh
+  let started
+  const refreshing = new Promise(resolve => { started = resolve })
+  f.setRefresh(() => { started(); return new Promise(resolve => { finishRefresh = resolve }) })
+  const oldRequest = f.accounts.ensureAccessToken(userId)
+  await refreshing
+  await f.login(newServer)
+  assert.equal(await f.accounts.ensureAccessToken(userId), 'login-access')
+  finishRefresh(tokenSet('stale'))
+  assert.equal(await oldRequest, null)
+  assert.equal(f.credentials.openTokens(f.readAuth(userId).tokens).accessToken, 'login-access')
+  assert.equal(f.readAuth(userId).server.url, newServer.url)
+})
+
+test('account validation accepts new UUIDs and old IDs but rejects traversal and unknown removals', async t => {
+  const f = fixture(t)
+  await f.login(oldServer)
+  const switched = await f.handlers.get('accounts:switch')({}, userId)
+  assert.equal(switched.account.id, userId)
+  for (const invalid of ['', '../outside', '/absolute', 'a/b', '..', 'a\\b']) assert.equal(bridge.isAccountId(invalid), false)
+  assert.equal(bridge.isAccountId('0123456789abcdef'), true)
+  assert.throws(() => f.accounts.profileDir('../outside'))
+  await assert.rejects(f.handlers.get('accounts:remove')({}, 'unknown-account'))
+  assert.equal(f.readIndex().accounts.length, 1)
+})
+
+test('account removal stops its runtime before deleting the profile', async t => {
+  const f = fixture(t)
+  await f.login(oldServer)
+  let stopped = false
+  f.accounts.setBeforeAccountUpdate(async id => {
+    assert.equal(id, userId)
+    assert.equal(existsSync(f.accounts.profileDir(id)), true)
+    stopped = true
+  })
+  await f.handlers.get('accounts:remove')({}, userId)
+  assert.equal(stopped, true)
+  assert.equal(existsSync(f.accounts.profileDir(userId)), false)
+})
+
+test('multiple legacy profiles for the same user are preserved and the selected profile is reused', () => {
+  const rows = ['old-one', 'old-two'].map(id => ({ id, user: { id: userId, name: 'User' }, server: oldServer, lastUsedAt: '' }))
+  assert.equal(bridge.resolveAccountId(rows, userId, 'old-two'), 'old-two')
+  assert.equal(rows.length, 2)
+  assert.throws(() => bridge.resolveAccountId([{ ...rows[0], id: otherId }], otherId, null))
+})
+
+test('browser host also reuses its account after a server URL change', async t => {
+  const saved = new Map()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'localStorage', previous); else delete globalThis.localStorage })
+  const host = bridge.createBrowserHost()
+  const a = await host.login(oldServer)
+  const b = await host.login(newServer)
+  assert.equal(a.account.id, b.account.id)
+  assert.equal((await host.listAccounts()).accounts.length, 1)
+  assert.equal((await host.getAuthStatus()).account.server.url, newServer.url)
+})
+
+test('runtime supervisor restarts for an address change while retaining the same profile', async t => {
+  const { EventEmitter } = require('node:events')
+  let account = { id: userId, user: { id: userId, name: 'User' }, server: oldServer, lastUsedAt: '' }
+  const children = []
+  let beforeUpdate
+  class Child extends EventEmitter {
+    stdout = new EventEmitter()
+    stderr = new EventEmitter()
+    messages = []
+    killed = false
+    postMessage(value) { this.messages.push(value) }
+    kill() { this.killed = true; queueMicrotask(() => this.emit('exit', 0)); return true }
+  }
+  const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [] }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
+  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] } })
+  runtime.setupRuntime()
+  t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
+  await runtime.syncRuntimeToAccount()
+  await runtime.syncRuntimeToAccount()
+  assert.equal(children.length, 1)
+  account = { ...account, server: newServer }
+  await runtime.syncRuntimeToAccount()
+  assert.equal(children.length, 2)
+  assert.equal(children[0].killed, true)
+  children[0].emit('message', { type: 'token/request', id: 1 })
+  assert.equal(children[0].messages.at(-1).accessToken, null)
+  children[0].emit('message', { type: 'gateway/save', id: 2, key: { api_key: 'stale' } })
+  assert.equal(children[0].messages.at(-1).error, 'Runtime is no longer active')
+  assert.deepEqual(children[0].args, children[1].args)
+  assert.equal(children[1].messages[0].serverUrl, newServer.url)
+  await beforeUpdate(userId)
+  assert.equal(children[1].killed, true)
+  assert.equal(runtime.runtimeStatus(), 'stopped')
+})

@@ -1,0 +1,108 @@
+.new-session-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  letter-spacing: normal;
+}
+.new-session-sidebar-toggle {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  z-index: 1;
+  color: var(--muted-foreground);
+}
+.new-session-main {
+  flex: none;
+  width: 100%;
+  max-width: 760px;
+  margin: auto;
+  padding: min(14vh, 120px) 28px 48px;
+}
+.new-session-intro {
+  margin-bottom: 28px;
+  text-align: center;
+}
+.new-session-intro h1 {
+  margin: 0;
+  font-size: clamp(24px, 2.6vw, 30px);
+  line-height: 1.35;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+.new-session-intro p {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+}
+.new-session-page .conversation-composer[data-new-session] .composer-input {
+  min-height: 120px;
+}
+.new-session-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+.new-session-suggestions > button {
+  padding: 7px 12px;
+  border: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background 120ms,
+    color 120ms,
+    border-color 120ms;
+}
+.new-session-suggestions > button:hover {
+  background: var(--accent);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+.new-session-suggestions > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.new-session-expert {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 55%;
+}
+.home-expert-trigger {
+  max-width: 100%;
+  height: 28px;
+  padding-inline: 5px;
+  font-size: 11px;
+}
+.home-expert-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-expert-menu {
+  width: 256px;
+}
+@media (max-width: 640px) {
+  .new-session-main {
+    padding-inline: 18px;
+    padding-top: 72px;
+  }
+  .new-session-intro {
+    margin-bottom: 24px;
+  }
+  .new-session-suggestions {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-session-suggestions > button {
+    transition: none;
+  }
+}

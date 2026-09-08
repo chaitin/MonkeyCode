@@ -42,6 +42,22 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # 引擎：从 OhMyAgent 源码编静态二进制（纯 Go，CGO 关闭）。私有仓库需要 OHMYAGENT_TOKEN 有读权限
+      - uses: actions/checkout@v4
+        with:
+          repository: chaitin/OhMyAgent
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          path: .ohmyagent
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .ohmyagent/go.mod
+          cache-dependency-path: .ohmyagent/go.sum
+
+      - name: Build engine
+        shell: bash
+        run: MONKEYAI_OHMYAGENT_SRC="$PWD/.ohmyagent" pnpm engine
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -55,6 +71,9 @@ jobs:
           else
             pnpm version:date --build "${GITHUB_RUN_NUMBER}"
           fi
+
+      - name: Build web
+        run: pnpm --filter @monkeyai/web build
 
       - name: Build and package
         working-directory: apps/desktop

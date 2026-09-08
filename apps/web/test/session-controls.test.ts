@@ -1,0 +1,189 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
+import * as resources from '../src/features/settings/resources.ts'
+import * as thinking from '../src/features/sessions/thinking.ts'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const jsx = require('react/jsx-runtime')
+const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/SessionControls.tsx', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+
+function fixture(modelId = 'team', preference: ModelThinking | null = { enabled: true, effort: 'high' }, remembered: Record<string, ModelThinking> = {}) {
+  const calls: { kind: string; args: unknown[] }[] = []
+  const saved: Record<string, ModelThinking> = { ...remembered }
+  const errors: string[] = []
+  const auth = { account: { id: 'account', user: { id: 'me' } } }
+  const useAuth = Object.assign((selector: (state: unknown) => unknown) => selector(auth), { getState: () => auth })
+  let apply = async () => {}
+  const dependencies: Record<string, unknown> = {
+    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useState: (value: unknown) => [value, () => {}] },
+    'react/jsx-runtime': jsx,
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: 'Icon' },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'Button' },
+    '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
+    '@monkeyai/ui/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
+    '@/features/auth/store': { useAuth },
+    '@/features/settings/store': {
+      useSettings: (selector: (state: unknown) => unknown) =>
+        selector({
+          config: { models: { thinking: saved } },
+          rememberThinking: async (id: string, value: ModelThinking) => {
+            saved[id] = value
+          },
+        }),
+    },
+    sonner: { toast: { error: (message: string) => errors.push(message) } },
+    '@/features/settings/resources': resources,
+    './thinking': thinking,
+  }
+  const module = { exports: {} as any }
+  new Function('require', 'exports', 'module', code)(
+    (name: string) => {
+      if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
+      return dependencies[name]
+    },
+    module.exports,
+    module,
+  )
+  const models = ['team', 'mine', 'shared'].map(
+    (id): ModelListing => ({
+      id,
+      model: 'wire-' + id,
+      display_name: 'Same model',
+      protocol: id === 'shared' ? 'anthropic' : 'openai_responses',
+      ownership_type: id === 'team' ? 'system' : 'user',
+      owner_user_id: id === 'mine' ? 'me' : 'other',
+      source: id === 'team' ? 'system' : id === 'mine' ? 'mine' : 'shared',
+      ready: true,
+      context_window_tokens: 128000,
+      max_output_tokens: 8000,
+      supports_vision: true,
+      credit_multiplier: 1,
+    }),
+  )
+  const tree = module.exports.SessionControls({
+    models,
+    modelId,
+    thinking: preference,
+    onModelChange: async (...args: unknown[]) => {
+      calls.push({ kind: 'model', args })
+      await apply()
+    },
+    onThinkingChange: async (...args: unknown[]) => {
+      calls.push({ kind: 'thinking', args })
+      await apply()
+    },
+  })
+  return {
+    tree,
+    calls,
+    saved,
+    errors,
+    auth,
+    onApply: (fn: () => Promise<void>) => {
+      apply = fn
+    },
+  }
+}
+
+function elements(node: any): any[] {
+  if (Array.isArray(node)) return node.flatMap(elements)
+  if (!node || typeof node !== 'object' || !node.props) return []
+  return [node, ...elements(node.props.children)]
+}
+
+function textContent(node: any): string {
+  if (Array.isArray(node)) return node.map(textContent).join(' ')
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  return node?.props ? textContent(node.props.children) : ''
+}
+
+test('the optional thinking submenu can select a model with a specific depth', async () => {
+  const f = fixture()
+  const nodes = elements(f.tree)
+  const menu = nodes.find((node) => node.type === 'DropdownMenuContent')
+  assert.deepEqual(
+    menu.props.children.map((group: any) => group.key),
+    ['team', 'mine', 'shared'],
+  )
+  assert.equal(nodes.filter((node) => node.type === 'DropdownMenuTrigger').length, 1)
+  assert.deepEqual(f.calls, [])
+  const submenu = nodes.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  const children = elements(submenu)
+  const choices = children.filter((node) => node.type === 'DropdownMenuRadioItem').map((node) => node.props.value)
+  assert.ok(choices.includes('max'))
+  assert.equal(choices.includes('xhigh'), false)
+  assert.equal(choices.includes('default'), false)
+  assert.equal(choices.includes('auto'), false)
+  await children.find((node) => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
+  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'max' }] }])
+  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'max' })
+  const updated = elements(fixture('shared', { enabled: true, effort: 'max' }).tree)
+  assert.match(textContent(updated.find((node) => node.type === 'DropdownMenuTrigger')), /thinkingShort.max/)
+  const active = updated.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  assert.match(textContent(elements(active).find((node) => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.max/)
+})
+
+test('clicking an unseen model uses medium thinking; clicking the active model retains its depth', async () => {
+  const f = fixture()
+  const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+  await elements(row)
+    .find((node) => node.type === 'DropdownMenuItem')
+    .props.onClick()
+  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'medium' }] }])
+  const current = fixture()
+  const selected = elements(current.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'team')
+  await elements(selected)
+    .find((node) => node.type === 'DropdownMenuItem')
+    .props.onClick()
+  assert.deepEqual(current.calls, [])
+})
+
+test('the current model remains selectable for depth changes without switching models', async () => {
+  const f = fixture()
+  const submenu = elements(f.tree).find((node) => node.type === 'DropdownMenuSub' && node.key === 'team')
+  const nodes = elements(submenu)
+  assert.equal(nodes.find((node) => node.type === 'DropdownMenuSubTrigger').props.disabled, false)
+  const choices = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
+  assert.equal(choices.props.value, 'high')
+  await choices.props.onValueChange('high')
+  assert.deepEqual(f.calls, [])
+  await choices.props.onValueChange('low')
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'low' }] }])
+})
+
+test('reselecting a model restores its remembered level or off choice by resource ID', async () => {
+  for (const preference of [{ enabled: true, effort: 'low' }, { enabled: false }] as ModelThinking[]) {
+    const f = fixture('team', null, { shared: preference, mine: { enabled: true, effort: 'high' } })
+    const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+    await elements(row)
+      .find((node) => node.type === 'DropdownMenuItem')
+      .props.onClick()
+    assert.deepEqual(f.calls[0].args, ['shared', preference])
+    assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
+  }
+  assert.deepEqual(thinking.thinkingChoices('openai_responses'), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+})
+
+test('failed changes and account switches cannot save a choice for the new account', async () => {
+  for (const kind of ['failed', 'account']) {
+    const f = fixture()
+    f.onApply(async () => {
+      if (kind === 'failed') throw new Error('rejected')
+      f.auth.account.id = 'another-account'
+    })
+    const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+    await elements(row)
+      .find((node) => node.type === 'DropdownMenuItem')
+      .props.onClick()
+    assert.deepEqual(f.saved, {})
+    if (kind === 'failed') assert.deepEqual(f.errors, ['rejected'])
+  }
+})

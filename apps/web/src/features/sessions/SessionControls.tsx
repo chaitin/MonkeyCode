@@ -1,0 +1,155 @@
+import { Fragment, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@monkeyai/ui/components/dropdown-menu'
+import { useAuth } from '@/features/auth/store'
+import { useSettings } from '@/features/settings/store'
+import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from './thinking'
+
+export function SessionControls({
+  models,
+  modelId,
+  thinking,
+  disabled = false,
+  onModelChange,
+  onThinkingChange,
+}: {
+  models: ModelListing[]
+  modelId?: string
+  thinking: ModelThinking | null
+  disabled?: boolean
+  onModelChange: (model: string, thinking: ModelThinking) => void | Promise<void>
+  onThinkingChange: (thinking: ModelThinking) => void | Promise<void>
+}) {
+  const { t } = useTranslation()
+  const userId = useAuth((s) => s.account?.user.id)
+  const accountId = useAuth((s) => s.account?.id)
+  const remembered = useSettings((s) => s.config?.models.thinking)
+  const remember = useSettings((s) => s.rememberThinking)
+  const [open, setOpen] = useState(false)
+  const [selecting, setSelecting] = useState(false)
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+  const groups = groupResources(models, userId)
+  const current = models.find((model) => model.id === modelId)
+  const value = thinkingValue(thinking)
+  const depth = (choice: ThinkingChoice) => t('session.thinkingShort.' + choice)
+  const duplicate = (model: ModelListing) => models.filter((other) => other.display_name === model.display_name).length > 1
+  const label = (model: ModelListing) => model.display_name + (duplicate(model) ? ' · ' + model.id.slice(0, 8) : '')
+  const currentLabel = current ? label(current) : modelId ? t('session.modelUnavailable') : t('session.selectModel')
+
+  const select = async (model: ModelListing, choice: ThinkingChoice) => {
+    if (disabled || selecting) return
+    setOpen(false)
+    setSelecting(true)
+    const next = thinkingFromValue(choice)
+    try {
+      if (model.id !== modelId) await onModelChange(model.id, next)
+      else if (choice !== value || !thinking || (thinking.enabled && !thinking.effort)) await onThinkingChange(next)
+      if (useAuth.getState().account?.id !== accountId) return
+      await remember(model.id, next)
+    } catch (error) {
+      toast.error((error as Error).message)
+    } finally {
+      setSelecting(false)
+    }
+  }
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        disabled={disabled || selecting}
+        render={
+          <button
+            type="button"
+            disabled={disabled || selecting}
+            className="composer-tool composer-model"
+            title={currentLabel + (current ? ' · ' + t('session.thinkingDepth') + ': ' + depth(value) : '')}
+            aria-label={t('session.modelAndThinking') + ': ' + currentLabel + (current ? ' · ' + depth(value) : '')}
+          />
+        }
+      >
+        <span className="composer-model-name">{currentLabel}</span>
+        {current && <span className="composer-model-depth">{depth(value)}</span>}
+        <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} className="composer-model-chevron" data-open={open || undefined} />
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent align="start" side="top" sideOffset={8} className="composer-menu">
+        {models.length === 0 ? (
+          <DropdownMenuItem disabled>{t('session.noModelsInGroup')}</DropdownMenuItem>
+        ) : (
+          RESOURCE_CATEGORIES.filter((category) => groups[category].length > 0).map((category) => (
+            <DropdownMenuGroup key={category}>
+              <DropdownMenuLabel>{t('session.modelGroups.' + category)}</DropdownMenuLabel>
+              {groups[category].map((model) => {
+                const selected = model.id === modelId
+                const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model.protocol))
+                const detail = [category === 'shared' ? model.creator?.name : null, duplicate(model) ? model.id.slice(0, 8) : null].filter(Boolean).join(' · ')
+                return (
+                  <div className="composer-menu-model-row" key={model.id}>
+                    <DropdownMenuItem
+                      disabled={!model.ready}
+                      label={model.display_name}
+                      onClick={() => select(model, preferred)}
+                      title={!model.ready ? t('session.modelUnavailable') : model.display_name}
+                    >
+                      <span className="composer-menu-model">
+                        <span>{model.display_name}</span>
+                        {detail && <span className="composer-menu-model-detail">{detail}</span>}
+                      </span>
+                      {selected && <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} className="composer-menu-check" />}
+                    </DropdownMenuItem>
+                    <DropdownMenuSub key={model.id}>
+                      <DropdownMenuSubTrigger
+                        disabled={!model.ready}
+                        openOnHover
+                        label={model.display_name + ' · ' + t('session.thinkingDepth')}
+                        aria-label={model.display_name + ' · ' + t('session.thinkingDepth')}
+                        className="composer-menu-thinking-trigger"
+                      >
+                        <span className="composer-menu-depth">{depth(preferred)}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent sideOffset={5} alignOffset={-5} className="composer-menu composer-thinking-menu">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
+                          <DropdownMenuRadioGroup value={selected ? value : ''} onValueChange={(choice) => select(model, choice as ThinkingChoice)}>
+                            {thinkingChoices(model.protocol).map((choice, choiceIndex) => (
+                              <Fragment key={choice}>
+                                {choiceIndex === 1 && <DropdownMenuSeparator className="mx-1 my-1" />}
+                                <DropdownMenuRadioItem value={choice} closeOnClick>
+                                  {depth(choice)}
+                                </DropdownMenuRadioItem>
+                              </Fragment>
+                            ))}
+                          </DropdownMenuRadioGroup>
+                        </DropdownMenuGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </div>
+                )
+              })}
+            </DropdownMenuGroup>
+          ))
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

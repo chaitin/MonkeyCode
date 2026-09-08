@@ -70,33 +70,31 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 
 | 模块 | 职责 | 关键规则 |
 |---|---|---|
-| Session | 事件溯源的会话：追加日志 → 投影 → 恢复；子会话树 | 日志是唯一权威，没有第二份状态 |
+| Session | 原始引擎消息 → 展示投影 → 恢复；子会话树 | 原始消息不改写；本机配置由 meta 保存 |
 | Loop | 装配上下文 → 模型流式调用 → 工具调度 → 压缩 → 中断/恢复 | 工具并行执行、结果一次回填；压缩也是事件 |
 | Policy | 所有副作用的唯一关口：允许 / 询问 / 拒绝 | 优先级：组织强制拒绝 > 组织强制允许 > 用户记住的决策 > 默认值 |
 | Tools | 内置 fs / shell / search；MCP 客户端接 Hub、本地 server、宿主 | 策略引擎看到统一的工具调用记录，不区分来源 |
 | Context | 分层 system prompt、技能渐进加载、专家画像、记忆、知识库检索 | 稳定层在前、易变层在后，稳定层吃缓存 |
 | Provider | AI SDK 上的三种协议归一化、团队网关、运行时 token、tool-call 修复、用量 | Claude 特有能力放在能力标记后面 |
-| Config | 身份、bootstrap 同步、ETag 缓存、热应用、离线缓存 | 用户选择只是一组 ID |
+| Config | 身份、服务端资源目录、内存 ETag 缓存、热应用 | 用户选择只是一组 ID |
 | Scheduler | 定时与后台任务 | 需要应用常驻，开机自启可选 |
 
 ### 3.1 事件模型
 
-会话 = `{id, profile_id, workspace_roots[], model_alias, policy_scope, status, parent_id, created_at, updated_at}`。
-状态：`created → running → idle | interrupted | error`；子会话另有 `finished`。
+当前会话摘要 = `{id, cwd, title?, model?, thinking?, mode, status, createdAt, updatedAt, context?, lastError?, plan?}`，其中 model 引用服务端模型资源 ID；thinking 保存该会话的开关与 effort。新建页和会话输入区提供选择，不使用按模型共享的思考偏好。
+状态：`created → running → idle | interrupted | error`。子会话树和跨工作区策略字段仍是后续设计。
 
-事件类型（追加写，SQLite + 每会话 JSONL）：
-`user.message` `assistant.delta` `assistant.message` `tool.call` `tool.result`
-`permission.requested` `permission.decided` `plan.updated` `artifact.created`
-`usage.recorded` `context.compacted` `session.child_created` `session.status_changed` `error`
+每个 `runtime/sessions/<id>/` 保存三个文件：`events.jsonl` 保留原始引擎 JSON-RPC 消息，只在外层附加顺序、时间和收发方向；`replay.jsonl` 直接从原始消息生成有序 `parts`，保留正文、思考和工具的交替顺序；`meta.json` 保存会话身份、本机配置、派生状态和检查点。运行时与恢复过程共用同一个 reducer。ACP 只在对客户端输出时生成，元信息修改、内部状态与历史回读不写回原始日志。
 
-投影：消息列表、待办、进度、用量。UI 重连拉最近一页投影，展开大字段按事件 ID 回读。
+运行时只保留元信息和当前轮次，已完成消息通过文件位置游标倒读分页。UI 每次保留一页，通过 `eventSeq` 衔接实时增量。重启后重做未提交事件、将未完成轮次标为中断。执行上下文仍由 OhMyAgent 的独立历史恢复，详见 [本地存储](LOCAL-STORAGE.md#会话日志恢复与长会话)。
 
 ### 3.2 ACP 扩展方法（`_monkeyai/` 前缀）
 
 | 方向 | 方法 | 用途 |
 |---|---|---|
 | client → runtime | `_monkeyai/config/get` `_monkeyai/config/apply` | 读取 / 推送生效配置，热应用 |
-| client → runtime | `_monkeyai/session/list` `_monkeyai/session/events` `_monkeyai/session/search` | 会话索引与分页回读（标准 `session/load` 做整体重放） |
+| client → runtime | `session/list`（标准）、`_monkeyai/session/messages` | 元信息列表与消息游标分页；`session/load` 只回放最近 100 条 |
+| runtime → client | `session/update`（标准）、`_monkeyai/session/state` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
 | client → runtime | `_monkeyai/schedule/*` | 定时任务 |
 | runtime → client | `session/request_permission`（标准） | 审批 |
 | runtime → client | `_monkeyai/auth/token` | 向宿主取短时效 access token |
@@ -116,28 +114,31 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 
 ### 4.1 按账号隔离（profile）
 
-账号 = 服务器 + 用户。登录过的账号都保留在本机，切换不用重新登录；退出只解绑当前指针、数据保留；删除账号才删目录。
+账号按服务端稳定的 user.id 识别，服务器地址是可更新的连接信息。登录过的账号保留在本机；退出清除凭证并保留数据，删除账号才删目录。
 
 ```
 userData/
   prefs.json              设备级界面偏好（主题、语言、窗口），不隔离
-  device.json             device_id 等设备身份，不隔离
   accounts.json           账号索引：登录过的账号、当前账号、上次服务器
   profiles/<accountId>/   按账号隔离的一切
-    auth.json               登录态与 refresh token 的密文引用
-    runtime/                运行时数据：会话、事件日志、产物索引
-    config/                 团队配置缓存与 ETag
-    skills/                 技能包缓存
+    auth.json               主进程保存的登录凭证、网关调用凭证密文
+    prefs.json              默认模型 ID、额外目录、上次工作区、我的规则
+    mcp.enc.json             本机 MCP 加密配置
+    runtime/                三文件会话目录、引擎数据、个人专家和技能
+    packages/               服务端技能包缓存
 ```
 
-accountId = sha256(server.url + "\n" + user.id) 的前 16 位。运行时按当前账号的 profile 目录启动，切换账号即重启运行时；内嵌浏览器用 `persist:<accountId>` 的 session partition，cookie 也按账号隔离。
+accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。运行时按当前账号的 profile 目录启动，切换账号或更新服务器地址时重建连接；内嵌浏览器使用 `persist:<accountId>` 的 session partition。
 
 ### 4.2 各类数据的主人
 
 | 数据 | 主人 | 形式 / 使用方式 |
 |---|---|---|
-| 会话、事件日志、产物索引、策略决策、用量 | 运行时 | SQLite 追加写；UI 只有内存投影 |
-| 身份 token、团队配置缓存、用户选择（一组 ID） | 运行时 | 密钥经宿主密钥库存储，运行时持有引用 |
+| 会话、消息、工具调用投影 | 运行时 | 每会话 meta.json + events.jsonl + replay.jsonl；UI 只保留一页内存投影 |
+| 登录与网关调用凭证 | 主进程 | auth.json 加密保存，经消息交给运行时 |
+| 服务端模型与资源目录 | 运行时 | 内存缓存正文及对应 ETag，冷启动重新获取 |
+| 默认模型 ID、本机工作目录 | 运行时 | profile 的 prefs.json |
+| 会话的模型与 thinking/effort | 运行时 | 各会话的 meta.json；创建、恢复、换模时应用 |
 | 生效配置的计算 | 服务端 | 分组与成员授权在服务端算完，客户端只拿本人生效集 |
 | 技能包 | 运行时下载到版本化缓存目录 | 会话只引用技能 ID，SKILL.md 渐进加载 |
 | 窗口状态、主题、更新状态 | 壳 | JSON，原子替换 |
@@ -148,10 +149,10 @@ accountId = sha256(server.url + "\n" + user.id) 的前 16 位。运行时按当�
 ```
 登录     壳在 127.0.0.1 起临时端口接收回调（备选自定义 scheme）→ 系统浏览器打开 {server}/oauth2/authorize（PKCE S256）
          → 回调带 code → 壳换 token → refresh token 进密钥库 → access token 过期前主动刷新
-配置     运行时按 ETag 轮询 GET /api/agent/v1/config（登录后立即一次，之后约 5 分钟一次，前台化/网络恢复额外一次）
-         → diff 热应用 → 客户端经 ACP 拿快照；没有 SSE
-模型凭证 随 Config 的 models[] 下发的短时效代理凭证，过期前随 Config 轮换；不用 access token 调模型
-设备上报 壳在登录后、启动时和定期 PUT /api/agent/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
+配置     运行时分别轮询 GET /api/v1/models、rules、skills、experts、connectors（启动后一次，之后约 5 分钟一次，支持手动刷新）
+         → 各目录独立保留内存正文与 ETag → 客户端经 ACP 获取视图；不保存本地模型或上传队列
+模型凭证 系统、自有、分享模型统一走 model_gateway，鉴权用客户端替用户创建的调用密钥（POST /api/v1/api-keys，一台设备一把，到期前 rotate，退出登录时撤销）；不用 access token 调模型。本地存储见 docs/LOCAL-STORAGE.md
+设备上报 壳在登录后、启动时和定期 PUT /api/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
 会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
 审批     运行时 session/request_permission → 最近活跃的客户端；renderer 不在时落到 main 发系统通知
 浏览器   运行时 ─MCP loopback→ main BrowserController（CDP）
@@ -159,20 +160,11 @@ accountId = sha256(server.url + "\n" + user.id) 的前 16 位。运行时按当�
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
 
-bootstrap 文档（服务端算好的本人生效集）：
-
-```jsonc
-{
-  "version": "<etag>",
-  "models":   [{ "alias": "", "protocol": "openai-chat|openai-responses|anthropic", "base_url": "<gateway>/v1", "context_window": 0, "supports_images": true, "multiplier": 1 }],
-  "mcp":      { "hub_url": "", "tools": [{ "name": "", "server": "", "points_per_call": 0 }] },
-  "skills":   [{ "id": "", "name": "", "version": "", "forced": false, "url": "<presigned zip>" }],
-  "rules":    [{ "id": "", "name": "", "version": "", "content": "", "forced": false }],
-  "experts":  [{ "id": "", "name": "", "prompt": "", "skill_ids": [], "tool_ids": [], "rule_ids": [], "kb_ids": [] }],
-  "billing":  { "points": 0, "quota": 0, "refresh_cycle": "daily|weekly|monthly" },
-  "features": {}
-}
-```
+模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。
+`models[].id` 用于客户端引用，`models[].model` 用于网关调用，`display_name` 可重复。
+归属使用服务端的 `ownership_type` 和 `owner_user_id`。个人模型创建和编辑通过服务端 API，
+`UserModelInput.model_id` 表示上游型号，不能用于替换调用目录中的 `model`。
+字段与本地文件归属详见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。
 
 ## 6. 内嵌浏览器
 
@@ -201,7 +193,7 @@ bootstrap 文档（服务端算好的本人生效集）：
 |---|---|
 | 壳 | Electron 42，electron-vite，electron-builder，electron-updater（staged rollout），@electron/fuses |
 | UI | React 19，Vite，Tailwind 4，shadcn（与管理端同一个 UI 包），Zustand（会话流），TanStack Query（团队数据） |
-| 运行时 | @agentclientprotocol/sdk，Vercel AI SDK（openai / anthropic / openai-compatible），@modelcontextprotocol/sdk，node:sqlite，node-pty，@vscode/ripgrep，@anthropic-ai/sandbox-runtime（macOS / Linux 命令沙箱） |
+| 运行时 | @agentclientprotocol/sdk，Vercel AI SDK（openai / anthropic / openai-compatible），@modelcontextprotocol/sdk，node-pty，@vscode/ripgrep，@anthropic-ai/sandbox-runtime（macOS / Linux 命令沙箱） |
 | 契约 | Zod（IPC contracts、config schema、事件类型），OpenAPI 生成 api-client |
 | 控制面 | TS（Node）优先以共享 schema；后端团队为 Go 时用 Go，经 OpenAPI 生成类型。Postgres + pgvector，对象存储 |
 | 日志 | electron-log（壳），pino（运行时），按大小轮转 |

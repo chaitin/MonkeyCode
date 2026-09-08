@@ -1,5 +1,13 @@
 // 引擎接口：运行时对外讲 ACP，对内通过这个接口驱动具体引擎。第一个引擎是 ohmyagent。
-// 事件语义尽量贴近 ACP，翻译在各引擎适配器内部完成。
+// 原始 JSON-RPC 经 message 事件交给日志；语义事件供 runtime 在客户端出口适配 ACP。
+import type { EngineMessage, ModelThinking } from '@monkeyai/protocol'
+
+export interface EngineExchange {
+  sessionId: string
+  direction: 'in' | 'out'
+  message: EngineMessage
+  requestMethod?: string
+}
 
 export type PermissionMode = 'default' | 'plan' | 'auto' | 'bypassPermissions'
 
@@ -17,11 +25,56 @@ export interface EngineSession {
   resumed?: boolean
 }
 
+/** 内联给引擎的模型配置（ohmyagent 的 RuntimeModelConfig）：资源 ID + 协议 + 端点 + 凭证 + 能力 */
+export interface EngineModelConfig {
+  name: string
+  type: 'anthropic' | 'openai-chat' | 'openai-responses'
+  model?: string
+  base_url?: string
+  api_key?: string
+  headers?: Record<string, string>
+  signing_secret?: string
+  context_window?: number
+  max_output?: number
+  supports_images?: boolean
+  thinking?: { enabled: boolean; effort?: string }
+  [key: string]: unknown
+}
+
+export interface EngineMcpServer {
+  name: string
+  transport: 'stdio' | 'streamable-http'
+  command?: string
+  args?: string[]
+  url?: string
+  env?: Record<string, string>
+  headers?: Record<string, string>
+}
+
+export interface EngineExpertCard {
+  id: string
+  name: string
+  description: string
+  category?: string
+  tags?: string[]
+  skills?: string[]
+  tools?: string[]
+  mcp_tools?: string[]
+  source: string
+}
+
 export interface EngineCreateSessionParams {
   cwd: string
+  /** 模型资源 ID，供引擎选择内联配置；请求上游的值在 modelConfig.model */
   model?: string
+  /** 内联模型配置；给了就不查引擎自己的 settings.json */
+  modelConfig?: EngineModelConfig
+  /** 内联 MCP 配置；给了空数组表示这个会话不用 MCP */
+  mcpConfig?: { servers: EngineMcpServer[] }
   permissionMode?: PermissionMode
   resume?: string
+  /** 专家画像 id；只在新建时生效 */
+  expertId?: string
 }
 
 export interface EngineTurnStopped {
@@ -41,10 +94,31 @@ export interface EnginePermissionRequest {
   input: unknown
 }
 
+export interface EngineQuestionOption {
+  label: string
+  description?: string
+}
+
+/** 引擎（AskUserQuestion 工具）向用户提的一道题 */
+export interface EngineQuestion {
+  question: string
+  header: string
+  options: EngineQuestionOption[]
+  multiSelect: boolean
+}
+
+/** 用户对一道题的回答；custom 表示 selected 里是自由输入而不是选项 */
+export interface EngineAnswer {
+  header: string
+  question: string
+  selected: string[]
+  custom?: boolean
+}
+
 export interface EngineQuestionRequest {
   requestId: string
   sessionId: string
-  questions: unknown[]
+  questions: EngineQuestion[]
 }
 
 /** ohmyagent 的 event/stream 载荷；其他引擎按此形状归一化 */
@@ -62,6 +136,8 @@ export interface EngineEvent {
 }
 
 export interface EngineEvents {
+  /** 必须在语义事件和请求发送之前发出，供持久化原始消息。 */
+  message: (exchange: EngineExchange) => void
   event: (event: EngineEvent) => void
   permission: (req: EnginePermissionRequest) => void
   question: (req: EngineQuestionRequest) => void
@@ -82,10 +158,12 @@ export interface Engine {
   cancel(sessionId: string): Promise<{ stopped: boolean }>
   destroySession(sessionId: string): Promise<void>
   switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode>
-  switchModel(sessionId: string, model: string): Promise<{ model: string; contextWindow?: number }>
+  switchModel(sessionId: string, model: string, modelConfig?: EngineModelConfig): Promise<{ model: string; contextWindow?: number }>
+  setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking>
+  listExperts(cwd?: string): Promise<EngineExpertCard[]>
   listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]>
   respondPermission(requestId: string, approved: boolean, remember?: boolean): Promise<void>
-  respondQuestion(requestId: string, answers: unknown[], cancelled?: boolean): Promise<void>
+  respondQuestion(requestId: string, answers: EngineAnswer[], cancelled?: boolean): Promise<void>
   on<K extends keyof EngineEvents>(event: K, listener: EngineEvents[K]): void
   off<K extends keyof EngineEvents>(event: K, listener: EngineEvents[K]): void
 }

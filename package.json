@@ -12,7 +12,8 @@
     "dev:web": "pnpm --filter @monkeyai/web dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
-    "package": "pnpm --filter @monkeyai/web build && pnpm --filter @monkeyai/desktop package",
+    "engine": "node scripts/engine.mjs",
+    "package": "pnpm engine && pnpm --filter @monkeyai/web build && pnpm --filter @monkeyai/desktop package",
     "brand": "node scripts/brand.mjs",
     "version:date": "node scripts/version.mjs"
   },

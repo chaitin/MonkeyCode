@@ -1,9 +1,9 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import { Outlet, useNavigate } from 'react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
-import { useAuth } from '@/features/auth/store'
-import { useSessions } from '@/features/sessions/store'
+import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { usePrefs } from '@/shared/prefs/store'
 import { useHotkey } from '@/shared/hotkeys/useHotkey'
 import { useContextPanel } from '@/shared/layout/useContextPanel'
@@ -11,24 +11,21 @@ import { AppSidebar } from './AppSidebar'
 import { ContextPanel } from './ContextPanel'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
-// 标题栏用系统原生的；应用内没有顶部工具条，每个页面自带 PageHeader，收起的面板从那里重新打开。
+// 标题栏用系统原生的；会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
   const navigate = useNavigate()
+  const { show: openSettings } = useSettingsDialog()
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const context = useContextPanel()
-  const accountId = useAuth((s) => s.account?.id)
-
-  // 运行时按账号 profile 启动；账号一变，主进程会重启运行时，前端这边重建连接和会话列表
-  useEffect(() => {
-    const store = useSessions.getState()
-    store.reset()
-    void store.init()
-    return () => store.reset()
-  }, [accountId])
-
-  useHotkey('mod+n', useCallback(() => navigate('/'), [navigate]))
-  useHotkey('mod+,', useCallback(() => navigate('/settings'), [navigate]))
+  useHotkey(
+    'mod+n',
+    useCallback(() => navigate('/'), [navigate]),
+  )
+  useHotkey(
+    'mod+,',
+    useCallback(() => openSettings(), [openSettings]),
+  )
   useHotkey(
     'mod+shift+b',
     useCallback(() => {
@@ -56,6 +53,7 @@ export function AppShell() {
           )}
         </Group>
       </SidebarInset>
+      <SettingsDialog />
     </SidebarProvider>
   )
 }

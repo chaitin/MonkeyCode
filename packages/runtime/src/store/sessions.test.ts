@@ -1,0 +1,385 @@
+import { test } from 'node:test'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { spawnSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { SessionStore } from './sessions.ts'
+import type { SessionInfo, SessionEvent, StoredMessage } from '@monkeyai/protocol'
+
+const metadata = (id = 'session'): SessionInfo => ({
+  id,
+  cwd: '/workspace',
+  mode: 'auto',
+  status: 'created',
+  model: 'server-id',
+  createdAt: '2026-09-08T00:00:00Z',
+  updatedAt: '2026-09-08T00:00:00Z',
+})
+const lines = (path: string) =>
+  readFileSync(path, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+const messageText = (message: StoredMessage | undefined) => message?.parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+function fixture(t: any) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-jsonl-'))
+  const store = new SessionStore(root)
+  t.after(() => {
+    store.flushAll()
+    rmSync(root, { recursive: true, force: true })
+  })
+  return { root, store, path: (file: string) => join(root, 'runtime', 'sessions', 'session', file) }
+}
+function startTurn(store: SessionStore, text: string) {
+  store.record('session', { direction: 'out', message: { jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'session', message: text } } })
+}
+function event(store: SessionStore, type: string, data: Record<string, unknown>, toolCallId?: string) {
+  store.record('session', {
+    direction: 'in',
+    message: { jsonrpc: '2.0', method: 'event/stream', params: { session_id: 'session', type, data, ...(toolCallId ? { tool_call_id: toolCallId } : {}) } },
+  })
+}
+function stop(store: SessionStore) {
+  store.record('session', { direction: 'in', message: { jsonrpc: '2.0', method: 'turn/stopped', params: { session_id: 'session', stop_reason: 'complete' } } })
+}
+function turn(store: SessionStore, text: string) {
+  startTurn(store, text)
+  event(store, 'model_delta', { text: `reply ${text}` })
+  stop(store)
+}
+
+test('generated session titles replace prompt placeholders and recover without adding transcript messages', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'Please help with this task')
+  assert.equal(f.store.get('session')?.titleSource, 'prompt')
+  event(f.store, 'session_summary', { summary: '  Fix login  ' })
+  assert.equal(f.store.get('session')?.title, 'Fix login')
+  assert.equal(f.store.get('session')?.titleSource, 'agent')
+  event(f.store, 'session_summary', { summary: ' ' })
+  assert.equal(f.store.get('session')?.title, 'Fix login')
+  stop(f.store)
+  const messages = f.store.page('session').messages
+  event(f.store, 'session_summary', { summary: 'Fix login and add coverage' })
+  assert.deepEqual(f.store.page('session').messages, messages)
+  const journal = readFileSync(f.path('events.jsonl'), 'utf8')
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const reopened = new SessionStore(f.root)
+  const page = reopened.page('session')
+  assert.equal(page.session.title, 'Fix login and add coverage')
+  assert.deepEqual(page.messages, messages)
+  assert.equal(readFileSync(f.path('events.jsonl'), 'utf8'), journal)
+  reopened.release('session')
+})
+
+test('manual titles survive later engine summaries and replay rebuilding', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'First prompt')
+  event(f.store, 'session_summary', { summary: 'Generated title' })
+  f.store.setState('session', { title: 'My task', titleSource: 'user' })
+  event(f.store, 'session_summary', { summary: 'Later generated title' })
+  assert.equal(f.store.get('session')?.title, 'My task')
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const reopened = new SessionStore(f.root)
+  assert.equal(reopened.page('session').session.title, 'My task')
+  assert.equal(reopened.get('session')?.titleSource, 'user')
+  reopened.release('session')
+})
+
+test('Raw engine messages append once, replay combines chunks and meta contains no message bodies', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'user input')
+  for (const text of ['hello', ' 世界\nnext']) event(f.store, 'model_delta', { text: text })
+  event(f.store, 'thinking_delta', { text: 'thought' })
+  event(f.store, 'tool_call', { id: 'tool', name: 'Read', input: { path: '/file' } })
+  event(f.store, 'tool_result', { content: 'result' }, 'tool')
+  stop(f.store)
+  assert.deepEqual(readdirSync(join(f.root, 'runtime', 'sessions', 'session')).sort(), ['events.jsonl', 'meta.json', 'replay.jsonl'])
+  const events = lines(f.path('events.jsonl')) as SessionEvent[]
+  assert.deepEqual(
+    events.map((e) => e.seq),
+    events.map((_, i) => i + 1),
+  )
+  assert.equal(events.filter((e) => e.message.method === 'event/stream').length, 5)
+  assert.equal(lines(f.path('replay.jsonl')).length, 2)
+  const page = f.store.page('session')
+  assert.deepEqual(page.messages[1].parts, [
+    { type: 'text', text: 'hello 世界\nnext' },
+    { type: 'thought', text: 'thought' },
+    { type: 'tool_call', toolCallId: 'tool' },
+  ])
+  assert.equal(page.toolCalls.tool.output, 'result')
+  assert.equal(page.toolCalls.tool.status, 'completed')
+  const meta = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
+  assert.equal(meta.message_count, 2)
+  assert.equal('messages' in meta, false)
+  assert.equal(meta.replay_applied_seq, events.length)
+})
+
+test('interleaved text, thoughts and parallel tools retain their order live and after replay rebuild', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'question')
+  event(f.store, 'thinking_delta', { text: 'plan' })
+  event(f.store, 'model_delta', { text: 'Before ' })
+  event(f.store, 'model_delta', { text: 'tools' })
+  event(f.store, 'tool_call', { id: 'first', name: 'First' })
+  event(f.store, 'model_delta', { text: 'Between tools' })
+  event(f.store, 'tool_call', { id: 'second', name: 'Second' })
+  event(f.store, 'tool_result', { content: 'second result' }, 'second')
+  event(f.store, 'thinking_delta', { text: 'review' })
+  event(f.store, 'model_delta', { text: 'After tools' })
+  const snapshot = f.store.page('session')
+  event(f.store, 'tool_result', { content: 'first result' }, 'first')
+  event(f.store, 'model_delta', { text: ' done' })
+  assert.deepEqual(snapshot.messages[1].parts.at(-1), { type: 'text', text: 'After tools' })
+  const live = f.store.page('session')
+  assert.deepEqual(live.messages[1].parts, [
+    { type: 'thought', text: 'plan' },
+    { type: 'text', text: 'Before tools' },
+    { type: 'tool_call', toolCallId: 'first' },
+    { type: 'text', text: 'Between tools' },
+    { type: 'tool_call', toolCallId: 'second' },
+    { type: 'thought', text: 'review' },
+    { type: 'text', text: 'After tools done' },
+  ])
+  stop(f.store)
+  assert.deepEqual(f.store.page('session').messages, live.messages)
+  assert.deepEqual(lines(f.path('replay.jsonl'))[1].message.parts, live.messages[1].parts)
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const rebuilt = new SessionStore(f.root)
+  assert.deepEqual(rebuilt.page('session').messages, live.messages)
+  assert.equal(rebuilt.page('session').toolCalls.first.output, 'first result')
+  rebuilt.release('session')
+})
+
+test('byte cursors page through a long conversation exactly once and remain stable during append', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  for (let i = 0; i < 400; i++) turn(f.store, `message-${i}-你好`)
+  let page = f.store.page('session', { limit: 32 })
+  const ids = new Set(page.messages.map((m) => m.id))
+  turn(f.store, 'appended-after-first-page')
+  while (page.nextCursor) {
+    page = f.store.page('session', { limit: 32, cursor: page.nextCursor })
+    for (const message of page.messages) {
+      assert.equal(ids.has(message.id), false)
+      ids.add(message.id)
+    }
+  }
+  assert.equal(ids.size, 800)
+  assert.equal(f.store.list()[0].id, 'session')
+})
+
+test('an active turn is included once and does not reappear after being finalized between pages', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'old')
+  startTurn(f.store, 'live')
+  event(f.store, 'model_delta', { text: 'live reply' })
+  const page = f.store.page('session', { limit: 2 })
+  assert.equal(page.messages.length, 2)
+  assert.equal(messageText(page.messages[0]), 'live')
+  stop(f.store)
+  const older = f.store.page('session', { limit: 2, cursor: page.nextCursor! })
+  assert.equal(messageText(older.messages[0]), 'old')
+  assert.equal(older.hasMore, false)
+})
+
+test('replay is rebuilt from raw messages when missing or truncated', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  const expected = f.store.page('session').messages
+  const before = readFileSync(f.path('events.jsonl'), 'utf8')
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const recovered = new SessionStore(f.root)
+  assert.deepEqual(recovered.page('session').messages, expected)
+  recovered.release('session')
+  writeFileSync(f.path('replay.jsonl'), '')
+  const rebuilt = new SessionStore(f.root)
+  assert.deepEqual(rebuilt.page('session').messages, expected)
+  assert.equal(readFileSync(f.path('events.jsonl'), 'utf8'), before)
+  assert.equal(lines(f.path('replay.jsonl')).length, 2)
+  rebuilt.release('session')
+})
+
+test('a process crash preserves streamed content, truncates partial tails and marks the turn interrupted', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'completed')
+  startTurn(f.store, 'pending')
+  event(f.store, 'model_delta', { text: 'durable delta' })
+  event(f.store, 'tool_call', { id: 'unfinished', name: 'Read' })
+  f.store.release('session')
+  appendFileSync(f.path('events.jsonl'), '{"partial":')
+  appendFileSync(f.path('replay.jsonl'), 'uncommitted garbage')
+  const recovered = new SessionStore(f.root)
+  const page = recovered.page('session')
+  assert.equal(page.session.status, 'interrupted')
+  assert.equal(messageText(page.messages.at(-1)), 'durable delta')
+  assert.equal(page.messages.length, 4)
+  assert.equal(page.toolCalls.unfinished.status, 'failed')
+  assert.ok(page.toolCalls.unfinished.endedAt)
+  assert.equal(lines(f.path('replay.jsonl')).length, 4)
+  const eventCount = lines(f.path('events.jsonl')).length
+  recovered.release('session')
+  const again = new SessionStore(f.root)
+  again.page('session')
+  assert.equal(lines(f.path('events.jsonl')).length, eventCount)
+  again.release('session')
+})
+
+test('recovery redoes completed events beyond a stale checkpoint, not a second copy of replay', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  const checkpoint = readFileSync(f.path('meta.json'))
+  turn(f.store, 'completed')
+  f.store.release('session')
+  writeFileSync(f.path('meta.json'), checkpoint)
+  const recovered = new SessionStore(f.root)
+  assert.equal(recovered.page('session').messages.length, 2)
+  assert.equal(lines(f.path('replay.jsonl')).length, 2)
+  recovered.release('session')
+})
+
+test('deleting a session removes its files and pending writes without affecting other sessions', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  f.store.create(metadata('other'))
+  startTurn(f.store, 'pending')
+  event(f.store, 'model_delta', { text: 'partial' })
+  f.store.delete('session')
+  f.store.flushAll()
+  assert.equal(existsSync(join(f.root, 'runtime', 'sessions', 'session')), false)
+  assert.equal(f.store.get('session'), null)
+  assert.deepEqual(
+    new SessionStore(f.root).list().map((s) => s.id),
+    ['other'],
+  )
+})
+
+test('invalid cursors, path traversal and non-session credential messages are rejected', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  assert.throws(() => f.store.page('session', { cursor: 'garbage' }))
+  assert.throws(() => f.store.get('../outside'))
+  const size = statSync(f.path('events.jsonl')).size
+  assert.throws(() =>
+    f.store.record('session', { direction: 'out', message: { jsonrpc: '2.0', id: 2, method: 'session/create', params: { model_config: { api_key: 'do-not-log' } } } }),
+  )
+  assert.equal(statSync(f.path('events.jsonl')).size, size)
+})
+
+test('listing does not scan or load the event or replay bodies of healthy sessions', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  f.store.release('session')
+  // A corrupt committed body would throw if listing tried to parse it.
+  writeFileSync(f.path('events.jsonl'), 'not JSON\n')
+  writeFileSync(f.path('replay.jsonl'), 'not JSON\n')
+  const store = new SessionStore(f.root)
+  assert.equal(store.list()[0].title, 'saved')
+})
+
+test('reading the newest page does not read a multi-megabyte history prefix', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'x'.repeat(4 * 1024 * 1024))
+  event(f.store, 'model_delta', { text: 'large prompt received' })
+  stop(f.store)
+  turn(f.store, 'recent')
+  f.store.release('session')
+  const store = new SessionStore(f.root)
+  let readBytes = 0
+  const read = fs.readSync
+  t.mock.method(fs, 'readSync', (...args: Parameters<typeof fs.readSync>) => {
+    const n = read(...args)
+    readBytes += n
+    return n
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(store.page('session', { limit: 2 }).messages.map(messageText), ['recent', 'reply recent'])
+    assert.ok(readBytes < 64 * 1024, `Read ${readBytes} bytes for two small messages`)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+    store.release('session')
+  }
+})
+
+test('a killed writer recovers events that were not yet checkpointed', (t) => {
+  const f = fixture(t)
+  const code = `import { SessionStore } from ${JSON.stringify(new URL('./sessions.ts', import.meta.url).href)};
+    const store = new SessionStore(${JSON.stringify(f.root)});
+    store.create(${JSON.stringify(metadata())});
+    store.record('session', {direction:'out',message:{jsonrpc:'2.0',id:1,method:'session/sendMessage',params:{session_id:'session',message:'before crash'}}});
+    store.record('session', {direction:'in',message:{jsonrpc:'2.0',method:'event/stream',params:{session_id:'session',type:'model_delta',data:{text:'survives process death'}}}});
+    process.kill(process.pid, 'SIGKILL');`
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' })
+  assert.equal(child.signal, 'SIGKILL', child.stderr)
+  const recovered = new SessionStore(f.root)
+  assert.equal(messageText(recovered.page('session').messages.at(-1)), 'survives process death')
+  assert.equal(recovered.get('session')?.status, 'interrupted')
+  recovered.release('session')
+})
+
+test('corruption in a complete event is surfaced instead of silently losing history', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  f.store.release('session')
+  const data = readFileSync(f.path('events.jsonl'), 'utf8').split('\n')
+  data[1] = 'not-json'
+  writeFileSync(f.path('events.jsonl'), data.join('\n'))
+  rmSync(f.path('replay.jsonl'))
+  assert.throws(() => new SessionStore(f.root).get('session'))
+  assert.ok(readFileSync(f.path('events.jsonl'), 'utf8').includes('not-json'))
+})
+
+test('local state changes and interrupted recovery never fabricate engine messages', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'first')
+  event(f.store, 'model_delta', { text: 'partial' })
+  const before = readFileSync(f.path('events.jsonl'), 'utf8')
+  const revision = f.store.sequence('session')
+  f.store.setState('session', { title: 'Custom title', status: 'interrupted' }, true)
+  assert.equal(readFileSync(f.path('events.jsonl'), 'utf8'), before)
+  assert.ok(f.store.sequence('session') > revision)
+  turn(f.store, 'second')
+  const expected = f.store.page('session')
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const rebuilt = new SessionStore(f.root)
+  assert.deepEqual(rebuilt.page('session').messages, expected.messages)
+  assert.equal(rebuilt.page('session').session.title, 'Custom title')
+  assert.equal(rebuilt.page('session').messages.length, 4)
+  rebuilt.release('session')
+})
+
+test('invalid authoritative metadata is reported without replacing the history', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  f.store.release('session')
+  const events = readFileSync(f.path('events.jsonl'))
+  const replay = readFileSync(f.path('replay.jsonl'))
+  writeFileSync(f.path('meta.json'), '{invalid')
+  assert.throws(() => new SessionStore(f.root).get('session'), /metadata/)
+  assert.deepEqual(readFileSync(f.path('events.jsonl')), events)
+  assert.deepEqual(readFileSync(f.path('replay.jsonl')), replay)
+})

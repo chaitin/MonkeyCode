@@ -1,0 +1,43 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ProjectStore } from './projects.ts'
+
+function fixture(t: any) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-projects-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cwd = join(root, 'workspace')
+  mkdirSync(cwd)
+  return { root, cwd, store: new ProjectStore(join(root, 'account-a')) }
+}
+
+test('projects persist names and canonical folders with stable IDs, isolated by account', (t) => {
+  const f = fixture(t)
+  const project = f.store.create({ name: '  我的项目  ', cwd: f.cwd })
+  assert.equal(project.name, '我的项目')
+  assert.equal(project.cwd, realpathSync(f.cwd))
+  assert.ok(project.id)
+  assert.deepEqual(new ProjectStore(join(f.root, 'account-a')).list(), [project])
+  assert.deepEqual(new ProjectStore(join(f.root, 'account-b')).list(), [])
+  const other = join(f.root, 'other')
+  mkdirSync(other)
+  assert.notEqual(f.store.create({ name: project.name, cwd: other }).id, project.id)
+})
+
+test('invalid or duplicate folders cannot create ambiguous projects', (t) => {
+  const f = fixture(t)
+  assert.throws(() => f.store.create({ name: '', cwd: f.cwd }), /project_name_invalid/)
+  assert.throws(() => f.store.create({ name: 'x'.repeat(81), cwd: f.cwd }), /project_name_invalid/)
+  assert.throws(() => f.store.create({ name: 'Missing', cwd: join(f.root, 'missing') }), /project_folder_invalid/)
+  assert.throws(() => f.store.create({ name: 'Relative', cwd: 'relative' }), /project_folder_invalid/)
+  const file = join(f.root, 'file.txt')
+  writeFileSync(file, 'text')
+  assert.throws(() => f.store.create({ name: 'File', cwd: file }), /project_folder_invalid/)
+  f.store.create({ name: 'Existing', cwd: f.cwd })
+  const alias = join(f.root, 'alias')
+  symlinkSync(f.cwd, alias, 'junction')
+  assert.throws(() => f.store.create({ name: 'Duplicate', cwd: alias }), /project_folder_exists/)
+  assert.equal(f.store.list().length, 1)
+})

@@ -1,0 +1,194 @@
+.execution-trace {
+  min-width: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  color: var(--muted-foreground);
+  letter-spacing: normal;
+}
+.execution-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 24px;
+  margin-left: -5px;
+  padding: 3px 7px 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  transition:
+    color 120ms,
+    background 120ms;
+}
+.execution-summary:hover {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+}
+.execution-summary-label {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.execution-summary-count {
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+.execution-summary-count::before {
+  content: '·';
+  margin-right: 7px;
+  opacity: 0.6;
+}
+.execution-chevron {
+  flex-shrink: 0;
+  transition: transform 140ms;
+}
+.execution-chevron[data-open] {
+  transform: rotate(90deg);
+}
+.execution-running {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: 1px;
+}
+.execution-running svg {
+  width: 12px;
+  height: 12px;
+}
+.execution-failed {
+  font-size: 10px;
+  color: var(--destructive);
+  white-space: nowrap;
+}
+.execution-summary:focus-visible,
+.execution-tool-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.execution-steps {
+  list-style: none;
+  min-width: 0;
+  margin: 3px 0 6px 6px;
+  padding: 0 0 0 18px;
+  border-left: 1px solid var(--border);
+}
+.execution-step {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+}
+.execution-marker {
+  position: absolute;
+  left: -26px;
+  top: 5px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.execution-marker > svg {
+  width: 12px;
+  height: 12px;
+}
+.execution-marker[data-status='failed'] {
+  color: var(--destructive);
+}
+.execution-thought-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--muted-foreground) 50%, var(--background));
+}
+.execution-thought-label {
+  font-size: 11px;
+  font-weight: 500;
+}
+.execution-thought-text {
+  padding: 2px 0 5px;
+  font-size: 12px;
+  line-height: 1.7;
+  opacity: 0.9;
+  overflow-wrap: anywhere;
+}
+.execution-tool {
+  min-width: 0;
+}
+.execution-tool-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 4px 2px 0;
+  line-height: 16px;
+  border-radius: 4px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.execution-tool-trigger:hover:not(:disabled) {
+  color: var(--foreground);
+}
+.execution-tool-trigger:disabled {
+  cursor: default;
+}
+.execution-tool-name {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.execution-tool-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.8;
+}
+.execution-tool-trigger > .execution-chevron {
+  margin-left: auto;
+  opacity: 0.55;
+}
+.execution-tool-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 5px 0 7px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--muted) 55%, transparent);
+}
+.execution-detail-label {
+  margin-bottom: 4px;
+  font-size: 10px;
+  font-weight: 500;
+}
+.execution-tool-details pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+@media (prefers-reduced-motion: reduce) {
+  .execution-summary,
+  .execution-chevron {
+    transition: none;
+  }
+}

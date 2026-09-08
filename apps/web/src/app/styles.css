@@ -1,7 +1,60 @@
 @import "@monkeyai/ui/globals.css";
-@import "streamdown/styles.css";
+@import "markstream-react/index.css";
+/* 公式排版样式；katex 本身按需动态加载，CSS 需要在这里静态引入 */
+@import "katex/dist/katex.min.css";
 
-/* Streamdown 用的是 Tailwind 类，扫它的产物才会生成样式（依赖装在 apps/web） */
-@source "../../node_modules/streamdown/dist/*.js";
-@source "../../node_modules/@streamdown/code/dist/*.js";
-@source "../../node_modules/@streamdown/cjk/dist/*.js";
+/* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
+   在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
+:root {
+  --mk-fg: var(--foreground);
+  --mk-muted: var(--muted);
+  --mk-muted-fg: var(--muted-foreground);
+  --mk-border: var(--border);
+  --mk-card: var(--card);
+  --mk-accent: var(--accent);
+  --mk-accent-fg: var(--accent-foreground);
+  --mk-primary: var(--primary);
+}
+
+.markstream-react,
+.dark .markstream-react,
+.markstream-react.dark {
+  --code-bg: var(--mk-card);
+  --code-fg: var(--mk-fg);
+  --code-border: var(--mk-border);
+  --code-header-bg: var(--mk-muted);
+  --code-action-fg: var(--mk-muted-fg);
+  --code-action-hover-bg: var(--mk-accent);
+  --code-action-hover-fg: var(--mk-accent-fg);
+  --code-line-number: var(--mk-muted-fg);
+  --link-color: var(--mk-primary);
+  --blockquote-border-color: var(--mk-border);
+  --ms-font-sans: var(--font-sans);
+  color: var(--mk-fg);
+}
+
+/* 聊天气泡里的排版比文档紧凑一些 */
+.markstream-react .paragraph-node {
+  margin: 0.5em 0;
+}
+.markstream-react .heading-node {
+  margin: 1em 0 0.5em;
+}
+/* outside marker 也必须落在渲染容器内，避免被 content-visibility 的绘制边界裁切。 */
+.markstream-react .markdown-list > ol.list-node {
+  padding-inline-start: var(--markdown-list-gutter, calc(3ch + 0.5em));
+}
+.markstream-react .inline-code {
+  background: var(--mk-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.markstream-react .link-node {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markstream-react .code-block-container {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--mk-border);
+  overflow: hidden;
+}

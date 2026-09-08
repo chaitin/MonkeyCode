@@ -8,3 +8,4 @@ allowBuilds:
   sharp: set this to true or false
 minimumReleaseAgeExclude:
   - '@types/react-dom@19.2.7'
+  - katex@0.18.7

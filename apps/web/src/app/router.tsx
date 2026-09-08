@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react'
-import { createBrowserRouter, Navigate, useLocation } from 'react-router'
+import { useEffect, type ReactNode } from 'react'
+import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'
 import { useAuth } from '@/features/auth/store'
+import { useSessions } from '@/features/sessions/store'
+import { useProjects } from '@/features/projects/store'
+import { SETTINGS_SECTIONS } from '@/features/settings/sections'
 import { HomePage } from '@/pages/HomePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SessionPage } from '@/pages/SessionPage'
-import { SettingsPage } from '@/pages/settings/SettingsPage'
-import { SettingsSection } from '@/pages/settings/SettingsSection'
 
 // 未登录一律去登录页；已登录访问登录页则回工作台。登录态在启动时已从宿主取好，这里不会是 unknown。
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -17,6 +18,24 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return children
 }
 
+// 登录后的公共层：按当前账号连接运行时。账号一变，主进程会重启运行时，前端这边重建连接和会话列表。
+// 工作台和设置弹窗共用同一条运行时连接。
+function Authed() {
+  const accountId = useAuth((s) => s.account?.id)
+  const serverUrl = useAuth((s) => s.account?.server.url)
+  useEffect(() => {
+    const store = useSessions.getState()
+    store.reset()
+    useProjects.getState().reset()
+    void store.init()
+    return () => {
+      store.reset()
+      useProjects.getState().reset()
+    }
+  }, [accountId, serverUrl])
+  return <Outlet key={`${accountId}:${serverUrl}`} />
+}
+
 // 已登录时进登录页会被弹回工作台；带 ?add=1 是"添加账号"，允许进入
 function GuestOnly({ children }: { children: ReactNode }) {
   const status = useAuth((s) => s.status)
@@ -24,6 +43,13 @@ function GuestOnly({ children }: { children: ReactNode }) {
   const adding = new URLSearchParams(search).has('add')
   if (status === 'authenticated' && !adding) return <Navigate to="/" replace />
   return children
+}
+
+// 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。
+function SettingsRedirect() {
+  const { section } = useParams()
+  const id = SETTINGS_SECTIONS.find((s) => s.id === section)?.id ?? 'account'
+  return <Navigate to={`/?settings=${id}`} replace />
 }
 
 // 桌面壳经 app:// 标准协议加载，浏览器版按根路径部署，两边都是标准 history 路由。
@@ -37,24 +63,23 @@ export const router = createBrowserRouter([
     ),
   },
   {
-    path: '/',
     element: (
       <RequireAuth>
-        <AppShell />
+        <Authed />
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <HomePage /> },
-      { path: 'sessions/:id', element: <SessionPage /> },
+      { path: '/settings/:section?', element: <SettingsRedirect /> },
       {
-        path: 'settings',
-        element: <SettingsPage />,
+        path: '/',
+        element: <AppShell />,
         children: [
-          { index: true, element: <Navigate to="/settings/account" replace /> },
-          { path: ':section', element: <SettingsSection /> },
+          { index: true, element: <HomePage /> },
+          { path: 'projects/:projectId', element: <HomePage /> },
+          { path: 'sessions/:id', element: <SessionPage /> },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ])

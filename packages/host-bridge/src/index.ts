@@ -6,13 +6,30 @@
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
 
+export interface FileAttachment {
+  name: string
+  uri: string
+  size?: number
+}
+
 export interface AppInfo {
   name: string
   version: string
   electron: string
   chrome: string
   node: string
-  runtime: 'starting' | 'ready' | 'exited'
+  runtime: 'stopped' | 'starting' | 'ready' | 'exited'
+  /** 是否打包安装的版本；开发版没有自动更新 */
+  packaged: boolean
+  /** 设备级数据目录（accounts.json、prefs.json、profiles/ 所在） */
+  userDataDir: string
+}
+
+export interface UpdateStatus {
+  /** 'idle' 没在检查；'checking'；'available' 有新版本；'downloaded' 已下载等待安装；'none' 已是最新；'error' */
+  state: 'idle' | 'checking' | 'available' | 'downloaded' | 'none' | 'error' | 'unsupported'
+  version?: string
+  message?: string
 }
 
 /** 偏好是一个 JSON 对象，结构由前端定义；宿主只负责存取，不解释内容 */
@@ -27,7 +44,7 @@ export interface ServerConfig {
 }
 
 export interface AuthUser {
-  /** 服务器侧的用户 id；profile 隔离的键之一 */
+  /** 服务端返回的稳定用户 ID；服务器地址变化不改变用户身份 */
   id: string
   name: string
   email?: string
@@ -35,11 +52,12 @@ export interface AuthUser {
 }
 
 /**
- * 账号 = 服务器 + 用户。登录过的账号都保留在本机，每个账号一个独立的数据目录（profile）：
+ * 账号按稳定的用户 ID 识别，服务器地址是可更新的连接信息。每个账号一个独立的数据目录（profile）：
  * 登录凭证、团队配置缓存、会话、技能包、内嵌浏览器 cookie 全部按账号隔离。
  * 设备级的东西（界面偏好、device_id）不隔离。
  */
 export interface Account {
+  /** 新账号使用 user.id；旧账号保留已有的本地 ID，不因改地址重新生成 */
   id: string
   server: ServerConfig
   user: AuthUser
@@ -84,17 +102,30 @@ export interface HostApi {
   removeAccount(id: string): Promise<AccountList>
   /** 用系统浏览器打开外部链接 */
   openExternal(url: string): Promise<void>
+  /** 在系统文件管理器里定位到这个文件或目录；浏览器版无事发生 */
+  revealInFolder(path: string): Promise<void>
+  /** 立即检查更新，返回检查后的状态；开发版返回 unsupported */
+  checkForUpdates(): Promise<UpdateStatus>
+  /** 当前更新状态 */
+  getUpdateStatus(): Promise<UpdateStatus>
+  /** 退出并安装已下载的更新 */
+  installUpdate(): Promise<void>
   /** 系统文件夹选择框；取消返回 null */
   pickFolder(): Promise<string | null>
+  /** 选择可作为上下文引用的本地文本/代码文件；取消返回空数组。 */
+  pickFiles(): Promise<FileAttachment[]>
   /**
    * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
-   * window.postMessage({ type: ACP_PORT_MESSAGE }, '*', [port]) 交给页面；浏览器版没有本地运行时，reject。
+   * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
+   * 浏览器版没有本地运行时，reject。
    */
-  connectAcp(): Promise<void>
+  connectAcp(requestId: string): Promise<void>
 }
 
 /** 页面收到 ACP 端口时的 window message 类型 */
 export const ACP_PORT_MESSAGE = 'monkeyai:acp-port'
+/** 运行时意外退出、通道已失效时的 window message 类型（MessagePort 自己不会报） */
+export const ACP_CLOSED_MESSAGE = 'monkeyai:acp-closed'
 
 declare global {
   interface Window {
@@ -117,15 +148,27 @@ interface AccountsFile extends AccountList {
   lastServer: ServerConfig | null
 }
 
-/** 账号 id：服务器 + 用户 id 的稳定摘要，浏览器里用简单哈希，Electron 里用 sha256 */
-export function accountIdFor(server: ServerConfig, userId: string): string {
-  const input = `${server.url}\n${userId}`
-  let h = 0x811c9dc5
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
+/** ID 会用于 profile 路径；只接受单个安全路径片段，也兼容旧账号 ID。 */
+export function isAccountId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value)
+}
+
+export function accountIdFor(userId: string): string {
+  if (!isAccountId(userId)) throw new Error('invalid user id')
+  return userId
+}
+
+/** 地址变更后复用同一用户的已有 profile。多个历史 profile 保留，不自动合并或删除。 */
+export function resolveAccountId(accounts: Account[], userId: string, currentId: string | null): string {
+  const matches = accounts.filter((account) => account.user.id === userId)
+  const existing = matches.find((account) => account.id === currentId) ?? matches[0]
+  if (existing) {
+    if (!isAccountId(existing.id)) throw new Error('invalid account id')
+    return existing.id
   }
-  return `acct-${h.toString(16).padStart(8, '0')}`
+  const id = accountIdFor(userId)
+  if (accounts.some((account) => account.id === id)) throw new Error('account id already belongs to another user')
+  return id
 }
 
 /** 浏览器里没有宿主时的降级实现：偏好与账号存 localStorage */
@@ -146,6 +189,8 @@ export function createBrowserHost(): HostApi {
       chrome: navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '-',
       node: '-',
       runtime: 'exited',
+      packaged: false,
+      userDataDir: '',
     }),
     getPrefs: async () => readJson<Prefs>(PREFS_KEY, {}),
     setPrefs: async (patch) => {
@@ -157,7 +202,7 @@ export function createBrowserHost(): HostApi {
     login: async (server) => {
       const user: AuthUser = { id: 'demo', name: 'Demo User' }
       const f = readAccounts()
-      const id = accountIdFor(server, user.id)
+      const id = resolveAccountId(f.accounts, user.id, f.currentId)
       const account: Account = { id, server, user, lastUsedAt: new Date().toISOString() }
       f.accounts = [account, ...f.accounts.filter((a) => a.id !== id)]
       f.currentId = id
@@ -166,6 +211,10 @@ export function createBrowserHost(): HostApi {
       return statusOf(f)
     },
     cancelLogin: async () => {},
+    revealInFolder: async () => {},
+    checkForUpdates: async () => ({ state: 'unsupported' }),
+    getUpdateStatus: async () => ({ state: 'unsupported' }),
+    installUpdate: async () => {},
     logout: async () => {
       const f = readAccounts()
       f.currentId = null
@@ -197,6 +246,7 @@ export function createBrowserHost(): HostApi {
       window.open(url, '_blank', 'noopener,noreferrer')
     },
     pickFolder: async () => null,
+    pickFiles: async () => [],
     connectAcp: async () => {
       throw new Error('no local runtime in the browser host')
     },

@@ -13,8 +13,6 @@ export interface Prefs {
   sidebarOpen: boolean
   contextOpen: boolean
   contextTab: ContextTab
-  /** 上次选择的工作区，仅作新建会话时的默认值 */
-  lastWorkspace: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -23,7 +21,6 @@ export const DEFAULT_PREFS: Prefs = {
   sidebarOpen: true,
   contextOpen: true,
   contextTab: 'browser',
-  lastWorkspace: '',
 }
 
 const KEYS = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]

@@ -11,7 +11,9 @@ import {
   shell,
   Tray,
   dialog,
+  type OpenDialogOptions,
 } from 'electron'
+import { fileAttachment } from './attachments'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -31,6 +33,9 @@ protocol.registerSchemesAsPrivileged([
 
 const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
 const webDevUrl = app.isPackaged ? undefined : process.env.MONKEYAI_WEB_URL
+
+// 开发期排查用：设置 MONKEYAI_DEBUG_PORT 后可以用 Chrome DevTools 协议连渲染进程（堆快照、DOM 计数）
+if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MONKEYAI_DEBUG_PORT)
 
 // app://monkeyai/<path> → webDir/<path>，找不到的路径回落到 index.html（SPA 路由）
 function registerWebProtocol(): void {
@@ -145,6 +150,8 @@ void app.whenReady().then(() => {
     chrome: process.versions.chrome,
     node: process.versions.node,
     runtime: runtimeStatus(),
+    packaged: app.isPackaged,
+    userDataDir: app.getPath('userData'),
   }))
 
   registerWebProtocol()
@@ -154,6 +161,12 @@ void app.whenReady().then(() => {
   ipcMain.handle('dialog:pickFolder', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  ipcMain.handle('dialog:pickFiles', async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'] }
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths.map(fileAttachment)
   })
   void syncRuntimeToAccount()
   createTray()

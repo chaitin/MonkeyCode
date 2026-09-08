@@ -1,0 +1,59 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const { create } = require('zustand')
+const code = ts.transpileModule(readFileSync(new URL('../src/features/projects/store.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+function fixture(request: (method: string, params: unknown) => Promise<unknown>) {
+  const module = { exports: {} as any }
+  new Function('require', 'exports', 'module', code)((name: string) => (name === 'zustand' ? { create } : { connect: async () => ({ request }) }), module.exports, module)
+  return module.exports.useProjects
+}
+
+test('a project created while the list loads is retained when the older response arrives', async () => {
+  let resolve!: (value: unknown) => void
+  const project = { id: 'project', name: 'Project', cwd: '/workspace', createdAt: '' }
+  const store = fixture(async (method) =>
+    method === '_monkeyai/projects/list'
+      ? new Promise((done) => {
+          resolve = done
+        })
+      : project,
+  )
+  const loading = store.getState().load()
+  await tick()
+  await store.getState().create({ name: project.name, cwd: project.cwd })
+  resolve([])
+  await loading
+  assert.deepEqual(store.getState().projects, [project])
+  assert.equal(store.getState().loaded, true)
+})
+
+test('account changes discard pending project reads and writes', async () => {
+  let resolve!: (value: unknown) => void
+  const store = fixture(
+    async () =>
+      new Promise((done) => {
+        resolve = done
+      }),
+  )
+  const loading = store.getState().load()
+  await tick()
+  store.getState().reset()
+  resolve([{ id: 'old', name: 'Old', cwd: '/old' }])
+  await loading
+  assert.deepEqual(store.getState().projects, [])
+  const creating = store.getState().create({ name: 'Old', cwd: '/old' })
+  const rejected = assert.rejects(creating, /Account changed/)
+  await tick()
+  store.getState().reset()
+  resolve({ id: 'old', name: 'Old', cwd: '/old' })
+  await rejected
+  assert.deepEqual(store.getState().projects, [])
+})

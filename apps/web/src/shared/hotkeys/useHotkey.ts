@@ -13,9 +13,12 @@ export function useHotkey(combo: string, handler: () => void): void {
     const needAlt = parts.includes('alt')
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       const mod = isMac ? event.metaKey : event.ctrlKey
       if (needMod !== mod || needShift !== event.shiftKey || needAlt !== event.altKey) return
       if (event.key.toLowerCase() !== key) return
+      // 弹窗或菜单打开时，不触发背后工作台的导航快捷键。
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
       event.preventDefault()
       handler()
     }

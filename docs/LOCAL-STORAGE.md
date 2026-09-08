@@ -1,0 +1,144 @@
+# 客户端配置与本地存储
+
+服务端是模型配置的唯一持久化来源。系统模型、自己的模型、他人分享的模型全部经服务端网关调用。
+客户端不支持离线模型编辑，不保存模型定义、别名或待上传队列。运行时持有服务端目录的内存视图，UI 经 ACP 访问运行时。
+
+## 模型接口与身份
+
+契约：<https://github.com/chaitin/MonkeyCode/blob/main/monkeyai/backend/api/agent.yaml>。
+
+- `GET /api/v1/models` 返回 `{version, models, model_gateway}`，支持独立的 ETag / 304。
+- `POST /api/v1/models` 创建个人模型；`GET/PUT/DELETE /api/v1/models/{id}` 读取、修改、删除自己的模型。
+- `AgentModel.id` 是资源身份，默认选择、会话、专家配置均引用这个 ID。
+- `AgentModel.model` 是网关调用标识，原样送入 engine 的 `model_config.model`。当前服务端令它等于 id，客户端不依赖二者永远相等。
+- `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。
+- `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
+- 归属按 `ownership_type=system|user` 与 `owner_user_id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
+- 编辑需要先获取 `UserModel`，不能把模型目录转换成上游编辑配置。创建时密钥必填，更新时省略或空字符串保留旧密钥；密钥不在响应中返回。
+- 创建或修改成功后刷新模型目录。提交失败直接显示错误，不产生本地待提交模型。
+
+运行时只向 engine 传网关地址和网关调用密钥，个人上游密钥也不会进入 engine 配置。
+协议字段在服务端目录里保持原名，`openai_chat_completions → openai-chat` 等转换只发生在引擎适配边界。
+引擎的内部配置 `name` 使用资源 ID，无需 alias 字段。
+
+模型和思考深度是会话选项。新建对话与已有对话共用输入区的一个选择框：一级菜单按团队、我的、共享分组，点击模型名称立即切换，并恢复该模型上次选择的深度；没有记忆时统一使用“中”。模型行右侧的思考入口可选配深度，点击已选模型保留当前会话深度。选择框和模型行显示等级，上下文紧邻模型，以圆环呈现，悬停查看精确用量。
+思考菜单只保留“关闭”和分级选项，不再提供“默认”或“自动强度”。关闭传 `thinking.enabled=false`，其它选择明确传入 effort。OpenAI 通用接口提供 minimal/low/medium/high/xhigh 五档，Anthropic 通用接口提供 low/medium/high/max 四档，具体型号的进一步限制由引擎和上游验证。未指定 thinking 或启用后未指定 effort 时使用 medium。
+历史选择按账号、模型资源 ID 保存在本机 `prefs.json.model_thinking`，由 `_monkeyai/preferences/model-thinking/set` 更新；它只用于下次选择模型的初始值，不修改其它会话。新建、恢复、切换模型及配置刷新都携带该会话自己的 `model_config.thinking`。已有活动会话修改深度通过引擎原生 `session/setThinking`，成功后更新记录和选择记忆；失败保留原值。执行中的会话暂时禁止修改模型与深度，后续输入等待配置操作结束。设置页只管理模型资源。
+
+Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限选择入口只提供“自动”和“完全信任”，分别使用引擎的 `auto` 与 `bypassPermissions`；完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，不会在打开菜单时自动切换权限。
+
+## 本地文件与写入方
+
+```text
+<userData>/
+  accounts.json                         main：账号索引、当前账号、上次服务器
+  prefs.json                            main：主题、语言、面板状态
+  profiles/<accountId>/
+    auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
+    prefs.json                          runtime：default_model_id、model_thinking、additional_directories、last_workspace、my_rules
+    projects.json                       runtime：本机项目 ID、名称、项目文件夹、创建时间
+    workspaces/chat-<随机目录>/          runtime：普通对话各自的默认工作区及产物
+    mcp.enc.json                        runtime：本机 MCP 配置，AES-256-GCM 加密
+    packages/<资源id>/<sha256>/          runtime：已下载的服务端技能包
+    runtime/sessions/<id>/
+      meta.json                         runtime：会话摘要与投影检查点
+      events.jsonl                      runtime：原始引擎 JSON-RPC 会话消息
+      replay.jsonl                      runtime：按消息聚合的可重建 UI 历史
+    runtime/ohmyagent/                   引擎数据、生成配置、个人专家和技能
+```
+
+`accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
+偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
+账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
+地址变更后重新登录时，先停止使用该 profile 的旧 runtime，再保存新凭证；同地址重新登录不打断已有 runtime。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
+旧地址正在进行的 OAuth 刷新结果不能覆盖新登录的凭证。
+
+登录凭证和网关调用密钥由 main 保存到 auth.json，通过 Electron safeStorage 加密。
+main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime；密钥更新需要 main 确认保存成功。
+刷新 OAuth token 时合并最新凭证文件，避免覆盖同时更新的网关密钥。模型配置视图不会暴露网关密钥。
+数据密钥用于本机 MCP，经 parentPort 传递，不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
+
+## 会话日志、恢复与长会话
+
+项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。
+
+项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话不会移除工作区中的产物；移除账号时随该账号的本机数据一起删除。
+
+附件选择通过桌面文件对话框返回名称、`file:` URI 和大小。当前支持单个不超过 100 KB 的 UTF-8 文本/代码文件，发送时转成 ACP `resource_link`，runtime 解码文件路径并交给引擎 `mentions`。原始日志保留 mentions，回放只展示文件引用。新增 preload 接口后需要完全退出桌面进程再启动；仅刷新渲染页面不会更新原生接口。
+
+每个会话由 runtime 单独写入一个目录：
+
+- `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式，以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表只读取这些摘要。
+- `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封只添加本机顺序、时间、收发方向，以及响应对应的请求方法。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
+- `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。
+
+聊天界面把连续的思考和工具调用归入默认收起的“执行过程”，遇到正文就结束当前分组。展开后按原顺序列出步骤，每段思考和工具详情仍默认收起；流式更新保留用户的展开选择。授权请求、提问和正文直接展示。分组只作用于 UI，不改变原始事件或 replay 数据。
+
+记录点位于引擎适配器、ACP 转换之前。保留原始 `event/stream`、`turn/started`、`turn/stopped`、审批/提问和取消通知，以及实际发送的 `session/sendMessage`、`permission/respond`、`question/respond`、`cancel` 等会话请求及响应。子代理原始消息归入主会话日志，但不混入主会话展示。包含模型调用密钥和 MCP 凭据的 `session/create/session/switchModel` 配置请求不写入。
+
+创建会话时直接写 meta 并创建空日志；改名、切换模型以及 runtime 异常退出只更新 meta 和派生投影，不伪造引擎消息。`_monkeyai/session/state` 仅用于向 UI 同步状态，不写入 events。标准 ACP `session/update`、`session/prompt` 响应和历史回读也不写回原始日志。
+OhMyAgent 自己保存执行历史，恢复执行仍调用引擎的 resume；这里的三文件负责客户端历史和展示状态。
+
+例如同一轮的展示顺序是 `text → tool_call → text → tool_call → text`，不会将所有工具移到正文前面。实时流、分页历史和标准 `session/load` 都遍历这一顺序。排序依据是事件先后，不用可能相同或回拨的墙钟时间重新排序。
+
+写入顺序为先追加原始消息、再更新投影、最后原子替换 meta。提交检查点前 fsync 事件与 replay；用户输入和交互决定在送往引擎前强制刷盘，流式期间最多每 300ms 刷盘一次。未完成轮次只在内存保存当前消息，检查点停在它之前；进程重启从检查点之后的原始消息恢复，保留部分输出并将轮次标为 `interrupted`，未闭合的工具标为失败。原始 `turn/stopped` 是正常轮次的结束依据；异常收口不往日志追加合成的 `state/turn/stopped`。突然断电仍可能丢失最近尚未 fsync 的流式片段。
+
+首条输入只生成 `titleSource=prompt` 的临时标题。引擎的每次 `session_summary` 更新自动标题，标为 `agent`，并通过 ACP `session_info_update` 同步侧边栏和会话 header；摘要事件不会增加聊天消息。手动改名标为 `user`，之后的自动摘要不会覆盖它，重启或重建投影后也保留手动名称。读取历史快照时同时同步侧边栏摘要，快照读取期间到达的新标题按视图修订号重放。
+
+replay 缺失、被截短或投影检查点无效时，从原始消息顺序重建展示投影。meta 的身份和配置不能从消息正文猜测，文件缺失或损坏时会报错并保留日志。崩溃留下的最后一条未换行记录会截去；完整行中的非法 JSON 或不连续序号会报错，不会静默跳过。replay 写入后、meta 提交前中断时，先截去未提交的投影尾部，再重做原始消息，避免重复展示。
+
+`_monkeyai/session/messages` 接受 `{sessionId, limit?, cursor?}`，返回 `{session, messages, toolCalls, eventSeq, hasMore, nextCursor}`。游标定位 replay 的 UTF-8 字节边界并包含文件代次，后续追加不会移动旧游标；重建后旧游标失效。倒读只读取本页所需记录，不扫描整个文件前缀。limit 为 2–200，默认 50；UI 每页 100 条，翻页替换当前页，可查看更早、较新和最新消息。页面的 `eventSeq` 是视图修订号（meta 中的 `view_seq`），包括原始消息和本机元信息更新；它用于衔接快照与实时通知，不等同于日志中的原始记录序号。
+
+每页另有 8MiB 的软限制；单条超大消息或当前轮次仍完整返回，因此内存也取决于最大单条消息/当前轮次的大小。标准 `session/load` 最多回放最近 100 条，在响应 `_meta.history` 返回 `hasMore/nextCursor`，较早内容用上述分页扩展读取。只读回放不会再次追加事件。
+
+删除会话会移除本地三文件目录。当前只对活动的 OhMyAgent 实例调用 `session/destroy` 释放资源；引擎尚无永久删除历史的 RPC，因此这一步不会清除引擎自己的会话文件。
+
+## 目录缓存与资源文件
+
+模型、规则、技能、专家、连接器分别请求 `/api/v1/models|rules|skills|experts|connectors`。
+每个目录的正文和 ETag 一起保存在内存，冷启动重新拉完整目录。当前客户端不再请求旧的 `/api/v1/config`。
+默认每五分钟刷新，也支持设置页手动刷新；资源目录故障不会阻止模型目录独立更新。
+
+技能包下载到临时目录后 rename，缓存以资源 ID 和包摘要定位。即使目录返回 304，也重试缺失的包或专家清单。
+规则生成到 AGENTS.md，技能和专家生成到引擎目录。只清理由服务端生成清单登记的文件，不覆盖同名的本地原件。
+
+本地 MCP、我的规则、个人专家和导入技能仍是现有的本机功能。本次不将这些配置自动上传服务端。
+因此整个引擎目录仍不能当作可随意删除的缓存；其中还有个人专家、技能与引擎会话记录。
+
+## 验证与 stdio
+
+`pnpm --filter @monkeyai/runtime test` 覆盖服务端模型 CRUD、重名、身份引用、网关参数、失败与 304、主进程保存确认、配置隔离和资源恢复，也覆盖会话日志、分页、SIGKILL 后恢复、残缺尾部、重建与只读回放。
+`pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
+
+stdio 与实际引擎冒烟同样要求服务端：设置 `MONKEYAI_SERVER_URL`、`MONKEYAI_USER_ID`、`MONKEYAI_ACCESS_TOKEN`，
+再运行 `pnpm --filter @monkeyai/runtime smoke`。不从本机引擎配置导入上游模型。
+stdio 若需要保存凭据或重用包含加密配置的 profile，另外提供固定的 base64 编码 32 字节 `MONKEYAI_DATA_KEY`。
+未提供数据密钥时新建的 stdio profile 只在当前进程持有网关调用密钥。
+
+## 请求诊断
+
+配置 HTTP 请求由独立 runtime 的 Node fetch 发出，页面 DevTools 的 Network 不包含它们。
+`设置 → 诊断` 展示当前服务器地址以及最近 100 条请求的 URL、状态和耗时；点击“刷新状态”重新读取。
+运行中新增的请求同时通过 ACP 通知输出到页面 Console（筛选 `runtime HTTP`）和开发终端。
+记录只驻留内存，不包含请求头、查询参数值或请求/响应正文。错误消息带实际目标地址，404 原样上报，不探测或回退到旧配置接口。
+
+### 调试 runtime 本身
+
+开发环境退出旧 desktop 实例后，从仓库根目录启动：
+
+```sh
+MONKEYAI_RUNTIME_INSPECT_PORT=9230 corepack pnpm dev
+```
+
+登录后 runtime 才会启动。打开 Chrome 的 `chrome://inspect/#devices`，在 Configure 中添加 `127.0.0.1:9230`，
+然后 inspect 该端口下的 Node 目标。可查看 Console、Sources 断点、内存与性能；Network 展示 runtime 的 Node fetch 请求。
+先连接调试器，再从模型设置页点击“立即同步”产生请求。
+
+此开关通过 utilityProcess 的 execArgv 启用 Node Inspector 和 `--experimental-network-inspection`，
+只绑定 127.0.0.1，打包版本忽略该变量。调试构建同时生成 source map。
+`MONKEYAI_DEBUG_PORT` 是页面 Chromium 的调试端口，与此 runtime 端口独立。
+
+验证入口：`node --test apps/desktop/scripts/runtime-debug.test.mjs`；
+`node apps/desktop/scripts/runtime-inspector-smoke.mjs` 使用临时 profile 和本机 HTTP 服务验证真实 Electron utilityProcess 的 Inspector、Network 事件和响应正文。
+
+账号身份测试：`node --test apps/desktop/scripts/accounts.test.mjs`，覆盖地址变化、旧 profile 复用、不同用户隔离、旧刷新请求失效及 runtime 连接重建。

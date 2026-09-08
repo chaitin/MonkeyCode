@@ -1,0 +1,59 @@
+import type { ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import type { EngineModelConfig } from './engines/types.ts'
+import type { LocalConfig } from './store/local-config.ts'
+import type { ConfigSync } from './sync/config-sync.ts'
+
+const ENGINE_PROTOCOL: Record<ModelProtocol, EngineModelConfig['type']> = {
+  openai_chat_completions: 'openai-chat',
+  openai_responses: 'openai-responses',
+  anthropic: 'anthropic',
+}
+
+/** 对齐引擎各协议的通用 effort 范围；实际模型的限制仍由引擎/上游验证。 */
+export function validateThinking(protocol: ModelProtocol, value: ModelThinking | null): ModelThinking {
+  if (value === null) return { enabled: true, effort: 'medium' }
+  if (!value || typeof value.enabled !== 'boolean') throw new Error('Invalid thinking configuration')
+  const efforts: ThinkingEffort[] = protocol === 'anthropic' ? ['low', 'medium', 'high', 'max'] : ['minimal', 'low', 'medium', 'high', 'xhigh']
+  if (value.effort !== undefined && !efforts.includes(value.effort)) throw new Error('Unsupported thinking effort for this protocol')
+  return value.enabled ? { enabled: true, effort: value.effort ?? 'medium' } : { enabled: false }
+}
+
+/** 身份和默认选择都用资源 id；只有协议边界使用服务端下发的 model。 */
+export class ModelRegistry {
+  private readonly local: LocalConfig
+  private readonly catalog: ConfigSync | null
+  constructor(local: LocalConfig, catalog: ConfigSync | null) {
+    this.local = local
+    this.catalog = catalog
+  }
+  list(): ModelListing[] {
+    return (this.catalog?.models() ?? []).map((m) => ({
+      ...m,
+      source: m.ownership_type === 'system' ? 'system' : m.owner_user_id === this.catalog?.userId ? 'mine' : 'shared',
+      ready: Boolean(this.catalog?.key()),
+    }))
+  }
+  defaultId(): string | null {
+    const list = this.list()
+    const preferred = this.local.defaultModel()
+    return (list.find((m) => m.id === preferred) ?? list[0])?.id ?? null
+  }
+  runtimeConfig(id: string, thinking: ModelThinking | null = null): (EngineModelConfig & { thinking: ModelThinking }) | null {
+    const m = this.catalog?.models().find((m) => m.id === id)
+    const gateway = this.catalog?.gateway()
+    const key = this.catalog?.key()
+    if (!m || !gateway || !key) return null
+    const preference = validateThinking(m.protocol, thinking)
+    return {
+      name: m.id,
+      model: m.model,
+      type: ENGINE_PROTOCOL[m.protocol],
+      base_url: gateway.base_url,
+      api_key: key.api_key,
+      context_window: m.context_window_tokens,
+      max_output: m.max_output_tokens,
+      supports_images: m.supports_vision,
+      thinking: preference,
+    }
+  }
+}
