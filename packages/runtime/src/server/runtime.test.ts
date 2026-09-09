@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
-import type { HttpRequestTrace, ModelThinking, SessionHistoryPage } from '@monkeyai/protocol'
+import type { ModelThinking, SessionHistoryPage } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
 import type { Engine, EngineModelConfig, EngineCreateSessionParams } from '../engines/types.ts'
 import { LocalConfig } from '../store/local-config.ts'
@@ -60,17 +60,7 @@ test('ACP selections and persisted sessions use ids while every engine configura
   }) as unknown as Engine
   const local = new LocalConfig(profile, Buffer.alloc(32, 1))
   const runtime = new Runtime({ engine, profileDir: profile, local, configSync: catalog })
-  const traces: HttpRequestTrace[] = []
-  const connection = acp
-    .client({ name: 'test-ui' })
-    .onNotification(
-      '_monkeyai/runtime/http',
-      (p) => p as HttpRequestTrace,
-      ({ params }) => {
-        traces.push(params)
-      },
-    )
-    .connect(runtime.app)
+  const connection = acp.client({ name: 'test-ui' }).connect(runtime.app)
   t.after(async () => {
     connection.close()
     await runtime.shutdown()
@@ -78,10 +68,8 @@ test('ACP selections and persisted sessions use ids while every engine configura
   })
   await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
   await catalog.refresh()
-  const status = await connection.agent.request<{ serverUrl: string; httpRequests: HttpRequestTrace[] }>('_monkeyai/runtime/status', {})
+  const status = await connection.agent.request<{ serverUrl: string }>('_monkeyai/runtime/status', {})
   assert.equal(status.serverUrl, 'https://server.invalid/')
-  assert.equal(status.httpRequests.at(-1)?.url, 'https://server.invalid/api/v1/models')
-  assert.equal(traces.at(-1)?.status, 200)
   await assert.rejects(
     connection.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [], _meta: { model: 'a', thinking: { enabled: true, effort: 'max' } } }),
   )

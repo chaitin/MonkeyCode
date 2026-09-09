@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { HttpRequestTrace, SessionStateNotification } from '@monkeyai/protocol'
+import type { SessionStateNotification } from '@monkeyai/protocol'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { portStream } from './port-stream'
@@ -154,14 +154,6 @@ export function connect(): Promise<acp.ClientContext> {
           (p) => p as Record<string, never>,
           () => {
             if (active()) handlers.onConfigChanged()
-          },
-        )
-        .onNotification(
-          '_monkeyai/runtime/http',
-          (p) => p as HttpRequestTrace,
-          ({ params }) => {
-            if (!active()) return
-            console.info(`[runtime HTTP] ${params.method} ${params.url} → ${params.status ?? params.error} (${params.durationMs} ms)`)
           },
         )
         .connect(portStream(port))

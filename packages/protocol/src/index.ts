@@ -14,8 +14,33 @@ export type {
   SessionHistoryPage,
   SessionStateNotification,
 } from './sessions'
-export type { ResourceCategory, ResourceOwnership, ShareResourcesInput } from './resources'
-export type { HttpRequestTrace } from './diagnostics'
+export type {
+  ResourceCategory,
+  ResourceOwnership,
+  ShareResourcesInput,
+  ShareableResourceType,
+  ResourceGrant,
+  UserResource,
+  UserRuleInput,
+  UserRule,
+  UserSkillInput,
+  SkillManifest,
+  UserSkill,
+  UserConnectorInput,
+  OAuthConnectionConfig,
+  UserConnectorProviderInput,
+  UserConnectorProvider,
+  UserConnector,
+  ManagedResources,
+  ResourceInputs,
+  ManagedResourceType,
+  ResourceDetail,
+  ConnectorAuthorization,
+  ConnectorAuthorizationStatus,
+  ConnectorTestResult,
+  MCPTool,
+  MCPGateway,
+} from './resources'
 export type {
   AgentModel,
   ModelCapabilities,

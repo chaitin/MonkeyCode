@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -66,6 +66,46 @@ export function SectionLoading() {
       <Spinner />
       <span>{t('settings.common.loading')}</span>
     </div>
+  )
+}
+
+export function RefreshResources() {
+  const { t } = useTranslation()
+  const refresh = useSettings((s) => s.syncNow)
+  const ready = useSessions((s) => s.ready)
+  const [busy, setBusy] = useState(false)
+  const active = useRef(true),
+    inFlight = useRef(false)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      disabled={!ready || busy}
+      aria-label={t('settings.resources.refresh')}
+      title={t('settings.resources.refresh')}
+      onClick={() => {
+        if (inFlight.current) return
+        inFlight.current = true
+        setBusy(true)
+        void refresh()
+          .catch((error) => {
+            if (active.current) toast.error(hostErrorMessage(error))
+          })
+          .finally(() => {
+            inFlight.current = false
+            if (active.current) setBusy(false)
+          })
+      }}
+    >
+      {busy ? <Spinner /> : <HugeiconsIcon icon={RefreshIcon} size={16} />}
+    </Button>
   )
 }
 

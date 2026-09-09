@@ -12,7 +12,7 @@ import { RulesSection } from './sections/RulesSection'
 import { SkillsSection } from './sections/SkillsSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
-import { WorkspaceSection } from './sections/WorkspaceSection'
+import { RefreshResources } from './shared'
 
 const THEMES: Theme[] = ['system', 'light', 'dark']
 
@@ -151,7 +151,7 @@ function AppearanceSection() {
 
 export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const { t } = useTranslation()
-  const showHint = ['models', 'skills', 'tools', 'rules', 'experts', 'workspace'].includes(section)
+  const showHint = ['models', 'skills', 'tools', 'rules', 'experts'].includes(section)
 
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
@@ -160,7 +160,6 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     tools: ToolsSection,
     rules: RulesSection,
     experts: ExpertsSection,
-    workspace: WorkspaceSection,
     appearance: AppearanceSection,
     updates: UpdatesSection,
     diagnostics: DiagnosticsSection,
@@ -170,7 +169,10 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="max-w-3xl space-y-2">
-        <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
+          {['skills', 'tools', 'rules', 'experts'].includes(section) && <RefreshResources />}
+        </div>
         {showHint && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
       </div>
       <Section />

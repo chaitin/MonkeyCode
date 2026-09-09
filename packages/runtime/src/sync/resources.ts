@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ResourceOwnership } from '@monkeyai/protocol'
+import type { MCPGateway, ResourceOwnership } from '@monkeyai/protocol'
 import { AgentApi, Catalog } from '../server/api.ts'
 import { readZip } from '../store/zip.ts'
+
+/** UUID 保持完整身份，压缩为短名称，给引擎的 MCP 工具名称留出空间。 */
+export function connectorName(id: string): string {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid connector ID')
+  return 'c' + BigInt('0x' + id.replaceAll('-', '')).toString(36)
+}
 
 // 各资源目录独立拉取、只在内存保留正文；技能包仍按内容摘要缓存为文件。
 export interface AgentRule extends ResourceOwnership {
@@ -38,10 +44,30 @@ export interface AgentConnector extends ResourceOwnership {
   provider_identifier?: string
   name: string
   authorization_mode?: string
+  authorization_method?: string | null
   authorization_status: string
   connection_status?: string
+  capabilities?: string[]
+  mcp_gateway?: MCPGateway
   tools: { id?: string; name: string; description?: string }[]
   tools_version?: string
+}
+export function isCallableConnector(connector: AgentConnector): connector is AgentConnector & { mcp_gateway: MCPGateway } {
+  const gateway = connector.mcp_gateway
+  if (
+    !gateway ||
+    gateway.authentication !== 'api_key' ||
+    gateway.transport !== 'streamable_http' ||
+    gateway.required_scope !== 'mcp:invoke' ||
+    !connector.capabilities?.includes('invoke') ||
+    !['authorized', 'not_required'].includes(connector.authorization_status)
+  )
+    return false
+  try {
+    return ['http:', 'https:'].includes(new URL(gateway.url).protocol)
+  } catch {
+    return false
+  }
 }
 export interface ExpertManifest {
   expert_id: string
@@ -52,7 +78,8 @@ export interface ExpertManifest {
   available: boolean
   rules: AgentRule[]
   skills: AgentSkill[]
-  providers: unknown[]
+  providers: { provider_id: string; required?: boolean; tool_allowlist?: string[]; tool_denylist?: string[]; connectors?: AgentConnector[] }[]
+  connectors?: AgentConnector[]
   issues: unknown[]
 }
 
@@ -88,6 +115,7 @@ export class ResourceSync {
   private readonly catalogs = new Map<ResourceKind, Catalog<Document>>()
   private skills: (ResourceRow & { package_dir: string | null; tags: { id: string; name: string }[] })[] = []
   private experts: (ResourceRow & { manifest: ExpertManifest | null; available: boolean; issues: unknown[] })[] = []
+  private expertSkills: (AgentSkill & { package_dir: string })[] = []
   private rules: (ResourceRow & { content: string })[] = []
   private connections: AgentConnector[] = []
   lastError: string | null = null
@@ -133,6 +161,7 @@ export class ResourceSync {
         owner_user_id: resource.owner_user_id,
         owner_name: resource.owner_name,
         creator: resource.creator,
+        revision: resource.revision,
         version,
         description,
         required: false,
@@ -156,6 +185,7 @@ export class ResourceSync {
       }
       if (kind === 'experts') {
         const next: typeof this.experts = []
+        const packages: typeof this.expertSkills = []
         for (const e of bundle.experts ?? []) {
           let manifest = this.experts.find((prev) => prev.id === e.id && prev.manifest?.version === e.version)?.manifest ?? null
           if (!manifest) {
@@ -167,9 +197,19 @@ export class ResourceSync {
               errors.push(`Expert ${e.name}: ${(error as Error).message}`)
             }
           }
-          next.push({ ...row(e, 'expert', e.version, e.description), manifest, available: e.available && Boolean(manifest), issues: e.issues ?? [] })
+          let skillsReady = true
+          for (const skill of manifest?.skills ?? []) {
+            try {
+              packages.push({ ...skill, package_dir: await this.downloadSkill(skill) })
+            } catch (error) {
+              skillsReady = false
+              errors.push(`Expert ${e.name}, skill ${skill.name}: ${(error as Error).message}`)
+            }
+          }
+          next.push({ ...row(e, 'expert', e.version, e.description), manifest, available: e.available && Boolean(manifest?.available) && skillsReady, issues: e.issues ?? [] })
         }
         this.experts = next
+        this.expertSkills = packages
       }
     }
     this.lastError = errors.join('; ') || null
@@ -192,15 +232,33 @@ export class ResourceSync {
 
   /** 下载技能包，校验 sha256，解到 packages/<id>/<sha256>/，返回目录 */
   private async downloadSkill(s: AgentSkill): Promise<string> {
-    if (!/^[a-zA-Z0-9_-]+$/.test(s.id) || !/^[a-f0-9]{64}$/.test(s.package_sha256)) throw new Error('Invalid skill package identity')
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(s.id) || !/^[a-f0-9]{64}$/.test(s.package_sha256)) throw new Error('Invalid skill package identity')
     const target = join(this.packagesDir, s.id, s.package_sha256)
     if (existsSync(join(target, 'SKILL.md'))) return target
     const r = await this.o.api.fetch(s.download_path, { signal: AbortSignal.timeout(60_000) })
     if (!r.ok) throw new Error(`download ${r.status}`)
-    const buf = Buffer.from(await r.arrayBuffer())
+    const reader = r.body?.getReader()
+    if (!reader) throw new Error('Empty skill package')
+    const chunks: Uint8Array[] = []
+    let size = 0
+    try {
+      while (true) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        size += chunk.value.length
+        if (size > 20 * 1024 * 1024) {
+          await reader.cancel().catch(() => {})
+          throw new Error('Skill ZIP exceeds 20 MiB')
+        }
+        chunks.push(chunk.value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    const buf = Buffer.concat(chunks)
     const sha = createHash('sha256').update(buf).digest('hex')
     if (sha !== s.package_sha256) throw new Error(`sha256 mismatch (${sha.slice(0, 8)} != ${s.package_sha256.slice(0, 8)})`)
-    const entries = readZip(buf)
+    const entries = readZip(buf, { maxFiles: 500, maxBytes: 50 * 1024 * 1024 })
     const manifest = entries.find((e) => e.name === 'SKILL.md' || e.name.endsWith('/SKILL.md'))
     if (!manifest) throw new Error('package has no SKILL.md')
     const root = manifest.name.slice(0, manifest.name.length - 'SKILL.md'.length)
@@ -217,8 +275,6 @@ export class ResourceSync {
     rmSync(target, { recursive: true, force: true })
     mkdirSync(dirname(target), { recursive: true })
     renameSync(tmp, target)
-    // 旧版本的包目录清掉
-    for (const old of readdirSync(join(this.packagesDir, s.id))) if (old !== s.package_sha256) rmSync(join(this.packagesDir, s.id, old), { recursive: true, force: true })
     this.o.log?.(`skill ${s.name} ${s.package_sha256.slice(0, 8)} downloaded`)
     return target
   }
@@ -245,7 +301,9 @@ export class ResourceSync {
     const manifestPath = join(engineDir, '.server-skills.json')
     const previous = existsSync(manifestPath) ? (JSON.parse(readFileSafe(manifestPath)) as string[]) : []
     const current: string[] = []
-    for (const s of this.serverSkills()) {
+    const skills = new Map([...this.serverSkills(), ...this.expertSkills].map((s) => [s.id, s]))
+    const skillNames = new Map<string, string>()
+    for (const s of skills.values()) {
       if (!s.package_dir || !existsSync(s.package_dir)) continue
       if (!s.name || s.name.includes('/') || s.name.includes('\\') || s.name === '..') continue
       const target = join(skillsDir, s.name)
@@ -253,6 +311,7 @@ export class ResourceSync {
       rmSync(target, { recursive: true, force: true })
       cpSync(s.package_dir, target, { recursive: true })
       current.push(s.name)
+      skillNames.set(s.id, s.name)
     }
     for (const name of previous) if (!current.includes(name)) rmSync(join(skillsDir, name), { recursive: true, force: true })
     writeFileSync(manifestPath, JSON.stringify(current), { mode: 0o600 })
@@ -270,10 +329,29 @@ export class ResourceSync {
       const rules = (m.rules ?? []).map((r) => r.content.trim()).filter(Boolean)
       const prompt = [m.prompt?.trim() ?? '', ...rules].filter(Boolean).join('\n\n')
       const model = m.default_model_id ? modelId(m.default_model_id) : undefined
+      const mcpTools = new Set<string>()
+      for (const provider of m.providers ?? []) {
+        const allowed = new Set(provider.tool_allowlist ?? []),
+          denied = new Set(provider.tool_denylist ?? [])
+        const connectors = m.connectors?.filter((connector) => connector.provider_id === provider.provider_id) ?? provider.connectors ?? []
+        for (const connector of connectors) {
+          if (!isCallableConnector(connector)) continue
+          for (const tool of connector.tools) if ((!allowed.size || allowed.has(tool.name)) && !denied.has(tool.name)) mcpTools.add(`${connectorName(connector.id)}/${tool.name}`)
+        }
+      }
       writeFileSync(
         join(expertsDir, `${e.id}.json`),
         JSON.stringify(
-          { id: e.id, name: e.name, description: e.description, prompt, skills: (m.skills ?? []).map((s) => s.name), ...(model ? { model } : {}), enabled: e.available },
+          {
+            id: e.id,
+            name: e.name,
+            description: e.description,
+            prompt,
+            skills: (m.skills ?? []).map((s) => skillNames.get(s.id) ?? s.name),
+            mcp_tools: [...mcpTools],
+            ...(model ? { model } : {}),
+            enabled: e.available,
+          },
           null,
           2,
         ),
@@ -283,6 +361,18 @@ export class ResourceSync {
     }
     for (const id of prevExperts) if (!curExperts.includes(id)) rmSync(join(expertsDir, `${id}.json`), { force: true })
     writeFileSync(expertManifestPath, JSON.stringify(curExperts), { mode: 0o600 })
+    this.prunePackages()
+  }
+
+  private prunePackages(): void {
+    if (!existsSync(this.packagesDir)) return
+    const keep = new Set([...this.serverSkills().map((s) => `${s.id}/${s.version}`), ...this.expertSkills.map((s) => `${s.id}/${s.package_sha256}`)])
+    for (const entry of readdirSync(this.packagesDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[a-zA-Z0-9_-]{1,64}$/.test(entry.name)) continue
+      for (const version of readdirSync(join(this.packagesDir, entry.name))) {
+        if (/^[a-f0-9]{64}$/.test(version) && !keep.has(`${entry.name}/${version}`)) rmSync(join(this.packagesDir, entry.name, version), { recursive: true, force: true })
+      }
+    }
   }
 }
 

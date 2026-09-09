@@ -15,7 +15,7 @@ import { useAuth } from '@/features/auth/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
 import { SectionHint, SectionLoading, runSave, useSettingsData } from '../shared'
-import { ModelSharingDialog } from './ModelSharingDialog'
+import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 const TYPES: Record<ModelType, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses' }
 
@@ -112,8 +112,8 @@ export function ModelsSection() {
                               variant="ghost"
                               size="icon-sm"
                               disabled={busy}
-                              aria-label={t('settings.models.sharing.action')}
-                              title={t('settings.models.sharing.action')}
+                              aria-label={t('settings.resources.sharing.action')}
+                              title={t('settings.resources.sharing.action')}
                               onClick={() => setSharingId(m.id)}
                             >
                               <HugeiconsIcon icon={Share08Icon} size={16} />
@@ -145,7 +145,9 @@ export function ModelsSection() {
           </ResourceGroup>
         )
       })}
-      {sharingModel && <ModelSharingDialog key={sharingModel.id} model={sharingModel} onClose={() => setSharingId(null)} />}
+      {sharingModel && (
+        <ResourceSharingDialog key={sharingModel.id} resource={{ kind: 'model', id: sharingModel.id, name: sharingModel.display_name }} onClose={() => setSharingId(null)} />
+      )}
       {editing && (
         <ModelDialog
           model={editing.model}

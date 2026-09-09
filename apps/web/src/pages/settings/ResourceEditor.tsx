@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { toast } from 'sonner'
+import type { ManagedResources, ManagedResourceType, ResourceDetail } from '@monkeyai/protocol'
+import { Button } from '@monkeyai/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import { hostErrorMessage } from '@/features/auth/store'
+import { useSettings } from '@/features/settings/store'
+
+export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: string | null) {
+  const get = useSettings((s) => s.getResource)
+  const [detail, setDetail] = useState<ResourceDetail<ManagedResources[K]> | null>(null)
+  const [loading, setLoading] = useState(Boolean(id))
+  const [error, setError] = useState<unknown>(null)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    setDetail(null)
+    setError(null)
+    setLoading(Boolean(id))
+    if (id)
+      void get(kind, id)
+        .then((value) => {
+          if (active) setDetail(value)
+        })
+        .catch((err) => {
+          if (active) setError(err)
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    return () => {
+      active = false
+    }
+  }, [kind, id, get, retry])
+  return { detail, loading, error, reload: () => setRetry((value) => value + 1) }
+}
+
+export function ResourceActions({
+  name,
+  onEdit,
+  onShare,
+  onDelete,
+  children,
+}: {
+  name: string
+  onEdit?: () => void
+  onShare?: () => void
+  onDelete?: () => void
+  children?: ReactNode
+}) {
+  const { t } = useTranslation()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('settings.resources.actions', { name })} />}>
+        <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        {onEdit && <DropdownMenuItem onClick={onEdit}>{t('settings.common.edit')}</DropdownMenuItem>}
+        {onShare && <DropdownMenuItem onClick={onShare}>{t('settings.resources.sharing.action')}</DropdownMenuItem>}
+        {children}
+        {onDelete && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={onDelete}>
+              {t('settings.common.remove')}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function ResourceDialog({
+  title,
+  description,
+  children,
+  onSave,
+  onClose,
+  valid = true,
+  loading = false,
+  error,
+  reload,
+  destructive = false,
+  submitLabel,
+  successText,
+}: {
+  title: string
+  description?: string
+  children?: ReactNode
+  onSave: () => Promise<unknown>
+  onClose: () => void
+  valid?: boolean
+  loading?: boolean
+  error?: unknown
+  reload?: () => void
+  destructive?: boolean
+  submitLabel?: string
+  successText?: string
+}) {
+  const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<unknown>(null)
+  const sending = useRef(false),
+    active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const message = failure || error
+  const text = message ? hostErrorMessage(message) : ''
+  const friendly = /HTTP 412|resource_revision/.test(text)
+    ? t('settings.resources.changed')
+    : /HTTP 409/.test(text)
+      ? t('settings.resources.conflict')
+      : /HTTP 404/.test(text)
+        ? t('settings.resources.notFound')
+        : text
+  return (
+    <Dialog
+      open
+      onOpenChange={(open, event) => {
+        if (!open) {
+          if (sending.current) event.cancel()
+          else onClose()
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <form
+          className="min-w-0 space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (!valid || loading || error || sending.current) return
+            sending.current = true
+            setBusy(true)
+            setFailure(null)
+            void onSave()
+              .then(() => {
+                if (!active.current) return
+                toast.success(successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved'))
+                onClose()
+              })
+              .catch((err) => {
+                if (active.current) setFailure(err)
+              })
+              .finally(() => {
+                sending.current = false
+                if (active.current) setBusy(false)
+              })
+          }}
+        >
+          {loading && (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner />
+              {t('settings.common.loading')}
+            </div>
+          )}
+          <fieldset disabled={busy || loading} className="min-w-0 space-y-4">
+            {children}
+          </fieldset>
+          {Boolean(message) && (
+            <div role="alert" className="space-y-2 text-sm text-destructive">
+              <p className="break-words">{friendly}</p>
+              {reload && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setFailure(null)
+                    reload()
+                  }}
+                >
+                  {t('settings.resources.reload')}
+                </Button>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              {t('settings.common.cancel')}
+            </Button>
+            <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={!valid || loading || Boolean(error) || busy}>
+              {busy && <Spinner />}
+              {busy ? t('settings.common.saving') : (submitLabel ?? t(destructive ? 'settings.common.remove' : 'settings.common.save'))}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedResourceType; item: { id: string; name: string }; onClose: () => void }) {
+  const { t } = useTranslation()
+  const state = useResourceDetail(kind, item.id)
+  const remove = useSettings((s) => s.deleteResource)
+  return (
+    <ResourceDialog
+      title={t('settings.resources.deleteTitle', { name: state.detail?.resource.name ?? item.name })}
+      description={t('settings.resources.deleteHint')}
+      destructive
+      onClose={onClose}
+      loading={state.loading}
+      error={state.error}
+      reload={state.reload}
+      valid={Boolean(state.detail)}
+      onSave={() => remove(kind, item.id, state.detail!.etag)}
+    />
+  )
+}

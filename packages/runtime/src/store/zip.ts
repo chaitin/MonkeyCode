@@ -7,7 +7,7 @@ export interface ZipEntry {
   data: Buffer
 }
 
-export function readZip(buf: Buffer): ZipEntry[] {
+export function readZip(buf: Buffer, limits: { maxFiles?: number; maxBytes?: number } = {}): ZipEntry[] {
   // 找 End of Central Directory
   let eocd = -1
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
@@ -20,6 +20,7 @@ export function readZip(buf: Buffer): ZipEntry[] {
   const count = buf.readUInt16LE(eocd + 10)
   let p = buf.readUInt32LE(eocd + 16)
   const out: ZipEntry[] = []
+  let total = 0
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('bad central directory')
     const method = buf.readUInt16LE(p + 10)
@@ -31,13 +32,19 @@ export function readZip(buf: Buffer): ZipEntry[] {
     const name = buf.subarray(p + 46, p + 46 + nameLen).toString('utf8')
     p += 46 + nameLen + extraLen + commentLen
     if (name.endsWith('/')) continue
+    if (out.length >= (limits.maxFiles ?? Infinity)) throw new Error('Too many files in ZIP')
+    if (buf.readUInt16LE(localOffset + 6) & 1) throw new Error('Encrypted ZIP packages are not supported')
     if (buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('bad local header')
     const lNameLen = buf.readUInt16LE(localOffset + 26)
     const lExtraLen = buf.readUInt16LE(localOffset + 28)
     const start = localOffset + 30 + lNameLen + lExtraLen
     const raw = buf.subarray(start, start + compSize)
-    const data = method === 0 ? Buffer.from(raw) : method === 8 ? inflateRawSync(raw) : null
+    const remaining = limits.maxBytes === undefined ? undefined : limits.maxBytes - total
+    if (remaining !== undefined && (remaining < 0 || (method === 0 && raw.length > remaining))) throw new Error('ZIP contents exceed the size limit')
+    const data = method === 0 ? Buffer.from(raw) : method === 8 ? inflateRawSync(raw, remaining === undefined ? undefined : { maxOutputLength: Math.max(1, remaining) }) : null
     if (!data) throw new Error(`unsupported zip method ${method} for ${name}`)
+    if (remaining !== undefined && data.length > remaining) throw new Error('ZIP contents exceed the size limit')
+    total += data.length
     out.push({ name, data })
   }
   return out

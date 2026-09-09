@@ -1,0 +1,217 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { crc32, inflateRawSync } from 'node:zlib'
+import type { ManagedResourceType } from '@monkeyai/protocol'
+import { AgentApi } from './api.ts'
+import { ResourceClient } from './resource-client.ts'
+import { createSkillPackage, readSkillPackage } from '../store/skill-package.ts'
+
+const owner = '11111111-1111-4111-8111-111111111111',
+  other = '22222222-2222-4222-8222-222222222222',
+  id = '33333333-3333-4333-8333-333333333333'
+const detail = (extra: Record<string, unknown> = {}) => ({ id, name: 'Example', revision: 1, ownership_type: 'user', owner_user_id: owner, grants: [], ...extra })
+const response = (value = detail()) => Response.json(value, { headers: { etag: `"${value.revision}"` } })
+const client = () => new ResourceClient(new AgentApi('https://server.invalid', async () => 'oauth-token'), owner)
+
+for (const [kind, path, input] of [
+  ['rule', 'rules', { name: 'Rule', content: 'Be concise' }],
+  ['skill', 'skills', { name: 'new-skill', content: 'Updated instructions' }],
+  ['connector', 'connectors', { name: 'Connection', description: 'Test' }],
+  ['provider', 'connector-providers', { name: 'Service', description: 'Test' }],
+] as const) {
+  test(`${kind} editing uses its resource ID, whitelists fields, and keeps the editor revision`, async (t) => {
+    let item = detail(),
+      writes = 0
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      assert.equal(url, `https://server.invalid/api/v1/${path}/${id}`)
+      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer oauth-token')
+      if (!options.method || options.method === 'GET') return response(item)
+      writes++
+      assert.equal(options.method, 'PUT')
+      const body = JSON.parse(options.body as string)
+      assert.deepEqual(body, input)
+      if (new Headers(options.headers).get('if-match') !== `"${item.revision}"`) return Response.json({ error: 'conflict' }, { status: 412 })
+      item = { ...item, ...body, revision: item.revision + 1 }
+      return response(item)
+    })
+    const api = client(),
+      original = await api.get(kind, id)
+    assert.equal(original.etag, '"1"')
+    const updated = await api.save(kind, { ...input, grants: [{ user_id: other }], ownership_type: 'system' } as any, id, original.etag)
+    assert.equal(updated.etag, '"2"')
+    await assert.rejects(api.save(kind, input, id, original.etag), /HTTP 412/)
+    assert.equal(item.revision, 2)
+    assert.equal(writes, 2)
+    await assert.rejects(api.save(kind, input, id), /resource_revision_required/)
+    assert.equal(writes, 2)
+  })
+}
+
+test('creation and deletion use the documented methods and require an acknowledged revision', async (t) => {
+  const seen: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    seen.push(`${options.method ?? 'GET'} ${new URL(url).pathname}`)
+    if (options.method === 'POST') {
+      assert.deepEqual(JSON.parse(options.body as string), { name: 'Rule', content: '' })
+      assert.equal(new Headers(options.headers).has('if-match'), false)
+      return response(detail({ name: 'Rule', content: '' }))
+    }
+    if (options.method === 'DELETE') {
+      assert.equal(new Headers(options.headers).get('if-match'), '"1"')
+      return new Response(null, { status: 204 })
+    }
+    return response()
+  })
+  const api = client(),
+    created = await api.save('rule', { name: 'Rule', content: '' })
+  await api.delete('rule', created.resource.id, created.etag)
+  assert.deepEqual(seen, ['POST /api/v1/rules', `GET /api/v1/rules/${id}`, `DELETE /api/v1/rules/${id}`])
+})
+
+test('a visible system provider can be read but another user’s resources cannot be edited, deleted or reshared', async (t) => {
+  const writes: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    if (options.method && options.method !== 'GET') writes.push(options.method)
+    return response(detail({ ownership_type: 'system', owner_user_id: other }))
+  })
+  const api = client()
+  assert.equal((await api.get('provider', id)).resource.ownership_type, 'system')
+  await assert.rejects(api.save('provider', { name: 'changed' }, id, '"1"'), /not owned/)
+  for (const kind of ['rule', 'skill', 'connector'] as ManagedResourceType[]) await assert.rejects(api.get(kind, id), /not owned/)
+  await assert.rejects(api.delete('rule', id, '"1"'), /not owned/)
+  await assert.rejects(api.share('rule', id, [other]), /not owned/)
+  await assert.rejects(api.share('connector' as 'rule', id, [other]), /cannot be shared/)
+  assert.deepEqual(writes, [])
+})
+
+for (const kind of ['rule', 'skill'] as const) {
+  test(`${kind} shares append and revoke explicit recipients without replacing other grants`, async (t) => {
+    const writes: { method: string; body: unknown }[] = []
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      if (new URL(url).pathname === '/api/v1/resources/shares') {
+        writes.push({ method: options.method!, body: JSON.parse(options.body as string) })
+        return new Response(null, { status: 204 })
+      }
+      return response(
+        detail({
+          grants: [
+            { user_id: other, usage_requirement: 'optional' },
+            { user_id: other, usage_requirement: 'optional' },
+            { group_id: id, usage_requirement: 'optional' },
+          ],
+        }),
+      )
+    })
+    const api = client()
+    assert.deepEqual(await api.recipients(kind, id), [{ id: other, name: other }])
+    await api.share(kind, id, [other, other])
+    await api.share(kind, id, [other], true)
+    await assert.rejects(api.share(kind, id, [owner]), /yourself/)
+    await assert.rejects(api.share(kind, id, []), /1–100/)
+    await assert.rejects(api.share(kind, id, Array(101).fill(other)), /1–100/)
+    await assert.rejects(api.share(kind, id, ['invalid']), /Invalid resource/)
+    assert.deepEqual(
+      writes,
+      ['POST', 'DELETE'].map((method) => ({ method, body: { resources: [{ type: kind, id }], user_ids: [other] } })),
+    )
+  })
+}
+
+function manifestInZip(bytes: Buffer): string {
+  assert.equal(bytes.readUInt32LE(0), 0x04034b50)
+  const nameLength = bytes.readUInt16LE(26),
+    size = bytes.readUInt32LE(18),
+    start = 30 + nameLength + bytes.readUInt16LE(28)
+  assert.equal(bytes.subarray(30, 30 + nameLength).toString(), 'SKILL.md')
+  const text = inflateRawSync(bytes.subarray(start, start + size))
+  assert.equal(bytes.readUInt32LE(14), crc32(text), 'ZIP CRC is verified independently of the package writer')
+  assert.equal(bytes.readUInt32LE(22), text.length)
+  return text.toString()
+}
+
+test('skill creation and replacement send real multipart ZIPs; manifest edits retain their own revision', async (t) => {
+  const uploads: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (!options.method) return response()
+    assert.ok(options.body instanceof FormData)
+    assert.equal(new Headers(options.headers).has('content-type'), false, 'fetch must generate the multipart boundary')
+    const request = new Request(url, options)
+    assert.match(request.headers.get('content-type')!, /^multipart\/form-data; boundary=/)
+    const form = await request.formData(),
+      file = form.get('package') as File
+    uploads.push(manifestInZip(Buffer.from(await file.arrayBuffer())))
+    if (options.method === 'PUT') {
+      assert.equal(new Headers(options.headers).get('if-match'), '"1"')
+      assert.equal(new URL(url).pathname, `/api/v1/skills/${id}/package`)
+    } else assert.equal(new URL(url).pathname, '/api/v1/skills')
+    return response()
+  })
+  const api = client(),
+    input = { name: 'sample-skill', description: 'A useful skill', content: '# Instructions\nRead the project first.' }
+  await api.createSkill(input)
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-skill-upload-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const archive = join(root, 'package.zip')
+  writeFileSync(archive, createSkillPackage(input))
+  await api.importSkill(archive, id, '"1"')
+  assert.equal(uploads.length, 2)
+  assert.ok(uploads.every((text) => text.includes('name: "sample-skill"') && text.includes(input.content)))
+  await assert.rejects(api.importSkill(archive, id), /resource_revision_required/)
+})
+
+test('skill folders preserve attachments and imports enforce the server limits', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-skill-folder-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  writeFileSync(join(root, 'SKILL.md'), '---\nname: skill\ndescription: text\n---\nContent')
+  mkdirSync(join(root, 'scripts'))
+  writeFileSync(join(root, 'scripts', 'script.py'), 'print("hello")')
+  assert.ok(readSkillPackage(root).includes(Buffer.from('scripts/script.py')))
+  assert.throws(() => createSkillPackage({ name: '../bad', description: 'description', content: '' }), /Invalid skill/)
+  assert.throws(() => createSkillPackage({ name: 'valid', description: '', content: '' }), /Invalid skill/)
+  assert.throws(() => createSkillPackage({ name: 'valid', description: 'description', content: 'x'.repeat(512 * 1024) }), /512 KiB/)
+  writeFileSync(join(root, 'bad.zip'), Buffer.alloc(20 * 1024 * 1024 + 1))
+  assert.throws(() => readSkillPackage(join(root, 'bad.zip')), /20 MiB/)
+})
+
+test('connector credentials, discovery and OAuth stay in the current user authentication context', async (t) => {
+  const writes: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const path = new URL(url).pathname
+    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer oauth-token')
+    if (path.endsWith('/credential')) {
+      writes.push({ method: options.method, body: options.body && JSON.parse(options.body as string) })
+      return new Response(null, { status: 204 })
+    }
+    if (path.endsWith('/test')) return Response.json({ connection_status: 'connected', tool_count: 2 })
+    if (path.endsWith('/tools')) return Response.json({ items: [{ name: 'read', description: 'Read data' }] })
+    if (path.endsWith('/oauth/authorizations')) return Response.json({ id, authorization_url: 'https://auth.invalid/authorize?state=fixture' })
+    if (path.includes('/connector-authorizations/')) return Response.json({ id, status: 'authorized' })
+    return Response.json({ items: [detail({ url: 'https://mcp.invalid', authorization_mode: 'none' })] })
+  })
+  const api = client()
+  assert.equal((await api.providers()).length, 1)
+  await api.setCredential(id, { Authorization: 'Bearer upstream-secret' })
+  await api.setCredential(id, null)
+  assert.deepEqual(writes, [
+    { method: 'PUT', body: { http_headers: { Authorization: 'Bearer upstream-secret' } } },
+    { method: 'DELETE', body: undefined },
+  ])
+  const invalidHeaders: Record<string, string>[] = [
+    {},
+    { Host: 'another.invalid' },
+    { Authorization: 'secret\nInjected: true' },
+    { 'mcp-session-id': 'forged' },
+    { Token: 'a', token: 'b' },
+  ]
+  for (const headers of invalidHeaders) {
+    await assert.rejects(api.setCredential(id, headers), /Invalid authentication headers/)
+  }
+  assert.equal(writes.length, 2)
+  assert.equal((await api.testConnector(id)).tool_count, 2)
+  assert.equal((await api.tools(id))[0].name, 'read')
+  assert.equal((await api.authorizeConnector(id)).id, id)
+  assert.equal((await api.authorization(id)).status, 'authorized')
+})

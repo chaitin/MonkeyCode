@@ -22,8 +22,9 @@ import { join } from 'node:path'
 import type { Engine, EngineEvent, EnginePermissionRequest, EngineTurnStopped, PermissionMode, EngineAnswer, EngineQuestionRequest, EngineExchange } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
-import type { ResourceSync } from './sync/resources.ts'
-import type { HttpRequestTrace, UserModelInput, ModelThinking, ProjectInput } from '@monkeyai/protocol'
+import { connectorName, isCallableConnector, type ResourceSync } from './sync/resources.ts'
+import type { ManagedResourceType, ResourceInputs, ShareableResourceType, UserModelInput, ModelThinking, ProjectInput } from '@monkeyai/protocol'
+import type { ResourceClient } from './server/resource-client.ts'
 import type { LocalConfig, McpServer } from './store/local-config.ts'
 import { ModelRegistry, validateThinking } from './models.ts'
 import { toolTitle, toolKind, toolLocations } from './engines/ohmyagent/tool-display.ts'
@@ -104,7 +105,6 @@ export class Runtime {
     this.local = opts.local
     this.configSync?.on('changed', () => void this.applyConfigChange().catch((error) => this.log((error as Error).message)))
     this.configSync?.on('status', () => this.broadcast('_monkeyai/config/changed', {}))
-    this.configSync?.on('http', (request: HttpRequestTrace) => this.broadcast('_monkeyai/runtime/http', request))
     this.models = new ModelRegistry(opts.local, this.configSync)
     this.store = new SessionStore(opts.profileDir)
     this.projects = new ProjectStore(opts.profileDir)
@@ -265,7 +265,7 @@ export class Runtime {
           '_monkeyai/runtime/status',
           (p) => p as Record<string, never>,
           () => ({
-            ...this.configSync?.diagnostics(),
+            serverUrl: this.configSync?.serverUrl,
             engine: this.engine.info,
             engineBin: (this.engine as { bin?: string }).bin ?? null,
             engineDir: config.engineDirOf(this.profileDir),
@@ -402,6 +402,84 @@ export class Runtime {
           },
         )
         .onRequest(
+          '_monkeyai/resources/get',
+          (p) => p as { kind: ManagedResourceType; id: string },
+          ({ params }) => this.requireCatalog().resourceClient.get(params.kind, params.id),
+        )
+        .onRequest(
+          '_monkeyai/resources/save',
+          (p) => p as { kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] },
+          ({ params }) => this.resourceMutation((client) => client.save(params.kind, params.input, params.id, params.etag)),
+        )
+        .onRequest(
+          '_monkeyai/resources/delete',
+          (p) => p as { kind: ManagedResourceType; id: string; etag: string },
+          ({ params }) => this.resourceMutation((client) => client.delete(params.kind, params.id, params.etag)),
+        )
+        .onRequest(
+          '_monkeyai/resources/providers',
+          (p) => p as Record<string, never>,
+          () => this.requireCatalog().resourceClient.providers(),
+        )
+        .onRequest(
+          '_monkeyai/resources/skills/manifest',
+          (p) => p as { id: string },
+          ({ params }) => this.requireCatalog().resourceClient.skillManifest(params.id),
+        )
+        .onRequest(
+          '_monkeyai/resources/skills/import',
+          (p) => p as { path: string; id?: string; etag?: string },
+          ({ params }) => this.resourceMutation((client) => client.importSkill(params.path, params.id, params.etag)),
+        )
+        .onRequest(
+          '_monkeyai/resources/skills/create',
+          (p) => p as { name: string; description: string; content: string },
+          ({ params }) => this.resourceMutation((client) => client.createSkill(params)),
+        )
+        .onRequest(
+          '_monkeyai/resources/recipients',
+          (p) => p as { kind: ShareableResourceType; id: string },
+          ({ params }) => (params.kind === 'model' ? this.requireCatalog().getModelRecipients(params.id) : this.requireCatalog().resourceClient.recipients(params.kind, params.id)),
+        )
+        .onRequest(
+          '_monkeyai/resources/share',
+          (p) => p as { kind: ShareableResourceType; id: string; user_ids: string[]; remove?: boolean },
+          async ({ params }) => {
+            if (params.kind === 'model') {
+              if (params.remove) await this.requireCatalog().revokeModelShare(params.id, params.user_ids)
+              else await this.requireCatalog().shareModel(params.id, params.user_ids)
+              return { config: await this.configView() }
+            }
+            const kind = params.kind
+            return this.resourceMutation((client) => client.share(kind, params.id, params.user_ids, params.remove))
+          },
+        )
+        .onRequest(
+          '_monkeyai/resources/connectors/credential',
+          (p) => p as { id: string; headers: Record<string, string> | null },
+          ({ params }) => this.resourceMutation((client) => client.setCredential(params.id, params.headers)),
+        )
+        .onRequest(
+          '_monkeyai/resources/connectors/test',
+          (p) => p as { id: string },
+          ({ params }) => this.resourceMutation((client) => client.testConnector(params.id)),
+        )
+        .onRequest(
+          '_monkeyai/resources/connectors/tools',
+          (p) => p as { id: string },
+          ({ params }) => this.requireCatalog().resourceClient.tools(params.id),
+        )
+        .onRequest(
+          '_monkeyai/resources/connectors/authorize',
+          (p) => p as { id: string },
+          ({ params }) => this.requireCatalog().resourceClient.authorizeConnector(params.id),
+        )
+        .onRequest(
+          '_monkeyai/resources/connectors/authorization',
+          (p) => p as { id: string },
+          ({ params }) => this.requireCatalog().resourceClient.authorization(params.id),
+        )
+        .onRequest(
           '_monkeyai/config/mcp/set',
           (p) => p as { servers: McpServer[] },
           ({ params }) => {
@@ -482,8 +560,15 @@ export class Runtime {
   }
 
   private requireCatalog(): ConfigSync {
-    if (!this.configSync) throw RequestError.invalidRequest('需要登录服务器后管理和调用模型')
+    if (!this.configSync) throw RequestError.invalidRequest('需要登录服务器后管理资源')
     return this.configSync
+  }
+
+  private async resourceMutation<T>(operation: (client: ResourceClient) => Promise<T>) {
+    const catalog = this.requireCatalog()
+    const result = await operation(catalog.resourceClient)
+    await catalog.refreshAfterMutation()
+    return { result, config: await this.configView() }
   }
 
   private expertModel(expertId: string): string | undefined {
@@ -495,7 +580,15 @@ export class Runtime {
   private sessionConfig(id: string | undefined, thinking: ModelThinking | null = null) {
     const modelConfig = id ? this.models.runtimeConfig(id, thinking) : null
     if (!id || !modelConfig) throw RequestError.invalidParams({ reason: 'model_unavailable' })
-    return { model: id, modelConfig, mcpConfig: { servers: this.local.mcpConfig() } }
+    const key = this.configSync?.key()
+    const connectors = key
+      ? (this.resources?.connectors() ?? []).flatMap((connector) => {
+          if (!isCallableConnector(connector)) return []
+          const gateway = connector.mcp_gateway
+          return [{ name: connectorName(connector.id), transport: 'streamable-http' as const, url: gateway.url, headers: { Authorization: `Bearer ${key.api_key}` } }]
+        })
+      : []
+    return { model: id, modelConfig, mcpConfig: { servers: [...this.local.mcpConfig(), ...connectors] } }
   }
 
   private async ensureActive(s: LiveSession): Promise<void> {
@@ -1011,7 +1104,7 @@ export class Runtime {
       mcp: this.local.listMcp(),
       rules: this.local.myRules(),
       server: {
-        rules: this.resources?.serverRules().map(({ content: _c, ...r }) => r) ?? [],
+        rules: this.resources?.serverRules() ?? [],
         skills: this.resources?.serverSkills().map(({ package_dir, ...r }) => ({ ...r, ready: Boolean(package_dir) })) ?? [],
         experts:
           this.resources?.serverExperts().map(({ manifest, ...r }) => ({
@@ -1026,21 +1119,23 @@ export class Runtime {
       experts: [
         ...(await this.builtinExperts()),
         // 服务端专家也能在首页选：物化在同一个目录，引擎按 expert_id 加载
-        ...(this.resources?.serverExperts() ?? []).map((e) => ({
-          id: e.id,
-          name: e.name,
-          description: e.description,
-          ownership_type: e.ownership_type,
-          owner_user_id: e.owner_user_id,
-          owner_name: e.owner_name,
-          creator: e.creator,
-          prompt: e.manifest?.prompt ?? '',
-          skills: (e.manifest?.skills ?? []).map((s) => s.name),
-          tools: [],
-          mcp_tools: [],
-          model: e.manifest?.default_model_id ?? '',
-          source: 'server' as const,
-        })),
+        ...(this.resources?.serverExperts() ?? [])
+          .filter((e) => e.available)
+          .map((e) => ({
+            id: e.id,
+            name: e.name,
+            description: e.description,
+            ownership_type: e.ownership_type,
+            owner_user_id: e.owner_user_id,
+            owner_name: e.owner_name,
+            creator: e.creator,
+            prompt: e.manifest?.prompt ?? '',
+            skills: (e.manifest?.skills ?? []).map((s) => s.name),
+            tools: [],
+            mcp_tools: [],
+            model: e.manifest?.default_model_id ?? '',
+            source: 'server' as const,
+          })),
         ...config.getExperts(this.profileDir).filter((e) => !serverExpertIds.has(e.id)),
       ],
       skills: config.getMySkills(this.profileDir),

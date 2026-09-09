@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
-import type { AgentModel, ConfigStatus, GatewayKey, HttpRequestTrace, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
-import { AgentApi, ApiError, Catalog } from '../server/api.ts'
+import type { AgentModel, ConfigStatus, GatewayKey, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import { AgentApi, ApiError, Catalog, diagnosticUrl } from '../server/api.ts'
+import { ResourceClient } from '../server/resource-client.ts'
 import type { ResourceSync } from './resources.ts'
 
 const PROTOCOLS = new Set(['openai_chat_completions', 'openai_responses', 'anthropic'])
@@ -91,6 +92,7 @@ export function validateDirectory(value: unknown): ModelDirectory {
 
 /** 配置目录只在内存中；个人模型增删改同步请求服务端，没有本地模型库或待上传队列。 */
 export class ConfigSync extends EventEmitter {
+  readonly resourceClient: ResourceClient
   private readonly directory = new Catalog<ModelDirectory>()
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
@@ -103,16 +105,17 @@ export class ConfigSync extends EventEmitter {
   constructor(o: ConfigSyncOptions) {
     super()
     this.o = o
-    this.o.api.on('request', (request: HttpRequestTrace) => {
-      this.o.log?.(`HTTP ${request.method} ${request.url} → ${request.status ?? request.error} (${request.durationMs} ms)`)
-      this.emit('http', request)
-    })
+    this.resourceClient = new ResourceClient(o.api, o.userId)
   }
-  diagnostics() {
-    return this.o.api.diagnostics()
+  get serverUrl(): string {
+    return diagnosticUrl(this.o.api.serverUrl)
   }
   get userId(): string {
     return this.o.userId
+  }
+  async refreshAfterMutation(): Promise<void> {
+    if (this.running) await this.running
+    await this.refresh()
   }
   models(): AgentModel[] {
     return this.directory.value?.models ?? []

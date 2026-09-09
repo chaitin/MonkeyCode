@@ -3,9 +3,11 @@ import type { UserSummary } from './models'
 /** 设置中的资源归属；共享给别人不会改变资源本身的归属。 */
 export type ResourceCategory = 'team' | 'mine' | 'shared'
 
-/** POST / DELETE /api/v1/resources/shares；目前只支持模型。 */
+export type ShareableResourceType = 'model' | 'skill' | 'rule'
+
+/** POST / DELETE /api/v1/resources/shares；只读使用授权。 */
 export interface ShareResourcesInput {
-  resources: { type: 'model'; id: string }[]
+  resources: { type: ShareableResourceType; id: string }[]
   user_ids: string[]
 }
 
@@ -15,4 +17,133 @@ export interface ResourceOwnership {
   owner_user_id?: string
   owner_name?: string
   creator?: UserSummary
+  revision?: number
+}
+
+export interface ResourceGrant {
+  user_id?: string | null
+  group_id?: string | null
+  usage_requirement: 'optional' | 'required'
+}
+export interface UserResource extends ResourceOwnership {
+  id: string
+  name: string
+  revision: number
+  ownership_type: 'system' | 'user'
+  owner_user_id: string
+  enabled?: boolean
+  grants: ResourceGrant[]
+  created_at?: string
+  updated_at?: string
+}
+export interface UserRuleInput {
+  name: string
+  content: string
+}
+export interface UserRule extends UserResource {
+  content: string
+}
+export interface UserSkillInput {
+  name: string
+  description?: string
+  content?: string
+  tag_ids?: string[]
+}
+export interface SkillManifest {
+  name: string
+  description: string
+  content: string
+  revision: number
+}
+export interface UserSkill extends UserResource {
+  description: string
+  package_file_name?: string
+  package_sha256: string
+  package_size_bytes: number
+  file_count: number
+  tags: { id: string; name: string }[]
+}
+export interface UserConnectorInput {
+  name: string
+  description?: string
+  provider_id?: string
+}
+export interface OAuthConnectionConfig {
+  authorization_url?: string
+  token_url?: string
+  client_id?: string
+  scopes?: string
+}
+export interface UserConnectorProviderInput {
+  name: string
+  description?: string
+  url?: string
+  authorization_mode?: 'none' | 'independent'
+  authorization_method?: 'http_header' | 'oauth' | null
+  oauth_config?: OAuthConnectionConfig
+  header_schema?: Record<string, unknown>
+  oauth_client_secret?: string
+}
+export interface UserConnectorProvider extends UserResource {
+  description: string
+  url: string
+  authorization_mode: 'none' | 'centralized' | 'independent'
+  authorization_method?: 'http_header' | 'oauth' | null
+  oauth_config?: OAuthConnectionConfig
+  header_schema?: Record<string, unknown>
+  icon_path?: string
+}
+export interface UserConnector extends UserResource {
+  description: string
+  provider_id: string
+  url: string
+  authorization_mode: 'none' | 'centralized' | 'independent'
+  authorization_method?: 'http_header' | 'oauth' | null
+  oauth_config?: OAuthConnectionConfig
+  callback_url: string
+  config_revision: number
+  credential_configured: boolean
+  connection_status: string
+  tool_count: number
+}
+export interface ManagedResources {
+  rule: UserRule
+  skill: UserSkill
+  connector: UserConnector
+  provider: UserConnectorProvider
+}
+export interface ResourceInputs {
+  rule: UserRuleInput
+  skill: UserSkillInput
+  connector: UserConnectorInput
+  provider: UserConnectorProviderInput
+}
+export type ManagedResourceType = keyof ManagedResources
+export interface ResourceDetail<T extends UserResource = UserResource> {
+  resource: T
+  etag: string
+}
+export interface ConnectorAuthorization {
+  id: string
+  authorization_url: string
+}
+export interface ConnectorAuthorizationStatus {
+  id: string
+  status: 'pending' | 'processing' | 'authorized' | 'error' | 'expired'
+}
+export interface ConnectorTestResult {
+  connection_status: string
+  tool_count: number
+}
+export interface MCPTool {
+  id?: string
+  name: string
+  description?: string
+  input_schema?: Record<string, unknown>
+}
+export interface MCPGateway {
+  url: string
+  transport: 'streamable_http'
+  authentication: 'api_key'
+  required_scope: 'mcp:invoke'
 }

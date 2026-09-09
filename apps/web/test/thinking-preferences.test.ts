@@ -61,19 +61,19 @@ test('remembered thinking updates only its model after persistence and discards 
   assert.equal(store.getState().config, null)
 })
 
-test('MCP and directory changes require a restart; saving rules preserves the pending restart', async () => {
-  for (const save of ['saveMcp', 'saveWorkspace']) {
-    const { store, requests, setResponder } = fixture()
-    setResponder(async () => ({ models: { all: [] } }))
-    await store.getState()[save]([])
-    assert.equal(store.getState().needsRestart, true)
-    await store.getState().saveRules('My rule')
-    assert.equal(store.getState().needsRestart, true)
-    await store.getState().restartEngine()
-    assert.equal(requests.at(-2)?.method, '_monkeyai/runtime/restart')
-    assert.equal(store.getState().needsRestart, false)
-  }
-  const { store } = fixture()
-  await store.getState().saveRules('My rule')
+test('MCP changes require a restart; saving rules preserves the pending restart', async () => {
+  const { store, requests, setResponder } = fixture()
+  setResponder(async (method) => (method === '_monkeyai/resources/save' ? { config: { models: { all: [] } }, result: {} } : { models: { all: [] } }))
+  await store.getState().saveMcp([])
+  assert.equal(store.getState().needsRestart, true)
+  await store.getState().saveResource('rule', { name: 'Rule', content: 'My rule' })
+  assert.equal(store.getState().needsRestart, true)
+  await store.getState().restartEngine()
+  assert.equal(requests.at(-2)?.method, '_monkeyai/runtime/restart')
   assert.equal(store.getState().needsRestart, false)
+  const f = fixture(),
+    fresh = f.store
+  f.setResponder(async () => ({ config: { models: { all: [] } }, result: {} }))
+  await fresh.getState().saveResource('rule', { name: 'Rule', content: 'My rule' })
+  assert.equal(fresh.getState().needsRestart, false)
 })
