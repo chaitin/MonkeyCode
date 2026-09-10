@@ -55,6 +55,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 旧地址正在进行的 OAuth 刷新结果不能覆盖新登录的凭证。
 
 登录凭证和网关调用密钥由 main 保存到 auth.json，通过 Electron safeStorage 加密。
+开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
 main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime；密钥更新需要 main 确认保存成功。
 刷新 OAuth token 时合并最新凭证文件，避免覆盖同时更新的网关密钥。模型配置视图不会暴露网关密钥。
 数据密钥用于本机 MCP，经 parentPort 传递，不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。

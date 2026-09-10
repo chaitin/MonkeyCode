@@ -135,12 +135,13 @@ function createTray(): void {
   })
 }
 
-// 开发版用独立的 userData，和已安装的正式版互不干扰（单实例锁、缓存、配置都按 userData 隔离）。
-// MONKEYAI_USER_DATA 可再指定一个目录，用于同时跑多个测试实例。
+// ready 前区分应用名称和数据目录；Electron 用应用名称命名系统钥匙串。
+// MONKEYAI_USER_DATA 可指定独立目录，用于同时跑多个测试实例。
+if (!app.isPackaged) app.setName('MonkeyAI Dev')
 if (process.env.MONKEYAI_USER_DATA) {
   app.setPath('userData', process.env.MONKEYAI_USER_DATA)
 } else if (!app.isPackaged) {
-  app.setPath('userData', join(app.getPath('appData'), 'MonkeyAI-dev'))
+  app.setPath('userData', join(app.getPath('appData'), app.getName()))
 }
 
 // 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时
