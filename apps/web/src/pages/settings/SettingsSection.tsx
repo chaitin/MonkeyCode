@@ -151,7 +151,7 @@ function AppearanceSection() {
 
 export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const { t } = useTranslation()
-  const showHint = ['models', 'skills', 'tools', 'rules', 'experts'].includes(section)
+  const isResourceSection = ['models', 'skills', 'tools', 'rules', 'experts'].includes(section)
 
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
@@ -171,9 +171,9 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
       <div className="max-w-3xl space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
-          {['skills', 'tools', 'rules', 'experts'].includes(section) && <RefreshResources />}
+          {isResourceSection && <RefreshResources />}
         </div>
-        {showHint && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
+        {isResourceSection && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
       </div>
       <Section />
     </div>

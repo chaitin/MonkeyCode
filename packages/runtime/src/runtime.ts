@@ -422,6 +422,14 @@ export class Runtime {
           () => this.requireCatalog().resourceClient.providers(),
         )
         .onRequest(
+          '_monkeyai/resources/skills/content',
+          (p) => p as { id: string },
+          ({ params }) => {
+            if (!this.resources) throw new Error('skill_content_unavailable')
+            return this.resources.skillContent(params.id)
+          },
+        )
+        .onRequest(
           '_monkeyai/resources/skills/manifest',
           (p) => p as { id: string },
           ({ params }) => this.requireCatalog().resourceClient.skillManifest(params.id),

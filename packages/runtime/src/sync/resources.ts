@@ -1,7 +1,22 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  cpSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { MCPGateway, ResourceOwnership } from '@monkeyai/protocol'
+import type { MCPGateway, ResourceOwnership, SkillContent } from '@monkeyai/protocol'
 import { AgentApi, Catalog } from '../server/api.ts'
 import { readZip } from '../store/zip.ts'
 
@@ -222,6 +237,37 @@ export class ResourceSync {
   }
   serverSkills() {
     return this.skills
+  }
+  /** 按当前可见目录中的 ID 读取已校验的包，不能读取其他资源或客户端提供的路径。 */
+  skillContent(id: string): SkillContent {
+    const skill = this.skills.find((item) => item.id === id)
+    if (!skill) throw new Error('skill_not_found')
+    if (!skill.package_dir || !skill.version) throw new Error('skill_content_unavailable')
+    const path = join(skill.package_dir, 'SKILL.md')
+    let file: number | undefined
+    try {
+      if (realpathSync(path) !== join(realpathSync(this.packagesDir), skill.id, skill.version, 'SKILL.md')) throw new Error('skill_content_unavailable')
+      file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      const stat = fstatSync(file)
+      if (!stat.isFile()) throw new Error('skill_content_unavailable')
+      const limit = 512 * 1024
+      if (stat.size > limit) throw new Error('skill_content_too_large')
+      const buffer = Buffer.alloc(limit + 1)
+      let length = 0
+      while (length < buffer.length) {
+        const count = readSync(file, buffer, length, buffer.length - length, length)
+        if (!count) break
+        length += count
+      }
+      if (length > limit) throw new Error('skill_content_too_large')
+      const markdown = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length))
+      return { content: markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)/, '').trim() }
+    } catch (error) {
+      if ((error as Error).message === 'skill_content_too_large') throw error
+      throw new Error('skill_content_unavailable')
+    } finally {
+      if (file !== undefined) closeSync(file)
+    }
   }
   serverExperts() {
     return this.experts

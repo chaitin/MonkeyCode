@@ -6,7 +6,7 @@ import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
 
-// 模型输出的 Markdown 渲染。只用于 assistant 消息；用户消息和工具输出保持纯文本。
+// 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
 // markstream-react 流式期间只重解析追加的尾部；代码块由 StreamingCodeBlock 接管：
 // 未闭合时纯文本，闭合后高亮一次，不会像 @streamdown/code 那样每个 chunk 重新分词并缓存。
 

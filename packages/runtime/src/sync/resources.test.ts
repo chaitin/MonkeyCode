@@ -1,11 +1,58 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentApi } from '../server/api.ts'
 import { ResourceSync } from './resources.ts'
 import { engineDirOf, getMySkills } from '../engines/ohmyagent/config.ts'
+
+test('read-only skill instructions use visible resource IDs and reject missing, revoked or unsafe cached files', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-skill-content-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const hash = 'c'.repeat(64)
+  let visible = true
+  const rows = ['team', 'shared'].map((id) => ({
+    id,
+    name: 'same-name',
+    description: 'Instructions',
+    ownership_type: id === 'team' ? 'system' : 'user',
+    owner_user_id: 'another-user',
+    package_sha256: hash,
+    download_path: '/unused.zip',
+  }))
+  for (const row of rows) {
+    const directory = join(root, 'packages', row.id, hash)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'SKILL.md'), `---\r\nname: same-name\r\ndescription: Instructions\r\n---\r\n\r\n# ${row.id} instructions\r\n`)
+  }
+  t.mock.method(globalThis, 'fetch', async (value: string) => {
+    const kind = new URL(value).pathname.split('/').at(-1)!
+    assert.ok(['rules', 'skills', 'experts', 'connectors'].includes(kind), 'Reading instructions must not call owner-only endpoints')
+    return Response.json({ version: visible ? 'v1' : 'v2', [kind]: kind === 'skills' && visible ? rows : [] })
+  })
+  const resource = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  await resource.refresh()
+  assert.deepEqual(resource.skillContent('team'), { content: '# team instructions' })
+  assert.deepEqual(resource.skillContent('shared'), { content: '# shared instructions' })
+  assert.throws(() => resource.skillContent('same-name'), /skill_not_found/)
+  assert.throws(() => resource.skillContent('../team'), /skill_not_found/)
+  const path = join(root, 'packages', 'team', hash, 'SKILL.md')
+  rmSync(path)
+  assert.throws(() => resource.skillContent('team'), /skill_content_unavailable/)
+  if (process.platform !== 'win32') {
+    const external = join(root, 'private.md')
+    writeFileSync(external, 'Private data')
+    symlinkSync(external, path)
+    assert.throws(() => resource.skillContent('team'), /skill_content_unavailable/)
+    rmSync(path)
+  }
+  writeFileSync(path, 'x'.repeat(512 * 1024 + 1))
+  assert.throws(() => resource.skillContent('team'), /skill_content_too_large/)
+  visible = false
+  await resource.refresh()
+  assert.throws(() => resource.skillContent('shared'), /skill_not_found/)
+})
 
 test('resource catalogs are independent, retry assets after 304, and never overwrite local skill originals', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-resource-test-'))

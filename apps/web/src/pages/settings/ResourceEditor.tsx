@@ -115,7 +115,8 @@ export function ResourceDialog({
     }
   }, [])
   const message = failure || error
-  const text = message ? hostErrorMessage(message) : ''
+  const details = (message as { data?: { details?: unknown } } | null)?.data?.details
+  const text = message ? hostErrorMessage(typeof details === 'string' ? details : message) : ''
   const friendly = /HTTP 412|resource_revision/.test(text)
     ? t('settings.resources.changed')
     : /HTTP 409/.test(text)
@@ -133,13 +134,13 @@ export function ResourceDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100svh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <form
-          className="min-w-0 space-y-5"
+          className="flex min-h-0 min-w-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -147,7 +148,8 @@ export function ResourceDialog({
             sending.current = true
             setBusy(true)
             setFailure(null)
-            void onSave()
+            void Promise.resolve()
+              .then(onSave)
               .then(() => {
                 if (!active.current) return
                 toast.success(successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved'))
@@ -162,35 +164,37 @@ export function ResourceDialog({
               })
           }}
         >
-          {loading && (
-            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner />
-              {t('settings.common.loading')}
-            </div>
-          )}
-          <fieldset disabled={busy || loading} className="min-w-0 space-y-4">
-            {children}
-          </fieldset>
-          {Boolean(message) && (
-            <div role="alert" className="space-y-2 text-sm text-destructive">
-              <p className="break-words">{friendly}</p>
-              {reload && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setFailure(null)
-                    reload()
-                  }}
-                >
-                  {t('settings.resources.reload')}
-                </Button>
-              )}
-            </div>
-          )}
-          <DialogFooter>
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
+            {loading && (
+              <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner />
+                {t('settings.common.loading')}
+              </div>
+            )}
+            <fieldset disabled={busy || loading} className="min-w-0 space-y-4">
+              {children}
+            </fieldset>
+            {Boolean(message) && (
+              <div role="alert" className="space-y-2 text-sm text-destructive">
+                <p className="break-words">{friendly}</p>
+                {reload && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setFailure(null)
+                      reload()
+                    }}
+                  >
+                    {t('settings.resources.reload')}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="shrink-0 border-t px-6 py-4">
             <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
               {t('settings.common.cancel')}
             </Button>
@@ -221,5 +225,30 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
       valid={Boolean(state.detail)}
       onSave={() => remove(kind, item.id, state.detail!.etag)}
     />
+  )
+}
+
+export function ResourceDetailsDialog({ title, description, children, onClose }: { title: string; description?: string; children: ReactNode; onClose: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="px-6 pt-6 pb-4 pr-12">
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">{children}</div>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t('settings.common.close')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

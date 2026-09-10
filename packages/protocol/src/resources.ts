@@ -55,6 +55,10 @@ export interface SkillManifest {
   content: string
   revision: number
 }
+/** 当前可见技能包中的只读指令，不包含编辑授权与凭证。 */
+export interface SkillContent {
+  content: string
+}
 export interface UserSkill extends UserResource {
   description: string
   package_file_name?: string

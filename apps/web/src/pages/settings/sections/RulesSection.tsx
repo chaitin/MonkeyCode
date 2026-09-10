@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { PlusSignIcon, Shield01Icon } from '@hugeicons/core-free-icons'
+import { Shield01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
-import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@monkeyai/ui/components/item'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useSettings, type ServerRule } from '@/features/settings/store'
 import { useAuth } from '@/features/auth/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
+import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
@@ -25,48 +23,35 @@ export function RulesSection() {
   const [sharing, setSharing] = useState<ServerRule | null>(null)
   const [deleting, setDeleting] = useState<ServerRule | null>(null)
   const [viewing, setViewing] = useState<ServerRule | null>(null)
-  if (loading) return <SectionLoading />
+  if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const groups = groupResources(config.server.rules, userId)
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
+    <ResourcePage>
       {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
           key={category}
           category={category}
           empty={!groups[category].length}
-          actions={
-            category === 'mine' && (
-              <Button size="sm" onClick={() => setEditing({ id: null })}>
-                <HugeiconsIcon icon={PlusSignIcon} size={14} />
-                {t('settings.rules.create')}
-              </Button>
-            )
-          }
+          actions={category === 'mine' && <ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}
         >
-          <ItemGroup className="gap-2">
+          <ResourceList>
             {groups[category].map((rule) => (
-              <Item key={rule.id} variant="outline" size="sm">
-                <ItemMedia variant="icon">
-                  <HugeiconsIcon icon={Shield01Icon} size={16} />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    <button className="truncate text-left hover:underline" onClick={() => (category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule))}>
-                      {rule.name}
-                    </button>
-                    {rule.required && <Badge variant="secondary">{t('settings.rules.required')}</Badge>}
-                  </ItemTitle>
-                  <ItemDescription className="line-clamp-2">{rule.content}</ItemDescription>
-                </ItemContent>
-                {category === 'mine' && (
-                  <ItemActions>
+              <ResourceRow
+                key={rule.id}
+                icon={Shield01Icon}
+                name={rule.name}
+                description={rule.content}
+                badges={rule.required && <Badge variant="outline">{t('settings.rules.required')}</Badge>}
+                onOpen={() => (category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule))}
+                actions={
+                  category === 'mine' && (
                     <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />
-                  </ItemActions>
-                )}
-              </Item>
+                  )
+                }
+              />
             ))}
-          </ItemGroup>
+          </ResourceList>
         </ResourceGroup>
       ))}
       {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
@@ -87,7 +72,7 @@ export function RulesSection() {
           </DialogContent>
         </Dialog>
       )}
-    </div>
+    </ResourcePage>
   )
 }
 function RuleDialog({ id, onClose }: { id: string | null; onClose: () => void }) {

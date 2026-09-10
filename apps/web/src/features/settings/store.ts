@@ -14,6 +14,7 @@ import type {
   ResourceInputs,
   ShareableResourceType,
   SkillManifest,
+  SkillContent,
   UserConnectorProvider,
   UserSkill,
 } from '@monkeyai/protocol'
@@ -134,6 +135,7 @@ interface SettingsState {
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   listProviders(): Promise<UserConnectorProvider[]>
   getSkillManifest(id: string): Promise<SkillManifest>
+  getSkillContent(id: string): Promise<SkillContent>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill>>
   getRecipients(kind: ShareableResourceType, id: string): Promise<UserSummary[]>
@@ -172,9 +174,9 @@ export const useSettings = create<SettingsState>((set, get) => {
   const apply = async (method: string, params: unknown, restart = false) => {
     const current = generation
     const agent = await connect()
-    if (current !== generation) return
+    if (current !== generation) throw new Error('Account changed')
     const config = await agent.request<ConfigView>(method, params)
-    if (current !== generation) return
+    if (current !== generation) throw new Error('Account changed')
     set({ config, error: null, needsRestart: get().needsRestart || restart })
   }
   return {
@@ -188,6 +190,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }, kind === 'connector' || kind === 'provider'),
     listProviders: () => query('providers', {}),
     getSkillManifest: (id) => query('skills/manifest', { id }),
+    getSkillContent: (id) => query('skills/content', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
     createSkill: (input) => mutate('skills/create', input),
     getRecipients: (kind, id) => query('recipients', { kind, id }),

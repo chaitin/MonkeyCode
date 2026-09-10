@@ -25,6 +25,7 @@ export type {
   UserRule,
   UserSkillInput,
   SkillManifest,
+  SkillContent,
   UserSkill,
   UserConnectorInput,
   OAuthConnectionConfig,

@@ -77,3 +77,28 @@ test('MCP changes require a restart; saving rules preserves the pending restart'
   await fresh.getState().saveResource('rule', { name: 'Rule', content: 'My rule' })
   assert.equal(fresh.getState().needsRestart, false)
 })
+
+test('model and local resource saves reject after an account change instead of reporting success', async () => {
+  for (const save of [(s: any) => s.saveModel({}), (s: any) => s.deleteModel('model'), (s: any) => s.saveMcp([]), (s: any) => s.saveExperts([])]) {
+    const waiting = fixture()
+    const beforeRequest = save(waiting.store.getState())
+    waiting.store.getState().reset()
+    await assert.rejects(beforeRequest, /Account changed/)
+    assert.deepEqual(waiting.requests, [])
+    const { store, setResponder } = fixture()
+    let release!: (value: unknown) => void
+    setResponder(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const writing = save(store.getState())
+    await tick()
+    store.getState().reset()
+    release({ models: { all: [] } })
+    await assert.rejects(writing, /Account changed/)
+    assert.equal(store.getState().config, null)
+    assert.equal(store.getState().needsRestart, false)
+  }
+})

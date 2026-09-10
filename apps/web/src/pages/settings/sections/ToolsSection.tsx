@@ -1,17 +1,16 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { McpServerIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { McpServerIcon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@monkeyai/ui/components/item'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { hostErrorMessage, useAuth } from '@/features/auth/store'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
+import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ConnectorDialog, ProvidersDialog } from './ConnectorDialogs'
@@ -46,11 +45,11 @@ export function ToolsSection() {
       setTesting(null)
     }
   }
-  if (loading) return <SectionLoading />
+  if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const groups = groupResources(config.server.connectors, userId)
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
+    <ResourcePage>
       <RestartBanner />
       {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
@@ -63,33 +62,28 @@ export function ToolsSection() {
                 <Button size="sm" variant="outline" onClick={() => setProviders(true)}>
                   {t('settings.tools.providers')}
                 </Button>
-                <Button size="sm" onClick={() => setEditing({ id: null })}>
-                  <HugeiconsIcon icon={PlusSignIcon} size={14} />
-                  {t('settings.tools.addTitle')}
-                </Button>
+                <ResourceCreateButton label={t('settings.tools.addTitle')} onClick={() => setEditing({ id: null })} />
               </>
             )
           }
         >
-          <ItemGroup className="gap-2">
+          <ResourceList>
             {groups[category].map((connector) => (
-              <Item key={connector.id} variant="outline" size="sm">
-                <ItemMedia variant="icon">
-                  <HugeiconsIcon icon={McpServerIcon} size={16} />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    {connector.name}
+              <ResourceRow
+                key={connector.id}
+                icon={McpServerIcon}
+                name={connector.name}
+                onOpen={() => setTools(connector)}
+                badges={
+                  <>
                     {testing === connector.id && <Spinner />}
-                  </ItemTitle>
-                  <ItemDescription className="flex flex-wrap items-center gap-2">
                     <Badge variant={connector.authorization_status === 'authorization_required' ? 'outline' : 'secondary'}>
                       {t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status })}
                     </Badge>
-                    <span>{t('settings.tools.toolCount', { count: connector.tools.length })}</span>
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
+                  </>
+                }
+                metadata={t('settings.tools.toolCount', { count: connector.tools.length })}
+                actions={
                   <ResourceActions
                     name={connector.name}
                     onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
@@ -106,10 +100,10 @@ export function ToolsSection() {
                       <DropdownMenuItem onClick={() => setRevoking(connector)}>{t('settings.tools.revokeAuth')}</DropdownMenuItem>
                     )}
                   </ResourceActions>
-                </ItemActions>
-              </Item>
+                }
+              />
             ))}
-          </ItemGroup>
+          </ResourceList>
         </ResourceGroup>
       ))}
       <details className="rounded-xl border">
@@ -134,6 +128,6 @@ export function ToolsSection() {
           onSave={() => revoke(revoking.id, null)}
         />
       )}
-    </div>
+    </ResourcePage>
   )
 }

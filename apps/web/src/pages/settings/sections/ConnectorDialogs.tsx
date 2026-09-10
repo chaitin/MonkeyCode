@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { McpServerIcon } from '@hugeicons/core-free-icons'
 import type { UserConnectorProvider, UserConnectorProviderInput } from '@monkeyai/protocol'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -11,6 +12,7 @@ import { Textarea } from '@monkeyai/ui/components/textarea'
 import { hostErrorMessage, useAuth } from '@/features/auth/store'
 import { useSettings } from '@/features/settings/store'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ResourceCreateButton, ResourceList, ResourceRow } from '../ResourceList'
 import { SectionLoading } from '../shared'
 
 function useProviders() {
@@ -134,15 +136,13 @@ export function ProvidersDialog({ onClose }: { onClose: () => void }) {
         if (!open) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{t('settings.tools.providers')}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 pt-1 pb-6">
           <div className="flex justify-end">
-            <Button size="sm" onClick={() => setEditing({ id: null })}>
-              {t('settings.tools.newProvider')}
-            </Button>
+            <ResourceCreateButton label={t('settings.tools.newProvider')} onClick={() => setEditing({ id: null })} />
           </div>
           {providers.loading && <SectionLoading />}
           {Boolean(providers.error) && (
@@ -154,25 +154,27 @@ export function ProvidersDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {!providers.loading && !providers.error && !providers.items.length && <p className="text-sm text-muted-foreground">{t('settings.tools.noProviders')}</p>}
-          <div className="divide-y">
-            {providers.items.map((provider) => (
-              <div key={provider.id} className="flex items-center gap-3 py-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    {provider.name}
-                    {provider.ownership_type === 'system' && <Badge variant="outline">{t('settings.resources.categories.team')}</Badge>}
-                    {provider.enabled === false && <Badge variant="outline">{t('settings.tools.disabled')}</Badge>}
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground" title={provider.url}>
-                    {provider.description || provider.url}
-                  </p>
-                </div>
-                {provider.ownership_type === 'user' && provider.owner_user_id === userId && (
-                  <ResourceActions name={provider.name} onEdit={() => setEditing({ id: provider.id })} onDelete={() => setDeleting(provider)} />
-                )}
-              </div>
-            ))}
-          </div>
+          <ResourceList>
+            {providers.items.map((provider) => {
+              const editable = provider.ownership_type === 'user' && provider.owner_user_id === userId
+              return (
+                <ResourceRow
+                  key={provider.id}
+                  icon={McpServerIcon}
+                  name={provider.name}
+                  description={provider.description || provider.url}
+                  badges={
+                    <>
+                      {provider.ownership_type === 'system' && <Badge variant="outline">{t('settings.resources.categories.team')}</Badge>}
+                      {provider.enabled === false && <Badge variant="outline">{t('settings.tools.disabled')}</Badge>}
+                    </>
+                  }
+                  onOpen={editable ? () => setEditing({ id: provider.id }) : undefined}
+                  actions={editable && <ResourceActions name={provider.name} onEdit={() => setEditing({ id: provider.id })} onDelete={() => setDeleting(provider)} />}
+                />
+              )
+            })}
+          </ResourceList>
         </div>
         {editing && <ProviderDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} onSaved={providers.reload} />}
         {deleting && (

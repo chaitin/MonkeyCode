@@ -126,15 +126,3 @@ export function PathRow({ label, path }: { label: string; path: string }) {
     </div>
   )
 }
-
-/** 统一的保存反馈 */
-export async function runSave(fn: () => Promise<void>, savedText: string): Promise<boolean> {
-  try {
-    await fn()
-    if (savedText) toast.success(savedText)
-    return true
-  } catch (err) {
-    toast.error(hostErrorMessage(err))
-    return false
-  }
-}

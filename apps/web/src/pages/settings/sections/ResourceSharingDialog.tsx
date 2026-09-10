@@ -141,16 +141,15 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         else onClose()
       }}
     >
-      <DialogContent showCloseButton={false} initialFocus={searchInput} className="flex max-h-[calc(100svh-2rem)] flex-col gap-5 sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent showCloseButton={false} initialFocus={searchInput} className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{t('settings.resources.sharing.title', { name: resource.name })}</DialogTitle>
           <DialogDescription>{t('settings.resources.sharing.description')}</DialogDescription>
         </DialogHeader>
         <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" disabled={busy} aria-label={t('settings.resources.sharing.close')} />}>
           <HugeiconsIcon icon={Cancel01Icon} size={16} />
         </DialogClose>
-        {/* 为滚动区域内控件向外扩展的焦点边框留出空间，同时保持正文对齐。 */}
-        <div className="-m-1 min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain p-1">
+        <div className="min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
           <section className="space-y-3">
             <Label htmlFor="resource-share-search">{t('settings.resources.sharing.searchLabel')}</Label>
             <Input
@@ -313,7 +312,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
             </p>
           )}
         </div>
-        <DialogFooter>
+        <DialogFooter className="border-t px-6 py-4">
           <DialogClose render={<Button variant="outline" disabled={busy} />}>{t('settings.resources.sharing.close')}</DialogClose>
           <Button disabled={!ready || busy || selected.length === 0} onClick={addRecipients}>
             {busy && mutation === 'share' ? (

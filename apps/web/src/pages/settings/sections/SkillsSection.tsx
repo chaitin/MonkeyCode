@@ -2,20 +2,21 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, BookOpen01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, BookOpen01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@monkeyai/ui/components/item'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { hostErrorMessage, useAuth } from '@/features/auth/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { host } from '@/services/host'
+import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceGroup } from '../ResourceGroup'
-import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
+import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
@@ -31,6 +32,7 @@ export function SkillsSection() {
   const { config, loading, error } = useSettingsData()
   const upload = useSettings((s) => s.uploadSkill)
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
+  const [viewingId, setViewingId] = useState<string | null>(null)
   const [sharing, setSharing] = useState<ServerSkill | null>(null)
   const [deleting, setDeleting] = useState<ServerSkill | null>(null)
   const [replacing, setReplacing] = useState<ServerSkill | null>(null)
@@ -49,11 +51,12 @@ export function SkillsSection() {
       setUploading(false)
     }
   }
-  if (loading) return <SectionLoading />
+  if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const groups = groupResources(config.server.skills, userId)
+  const viewing = config.server.skills.find((skill) => skill.id === viewingId)
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
+    <ResourcePage>
       {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
           key={category}
@@ -62,10 +65,6 @@ export function SkillsSection() {
           actions={
             category === 'mine' && (
               <>
-                <Button size="sm" disabled={uploading} onClick={() => setEditing({ id: null })}>
-                  <HugeiconsIcon icon={PlusSignIcon} size={14} />
-                  {t('settings.skills.create')}
-                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={uploading} />}>
                     {t('settings.skills.import')}
@@ -76,51 +75,116 @@ export function SkillsSection() {
                     <DropdownMenuItem onClick={() => void importPackage(true)}>{t('settings.skills.fromFolder')}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
+                <ResourceCreateButton label={t('settings.skills.create')} disabled={uploading} onClick={() => setEditing({ id: null })} />
               </>
             )
           }
         >
-          <ItemGroup className="gap-2">
+          <ResourceList>
             {groups[category].map((skill) => (
-              <Item key={skill.id} variant="outline" size="sm">
-                <ItemMedia variant="icon">
-                  <HugeiconsIcon icon={BookOpen01Icon} size={16} />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    {skill.name}
-                    {!skill.ready && <Badge variant="outline">{t('settings.skills.notDownloaded')}</Badge>}
-                  </ItemTitle>
-                  <ItemDescription className="line-clamp-2">{skill.description}</ItemDescription>
-                  {skill.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {skill.tags.map((tag) => (
+              <ResourceRow
+                key={skill.id}
+                icon={BookOpen01Icon}
+                name={skill.name}
+                description={skill.description}
+                badges={!skill.ready && <Badge variant="outline">{t('settings.skills.notDownloaded')}</Badge>}
+                metadata={
+                  skill.tags.length > 0
+                    ? skill.tags.map((tag) => (
                         <Badge key={tag.id} variant="secondary">
                           {tag.name}
                         </Badge>
-                      ))}
-                    </div>
-                  )}
-                </ItemContent>
-                {category === 'mine' && (
-                  <ItemActions>
+                      ))
+                    : undefined
+                }
+                onOpen={() => (category === 'mine' ? setEditing({ id: skill.id }) : setViewingId(skill.id))}
+                actions={
+                  category === 'mine' && (
                     <ResourceActions name={skill.name} onEdit={() => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={() => setDeleting(skill)}>
                       <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>
                     </ResourceActions>
-                  </ItemActions>
-                )}
-              </Item>
+                  )
+                }
+              />
             ))}
-          </ItemGroup>
+          </ResourceList>
         </ResourceGroup>
       ))}
       {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+      {viewing && <SkillDetails key={viewing.id + ':' + viewing.version + ':' + viewing.ready} skill={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'skill', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="skill" item={deleting} onClose={() => setDeleting(null)} />}
       {replacing && <ReplaceSkillDialog key={replacing.id} skill={replacing} onClose={() => setReplacing(null)} />}
-    </div>
+    </ResourcePage>
   )
 }
+
+function SkillDetails({ skill, onClose }: { skill: ServerSkill; onClose: () => void }) {
+  const { t } = useTranslation()
+  const getContent = useSettings((s) => s.getSkillContent)
+  const refresh = useSettings((s) => s.syncNow)
+  const [content, setContent] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError(null)
+    void (async () => {
+      if (retry) await refresh()
+      if (!active) return null
+      return getContent(skill.id)
+    })()
+      .then((value) => {
+        if (active && value) setContent(value.content)
+      })
+      .catch((err) => {
+        if (active) setError(hostErrorMessage(err))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [skill.id, getContent, refresh, retry])
+  const errorText = error?.includes('skill_not_found')
+    ? t('settings.resources.notFound')
+    : error?.includes('skill_content_too_large')
+      ? t('settings.skills.contentTooLarge')
+      : error?.includes('skill_content_unavailable')
+        ? t('settings.skills.contentUnavailable')
+        : error
+  return (
+    <ResourceDetailsDialog title={skill.name} description={skill.description} onClose={onClose}>
+      {skill.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {skill.tags.map((tag) => (
+            <Badge key={tag.id} variant="secondary">
+              {tag.name}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {loading ? (
+        <SectionLoading />
+      ) : errorText ? (
+        <div role="alert" className="space-y-3 text-sm">
+          <p className="text-destructive">{errorText}</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>
+            {t('settings.resources.reload')}
+          </Button>
+        </div>
+      ) : content ? (
+        <Markdown text={content} />
+      ) : (
+        <SectionHint>{t('settings.skills.noContent')}</SectionHint>
+      )}
+    </ResourceDetailsDialog>
+  )
+}
+
 function SkillDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useTranslation()
   const state = useResourceDetail('skill', id)

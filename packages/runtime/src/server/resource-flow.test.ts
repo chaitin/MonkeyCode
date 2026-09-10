@@ -214,6 +214,8 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   const store = module.exports.useSettings
   await store.getState().load()
   assert.equal(store.getState().config.server.skills[0].ready, true)
+  assert.deepEqual(await store.getState().getSkillContent(skillId), { content: 'Read the project.' })
+  assert.equal(requestMethods.includes(`GET /api/v1/skills/${skillId}/manifest`), false)
   assert.equal(store.getState().config.server.experts.length, 2)
   assert.equal(store.getState().config.server.experts[0].prompt, 'Expert instructions')
   assert.equal(

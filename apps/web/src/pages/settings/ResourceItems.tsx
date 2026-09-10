@@ -1,10 +1,9 @@
 import { useState } from 'react'
+import { ResourceRow } from './ResourceList'
 import { useTranslation } from 'react-i18next'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@monkeyai/ui/components/item'
 import { useSettings, type ServerExpert } from '@/features/settings/store'
 
 export function ExpertItems({ items }: { items: readonly ServerExpert[] }) {
@@ -22,24 +21,16 @@ export function ExpertItems({ items }: { items: readonly ServerExpert[] }) {
     : []
   return (
     <>
-      <ItemGroup className="gap-2">
-        {items.map((expert) => (
-          <Item key={expert.id} variant="outline" size="sm">
-            <ItemMedia variant="icon">
-              <HugeiconsIcon icon={SparklesIcon} size={16} />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>
-                <button type="button" className="text-left hover:underline" onClick={() => setSelectedId(expert.id)}>
-                  {expert.name}
-                </button>
-                {!expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
-              </ItemTitle>
-              <ItemDescription className="line-clamp-2">{expert.description || expert.prompt.slice(0, 120)}</ItemDescription>
-            </ItemContent>
-          </Item>
-        ))}
-      </ItemGroup>
+      {items.map((expert) => (
+        <ResourceRow
+          key={expert.id}
+          icon={SparklesIcon}
+          name={expert.name}
+          description={expert.description || expert.prompt.slice(0, 120)}
+          badges={!expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
+          onOpen={() => setSelectedId(expert.id)}
+        />
+      ))}
       {selected && (
         <Dialog
           open

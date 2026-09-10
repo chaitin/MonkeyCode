@@ -1,0 +1,480 @@
+import { after, test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import * as React from 'react'
+import { create } from 'zustand'
+
+const require = createRequire(import.meta.url)
+const { JSDOM } = require('jsdom')
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true })
+const previous = new Map<string, PropertyDescriptor | undefined>()
+for (const name of [
+  'window',
+  'document',
+  'navigator',
+  'Node',
+  'Element',
+  'HTMLElement',
+  'HTMLInputElement',
+  'NodeFilter',
+  'MutationObserver',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+]) {
+  previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+  const value = dom.window[name]
+  Object.defineProperty(globalThis, name, { configurable: true, value: typeof value === 'function' && /^[a-z]/.test(name) ? value.bind(dom.window) : value })
+}
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
+const { createRoot } = await import('react-dom/client')
+after(() => {
+  dom.window.close()
+  for (const [name, descriptor] of previous) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+    else Reflect.deleteProperty(globalThis, name)
+  }
+  Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
+})
+
+// Use real React, Base UI dialogs/menus, and form controls; mock only settings data and host services.
+const ts = require('typescript')
+const source = fileURLToPath(new URL('../src/', import.meta.url))
+const modules = new Map<string, any>()
+let settings: ReturnType<typeof create<any>>
+const messages: string[] = []
+const dependencies: Record<string, unknown> = {
+  '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+  '@hugeicons/react': await import('@hugeicons/react'),
+  'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key) }) },
+  sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
+  '@/features/settings/store': { useSettings: (select: any) => settings(select) },
+  '@/features/auth/store': {
+    useAuth: (select: any) => select({ account: { user: { id: 'me' } } }),
+    hostErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  },
+  '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
+  '@/services/host': { host: {} },
+  // Rendering of Markdown is covered separately; these tests check resource access and dialog state.
+  '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
+}
+function load(file: string): any {
+  if (modules.has(file)) return modules.get(file)
+  const module = { exports: {} }
+  modules.set(file, module.exports)
+  const code = ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const localRequire = createRequire(file)
+  new Function('require', 'exports', 'module', code)(
+    (name: string) => {
+      if (name in dependencies) return dependencies[name]
+      if (name.startsWith('@monkeyai/ui/')) return load(localRequire.resolve(name))
+      if (name.startsWith('.') || name.startsWith('@/')) {
+        const base = name.startsWith('@/') ? resolve(source, name.slice(2)) : resolve(dirname(file), name)
+        const path = [base, base + '.tsx', base + '.ts'].find((path) => existsSync(path))
+        assert.ok(path, name)
+        return load(path)
+      }
+      return localRequire(name)
+    },
+    module.exports,
+    module,
+  )
+  return module.exports
+}
+const { ResourceDialog } = load(resolve(source, 'pages/settings/ResourceEditor.tsx'))
+const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
+const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
+const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
+const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
+
+const config = () => ({
+  models: { all: [], status: { keyPrefix: 'test' }, thinking: {} },
+  experts: [],
+  mcp: [],
+  server: { experts: [], skills: [], rules: [], connectors: [] },
+})
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+async function mount(t: TestContext, Component: React.ComponentType<any>, state: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
+  settings = create(() => ({ config: config(), loading: false, error: null, ...state }))
+  messages.length = 0
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  await React.act(async () => {
+    root.render(React.createElement(Component, props))
+    await tick()
+  })
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    container.remove()
+  })
+  return container
+}
+function button(label: string, parent: ParentNode = document): HTMLButtonElement {
+  const result = [...parent.querySelectorAll('button')].find((node) => node.textContent === label || node.getAttribute('aria-label') === label)
+  assert.ok(result, `Missing button: ${label}`)
+  return result as HTMLButtonElement
+}
+async function click(element: HTMLElement) {
+  await React.act(async () => {
+    element.click()
+    await tick()
+  })
+}
+async function type(id: string, value: string) {
+  const input = document.getElementById(id) as HTMLInputElement
+  assert.ok(input, id)
+  const prototype = input.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+}
+async function submit(times = 1) {
+  const form = document.querySelector('form')!
+  assert.ok(form)
+  await React.act(async () => {
+    for (let i = 0; i < times; i++) form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+    await tick()
+  })
+}
+
+test('resource editor blocks repeated submission and dismissal while saving, retaining drafts after failure', async (t) => {
+  let calls = 0,
+    closes = 0,
+    reject!: (error: unknown) => void
+  const save = () => {
+    calls++
+    return calls === 1
+      ? new Promise((_, fail) => {
+          reject = fail
+        })
+      : Promise.resolve()
+  }
+  await mount(
+    t,
+    ResourceDialog,
+    {},
+    { title: 'Edit', onSave: save, onClose: () => closes++, children: React.createElement('input', { id: 'draft', defaultValue: 'Keep this draft' }) },
+  )
+  await submit(2)
+  assert.equal(calls, 1)
+  assert.equal(document.querySelector('fieldset')!.disabled, true)
+  assert.equal(button('settings.common.cancel').disabled, true)
+  await click(button('Close'))
+  await React.act(async () => document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(closes, 0)
+  await React.act(async () => {
+    reject({ data: { details: 'HTTP 412: revision changed' } })
+    await tick()
+  })
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.resources.changed/)
+  assert.equal((document.getElementById('draft') as HTMLInputElement).value, 'Keep this draft')
+  assert.equal(document.querySelector('fieldset')!.disabled, false)
+  assert.deepEqual(messages, [])
+  await submit()
+  assert.equal(calls, 2)
+  assert.equal(closes, 1)
+  assert.deepEqual(messages, ['settings.resources.saved'])
+})
+
+test('resource editor handles synchronous save failures without getting stuck', async (t) => {
+  let closes = 0
+  await mount(
+    t,
+    ResourceDialog,
+    {},
+    {
+      title: 'Edit',
+      onSave: () => {
+        throw new Error('Invalid input')
+      },
+      onClose: () => closes++,
+    },
+  )
+  await submit()
+  assert.equal(closes, 0)
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'Invalid input')
+  assert.equal(button('settings.common.save').disabled, false)
+  await click(button('settings.common.cancel'))
+  assert.equal(closes, 1)
+})
+
+test('duplicate model names remain editable by ID, with loading guarded and blank API keys preserved', async (t) => {
+  const data: any = config()
+  data.models.all = ['system', 'mine', 'shared'].map((source, index) => ({
+    id: `model-${index}`,
+    source,
+    display_name: 'Same name',
+    protocol: 'openai_responses',
+    context_window_tokens: 320000,
+  }))
+  const detail = {
+    id: 'model-1',
+    display_name: 'Same name',
+    model_id: 'upstream-model',
+    protocol: 'openai_responses',
+    base_url: 'https://model.invalid/v1',
+    api_key_configured: true,
+    advanced_config: { context_window_tokens: 320000, max_output_tokens: 16000, supports_vision: true },
+  }
+  const reads: string[] = [],
+    writes: unknown[][] = []
+  let finish!: (value: unknown) => void
+  const view = await mount(t, ModelsSection, {
+    config: data,
+    getModel: (id: string) => {
+      reads.push(id)
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    },
+    saveModel: async (...args: unknown[]) => {
+      writes.push(args)
+    },
+  })
+  for (const category of ['team', 'shared'])
+    assert.equal(view.querySelector(`[data-resource-category="${category}"]`)!.querySelectorAll('[data-slot="dropdown-menu-trigger"]').length, 0)
+  const mine = view.querySelector('[data-resource-category="mine"]')!
+  await click(button('Same name', mine))
+  assert.deepEqual(reads, ['model-1'])
+  assert.equal(button('settings.common.save').disabled, true)
+  await submit()
+  assert.deepEqual(writes, [])
+  await React.act(async () => {
+    finish(detail)
+    await tick()
+  })
+  await type('model-name', 'Updated name')
+  await submit()
+  assert.deepEqual(writes, [
+    [{ display_name: 'Updated name', model_id: detail.model_id, protocol: detail.protocol, base_url: detail.base_url, advanced_config: detail.advanced_config }, 'model-1'],
+  ])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('local expert edits preserve skill and tool bindings and report local persistence', async (t) => {
+  const data: any = config()
+  const expert = {
+    id: 'reviewer',
+    name: 'Reviewer',
+    description: 'Review code',
+    prompt: 'Check changes',
+    model: '',
+    skills: ['review'],
+    tools: ['Read'],
+    mcp_tools: ['repo/search'],
+    source: 'user',
+  }
+  data.experts = [expert]
+  const writes: unknown[] = []
+  const view = await mount(t, ExpertsSection, {
+    config: data,
+    saveExperts: async (value: unknown) => {
+      writes.push(value)
+    },
+  })
+  await click(button('Reviewer', view))
+  assert.equal((document.getElementById('e-id') as HTMLInputElement).disabled, true)
+  await type('e-name', 'Code reviewer')
+  await type('e-prompt', 'Check all changes')
+  await submit()
+  const { source: _source, ...expected } = expert
+  assert.deepEqual(writes, [[{ ...expected, name: 'Code reviewer', prompt: 'Check all changes' }]])
+  assert.deepEqual(messages, ['settings.common.savedNextSession'])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('new models require credentials and submit the configured upstream model separately from the display name', async (t) => {
+  const writes: unknown[][] = []
+  const view = await mount(t, ModelsSection, {
+    saveModel: async (...args: unknown[]) => {
+      writes.push(args)
+    },
+  })
+  await click(button('settings.models.addTitle', view))
+  await type('model-name', 'Daily assistant')
+  await type('model-upstream', 'upstream-model')
+  await type('model-url', 'https://model.invalid/v1')
+  await type('model-context', '200000')
+  await type('model-output', '10000')
+  assert.equal(button('settings.common.save').disabled, true)
+  await submit()
+  assert.deepEqual(writes, [])
+  await type('model-key', 'test-only-credential')
+  await submit()
+  assert.deepEqual(writes, [
+    [
+      {
+        display_name: 'Daily assistant',
+        model_id: 'upstream-model',
+        protocol: 'openai_chat_completions',
+        base_url: 'https://model.invalid/v1',
+        api_key: 'test-only-credential',
+        advanced_config: { context_window_tokens: 200000, max_output_tokens: 10000, supports_vision: false },
+      },
+      undefined,
+    ],
+  ])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('the model action menu confirms deletion and keeps failed deletions available to retry', async (t) => {
+  const data: any = config()
+  data.models.all = [{ id: 'personal-model', source: 'mine', display_name: 'My model', protocol: 'anthropic', context_window_tokens: 200000 }]
+  const removed: string[] = []
+  const view = await mount(t, ModelsSection, {
+    config: data,
+    deleteModel: async (id: string) => {
+      removed.push(id)
+      if (removed.length === 1) throw new Error('Please retry')
+    },
+  })
+  await click(button('settings.resources.actions: My model', view))
+  const menu = document.querySelector('[role="menu"]')!
+  assert.ok(menu)
+  const remove = [...menu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.common.remove') as HTMLElement
+  assert.ok(remove)
+  await click(remove)
+  assert.deepEqual(removed, [])
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /My model/)
+  await click(button('settings.common.remove'))
+  assert.deepEqual(removed, ['personal-model'])
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'Please retry')
+  await click(button('settings.common.remove'))
+  assert.deepEqual(removed, ['personal-model', 'personal-model'])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('local MCP edits retain transport configuration and preserve other servers', async (t) => {
+  const data: any = config()
+  data.mcp = [
+    { name: 'Filesystem', transport: 'stdio', command: 'npx', args: ['-y', 'filesystem'], env: { ROOT: '/project' } },
+    { name: 'Remote', transport: 'streamable-http', url: 'https://mcp.invalid' },
+  ]
+  const writes: unknown[] = []
+  const view = await mount(t, LocalToolsSection, {
+    config: data,
+    saveMcp: async (value: unknown) => {
+      writes.push(value)
+    },
+  })
+  await click(button('Filesystem', view))
+  await type('s-name', 'Project files')
+  await submit()
+  assert.deepEqual(writes, [[{ ...data.mcp[0], name: 'Project files' }, data.mcp[1]]])
+  assert.deepEqual(messages, ['settings.common.savedNextSession'])
+})
+
+test('team and shared model names open public details without requesting owner-only data', async (t) => {
+  const data: any = config()
+  data.models.all = ['system', 'shared'].map((source, i) => ({
+    id: `public-${i}`,
+    source,
+    display_name: 'Same model',
+    protocol: 'openai_responses',
+    context_window_tokens: 320000,
+    max_output_tokens: 16000,
+    supports_vision: true,
+    creator: { id: 'author', name: 'Author' },
+  }))
+  const view = await mount(t, ModelsSection, {
+    config: data,
+    getModel: () => {
+      assert.fail('Read-only details must not use the model editing endpoint')
+    },
+  })
+  for (const [i, category] of ['team', 'shared'].entries()) {
+    const opener = button('Same model', view.querySelector(`[data-resource-category="${category}"]`)!)
+    await React.act(async () => opener.focus())
+    await click(opener)
+    const dialog = document.querySelector('[role="dialog"]')!
+    assert.match(dialog.textContent!, new RegExp(`public-${i}`))
+    assert.match(dialog.textContent!, /OpenAI Responses/)
+    assert.ok(dialog.textContent!.includes((320000).toLocaleString()))
+    assert.match(dialog.textContent!, /Author/)
+    assert.equal(dialog.querySelectorAll('form, input, textarea, [role="combobox"], [role="switch"]').length, 0)
+    await React.act(async () => {
+      document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await tick()
+    })
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    assert.equal(document.activeElement, opener, 'Escape restores focus to the resource name for keyboard navigation')
+  }
+})
+
+test('team and shared skill names load read-only instructions by resource ID', async (t) => {
+  const data: any = config()
+  data.server.skills = ['system', 'user'].map((ownership_type, i) => ({
+    id: `skill-${i}`,
+    ownership_type,
+    owner_user_id: 'other',
+    name: 'same-skill',
+    description: 'Shared instructions',
+    ready: true,
+    version: 'v1',
+    tags: [{ id: 'tag', name: 'Development' }],
+  }))
+  const reads: string[] = []
+  const view = await mount(t, SkillsSection, {
+    config: data,
+    getSkillContent: async (id: string) => {
+      reads.push(id)
+      return { content: `Instructions for ${id}` }
+    },
+    getResource: () => assert.fail('Do not request owner-only resource details'),
+    getSkillManifest: () => assert.fail('Do not request owner-only skill manifests'),
+  })
+  for (const [i, category] of ['team', 'shared'].entries()) {
+    await click(button('same-skill', view.querySelector(`[data-resource-category="${category}"]`)!))
+    const dialog = document.querySelector('[role="dialog"]')!
+    assert.ok(dialog.textContent!.includes(`Instructions for skill-${i}`))
+    assert.match(dialog.textContent!, /Shared instructions/)
+    assert.match(dialog.textContent!, /Development/)
+    assert.equal(dialog.querySelectorAll('form, input, textarea').length, 0)
+    await click(button('settings.common.close'))
+  }
+  assert.deepEqual(reads, ['skill-0', 'skill-1'])
+})
+
+test('unavailable skill instructions can be refreshed, and dismissed reads never reopen the dialog', async (t) => {
+  const data: any = config()
+  data.server.skills = [{ id: 'team-skill', ownership_type: 'system', name: 'Team skill', description: 'Instructions', ready: true, version: 'v1', tags: [] }]
+  let reads = 0,
+    refreshes = 0,
+    finish!: (value: unknown) => void
+  const view = await mount(t, SkillsSection, {
+    config: data,
+    syncNow: async () => {
+      refreshes++
+    },
+    getSkillContent: async () => {
+      reads++
+      if (reads === 1) throw new Error('skill_content_unavailable')
+      if (reads === 2) return { content: 'Recovered instructions' }
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    },
+  })
+  await click(button('Team skill', view))
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.skills.contentUnavailable/)
+  await click(button('settings.resources.reload'))
+  assert.equal(refreshes, 1)
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /Recovered instructions/)
+  await click(button('settings.common.close'))
+  await click(button('Team skill', view))
+  assert.ok(document.querySelector('[role="status"]'))
+  await click(button('settings.common.close'))
+  await React.act(async () => {
+    finish({ content: 'Late instructions' })
+    await tick()
+  })
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
