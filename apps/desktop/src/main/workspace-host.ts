@@ -62,6 +62,7 @@ export function setupWorkspaceHost() {
   })
   ipcMain.handle('workspace:html-preview:show', (event, url: string, bounds: BrowserBounds) => previews.show(ownerOf(event), url, bounds))
   ipcMain.handle('workspace:html-preview:hide', (event, url: string) => previews.hide(ownerOf(event), url))
+  ipcMain.handle('workspace:html-preview:capture', (event, url: string) => previews.capture(ownerOf(event), url))
   ipcMain.handle('workspace:html-preview:revoke', (event, url: string) => {
     previews.revoke(ownerOf(event), url)
   })
@@ -78,6 +79,10 @@ export function setupWorkspaceHost() {
   ipcMain.handle('workspace:browser:hide', (event, id: unknown) => {
     const owner = ownerOf(event)
     browser.hide(owner, activeScope(id))
+  })
+  ipcMain.handle('workspace:browser:capture', (event, value: unknown) => {
+    const { owner, scope } = browserScope(event, value)
+    return browser.capture(owner, scope)
   })
   ipcMain.handle('workspace:browser:navigate', (event, value: unknown, url: string) => {
     const { owner, scope } = browserScope(event, value)

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { createInstance } from 'i18next'
 import * as presentation from '../src/features/sessions/tool-presentation.ts'
 import * as preview from '../src/features/sessions/file-preview.ts'
+import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -60,6 +61,11 @@ async function fixture(language = 'zh-CN') {
             values[index] = { deps, cleanup: effect() }
           })
       },
+      useRef(initial: unknown) {
+        const index = cursor++
+        if (!(index in cells)) cells[index] = { current: initial }
+        return cells[index]
+      },
     },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
@@ -91,6 +97,9 @@ async function fixture(language = 'zh-CN') {
     '@/features/sessions/ToolDetails': { ToolDetails: 'ToolDetails' },
     './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
     './HtmlPreviewViewport': { HtmlPreviewViewport: 'HtmlPreviewViewport' },
+    './NativeViewport': { NativeViewport: 'NativeViewport' },
+    './native-viewport': nativeViewport,
+    './native-viewport.css': {},
     './tool-presentation': presentation,
     '@/features/sessions/tool-presentation': presentation,
     './file-preview': preview,
@@ -114,7 +123,7 @@ async function fixture(language = 'zh-CN') {
     )
     return module.exports
   }
-  const mount = (component: any, props: any) => {
+  const mount = (component: any, props: any, attach?: (tree: any) => void) => {
     const values: any[] = []
     return {
       props,
@@ -123,6 +132,7 @@ async function fixture(language = 'zh-CN') {
         cursor = 0
         effects = []
         const tree = component(props)
+        attach?.(tree)
         for (const effect of effects) effect()
         return tree
       },
@@ -155,7 +165,8 @@ test('workspace orders frequent tools first and file view mode changes keep the 
   f.dependencies['./workspace.css'] = {}
   const { WorkspacePanel } = f.load('features/workspace/WorkspacePanel.tsx')
   const body = WorkspacePanel()
-  const render = () => body.type(body.props)
+  const mounted = f.mount(body.type, body.props)
+  const render = () => mounted.render()
   const initial = render()
   assert.deepEqual(
     elements(initial)
@@ -167,7 +178,7 @@ test('workspace orders frequent tools first and file view mode changes keep the 
     elements(initial)
       .filter((node) => node.type === 'TabsTrigger')
       .map((node) => text(node).trim()),
-    ['文件变动', '文件', '终端', '浏览器'],
+    ['变更', '文件', '终端', '浏览器'],
   )
   assert.equal(elements(initial).find((node) => node.type === 'ChangesPane').props.active, true)
   f.panel.view.tab = 'files'
@@ -378,26 +389,39 @@ test('closing an HTML preview before its URL arrives revokes the late result', a
   assert.deepEqual(revoked, ['monkeyai-preview://file/late.html'])
 })
 
-test('native HTML previews track layout, hide under dialogs, and detach observers on close', async t => {
+test('native previews cache decoded frames, tolerate capture failures, and cancel obsolete hides and page captures', async t => {
   const f = await fixture()
-  const shown: unknown[][] = [], hidden: string[] = [], callbacks: (() => void)[] = [], observers: any[] = []
+  const shown: unknown[][] = [], hidden: string[] = [], observers: any[] = []
+  const frames = new Map<number, () => void>(), timers = new Map<number, { callback: () => void; delay: number }>()
   const listeners = new Map<string, () => void>()
-  let obscured = false
+  let overlays: { x: number; y: number; width: number; height: number }[] = []
+  let captures = 0, handle = 0
+  let capture = () => Promise.reject<string>(new Error('capture_failed'))
+  let decode = () => Promise.resolve()
   const rect = { x: 100, y: 200, width: 300, height: 400 }
-  const element = { getBoundingClientRect: () => rect }
+  const box = (value: typeof rect) => ({ ...value, left: value.x, top: value.y, right: value.x + value.width, bottom: value.y + value.height })
+  const popup = { contains: (node: unknown) => node === popup, getClientRects: () => overlays.map(box), closest: () => null, hasAttribute: () => false }
+  const document = {
+    body: {}, visibilityState: 'visible',
+    querySelectorAll: () => overlays.length ? [popup] : [],
+    elementsFromPoint: () => [popup],
+    addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
+    removeEventListener: (name: string) => listeners.delete(name),
+  }
+  const element = { ownerDocument: document, getBoundingClientRect: () => box(rect) }
+  const layer = { style: { backgroundImage: '' }, dataset: {} as Record<string, string> }
   const globals: Record<string, unknown> = {
-    document: {
-      body: {}, visibilityState: 'visible',
-      querySelectorAll: () => obscured ? [{ getClientRects: () => [rect] }] : [],
-      addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
-      removeEventListener: (name: string) => listeners.delete(name),
-    },
+    document,
     window: {
       addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
       removeEventListener: (name: string) => listeners.delete(name),
     },
-    requestAnimationFrame: (callback: () => void) => callbacks.push(callback),
-    cancelAnimationFrame: () => {},
+    requestAnimationFrame: (callback: () => void) => { frames.set(++handle, callback); return handle },
+    cancelAnimationFrame: (id: number) => frames.delete(id),
+    setTimeout: (callback: () => void, delay: number) => { timers.set(++handle, { callback, delay }); return handle },
+    clearTimeout: (id: number) => timers.delete(id),
+    getComputedStyle: () => ({ visibility: 'visible' }),
+    Image: class { src = ''; decode() { return decode() } },
   }
   class Observer {
     disconnected = false
@@ -412,26 +436,114 @@ test('native HTML previews track layout, hide under dialogs, and detach observer
     Object.defineProperty(globalThis, key, { configurable: true, value })
     t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key) })
   }
-  f.dependencies.react.useRef = () => ({ current: element })
-  f.dependencies['@/services/host'].host.htmlPreview = {
+  const props = {
+    identity: 'preview', snapshotKey: 'page-1', active: true, className: 'preview',
     show: async (...args: unknown[]) => { shown.push(args) },
-    hide: async (url: string) => { hidden.push(url) },
+    hide: async () => { hidden.push('preview') },
+    capture: () => { captures++; return capture() },
+    onError: () => assert.fail('unexpected native view error'),
   }
-  const { HtmlPreviewViewport } = f.load('features/workspace/HtmlPreviewViewport.tsx')
-  const url = 'monkeyai-preview://file/game.html'
-  const mounted = f.mount(HtmlPreviewViewport, { url })
+  const { NativeViewport } = f.load('features/workspace/NativeViewport.tsx')
+  const mounted = f.mount(NativeViewport, props, tree => {
+    tree.props.ref.current = element
+    elements(tree).find(node => node.props.className === 'native-viewport-snapshot').props.ref.current = layer
+  })
   mounted.render()
-  const flush = () => { for (const callback of callbacks.splice(0)) callback() }
+  const flush = () => { const pending = [...frames.values()]; frames.clear(); for (const callback of pending) callback() }
+  const runTimer = (delay: number) => {
+    for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); timer.callback() }
+  }
+  const changed = async () => { observers.at(-1).callback(); flush(); await tick() }
   flush()
-  assert.deepEqual(shown, [[url, { ...rect }]])
-  obscured = true
-  observers[1].callback(); flush()
-  assert.deepEqual(hidden, [url])
-  obscured = false; rect.width = 500
-  observers[0].callback(); flush()
-  assert.deepEqual(shown.at(-1), [url, { ...rect }])
+  await tick()
+  assert.deepEqual(shown, [[{ ...rect }]])
+  runTimer(100)
+  await tick()
+  assert.equal(captures, 1, 'prewarm the cache after the native view has painted')
+  assert.equal(layer.style.backgroundImage, '', 'a failed first capture leaves no broken image')
+  overlays = [{ x: 0, y: 250, width: 80, height: 100 }]
+  await changed()
+  assert.deepEqual(hidden, [])
+  overlays[0].width = 160
+  await changed()
+  flush(); flush()
+  assert.deepEqual(hidden, ['preview'])
+  assert.ok('obscured' in layer.dataset && !('ready' in layer.dataset), 'with no cached frame, show the temporary placeholder instead of a white viewport')
+  assert.ok(text(mounted.render()).includes('关闭弹层后恢复'))
+
+  capture = () => Promise.resolve('data:image/png;base64,frame')
+  overlays = []
+  await changed()
+  runTimer(100)
+  await tick()
+  const cached = layer.style.backgroundImage
+  assert.equal(cached, 'url("data:image/png;base64,frame")')
+  assert.ok('ready' in layer.dataset)
+  decode = () => Promise.reject(new Error('invalid_image'))
+  capture = () => Promise.resolve('data:image/png;base64,corrupt')
+  runTimer(1000)
+  await tick()
+  assert.equal(layer.style.backgroundImage, cached, 'decode errors retain the previous good image')
+  decode = () => Promise.resolve()
+  capture = () => Promise.reject(new Error('capture_failed'))
+  overlays = [{ ...rect }, { ...rect, x: 200 }]
+  await changed()
+  flush(); flush()
+  assert.equal(hidden.length, 2)
+  assert.equal(layer.style.backgroundImage, cached, 'capture errors use the decoded cache')
+  const hiddenCaptures = captures
+  runTimer(1000); await tick()
+  assert.equal(captures, hiddenCaptures, 'hidden previews do not keep taking screenshots')
+  overlays.pop()
+  await changed()
+  assert.equal(shown.length, 2, 'closing a submenu does not restore a still-obscured view')
+  overlays = []
+  rect.width = 500
+  await changed()
+  assert.deepEqual(shown.at(-1), [{ ...rect }])
+  assert.equal(layer.style.backgroundImage, cached, 'keep the cache behind the restored live view')
+
+  let finish!: (value: string) => void
+  capture = () => new Promise(resolve => { finish = resolve })
+  overlays = [{ ...rect }]
+  await changed()
+  runTimer(250); flush(); flush()
+  assert.equal(hidden.length, 3, 'a slow capture cannot block a menu indefinitely')
+  assert.equal(layer.style.backgroundImage, cached)
+  overlays = []
+  await changed()
+  finish('data:image/png;base64,slow')
+  await tick()
+  flush(); flush()
+  assert.equal(hidden.length, 3, 'late results must not hide a restored view')
+
+  overlays = [{ ...rect }]
+  await changed()
+  overlays = []
+  await changed()
+  finish('data:image/png;base64,rapid')
+  await tick()
+  runTimer(250); flush(); flush()
+  assert.equal(hidden.length, 3, 'rapid menu open/close cancels pending hiding')
+
+  runTimer(100)
+  await tick()
+  props.snapshotKey = 'page-2'
+  mounted.render()
+  assert.equal(layer.style.backgroundImage, '', 'navigation immediately discards the previous page cache')
+  finish('data:image/png;base64,old-page')
+  await tick()
+  assert.equal(layer.style.backgroundImage, '', 'the old page capture cannot repopulate the cache')
+  flush(); await tick()
+  props.active = false
+  mounted.render()
+  const inactiveCaptures = captures
+  runTimer(100); runTimer(1000); await tick()
+  assert.equal(captures, inactiveCaptures)
+  assert.equal(layer.style.backgroundImage, '')
   mounted.dispose()
   assert.equal(listeners.size, 0)
   assert.ok(observers.every(observer => observer.disconnected))
-  assert.deepEqual(hidden, [url, url])
+  assert.equal(timers.size, 0)
+  assert.equal(frames.size, 0)
 })

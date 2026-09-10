@@ -1,0 +1,62 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { nativeViewportObscured } from '../src/features/workspace/native-viewport.ts'
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom')
+
+test('overlay detection checks geometry, stacking, transparent blockers, and ancestor dialogs', t => {
+  const dom = new JSDOM('<!doctype html><body></body>')
+  for (const [key, value] of Object.entries({ document: dom.window.document, getComputedStyle: dom.window.getComputedStyle.bind(dom.window) })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key) })
+  }
+  t.after(() => dom.window.close())
+  const viewport = document.createElement('div')
+  document.body.append(viewport)
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(500, 100, 500, 600)
+  const popup = document.createElement('div')
+  popup.setAttribute('role', 'menu')
+  document.body.append(popup)
+  let hits: Element[] = [popup, viewport]
+  document.elementsFromPoint = () => hits
+  let rect = new dom.window.DOMRect(100, 200, 300, 200)
+  popup.getClientRects = () => [rect] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false)
+  rect = new dom.window.DOMRect(200, 200, 300, 200)
+  assert.equal(nativeViewportObscured(viewport), false, 'touching edges is not overlap')
+  rect = new dom.window.DOMRect(450, 200, 300, 200)
+  assert.equal(nativeViewportObscured(viewport), true)
+  hits = [viewport, popup]
+  assert.equal(nativeViewportObscured(viewport), false, 'a menu painted behind the viewport is not an obstruction')
+  const blocker = document.createElement('div')
+  blocker.setAttribute('data-base-ui-inert', '')
+  hits = [blocker, popup, viewport]
+  assert.equal(nativeViewportObscured(viewport), true, 'transparent Base UI click blockers are skipped during hit testing')
+  popup.style.visibility = 'hidden'
+  assert.equal(nativeViewportObscured(viewport), false)
+  popup.style.visibility = ''
+  popup.getClientRects = () => [] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false)
+  const backdrop = document.createElement('div')
+  backdrop.setAttribute('data-slot', 'dialog-overlay')
+  backdrop.getClientRects = () => [new dom.window.DOMRect(0, 0, 1200, 800)] as unknown as DOMRectList
+  document.body.append(backdrop)
+  hits = [backdrop, viewport]
+  assert.equal(nativeViewportObscured(viewport), true, 'a full-window backdrop covers the preview even if its dialog is elsewhere')
+  backdrop.remove()
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  dialog.getClientRects = () => [new dom.window.DOMRect(0, 0, 1200, 800)] as unknown as DOMRectList
+  document.body.append(dialog)
+  dialog.append(viewport)
+  hits = [viewport, dialog]
+  assert.equal(nativeViewportObscured(viewport), false, 'the dialog containing the preview does not obscure its own child')
+  popup.getClientRects = () => [rect] as unknown as DOMRectList
+  popup.style.pointerEvents = 'none'
+  assert.equal(nativeViewportObscured(viewport), true, 'non-interactive overlays still paint even when absent from hit testing')
+  popup.style.pointerEvents = ''
+  popup.setAttribute('inert', '')
+  assert.equal(nativeViewportObscured(viewport), true, 'a closing popup can be inert while its exit animation remains visible')
+})

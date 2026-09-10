@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { File01Icon } from '@hugeicons/core-free-icons'
+import { File01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
@@ -11,7 +11,7 @@ import { ChangedFileList } from '@/features/sessions/ChangedFiles'
 import { displayPath } from '@/features/sessions/tool-presentation'
 import { useWorkspacePanel } from './store'
 
-export function ChangesPane({ scope, cwd, files, active }: { scope: WorkspaceScope; cwd: string; files: SessionFileChange[]; active: boolean }) {
+export function ChangesPane({ scope, cwd, files, active, onCountChange }: { scope: WorkspaceScope; cwd: string; files: SessionFileChange[]; active: boolean; onCountChange?: (count: number | null) => void }) {
   const { t } = useTranslation()
   const [data, setData] = useState<WorkspaceChanges | null>(null)
   const [revision, setRevision] = useState(0)
@@ -35,12 +35,15 @@ export function ChangesPane({ scope, cwd, files, active }: { scope: WorkspaceSco
     }
   }, [scope.accountId, scope.sessionId, active, revision])
   const useGit = data?.git && source === 'git'
+  useEffect(() => {
+    onCountChange?.(data && !error ? (useGit ? data.files.length : files.length) : null)
+  }, [data, error, useGit, files.length, onCountChange])
   return (
     <div className="workspace-files">
       <div className="workspace-pane-toolbar">
         <span>{t(useGit ? 'workspace.changes.workingTree' : 'files.sessionChanges')}</span>
-        <Button variant="ghost" size="xs" onClick={() => setRevision((value) => value + 1)}>
-          {t('files.refresh')}
+        <Button variant="ghost" size="icon-xs" aria-label={t('files.refresh')} title={t('files.refresh')} onClick={() => setRevision((value) => value + 1)}>
+          <HugeiconsIcon icon={RefreshIcon} size={14} />
         </Button>
       </div>
       {data?.git && (

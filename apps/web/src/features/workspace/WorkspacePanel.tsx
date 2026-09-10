@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Cancel01Icon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon } from '@hugeicons/core-free-icons'
+import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useContextPanel } from '@/shared/layout/useContextPanel'
@@ -31,21 +32,26 @@ export function WorkspacePanel() {
 function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: import('@monkeyai/protocol').SessionFileChange[] }) {
   const { t } = useTranslation()
   const { scope, view } = panel
+  const [changeCount, setChangeCount] = useState<number | null>(null)
+  const count = view.changes?.source === 'session' ? files.length : changeCount
   const selectionKey = (value: import('./store').FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">
         <div className="workspace-header">
-          <TabsList variant="line" className="workspace-tab-list">
+          <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
-              <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab" title={t('workspace.tabs.' + tab.id)} aria-label={t('workspace.tabs.' + tab.id)}>
+              <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
+                title={t('workspace.tabs.' + tab.id)}
+                aria-label={t('workspace.tabs.' + tab.id) + (tab.id === 'changes' && count ? ', ' + t('files.changed', { count }) : '')}>
                 <HugeiconsIcon icon={tab.icon} size={15} />
-                <span>{t('workspace.tabs.' + tab.id)}</span>
+                <span className="workspace-tab-label">{t('workspace.tabs.' + tab.id)}</span>
+                {tab.id === 'changes' && count !== null && count > 0 && <span className="workspace-tab-count" aria-hidden="true">{count > 999 ? '999+' : count}</span>}
               </TabsTrigger>
             ))}
           </TabsList>
-          <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={t('workspace.close')} onClick={panel.hide}>
-            <HugeiconsIcon icon={Cancel01Icon} size={15} />
+          <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
+            <HugeiconsIcon icon={SidebarRight01Icon} size={16} />
           </Button>
         </div>
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
@@ -65,7 +71,7 @@ function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useCont
           {view.changes ? (
             <FileViewer key={selectionKey(view.changes)} scope={scope} file={view.changes} cwd={cwd} active={view.tab === 'changes'} />
           ) : (
-            <ChangesPane scope={scope} cwd={cwd} files={files} active={view.tab === 'changes'} />
+            <ChangesPane scope={scope} cwd={cwd} files={files} active={view.tab === 'changes'} onCountChange={setChangeCount} />
           )}
         </TabsContent>
       </Tabs>

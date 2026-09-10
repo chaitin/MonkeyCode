@@ -56,11 +56,13 @@ const host: HostApi = {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
     show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),
     hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
+    capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
   },
   browser: {
     show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
+    capture: sessionId => ipcRenderer.invoke('workspace:browser:capture', sessionId),
     navigate: (sessionId, url) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url),
     action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
     onState: listener => subscribe('workspace:browser:state', listener),

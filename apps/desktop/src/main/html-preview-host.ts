@@ -61,6 +61,14 @@ export class HtmlPreviewHost {
     if (preview?.owner === owner) preview.view.setVisible(false)
   }
 
+  async capture(owner: BrowserWindow, url: string): Promise<string> {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error('html_preview_unavailable')
+    const image = await preview.view.webContents.capturePage()
+    if (image.isEmpty()) throw new Error('html_preview_unavailable')
+    return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
+  }
+
   revoke(owner: BrowserWindow, url: string): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner) return

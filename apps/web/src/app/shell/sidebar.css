@@ -4,6 +4,10 @@
   letter-spacing: normal;
 }
 
+.app-sidebar[data-slot='sidebar-container'] {
+  border-right-width: 0;
+}
+
 .app-sidebar .sidebar-brand {
   height: 54px;
   padding-inline: 16px 12px;

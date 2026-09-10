@@ -287,8 +287,8 @@ export function createBrowserHost(): HostApi {
     pickFiles: async () => [],
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
-    htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, revoke: async () => {} },
-    browser: { show: unsupported, hide: async () => {}, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
+    htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
+    browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     connectAcp: async () => {
       throw new Error('no local runtime in the browser host')

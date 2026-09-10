@@ -406,8 +406,8 @@ function PermissionControl({ mode, disabled, onChange }: { mode: string; disable
           />
         }
       >
-        <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="size-3.5" />
-        <span>{label}</span>
+        <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
+        <span className="composer-permission-label">{label}</span>
       </TooltipTrigger>
       <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">
         <div className="space-y-3">

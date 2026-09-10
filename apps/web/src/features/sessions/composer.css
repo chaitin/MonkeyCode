@@ -66,6 +66,10 @@
   min-height: 142px;
 }
 
+.composer-toolbar {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
 .composer-tools {
   display: flex;
   align-items: center;
@@ -76,15 +80,17 @@
 .composer-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
   min-width: 0;
-  flex-shrink: 1;
+  flex: 1;
 }
 
 .composer-model-context {
   display: flex;
   align-items: center;
+  flex: 0 1 auto;
   min-width: 0;
   padding: 0 4px 0 1px;
 }
@@ -162,6 +168,7 @@
   flex-shrink: 1;
 }
 .composer-model-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -395,16 +402,12 @@
   .composer-actions {
     gap: 6px;
   }
-
 }
 @container composer (max-width: 440px) {
   .composer-toolbar {
     gap: 4px;
     padding-inline: 8px;
   }
-  .composer-tool {
-  min-width: 0;
-}
   .composer-model-depth {
     gap: 4px;
   }
@@ -418,11 +421,26 @@
   }
 }
 
-@container composer (max-width: 340px) {
-  .composer-toolbar {
-    flex-wrap: wrap;
+@container composer (max-width: 360px) {
+  .composer-actions {
+    gap: 4px;
   }
-  .composer-tools {
-    flex-basis: 100%;
+  .composer-model {
+    padding-inline: 6px;
+  }
+  .composer-model-depth,
+  .composer-permission-icon {
+    display: none;
+  }
+}
+@container composer (max-width: 260px) {
+  .composer-permission {
+    padding-inline: 6px;
+  }
+  .composer-permission-icon {
+    display: block;
+  }
+  .composer-permission-label {
+    display: none;
   }
 }

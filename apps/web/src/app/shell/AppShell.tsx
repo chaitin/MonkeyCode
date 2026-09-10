@@ -57,7 +57,7 @@ export function AppShell() {
           </Panel>
           {context.visible && (
             <>
-              <Separator className="w-px bg-border transition-colors hover:bg-primary/40 data-[resize-handle-active]:bg-primary" />
+              <Separator className="w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border" />
               <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
                 <WorkspacePanel />
               </Panel>

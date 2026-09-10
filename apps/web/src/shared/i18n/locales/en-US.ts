@@ -206,7 +206,8 @@ export default {
     },
   },
   workspace: {
-    title: 'Workspace', toggle: 'Toggle workspace', close: 'Close workspace',
+    previewObscured: 'Preview temporarily hidden. Close the overlay to resume.',
+    title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
       address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser',

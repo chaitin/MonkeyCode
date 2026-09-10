@@ -7,6 +7,7 @@ export interface HtmlPreviewHost {
   create(scope: WorkspaceScope, path: string, content: string): Promise<string>
   show(url: string, bounds: BrowserBounds): Promise<void>
   hide(url: string): Promise<void>
+  capture(url: string): Promise<string>
   revoke(url: string): Promise<void>
 }
 export interface BrowserBounds {
@@ -27,6 +28,7 @@ export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop'
 export interface BrowserHost {
   show(scope: WorkspaceScope, bounds: BrowserBounds): Promise<BrowserState>
   hide(scope: WorkspaceScope): Promise<void>
+  capture(scope: WorkspaceScope): Promise<string>
   navigate(scope: WorkspaceScope, url: string): Promise<BrowserState>
   action(scope: WorkspaceScope, action: BrowserAction): Promise<BrowserState>
   onState(listener: (state: BrowserState) => void): () => void

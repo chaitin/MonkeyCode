@@ -32,7 +32,7 @@ export function SessionHeader({ session, projectName }: SessionHeaderProps) {
 
   return (
     <PageHeader title={project === title ? workspace : title} breadcrumb={project && project !== title ? workspace : undefined}
-      right={<Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => panel.toggle()} aria-label={t('workspace.toggle')}>
+      right={!panel.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => panel.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
         <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
       </Button>}>
       {status && (

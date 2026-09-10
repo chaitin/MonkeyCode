@@ -188,8 +188,9 @@ export default {
     },
   },
   workspace: {
-    title: '工作区', toggle: '打开或关闭工作区', close: '收起工作区',
-    tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '文件变动' },
+    previewObscured: '预览暂时隐藏，关闭弹层后恢复。',
+    title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区',
+    tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
       address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开',
       empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。',

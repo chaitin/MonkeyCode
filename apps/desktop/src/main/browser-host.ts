@@ -128,6 +128,14 @@ export class BrowserHost {
     page.view.setVisible(false)
   }
 
+  async capture(owner: BrowserWindow, scope: WorkspaceScope): Promise<string> {
+    const page = this.pages.get(this.key(owner, scope))
+    if (!page || page.view.webContents.isDestroyed()) throw new Error('browser_unavailable')
+    const image = await page.view.webContents.capturePage()
+    if (image.isEmpty()) throw new Error('browser_unavailable')
+    return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
+  }
+
   navigate(owner: BrowserWindow, scope: WorkspaceScope, input: string): BrowserState {
     const url = browserUrl(input)
     const page = this.ensure(owner, scope)

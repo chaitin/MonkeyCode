@@ -22,7 +22,7 @@ writeFileSync(join(directory, 'input.json'), JSON.stringify({
 writeFileSync(join(directory, 'main.cjs'), String.raw`
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { app, BrowserWindow, protocol } = require('electron');
+const { app, BrowserWindow, protocol, nativeImage } = require('electron');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
 const { HtmlPreviewHost } = require('./html-preview-host.cjs');
@@ -85,6 +85,16 @@ app.whenReady().then(async () => {
   assert.equal(await preview.contents.executeJavaScript('document.getElementById("game").getContext("2d").getImageData(0,0,1,1).data[0]'), 255);
   await preview.contents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight"}))');
   assert.equal(await preview.contents.executeJavaScript('document.getElementById("key").textContent'), 'ArrowRight');
+  const contentsId = preview.contents.id;
+  owner.showInactive();
+  await preview.contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const screenshot = await host.capture(owner, preview.url);
+  assert.ok(!nativeImage.createFromDataURL(screenshot).isEmpty());
+  assert.equal(preview.view.getVisible(), true, 'capture itself must not hide the live page');
+  host.hide(owner, preview.url);
+  host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 });
+  assert.equal(preview.contents.id, contentsId);
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("state").textContent'), 'playing');
   const devOrigin = 'http://127.0.0.1:' + server.address().port;
   const probe = devOrigin + '/probe';
   assert.equal(await preview.contents.executeJavaScript('fetch(' + JSON.stringify(probe) + ').then(()=>false,()=>true)'), true);

@@ -6,10 +6,10 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
+import { NativeViewport } from './NativeViewport'
 
 export function BrowserPane({ scope, active, navigation }: { scope: WorkspaceScope; active: boolean; navigation: { id: number; url: string } | null }) {
   const { t } = useTranslation()
-  const viewport = useRef<HTMLDivElement>(null)
   const address = useRef<HTMLInputElement>(null)
   const [url, setUrl] = useState('')
   const [state, setState] = useState<BrowserState | null>(null)
@@ -27,36 +27,7 @@ export function BrowserPane({ scope, active, navigation }: { scope: WorkspaceSco
       setError('host')
       return
     }
-    let current = true,
-      scheduled = 0,
-      last = ''
-    const update = () => {
-      scheduled = 0
-      const element = viewport.current
-      if (!element || !current) return
-      const obscured = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [data-slot="popover-content"]')].some(
-        (node) => (node as HTMLElement).getClientRects().length > 0,
-      )
-      const rect = element.getBoundingClientRect()
-      const visible = !obscured && document.visibilityState !== 'hidden' && rect.width > 0 && rect.height > 0
-      const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
-      const key = visible ? JSON.stringify(bounds) : 'hidden'
-      if (key === last) return
-      last = key
-      if (visible)
-        void host.browser
-          .show(scope, bounds)
-          .then((next) => {
-            if (current) accept(next)
-          })
-          .catch(() => {
-            if (current) setError('host')
-          })
-      else void host.browser.hide(scope).catch(() => {})
-    }
-    const schedule = () => {
-      if (!scheduled) scheduled = requestAnimationFrame(update)
-    }
+    let current = true
     const offState = host.browser.onState((next) => {
       if (current) accept(next)
     })
@@ -66,23 +37,10 @@ export function BrowserPane({ scope, active, navigation }: { scope: WorkspaceSco
         address.current?.select()
       }
     })
-    const resize = new ResizeObserver(schedule),
-      mutations = new MutationObserver(schedule)
-    if (viewport.current) resize.observe(viewport.current)
-    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'data-open'] })
-    window.addEventListener('resize', schedule)
-    document.addEventListener('visibilitychange', schedule)
-    schedule()
     return () => {
       current = false
-      cancelAnimationFrame(scheduled)
-      resize.disconnect()
-      mutations.disconnect()
       offState()
       offFocus()
-      window.removeEventListener('resize', schedule)
-      document.removeEventListener('visibilitychange', schedule)
-      void host.browser.hide(scope).catch(() => {})
     }
   }, [scope.accountId, scope.sessionId, active])
   const navigate = async (input: string) => {
@@ -157,7 +115,10 @@ export function BrowserPane({ scope, active, navigation }: { scope: WorkspaceSco
         </Button>
       </form>
       {state?.loading && <div className="workspace-browser-loading" />}
-      <div className="workspace-browser-viewport" ref={viewport}>
+      <NativeViewport identity={JSON.stringify(scope)} active={active && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+        snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading]) : null}
+        show={bounds => host.browser.show(scope, bounds)} onShown={accept} hide={() => host.browser.hide(scope)}
+        capture={() => host.browser.capture(scope)} onError={() => setError('host')}>
         {error ? (
           <div className="workspace-placeholder" role="alert">
             <GlobePlaceholder />
@@ -178,7 +139,7 @@ export function BrowserPane({ scope, active, navigation }: { scope: WorkspaceSco
             </div>
           )
         )}
-      </div>
+      </NativeViewport>
     </div>
   )
 }
