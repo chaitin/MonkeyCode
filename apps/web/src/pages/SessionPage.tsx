@@ -75,7 +75,6 @@ export function SessionPage() {
   }
 
   const running = view.status === 'running'
-  const activeTools = running && !view.historyCursor ? Object.values(view.toolCalls).filter((tool) => tool.status === 'in_progress' || tool.status === 'pending') : []
   const activity =
     view.status === 'error'
       ? 'error'
@@ -88,7 +87,6 @@ export function SessionPage() {
             : view.status === 'interrupted'
               ? 'interrupted'
               : undefined
-  const activityDetail = activeTools.length > 1 ? t('composer.activeTools', { count: activeTools.length }) : activeTools[0]?.title
 
   return (
     <div className="flex h-full flex-col">
@@ -102,7 +100,6 @@ export function SessionPage() {
           draftKey={accountId + ':' + view.id}
           running={running}
           activity={activity}
-          activityDetail={activityDetail}
           activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
           disabled={!ready}
           configuring={view.configuring}

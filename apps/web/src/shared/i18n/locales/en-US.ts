@@ -146,7 +146,6 @@ export default {
       configuring: 'Applying settings…',
       creating: 'Creating task…',
     },
-    activeTools: '{{count}} tools running',
     modelContext: 'Model and context',
     noProject: 'General chat',
     noProjectHint: 'Start chatting without choosing a project or folder',

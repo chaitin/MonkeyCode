@@ -128,7 +128,6 @@ export default {
       configuring: '正在应用设置…',
       creating: '正在创建任务…',
     },
-    activeTools: '{{count}} 个工具执行中',
     modelContext: '模型与上下文',
     noProject: '普通对话',
     noProjectHint: '直接开始对话，无需选择项目或文件夹',

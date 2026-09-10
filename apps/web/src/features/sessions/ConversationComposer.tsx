@@ -50,7 +50,6 @@ interface ComposerProps {
   configuring?: boolean
   running?: boolean
   activity?: ComposerActivity
-  activityDetail?: string
   activitySlot?: ReactNode
   error?: string | null
   onSubmit(text: string, files: FileAttachment[]): Promise<void>
@@ -78,7 +77,6 @@ function ComposerBody({
   configuring,
   running,
   activity,
-  activityDetail,
   activitySlot,
   error,
   onSubmit,
@@ -293,11 +291,6 @@ function ComposerBody({
               <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
                 {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
                 <span className="composer-activity-label">{t('composer.activity.' + currentActivity)}</span>
-                {activityDetail && currentActivity === 'running' && (
-                  <span className="composer-activity-detail" title={activityDetail}>
-                    {activityDetail}
-                  </span>
-                )}
               </div>
             ))}
             {newSession && (

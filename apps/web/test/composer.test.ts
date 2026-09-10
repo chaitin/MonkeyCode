@@ -149,13 +149,11 @@ function textContent(node: any): string {
 }
 
 test('composer activity follows running and approval states while preserving the next draft', () => {
-  const composer = fixture().mount('activity', { running: true, activityDetail: 'Agent · Verify' })
+  const composer = fixture().mount('activity', { running: true })
   composer.text('Next message')
-  assert.match(textContent(composer.activity()), /composer.activity.running/)
-  assert.match(textContent(composer.activity()), /Agent · Verify/)
+  assert.equal(textContent(composer.activity()).trim(), 'composer.activity.running')
   Object.assign(composer.props, { activity: 'awaitingApproval' })
-  assert.match(textContent(composer.activity()), /composer.activity.awaitingApproval/)
-  assert.doesNotMatch(textContent(composer.activity()), /Agent · Verify/)
+  assert.equal(textContent(composer.activity()).trim(), 'composer.activity.awaitingApproval')
   assert.equal(composer.input().props.value, 'Next message')
   Object.assign(composer.props, { running: false, activity: undefined })
   assert.equal(composer.activity(), undefined)

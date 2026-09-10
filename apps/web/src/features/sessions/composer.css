@@ -38,12 +38,6 @@
   font-weight: 500;
   color: var(--foreground);
 }
-.composer-activity-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-}
 .composer-activity-dot {
   width: 6px;
   height: 6px;

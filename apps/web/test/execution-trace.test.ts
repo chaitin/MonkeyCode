@@ -14,9 +14,21 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/A
 function fixture() {
   let cells: unknown[] = []
   let cursor = 0
+  let effects: (() => void)[] = []
   const dependencies: Record<string, unknown> = {
     react: {
       useMemo: (compute: () => unknown) => compute(),
+      useEffect: (effect: () => void, deps: unknown[]) => {
+        const values = cells,
+          index = cursor++,
+          previous = values[index] as unknown[] | undefined
+        if (!previous || deps.some((dep, i) => !Object.is(dep, previous[i]))) {
+          effects.push(() => {
+            values[index] = deps
+            effect()
+          })
+        }
+      },
       useState: (initial: unknown) => {
         const values = cells,
           index = cursor++
@@ -57,7 +69,10 @@ function fixture() {
       return () => {
         cells = values
         cursor = 0
-        return component.type(component.props)
+        effects = []
+        const tree = component.type(component.props)
+        for (const effect of effects) effect()
+        return tree
       }
     },
   }
@@ -69,7 +84,7 @@ function elements(node: any): any[] {
   return [node, ...elements(node.props.children)]
 }
 
-test('activity is collapsed while running, preserves expansion as steps arrive, and lazily reveals tool output', () => {
+test('activity shows collapsed steps, preserves manual toggles, and collapses when assistant text follows or execution ends', () => {
   const f = fixture()
   const parts = [
     { type: 'text', text: 'Introduction' },
@@ -82,15 +97,12 @@ test('activity is collapsed while running, preserves expansion as steps arrive, 
   const traceElement = elements(tree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const trace = { type: traceElement.type, props: { ...traceElement.props } }
   const render = f.renderer(trace)
-  const closed = render()
-  assert.equal(closed.props.open, false)
-  assert.equal(elements(closed).filter((node) => node.type === 'Markdown' || node.type === 'ol').length, 0)
+  const expanded = render()
+  assert.equal(expanded.props.open, true)
   assert.equal(
-    elements(closed).some((node) => node.type === 'Spinner'),
+    elements(expanded).some((node) => node.type === 'Spinner'),
     true,
   )
-  closed.props.onOpenChange(true)
-  const expanded = render()
   assert.equal(
     elements(expanded).some((node) => node.type === 'Markdown'),
     false,
@@ -125,10 +137,49 @@ test('activity is collapsed while running, preserves expansion as steps arrive, 
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning' }] as any, toolCalls)[1]
   trace.props.lastPartIndex = 3
   assert.equal(render().props.open, true)
-  trace.props.running = false
-  trace.props.current = false
+  expanded.props.onOpenChange(false)
+  trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
+  const manuallyClosed = render()
+  assert.equal(manuallyClosed.props.open, false, 'streaming updates preserve a manual collapse')
+  assert.equal(elements(manuallyClosed).filter((node) => node.type === 'ol').length, 0)
+  manuallyClosed.props.onOpenChange(true)
+  const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
+  const prose = f.assistant({ parts: proseParts, toolCalls, running: true, streaming: true })
+  Object.assign(trace.props, elements(prose).find((node) => node.type === trace.type).props)
   assert.equal(
     elements(render()).some((node) => node.type === 'Spinner'),
     false,
   )
+  assert.equal(render().props.open, false, 'new assistant text collapses the preceding process before the turn ends')
+
+  const continued = f.assistant({
+    parts: [...proseParts, { type: 'tool_call', toolCallId: 'install' }],
+    toolCalls: { ...toolCalls, install: { id: 'install', name: 'Bash', title: 'Install dependencies', status: 'in_progress', input: { command: 'npm install' } } },
+    running: true,
+    streaming: true,
+  })
+  const traces = elements(continued).filter((node) => node.type === trace.type)
+  assert.equal(traces.length, 2)
+  assert.equal(traces[0].key, traceElement.key, 'the previous process keeps its component identity')
+  Object.assign(trace.props, traces[0].props)
+  assert.equal(render().props.open, false, 'the next process does not reopen the previous one')
+  const nextTrace = { type: traces[1].type, props: { ...traces[1].props } }
+  const renderNext = f.renderer(nextTrace)
+  assert.equal(renderNext().props.open, true, 'the new process automatically shows its steps')
+  nextTrace.props.running = false
+  nextTrace.props.current = false
+  assert.equal(elements(renderNext()).some((node) => node.type === 'Spinner'), false)
+  const finished = renderNext()
+  assert.equal(finished.props.open, false)
+  assert.equal(elements(finished).filter((node) => node.type === 'ol').length, 0)
+  finished.props.onOpenChange(true)
+  assert.equal(renderNext().props.open, true, 'the completed process can still be reopened')
+  nextTrace.props.running = true
+  assert.equal(renderNext().props.open, true, 'a later turn preserves manual expansion of history')
+  finished.props.onOpenChange(false)
+  assert.equal(renderNext().props.open, false, 'a later turn does not reopen history')
+
+  const history = f.assistant({ parts, toolCalls, running: true, streaming: false })
+  const renderHistory = f.renderer(elements(history).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace'))
+  assert.equal(renderHistory().props.open, false, 'historical steps start collapsed while another reply is running')
 })

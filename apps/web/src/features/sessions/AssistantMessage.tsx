@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -63,7 +63,10 @@ function ExecutionTrace({
   cwd: string
 }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const executing = running && current
+  const [open, setOpen] = useState(executing)
+  // 后续正文出现或执行结束时收起；当前段追加步骤时保留手动展开状态。
+  useEffect(() => setOpen(executing), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
   const failed = calls.filter((call) => call.status === 'failed').length
