@@ -33,10 +33,12 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     providerId = randomUUID()
   const expertId = randomUUID(),
     unavailableExpertId = randomUUID()
+  const recipientUser = { id: recipient, name: '共享用户', email: 'recipient@example.test' }
   const rules = new Map<string, any>()
   const skill = createSkillPackage({ name: 'sample-skill', description: 'A server skill', content: 'Read the project.' })
   const hash = createHash('sha256').update(skill).digest('hex')
   let connectorAuthorized = false,
+    omitRuleEtag = false,
     deletedConnector = false,
     releaseWrite: (() => void) | null = null,
     holdWrite = false
@@ -151,6 +153,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
       const ids = new Set<string>(rule.grants.map((grant: any) => grant.user_id))
       for (const id of body.user_ids) method === 'POST' ? ids.add(id) : ids.delete(id)
       rule.grants = [...ids].map((user_id) => ({ user_id, usage_requirement: 'optional' }))
+      rule.shared_users = ids.has(recipient) ? [recipientUser] : []
       rule.revision++
       return new Response(null, { status: 204 })
     }
@@ -173,7 +176,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
         return new Response(null, { status: 204 })
       }
       if (method === 'PUT') Object.assign(item, JSON.parse(options.body as string), { revision: item.revision + 1 })
-      return Response.json(item, { headers: { etag: `"${item.revision}"` } })
+      return Response.json(item, { headers: omitRuleEtag && method === 'GET' ? {} : { etag: `"${item.revision}"` } })
     }
     throw new Error(`Unexpected fixture request: ${method} ${path}`)
   })
@@ -235,10 +238,16 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   assert.match(readFileSync(join(root, 'runtime', 'ohmyagent', 'AGENTS.md'), 'utf8'), /Updated/)
   await assert.rejects(store.getState().saveResource('rule', { name: 'Rule', content: 'Old draft' }, created.resource.id, created.etag), /HTTP 412/)
   assert.equal(store.getState().config.server.rules[0].content, 'Updated')
+  omitRuleEtag = true
   await store.getState().shareResource('rule', created.resource.id, [recipient])
-  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [{ id: recipient, name: recipient }])
+  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [recipientUser])
+  await assert.rejects(store.getState().getResource('rule', created.resource.id), /resource_revision_required/)
+  omitRuleEtag = false
   await assert.rejects(store.getState().deleteResource('rule', created.resource.id, edited.etag), /HTTP 412/)
+  omitRuleEtag = true
   await store.getState().shareResource('rule', created.resource.id, [recipient], true)
+  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [])
+  omitRuleEtag = false
   const latest = await store.getState().getResource('rule', created.resource.id)
   await store.getState().deleteResource('rule', created.resource.id, latest.etag)
   assert.deepEqual(store.getState().config.server.rules, [])

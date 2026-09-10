@@ -139,13 +139,31 @@ export class ResourceClient {
     return this.upload(createSkillPackage(input))
   }
 
-  async recipients(kind: Exclude<ShareableResourceType, 'model'>, id: string): Promise<UserSummary[]> {
+  /** 共享按用户追加或撤销，不使用编辑资源时的 If-Match 版本锁。 */
+  private async sharingResource(kind: Exclude<ShareableResourceType, 'model'>, id: string): Promise<UserResource> {
     if (!['rule', 'skill'].includes(kind)) throw new Error('Resource type cannot be shared')
-    const { resource } = await this.get(kind, id)
-    if (!Array.isArray(resource.grants)) throw new Error('Invalid sharing response')
+    id = resourceId(id)
+    const resource = await this.api.request<UserResource>(endpoint(kind, id))
+    if (!resource || resource.id !== id) throw new Error('Invalid sharing response')
+    this.owner(resource)
+    if (!Array.isArray(resource.grants) || resource.grants.some((grant) => !grant || typeof grant !== 'object' || Array.isArray(grant)))
+      throw new Error('Invalid sharing response')
+    return resource
+  }
+  async recipients(kind: Exclude<ShareableResourceType, 'model'>, id: string): Promise<UserSummary[]> {
+    const resource = await this.sharingResource(kind, id)
+    const users = new Map<string, UserSummary>()
+    if (Array.isArray(resource.shared_users)) {
+      for (const user of resource.shared_users) {
+        if (user && typeof user.id === 'string' && typeof user.name === 'string') users.set(user.id.toLowerCase(), user)
+      }
+    }
     return [...new Set(resource.grants.flatMap((grant) => (grant.user_id ? [resourceId(grant.user_id)] : [])))]
       .filter((userId) => userId !== this.userId)
-      .map((userId) => ({ id: userId, name: userId }))
+      .map((id) => {
+        const user = users.get(id)
+        return { id, name: user?.name || id, ...(typeof user?.email === 'string' && user.email ? { email: user.email } : {}) }
+      })
   }
   async share(kind: Exclude<ShareableResourceType, 'model'>, id: string, userIds: string[], remove = false): Promise<void> {
     if (!['rule', 'skill'].includes(kind)) throw new Error('Resource type cannot be shared')
@@ -153,7 +171,7 @@ export class ResourceClient {
     if (!Array.isArray(userIds) || !userIds.length || userIds.length > 100) throw new Error('Select 1–100 users')
     const users = [...new Set(userIds.map(resourceId))]
     if (!remove && users.includes(this.userId)) throw new Error('Cannot share a resource with yourself')
-    await this.get(kind, id)
+    await this.sharingResource(kind, id)
     await this.api.request('/api/v1/resources/shares', remove ? 'DELETE' : 'POST', { resources: [{ type: kind, id }], user_ids: users })
   }
   async setCredential(id: string, headers: Record<string, string> | null): Promise<void> {

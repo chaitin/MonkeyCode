@@ -88,6 +88,75 @@ test('a visible system provider can be read but another user’s resources canno
 })
 
 for (const kind of ['rule', 'skill'] as const) {
+  test(`${kind} sharing reads and mutations do not require an editing ETag`, async (t) => {
+    let etag: string | undefined
+    const writes: string[] = []
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
+      if (new URL(url).pathname === '/api/v1/resources/shares') {
+        assert.equal(new Headers(options.headers).has('if-match'), false)
+        writes.push(options.method!)
+        return new Response(null, { status: 204 })
+      }
+      return Response.json(detail({ grants: [{ user_id: other, usage_requirement: 'optional' }] }), { headers: etag ? { etag } : {} })
+    })
+    const api = client()
+    for (const value of [undefined, 'W/"1"', '"sha256:content"']) {
+      etag = value
+      assert.deepEqual(await api.recipients(kind, id), [{ id: other, name: other }])
+      await api.share(kind, id, [other])
+      await api.share(kind, id, [other], true)
+      await assert.rejects(api.get(kind, id), /resource_revision_required/, 'editing still requires a valid revision ETag')
+      await assert.rejects(api.delete(kind, id, '"1"'), /resource_revision_required/)
+    }
+    assert.deepEqual(writes, ['POST', 'DELETE', 'POST', 'DELETE', 'POST', 'DELETE'])
+  })
+
+  test(`${kind} sharing uses shared_users for names while grants remain authoritative`, async (t) => {
+    const known = 'aaaaaaaa-0000-4000-8000-000000000001'
+    const deleted = 'bbbbbbbb-0000-4000-8000-000000000002'
+    t.mock.method(globalThis, 'fetch', async () => Response.json(detail({
+      grants: [
+        { user_id: known.toUpperCase(), usage_requirement: 'optional' },
+        { user_id: known, usage_requirement: 'optional' },
+        { user_id: deleted, usage_requirement: 'optional' },
+        { user_id: owner, usage_requirement: 'optional' },
+        { group_id: id, usage_requirement: 'optional' },
+      ],
+      shared_users: [
+        { id: known.toUpperCase(), name: '共享用户', email: 'recipient@example.test', private_field: 'not-for-ui' },
+        { id: other, name: 'No longer shared', email: 'stale@example.test' },
+      ],
+    })))
+    assert.deepEqual(await client().recipients(kind, id), [
+      { id: known, name: '共享用户', email: 'recipient@example.test' },
+      { id: deleted, name: deleted },
+    ])
+  })
+
+  test(`${kind} sharing without ETags still rejects unowned, mismatched and malformed resources`, async (t) => {
+    let item: unknown
+    let writes = 0
+    t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit = {}) => {
+      if (options.method && options.method !== 'GET') writes++
+      return Response.json(item)
+    })
+    const api = client()
+    for (const invalid of [
+      detail({ owner_user_id: other }),
+      detail({ ownership_type: 'system' }),
+      detail({ id: other }),
+      detail({ grants: null }),
+      detail({ grants: [null] }),
+      null,
+    ]) {
+      item = invalid
+      await assert.rejects(api.recipients(kind, id))
+      await assert.rejects(api.share(kind, id, [other]))
+      await assert.rejects(api.share(kind, id, [other], true))
+    }
+    assert.equal(writes, 0)
+  })
+
   test(`${kind} shares append and revoke explicit recipients without replacing other grants`, async (t) => {
     const writes: { method: string; body: unknown }[] = []
     t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {

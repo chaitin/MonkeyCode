@@ -33,6 +33,8 @@ export interface UserResource extends ResourceOwnership {
   owner_user_id: string
   enabled?: boolean
   grants: ResourceGrant[]
+  /** 所有者读取个人资源时返回的用户摘要；旧服务端可能省略。 */
+  shared_users?: UserSummary[]
   created_at?: string
   updated_at?: string
 }
