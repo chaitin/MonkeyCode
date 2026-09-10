@@ -59,6 +59,15 @@ export interface SkillManifest {
 export interface SkillContent {
   content: string
 }
+/** 本地导入源；父目录会展开为直接包含 SKILL.md 的子目录。 */
+export interface SkillImportSource {
+  path: string
+  name: string
+  skillName?: string
+  description?: string
+  fileCount?: number
+  error?: string
+}
 export interface UserSkill extends UserResource {
   description: string
   package_file_name?: string

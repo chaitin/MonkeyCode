@@ -134,6 +134,8 @@ export interface HostApi {
   installUpdate(): Promise<void>
   /** 系统文件夹选择框；取消返回 null */
   pickFolder(): Promise<string | null>
+  /** 多选本地文件夹；取消返回空数组。 */
+  pickFolders(): Promise<string[]>
   /** 选择作为路径引用的本地文件；取消返回空数组。 */
   pickFiles(): Promise<FileAttachment[]>
   /** 从拖入的原生 File 对象解析本地路径；文件内容不经过 IPC。 */
@@ -280,6 +282,7 @@ export function createBrowserHost(): HostApi {
       window.open(url, '_blank', 'noopener,noreferrer')
     },
     pickFolder: async () => null,
+    pickFolders: async () => [],
     pickFiles: async () => [],
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,

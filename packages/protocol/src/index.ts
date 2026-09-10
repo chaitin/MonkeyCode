@@ -33,6 +33,7 @@ export type {
   UserSkillInput,
   SkillManifest,
   SkillContent,
+  SkillImportSource,
   UserSkill,
   UserConnectorInput,
   OAuthConnectionConfig,

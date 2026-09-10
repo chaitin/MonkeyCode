@@ -15,6 +15,7 @@ import type {
   ShareableResourceType,
   SkillManifest,
   SkillContent,
+  SkillImportSource,
   UserConnectorProvider,
   UserSkill,
 } from '@monkeyai/protocol'
@@ -111,6 +112,19 @@ export interface RuntimeStatus {
   sessions: { id: string; status: string; engineActive: boolean }[]
 }
 
+export interface SkillImportProgress {
+  completed: number
+  total: number
+  current?: string
+  currentPath?: string
+  results: SkillImportResult[]
+}
+export interface SkillImportResult {
+  path: string
+  name: string
+  error: string | null
+}
+
 interface SettingsState {
   config: ConfigView | null
   status: RuntimeStatus | null
@@ -137,6 +151,8 @@ interface SettingsState {
   getSkillManifest(id: string): Promise<SkillManifest>
   getSkillContent(id: string): Promise<SkillContent>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
+  discoverSkills(paths: string[]): Promise<SkillImportSource[]>
+  importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill>>
   getRecipients(kind: ShareableResourceType, id: string): Promise<UserSummary[]>
   shareResource(kind: ShareableResourceType, id: string, userIds: string[], remove?: boolean): Promise<void>
@@ -192,6 +208,28 @@ export const useSettings = create<SettingsState>((set, get) => {
     getSkillManifest: (id) => query('skills/manifest', { id }),
     getSkillContent: (id) => query('skills/content', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
+    discoverSkills: (paths) => query('skills/discover', { paths }),
+    importSkills: async (sources, onProgress) => {
+      const current = generation
+      const results: SkillImportResult[] = []
+      for (const source of sources) {
+        if (current !== generation) throw new Error('Account changed')
+        onProgress?.({ completed: results.length, total: sources.length, current: source.skillName ?? source.name, currentPath: source.path, results: [...results] })
+        let error = source.error ?? null
+        if (!error) {
+          try {
+            await get().uploadSkill(source.path)
+          } catch (err) {
+            if (current !== generation) throw new Error('Account changed')
+            error = err instanceof Error ? err.message : String(err)
+          }
+        }
+        results.push({ path: source.path, name: source.skillName ?? source.name, error })
+      }
+      if (current !== generation) throw new Error('Account changed')
+      onProgress?.({ completed: results.length, total: sources.length, results: [...results] })
+      return results
+    },
     createSkill: (input) => mutate('skills/create', input),
     getRecipients: (kind, id) => query('recipients', { kind, id }),
     shareResource: (kind, id, userIds, remove = false) => mutate('share', { kind, id, user_ids: userIds, remove }),

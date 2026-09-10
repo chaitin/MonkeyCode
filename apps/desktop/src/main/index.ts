@@ -176,6 +176,12 @@ void app.whenReady().then(() => {
     const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
     return result.canceled ? [] : fileAttachments(result.filePaths)
   })
+  ipcMain.handle('dialog:pickFolders', async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = { properties: ['openDirectory', 'multiSelections'] }
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths
+  })
   ipcMain.handle('attachments:resolve', (_event, paths: unknown) => fileAttachments(paths))
   const pastedAttachments = new PastedAttachments(app.getPath('temp'))
   ipcMain.handle('attachments:paste', (_event, sources: unknown) => pastedAttachments.resolve(sources))

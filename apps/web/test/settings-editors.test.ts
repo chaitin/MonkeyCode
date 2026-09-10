@@ -10,6 +10,7 @@ import { create } from 'zustand'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true })
+dom.window.PointerEvent ??= dom.window.MouseEvent
 const previous = new Map<string, PropertyDescriptor | undefined>()
 for (const name of [
   'window',
@@ -19,6 +20,7 @@ for (const name of [
   'Element',
   'HTMLElement',
   'HTMLInputElement',
+  'PointerEvent',
   'NodeFilter',
   'MutationObserver',
   'getComputedStyle',
@@ -47,6 +49,7 @@ const source = fileURLToPath(new URL('../src/', import.meta.url))
 const modules = new Map<string, any>()
 let settings: ReturnType<typeof create<any>>
 const messages: string[] = []
+const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[]> => [], pickFolders: async (): Promise<string[]> => [] }
 const dependencies: Record<string, unknown> = {
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
@@ -58,7 +61,7 @@ const dependencies: Record<string, unknown> = {
     hostErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
-  '@/services/host': { host: {} },
+  '@/services/host': { host: importHost },
   // Rendering of Markdown is covered separately; these tests check resource access and dialog state.
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
 }
@@ -90,6 +93,7 @@ function load(file: string): any {
 const { ResourceDialog } = load(resolve(source, 'pages/settings/ResourceEditor.tsx'))
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
+const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
 
@@ -144,6 +148,140 @@ async function submit(times = 1) {
     await tick()
   })
 }
+
+test('skill import previews selected ZIPs before confirmation and keeps progress and results in the dialog', async (t) => {
+  t.mock.method(importHost, 'pickFiles', async () => [{ name: 'first.zip', uri: 'file:///first.zip' }, { name: 'second.zip', uri: 'file:///second.zip' }])
+  const sources = [
+    { path: '/first.zip', name: 'first.zip', skillName: 'first', description: 'First instructions', fileCount: 2 },
+    { path: '/second.zip', name: 'second.zip', skillName: 'second', description: 'Second instructions', fileCount: 1 },
+  ]
+  let parsed!: (items: unknown[]) => void, finish!: (results: unknown[]) => void, updateProgress!: (value: unknown) => void
+  const discovered: string[][] = [], received: unknown[][] = []
+  const container = await mount(t, SkillsSection, {
+    discoverSkills: (paths: string[]) => {
+      discovered.push(paths)
+      return new Promise((resolve) => { parsed = resolve })
+    },
+    importSkills: (items: unknown[], progress: (value: unknown) => void) => {
+      received.push(items)
+      updateProgress = progress
+      progress({ completed: 0, total: 2, current: 'first', currentPath: '/first.zip', results: [] })
+      return new Promise((resolve) => { finish = resolve })
+    },
+  })
+  await click(button('settings.skills.import'))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromZip') as HTMLElement)
+  assert.deepEqual(discovered, [['file:///first.zip', 'file:///second.zip']])
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.ok(dialog)
+  assert.match(dialog.textContent!, /settings.skills.parsingImport/)
+  assert.equal(received.length, 0)
+  assert.equal(button('settings.skills.confirmImportAction', dialog).disabled, true)
+  await React.act(async () => { parsed(sources); await tick() })
+  assert.match(dialog.textContent!, /First instructions/)
+  assert.equal(received.length, 0, 'parsing must not upload files')
+  const confirm = button('settings.skills.confirmImport', dialog)
+  await React.act(async () => { confirm.click(); confirm.click(); await tick() })
+  assert.deepEqual(received, [sources])
+  assert.ok(dialog.querySelector('[role="progressbar"]'))
+  assert.equal(container.querySelector('[role="progressbar"]'), null)
+  assert.equal(button('settings.common.cancel', dialog).disabled, true)
+  await click(button('settings.common.close', dialog))
+  assert.ok(document.querySelector('[role="dialog"]'), 'an active import cannot be dismissed')
+  const first = { path: '/first.zip', name: 'first', error: null }
+  await React.act(async () => {
+    updateProgress({ completed: 1, total: 2, current: 'second', currentPath: '/second.zip', results: [first] })
+    await tick()
+  })
+  assert.equal(dialog.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow'), '1')
+  await React.act(async () => {
+    finish([first, { path: '/second.zip', name: 'second', error: 'HTTP 409: duplicate' }])
+    await tick()
+  })
+  const results = dialog.querySelector('[aria-label="settings.skills.importResults"]')!
+  assert.match(results.textContent!, /first.*settings.skills.importedLabel/)
+  assert.match(results.textContent!, /second.*settings.skills.importConflict.*settings.skills.importFailedLabel/)
+  assert.equal(container.querySelector('[aria-label="settings.skills.importResults"]'), null)
+  await click(button('settings.skills.importDone', dialog))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('folder selection only parses sources and cancelling the preview uploads nothing', async (t) => {
+  let selected = ['/collection', '/standalone'], uploads = 0
+  t.mock.method(importHost, 'pickFolders', async () => selected)
+  const received: string[][] = []
+  await mount(t, SkillsSection, {
+    discoverSkills: async (paths: string[]) => { received.push(paths); return [{ path: '/collection/skill', name: 'skill', skillName: 'skill' }] },
+    importSkills: async () => { uploads++; return [] },
+  })
+  const choose = async () => {
+    await click(button('settings.skills.import'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromFolder') as HTMLElement)
+  }
+  await choose()
+  assert.deepEqual(received, [['/collection', '/standalone']])
+  await click(button('settings.common.cancel', document.querySelector('[role="dialog"]')!))
+  assert.equal(uploads, 0)
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  selected = []
+  await choose()
+  assert.equal(received.length, 1)
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('import preview excludes invalid and existing personal skills, and only confirmed checkboxes are imported', async (t) => {
+  const data = config()
+  data.server.skills = [
+    { id: 'mine', name: 'domain-modeling', ownership_type: 'user', owner_user_id: 'me' },
+    { id: 'team', name: 'team-name', ownership_type: 'system' },
+  ]
+  const sources = [
+    { path: '/existing', name: 'existing', skillName: 'DOMAIN-MODELING' },
+    { path: '/invalid', name: 'invalid', error: 'skill_import_invalid_manifest' },
+    { path: '/team', name: 'team', skillName: 'team-name' },
+    { path: '/other', name: 'other', skillName: 'other' },
+  ]
+  const received: unknown[][] = []
+  await mount(t, SkillImportDialog, {
+    config: data,
+    discoverSkills: async () => sources,
+    importSkills: async (items: any[]) => { received.push(items); return items.map((item) => ({ ...item, error: null })) },
+  }, { paths: ['/collection'], onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  const checkbox = (name: string) => {
+    const element = [...dialog.querySelectorAll('[role="checkbox"]')].find((node) => node.getAttribute('aria-label') === 'settings.skills.selectImport: ' + name)
+    assert.ok(element, 'Missing checkbox: ' + name)
+    return element as HTMLElement
+  }
+  assert.equal(checkbox('DOMAIN-MODELING').getAttribute('aria-disabled'), 'true')
+  assert.equal(checkbox('invalid').getAttribute('aria-disabled'), 'true')
+  assert.equal(checkbox('team-name').getAttribute('aria-checked'), 'true')
+  assert.match(dialog.textContent!, /settings.skills.importExistsHint/)
+  assert.match(dialog.textContent!, /settings.skills.invalidImportManifest/)
+  await click(checkbox('other'))
+  assert.equal(received.length, 0)
+  await click(button('settings.skills.confirmImport', dialog))
+  assert.deepEqual(received, [[sources[2]]])
+})
+
+test('same-name packages require selecting only one before confirming import', async (t) => {
+  const sources = [{ path: '/one.zip', name: 'one.zip', skillName: 'same' }, { path: '/two.zip', name: 'two.zip', skillName: 'same' }]
+  const received: unknown[][] = []
+  await mount(t, SkillImportDialog, {
+    discoverSkills: async () => sources,
+    importSkills: async (items: any[]) => { received.push(items); return items.map((item) => ({ ...item, error: null })) },
+  }, { paths: ['/one.zip', '/two.zip'], onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  const checkboxes = [...dialog.querySelectorAll('[role="checkbox"][aria-label="settings.skills.selectImport: same"]')] as HTMLElement[]
+  assert.equal(checkboxes[0].getAttribute('aria-checked'), 'true')
+  assert.equal(checkboxes[1].getAttribute('aria-checked'), 'false')
+  await click(checkboxes[1])
+  assert.equal(button('settings.skills.confirmImport', dialog).disabled, true)
+  assert.match(dialog.querySelector('[role="alert"]')!.textContent!, /settings.skills.duplicateImportNames/)
+  await click(checkboxes[0])
+  await click(button('settings.skills.confirmImport', dialog))
+  assert.deepEqual(received, [[sources[1]]])
+})
 
 test('resource editor blocks repeated submission and dismissal while saving, retaining drafts after failure', async (t) => {
   let calls = 0,

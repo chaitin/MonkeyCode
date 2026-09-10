@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -214,6 +214,9 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   const store = module.exports.useSettings
   await store.getState().load()
   assert.equal(store.getState().config.server.skills[0].ready, true)
+  const skillFolder = join(root, 'runtime', 'ohmyagent', 'skills', 'sample-skill')
+  const importSources = await connection.agent.request('_monkeyai/resources/skills/discover', { paths: [join(skillFolder, '..'), skillFolder] })
+  assert.deepEqual(importSources, [{ path: realpathSync(skillFolder), name: 'sample-skill', skillName: 'sample-skill', description: 'A server skill', fileCount: 1 }])
   assert.deepEqual(await store.getState().getSkillContent(skillId), { content: 'Read the project.' })
   assert.equal(requestMethods.includes(`GET /api/v1/skills/${skillId}/manifest`), false)
   assert.equal(store.getState().config.server.experts.length, 2)

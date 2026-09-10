@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -19,6 +19,7 @@ import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '.
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
+import { SkillImportDialog } from './SkillImportDialog'
 
 async function selectArchive(message: string) {
   const files = await host.pickFiles()
@@ -30,25 +31,34 @@ export function SkillsSection() {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error } = useSettingsData()
-  const upload = useSettings((s) => s.uploadSkill)
+  const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [sharing, setSharing] = useState<ServerSkill | null>(null)
   const [deleting, setDeleting] = useState<ServerSkill | null>(null)
   const [replacing, setReplacing] = useState<ServerSkill | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [importing, setImporting] = useState<{ paths: string[]; accountKey: string } | null>(null)
+  const pickingRef = useRef(false)
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   async function importPackage(folder: boolean) {
-    setUploading(true)
+    if (pickingRef.current) return
+    pickingRef.current = true
+    setPicking(true)
     try {
-      const path = folder ? await host.pickFolder() : (await selectArchive(t('settings.skills.onePackage')))?.uri
-      if (path) {
-        await upload(path)
-        toast.success(t('settings.resources.saved'))
-      }
+      const paths = folder ? await host.pickFolders() : (await host.pickFiles()).map((file) => file.uri)
+      if (paths.length && active.current) setImporting({ paths, accountKey })
     } catch (err) {
-      toast.error(hostErrorMessage(err))
+      if (active.current) toast.error(hostErrorMessage(err))
     } finally {
-      setUploading(false)
+      pickingRef.current = false
+      if (active.current) setPicking(false)
     }
   }
   if (loading && !config) return <SectionLoading />
@@ -66,7 +76,7 @@ export function SkillsSection() {
             category === 'mine' && (
               <>
                 <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={uploading} />}>
+                  <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={picking} />}>
                     {t('settings.skills.import')}
                     <HugeiconsIcon icon={ArrowDown01Icon} size={12} />
                   </DropdownMenuTrigger>
@@ -75,7 +85,7 @@ export function SkillsSection() {
                     <DropdownMenuItem onClick={() => void importPackage(true)}>{t('settings.skills.fromFolder')}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <ResourceCreateButton label={t('settings.skills.create')} disabled={uploading} onClick={() => setEditing({ id: null })} />
+                <ResourceCreateButton label={t('settings.skills.create')} disabled={picking} onClick={() => setEditing({ id: null })} />
               </>
             )
           }
@@ -110,6 +120,7 @@ export function SkillsSection() {
           </ResourceList>
         </ResourceGroup>
       ))}
+      {importing?.accountKey === accountKey && <SkillImportDialog key={accountKey} paths={importing.paths} onClose={() => setImporting(null)} />}
       {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
       {viewing && <SkillDetails key={viewing.id + ':' + viewing.version + ':' + viewing.ready} skill={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'skill', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}

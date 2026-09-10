@@ -33,6 +33,7 @@ const host: HostApi = {
   setUpdateAutoDownload: enabled => ipcRenderer.invoke('update:auto-download', enabled),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  pickFolders: () => ipcRenderer.invoke('dialog:pickFolders'),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   resolveDroppedFiles: async (files) => {
     const paths = files.map((file) => {

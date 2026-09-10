@@ -33,6 +33,7 @@ import { ProjectStore } from './store/projects.ts'
 import { previewSessionFile } from './store/file-preview.ts'
 import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './store/workspace-files.ts'
 import { attachmentMessage, stageAttachments } from './store/attachments.ts'
+import { inspectSkillImports } from './store/skill-import.ts'
 
 // MonkeyAI 运行时：对客户端讲 ACP，对内驱动 Engine。
 // 原始引擎消息先落日志并生成展示投影；仅在客户端出口转换成 ACP。
@@ -470,6 +471,11 @@ export class Runtime {
           '_monkeyai/resources/skills/manifest',
           (p) => p as { id: string },
           ({ params }) => this.requireCatalog().resourceClient.skillManifest(params.id),
+        )
+        .onRequest(
+          '_monkeyai/resources/skills/discover',
+          (p) => p as { paths: string[] },
+          ({ params }) => inspectSkillImports(params.paths),
         )
         .onRequest(
           '_monkeyai/resources/skills/import',
