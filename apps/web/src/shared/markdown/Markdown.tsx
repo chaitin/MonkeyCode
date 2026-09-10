@@ -1,4 +1,4 @@
-import { memo, useCallback, type MouseEvent } from 'react'
+import { memo, useCallback, useId, type MouseEvent } from 'react'
 import MarkdownRender, { setCustomComponents, type CodeBlockOptions, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
@@ -84,6 +84,7 @@ interface MarkdownProps {
 
 export const Markdown = memo(function Markdown({ text, streaming = false, className }: MarkdownProps) {
   const isDark = useIsDark()
+  const indexKey = useId()
 
   // 链接一律交给系统浏览器；宿主只放行 http(s)
   const onClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
@@ -98,11 +99,14 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
     <div className={cn('markdown text-sm leading-relaxed', className)} onClick={onClick}>
       <MarkdownRender
         customId={CUSTOM_ID}
+        indexKey={indexKey}
         customMarkdownIt={disableSingleDollarMath}
         content={text}
         final={!streaming}
         fade={false}
         smoothStreaming={false}
+        // 内置虚拟窗口只能前进，回看长回复会留下空白；保留分批渲染，不移除已加载正文。
+        maxLiveNodes={0}
         isDark={isDark}
         themes={CODE_THEMES}
         codeBlockOptions={codeBlockOptions}

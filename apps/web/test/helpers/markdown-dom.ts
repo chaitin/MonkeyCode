@@ -71,16 +71,17 @@ export function createMarkdownDom() {
       return count
     },
     async runIdle() {
-      await act(async () => {
-        for (let n = 0; idle.size && n < 100; n++) {
+      // Real idle turns yield to React before the next batch checks its progress.
+      for (let n = 0; idle.size && n < 100; n++) {
+        await act(async () => {
           const callbacks = [...idle.values()]
           idle.clear()
           callbacks.forEach(callback => callback({ didTimeout: true, timeRemaining: () => 0 }))
           await Promise.resolve()
-        }
-        if (idle.size) throw new Error('Idle callbacks did not settle')
-      })
-      await settle()
+        })
+        await settle()
+      }
+      if (idle.size) throw new Error('Idle callbacks did not settle')
     },
     clear() { observers.clear(); idle.clear(); frames.clear() },
     close() {

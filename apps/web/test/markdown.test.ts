@@ -44,13 +44,13 @@ dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
 const { Markdown } = loadComponent('Markdown')
 
-async function mount(t: TestContext, text: string, streaming = false) {
+async function mount(t: TestContext, text: string, streaming = false, Component = Markdown) {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   let commits = 0
   const render = async (text: string, streaming = false) => {
-    const content = React.createElement(React.Profiler, { id: 'markdown', onRender: () => commits++ }, React.createElement(Markdown, { text, streaming }))
+    const content = React.createElement(React.Profiler, { id: 'markdown', onRender: () => commits++ }, React.createElement(Component, { text, streaming }))
     await React.act(async () => root.render(React.createElement(React.StrictMode, null, content)))
     await dom.settle()
   }
@@ -68,6 +68,12 @@ async function mount(t: TestContext, text: string, streaming = false) {
   }
 }
 
+// Exercise the dependency's visibility patch separately from the app's retained, batched rendering.
+function LibraryMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
+  return React.createElement(markstream.default, { content: text, final: !streaming, customId: 'monkeyai', fade: false, smoothStreaming: false })
+}
+const mountLibrary = (t: TestContext, text: string, streaming = false) => mount(t, text, streaming, LibraryMarkdown)
+
 // Forty blocks precede the tail, matching the library's default eager-render limit.
 const prefix = [
   ...Array.from({ length: 39 }, (_, i) => `Paragraph ${i + 1}.`),
@@ -83,7 +89,7 @@ const text = prefix + '\n\n' + [
 ].join('\n\n')
 
 test('completed answers replace deferred blocks when visibility changes without new content or props', async t => {
-  const view = await mount(t, text)
+  const view = await mountLibrary(t, text)
   assert.equal(view.placeholders(), 6, 'offscreen content must still be deferred')
   assert.doesNotMatch(view.container.textContent!, /The final conclusion/)
   const before = view.commits()
@@ -100,7 +106,7 @@ test('completed answers replace deferred blocks when visibility changes without 
 
 test('unfinished code beyond forty blocks becomes readable while streaming', async t => {
   const partial = prefix + '\n\nNew streamed text.\n\n```python\nprint("streaming tail")'
-  const view = await mount(t, partial, true)
+  const view = await mountLibrary(t, partial, true)
   assert.equal(view.placeholders(), 2)
   await dom.reveal()
   assert.equal(view.placeholders(), 0)
@@ -110,7 +116,7 @@ test('unfinished code beyond forty blocks becomes readable while streaming', asy
 })
 
 test('a newly streamed tail remains revealable after the stream finishes', async t => {
-  const view = await mount(t, prefix, true)
+  const view = await mountLibrary(t, prefix, true)
   await view.render(prefix + '\n\nLast streamed paragraph.', true)
   await view.render(prefix + '\n\nLast streamed paragraph.', false)
   assert.equal(view.placeholders(), 1)
@@ -121,7 +127,7 @@ test('a newly streamed tail remains revealable after the stream finishes', async
 
 test('nested blockquotes use the same visibility fix', async t => {
   const quoted = Array.from({ length: 46 }, (_, i) => `> Quoted paragraph ${i + 1}.`).join('\n>\n')
-  const view = await mount(t, quoted)
+  const view = await mountLibrary(t, quoted)
   assert.equal(view.placeholders(), 6)
   await dom.reveal()
   assert.equal(view.placeholders(), 0)
@@ -130,7 +136,7 @@ test('nested blockquotes use the same visibility fix', async t => {
 
 test('idle fallback reveals offscreen nodes without a scroll notification', async t => {
   const paragraphs = Array.from({ length: 46 }, (_, i) => `Idle paragraph ${i + 1}.`).join('\n\n')
-  const view = await mount(t, paragraphs)
+  const view = await mountLibrary(t, paragraphs)
   assert.equal(view.placeholders(), 6)
   await dom.runIdle()
   assert.equal(view.placeholders(), 0)
@@ -140,7 +146,7 @@ test('idle fallback reveals offscreen nodes without a scroll notification', asyn
 for (const count of [39, 40, 41, 100, 320]) {
   test(`visibility updates preserve the default eager limit for ${count} blocks`, async t => {
     const paragraphs = Array.from({ length: count }, (_, i) => `Boundary paragraph ${i + 1}.`).join('\n\n')
-    const view = await mount(t, paragraphs)
+    const view = await mountLibrary(t, paragraphs)
     assert.equal(view.placeholders(), Math.max(0, count - 40))
     await dom.reveal()
     assert.equal(view.placeholders(), 0)
@@ -149,9 +155,9 @@ for (const count of [39, 40, 41, 100, 320]) {
 }
 
 for (const count of [321, 1000]) {
-  test(`long answers retain virtualization and can reveal the tail of ${count} blocks`, async t => {
+  test(`library virtualization can reveal the tail of ${count} blocks`, async t => {
     const paragraphs = Array.from({ length: count }, (_, i) => `Long paragraph ${i + 1}.`).join('\n\n')
-    const view = await mount(t, paragraphs)
+    const view = await mountLibrary(t, paragraphs)
     assert.ok(view.container.querySelector('.virtualized'))
     assert.ok(view.indices().length < count)
     for (let n = 0; n < 15 && !view.container.textContent!.includes(`Long paragraph ${count}.`); n++) {
@@ -163,3 +169,36 @@ for (const count of [321, 1000]) {
     assert.ok(view.container.textContent!.includes(`Long paragraph ${count}.`))
   })
 }
+
+for (const count of [442, 1000]) {
+  test(`answers with ${count} blocks keep earlier text available after reaching the tail`, async t => {
+    const paragraphs = Array.from({ length: count }, (_, i) => `Retained paragraph ${i + 1}.`).join('\n\n')
+    const view = await mount(t, paragraphs)
+    for (let n = 0; n < 8; n++) {
+      if (!await dom.reveal()) break
+    }
+    await dom.runIdle()
+    await dom.reveal(element => Number((element as HTMLElement).dataset.nodeIndex) < 10)
+    assert.match(view.container.textContent!, /Retained paragraph 1\./, 'scrolling forward must not discard the beginning')
+    assert.ok(view.container.textContent!.includes(`Retained paragraph ${count}.`))
+    assert.equal(view.placeholders(), 0)
+    assert.equal(view.container.querySelectorAll('.node-spacer').length, 0, 'unrecoverable spacers must not replace earlier text')
+    assert.deepEqual(view.indices(), Array.from({ length: count }, (_, i) => i))
+  })
+}
+
+test('streaming appends retain earlier batches while the new tail waits to render', async t => {
+  const paragraphs = Array.from({ length: 100 }, (_, i) => `Streaming paragraph ${i + 1}.`).join('\n\n')
+  const view = await mount(t, paragraphs, true)
+  assert.equal(view.placeholders(), 60, 'initial rendering stays batched')
+  await dom.runIdle()
+  assert.equal(view.placeholders(), 0)
+  const extended = paragraphs + '\n\nAppended paragraph.'
+  await view.render(extended, true)
+  assert.match(view.container.textContent!, /Streaming paragraph 100\./, 'a growing block count must not reset earlier batches')
+  await view.render(extended, false)
+  assert.match(view.container.textContent!, /Streaming paragraph 100\./)
+  await dom.runIdle()
+  assert.match(view.container.textContent!, /Appended paragraph\./)
+  assert.equal(view.placeholders(), 0)
+})
