@@ -133,6 +133,8 @@ export class ResourceSync {
   private expertSkills: (AgentSkill & { package_dir: string })[] = []
   private rules: (ResourceRow & { content: string })[] = []
   private connections: AgentConnector[] = []
+  /** null 表示引用清单尚未确认；空集合才表示确实没有需要保留的包。 */
+  private packageReferences: Set<string> | null = null
   lastError: string | null = null
 
   constructor(o: ResourceSyncOptions) {
@@ -143,6 +145,8 @@ export class ResourceSync {
   }
 
   async refresh(): Promise<boolean> {
+    const hadPackageReferences = this.packageReferences !== null
+    this.packageReferences = null
     const before = JSON.stringify([this.rules, this.skills, this.experts, this.connections])
     const errors: string[] = []
     const kinds: ResourceKind[] = ['rules', 'skills', 'experts', 'connectors']
@@ -227,9 +231,15 @@ export class ResourceSync {
         this.expertSkills = packages
       }
     }
+    if (this.catalogs.get('skills')?.value && this.catalogs.get('experts')?.value && this.experts.every((expert) => expert.manifest)) {
+      this.packageReferences = new Set([
+        ...this.skills.map((skill) => `${skill.id}/${skill.version}`),
+        ...this.experts.flatMap((expert) => (expert.manifest?.skills ?? []).map((skill) => `${skill.id}/${skill.package_sha256}`)),
+      ])
+    }
     this.lastError = errors.join('; ') || null
     if (this.lastError) this.o.log?.(this.lastError)
-    return before !== JSON.stringify([this.rules, this.skills, this.experts, this.connections])
+    return before !== JSON.stringify([this.rules, this.skills, this.experts, this.connections]) || (!hadPackageReferences && this.packageReferences !== null)
   }
 
   serverRules() {
@@ -411,8 +421,8 @@ export class ResourceSync {
   }
 
   private prunePackages(): void {
-    if (!existsSync(this.packagesDir)) return
-    const keep = new Set([...this.serverSkills().map((s) => `${s.id}/${s.version}`), ...this.expertSkills.map((s) => `${s.id}/${s.package_sha256}`)])
+    const keep = this.packageReferences
+    if (!keep || !existsSync(this.packagesDir)) return
     for (const entry of readdirSync(this.packagesDir, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[a-zA-Z0-9_-]{1,64}$/.test(entry.name)) continue
       for (const version of readdirSync(join(this.packagesDir, entry.name))) {

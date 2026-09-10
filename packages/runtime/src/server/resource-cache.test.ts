@@ -1,0 +1,139 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Engine } from '../engines/types.ts'
+import { Runtime } from '../runtime.ts'
+import { LocalConfig } from '../store/local-config.ts'
+import { createSkillPackage } from '../store/skill-package.ts'
+import { ConfigSync } from '../sync/config-sync.ts'
+import { ResourceSync } from '../sync/resources.ts'
+import { AgentApi } from './api.ts'
+
+function fixture(t: TestContext) {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-resource-cache-'))
+  const runtimes: Runtime[] = []
+  const packages = ['normal', 'expert-only'].map((name) => {
+    const bytes = createSkillPackage({ name, description: name, content: `${name} instructions` })
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(profile, 'packages', name, hash, 'SKILL.md') }
+  })
+  let downloads = 0, failedCatalog = '', failManifest = false, removed = false
+  t.mock.method(globalThis, 'fetch', async (value: string, options: RequestInit = {}) => {
+    const path = new URL(value).pathname
+    const item = packages.find((item) => item.skill.download_path === path)
+    if (item) {
+      downloads++
+      return new Response(new Uint8Array(item.bytes))
+    }
+    if (path === '/api/v1/experts/expert/manifest') {
+      if (failManifest) return new Response(null, { status: 503 })
+      return Response.json({ expert_id: 'expert', name: 'Expert', version: 'v1', prompt: '', available: true, issues: [], rules: [], skills: [packages[1].skill], providers: [] })
+    }
+    const kind = path.split('/').at(-1)!
+    if (kind === failedCatalog) return new Response(null, { status: 503 })
+    const version = removed ? 'v2' : 'v1'
+    if (new Headers(options.headers).get('if-none-match') === version) return new Response(null, { status: 304 })
+    const data: Record<string, unknown[]> = {
+      models: [], rules: [], connectors: [],
+      skills: removed ? [] : [packages[0].skill],
+      experts: removed ? [] : [{ id: 'expert', name: 'Expert', version: 'v1', manifest_path: '/api/v1/experts/expert/manifest', available: true, issues: [] }],
+    }
+    assert.ok(kind in data, `Unexpected fixture request: ${path}`)
+    return Response.json({ version, [kind]: data[kind], ...(kind === 'models' ? { model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' } } : {}) }, { headers: { etag: version } })
+  })
+  function boot() {
+    const logs: string[] = []
+    const api = new AgentApi('https://server.invalid', async () => 'fixture-token')
+    const resources = new ResourceSync({ profileDir: profile, api, log: (line) => logs.push(line) })
+    const catalog = new ConfigSync({
+      api, resources, userId: 'owner', deviceName: 'test',
+      keys: { get: () => ({ id: 'key', api_key: 'fixture-key', key_prefix: 'test', scopes: [], expires_at: null }), set: async () => {} },
+    })
+    const engine = Object.assign(new EventEmitter(), { info: null, stop: async () => {}, listExperts: async () => [] }) as unknown as Engine
+    // Match production startup: construct Runtime before starting the first catalog refresh.
+    const runtime = new Runtime({ profileDir: profile, engine, local: new LocalConfig(profile, Buffer.alloc(32, 1)), configSync: catalog, resourceSync: resources })
+    runtimes.push(runtime)
+    return { runtime, catalog, resources, logs }
+  }
+  t.after(async () => {
+    for (const runtime of runtimes) await runtime.shutdown()
+    rmSync(profile, { recursive: true, force: true })
+  })
+  return {
+    boot, packages, downloads: () => downloads,
+    setFailedCatalog: (value: string) => { failedCatalog = value },
+    setFailedManifest: (value: boolean) => { failManifest = value },
+    removeResources: () => { removed = true },
+  }
+}
+
+test('restarting the runtime keeps existing skill caches and does not download identical packages again', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  assert.equal(f.downloads(), 2)
+  await first.runtime.shutdown()
+  const second = f.boot()
+  assert.ok(f.packages.every((item) => existsSync(item.path)), 'startup must not treat an unloaded catalog as an empty catalog')
+  await second.catalog.refresh()
+  assert.equal(f.downloads(), 2)
+  assert.ok(second.logs.every((line) => !line.endsWith('downloaded')))
+  assert.equal(second.resources.serverSkills()[0].package_dir, join(f.packages[0].path, '..'))
+})
+
+for (const kind of ['skills', 'experts']) {
+  test(`an unavailable initial ${kind} catalog cannot delete cached packages`, async (t) => {
+    const f = fixture(t)
+    const first = f.boot()
+    await first.catalog.refresh()
+    await first.runtime.shutdown()
+    f.setFailedCatalog(kind)
+    const second = f.boot()
+    await second.catalog.refresh()
+    assert.equal(second.catalog.status().state, 'error')
+    assert.ok(f.packages.every((item) => existsSync(item.path)))
+    f.setFailedCatalog('')
+    await second.catalog.refresh()
+    assert.equal(f.downloads(), 2)
+    assert.equal(second.catalog.status().state, 'ok')
+  })
+}
+
+test('failed expert manifests preserve private skill caches, while confirmed removal still prunes them', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  await first.runtime.shutdown()
+  f.setFailedManifest(true)
+  const second = f.boot()
+  await second.catalog.refresh()
+  assert.equal(second.resources.serverExperts()[0].available, false)
+  assert.ok(f.packages.every((item) => existsSync(item.path)))
+  f.setFailedManifest(false)
+  await second.catalog.refresh()
+  assert.equal(second.resources.serverExperts()[0].available, true)
+  assert.equal(f.downloads(), 2)
+  f.removeResources()
+  await second.catalog.refresh()
+  assert.ok(f.packages.every((item) => !existsSync(item.path)), 'a confirmed empty catalog must still remove obsolete packages')
+})
+
+test('an empty catalog recovered after a startup failure still triggers cache cleanup', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  await first.runtime.shutdown()
+  f.removeResources()
+  f.setFailedCatalog('skills')
+  const second = f.boot()
+  await second.catalog.refresh()
+  assert.ok(f.packages.every((item) => existsSync(item.path)))
+  f.setFailedCatalog('')
+  await second.catalog.refresh()
+  assert.ok(f.packages.every((item) => !existsSync(item.path)))
+  assert.equal(f.downloads(), 2)
+})
