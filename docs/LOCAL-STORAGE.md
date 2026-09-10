@@ -25,7 +25,7 @@
 思考菜单只保留“关闭”和分级选项，不再提供“默认”或“自动强度”。关闭传 `thinking.enabled=false`，其它选择明确传入 effort。OpenAI 通用接口提供 minimal/low/medium/high/xhigh 五档，Anthropic 通用接口提供 low/medium/high/max 四档，具体型号的进一步限制由引擎和上游验证。未指定 thinking 或启用后未指定 effort 时使用 medium。
 历史选择按账号、模型资源 ID 保存在本机 `prefs.json.model_thinking`，由 `_monkeyai/preferences/model-thinking/set` 更新；它只用于下次选择模型的初始值，不修改其它会话。新建、恢复、切换模型及配置刷新都携带该会话自己的 `model_config.thinking`。已有活动会话修改深度通过引擎原生 `session/setThinking`，成功后更新记录和选择记忆；失败保留原值。执行中的会话暂时禁止修改模型与深度，后续输入等待配置操作结束。设置页只管理模型资源。
 
-Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限选择入口只提供“自动”和“完全信任”，分别使用引擎的 `auto` 与 `bypassPermissions`；完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，不会在打开菜单时自动切换权限。
+Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限按钮在“部分信任”和“完全信任”之间点击切换，分别使用引擎的 `auto` 与 `bypassPermissions`；部分信任自动执行常规操作，受保护操作需确认，完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，仅在用户点击时切换。
 
 ## 本地文件与写入方
 

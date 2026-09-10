@@ -117,7 +117,7 @@ export default {
     submit: '提交',
     skip: '跳过',
   },
-  mode: { auto: '自动', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
+  mode: { auto: '部分信任', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {
     activity: {
       running: '任务执行中',
@@ -143,10 +143,10 @@ export default {
     permissions: '执行权限',
     switchMode: '点击切换为「{{mode}}」',
     modeHelp: {
-      auto: '常规操作自动执行，受保护操作先确认',
+      auto: '常规操作自动执行，受保护的操作会先征求你的确认。',
       default: '执行操作前向你请求确认',
       plan: '先分析任务并制定计划',
-      bypassPermissions: '自动执行文件修改和命令，跳过常规授权确认',
+      bypassPermissions: '文件修改和命令自动执行，跳过常规授权确认。',
     },
     addAttachment: '添加附件',
     attachments: '待发送的附件',

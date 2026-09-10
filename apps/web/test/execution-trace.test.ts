@@ -101,7 +101,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   assert.equal(expanded.props.open, true)
   assert.equal(
     elements(expanded).some((node) => node.type === 'Spinner'),
-    true,
+    false,
   )
   assert.equal(
     elements(expanded).some((node) => node.type === 'Markdown'),
@@ -113,6 +113,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const renderThought = f.renderer(thought)
   const collapsedThought = renderThought()
   assert.equal(collapsedThought.props.open, false)
+  assert.equal(elements(collapsedThought).some((node) => node.type === 'Spinner'), true)
   assert.equal(
     elements(collapsedThought).some((node) => node.type === 'Markdown'),
     false,
@@ -141,6 +142,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
   const manuallyClosed = render()
   assert.equal(manuallyClosed.props.open, false, 'streaming updates preserve a manual collapse')
+  assert.equal(elements(manuallyClosed).some((node) => node.type === 'Spinner'), true)
   assert.equal(elements(manuallyClosed).filter((node) => node.type === 'ol').length, 0)
   manuallyClosed.props.onOpenChange(true)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]

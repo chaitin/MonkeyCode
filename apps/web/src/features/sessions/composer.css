@@ -87,8 +87,6 @@
   align-items: center;
   min-width: 0;
   padding: 0 4px 0 1px;
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--muted) 45%, transparent);
 }
 .composer-model-context .composer-context {
   position: relative;
@@ -98,8 +96,8 @@
   content: '';
   position: absolute;
   left: 0;
-  top: 8px;
-  bottom: 8px;
+  top: 6px;
+  bottom: 6px;
   width: 1px;
   background: var(--border);
 }

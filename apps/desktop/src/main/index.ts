@@ -9,6 +9,7 @@ import {
   nativeImage,
   net,
   protocol,
+  screen,
   shell,
   Tray,
   dialog,
@@ -70,11 +71,12 @@ function showMainWindow(): void {
 }
 
 function createWindow(): void {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
   const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 960,
-    minHeight: 600,
+    width: Math.min(1440, width),
+    height: Math.min(900, height),
+    minWidth: Math.min(960, width),
+    minHeight: Math.min(600, height),
     show: false,
     title: 'MonkeyAI',
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),

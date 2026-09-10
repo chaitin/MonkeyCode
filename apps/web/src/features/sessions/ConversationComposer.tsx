@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Shield01Icon, StopIcon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { SessionPermissionMode } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -320,7 +320,7 @@ function ComposerBody({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon-xs"
                     className="composer-tool composer-icon"
                     disabled={picking || host.kind !== 'electron'}
                     aria-label={t('composer.addAttachment')}
@@ -328,7 +328,7 @@ function ComposerBody({
                   />
                 }
               >
-                {picking ? <Spinner className="size-4" /> : <HugeiconsIcon icon={Attachment01Icon} size={18} strokeWidth={1.6} />}
+                {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="size-3.5" />}
               </TooltipTrigger>
               <TooltipContent className="composer-tooltip">
                 <span>{t(host.kind === 'electron' ? 'composer.attachmentHint' : 'composer.attachmentDesktop')}</span>
@@ -406,13 +406,22 @@ function PermissionControl({ mode, disabled, onChange }: { mode: string; disable
           />
         }
       >
-        <HugeiconsIcon icon={Shield01Icon} size={15} strokeWidth={1.6} />
+        <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="size-3.5" />
         <span>{label}</span>
       </TooltipTrigger>
       <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">
-        <div className="space-y-1">
-          <p>{switchHint}</p>
-          <p className="opacity-70">{t('composer.modeHelp.' + nextMode)}</p>
+        <div className="space-y-3">
+          <dl className="space-y-2">
+            <div>
+              <dt className="font-medium">{t('mode.auto')}</dt>
+              <dd className="opacity-80">{t('composer.modeHelp.auto')}</dd>
+            </div>
+            <div>
+              <dt className="font-medium">{t('mode.bypassPermissions')}</dt>
+              <dd className="opacity-80">{t('composer.modeHelp.bypassPermissions')}</dd>
+            </div>
+          </dl>
+          <p className="opacity-60">{switchHint}</p>
         </div>
       </TooltipContent>
     </Tooltip>
@@ -434,14 +443,14 @@ function ContextUsage({ context }: { context?: ComposerProps['context'] }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon-xs"
             className="composer-tool composer-context"
             data-level={ratio !== undefined && ratio >= 1 ? 'full' : ratio !== undefined && ratio >= 0.8 ? 'high' : undefined}
             aria-label={label}
           />
         }
       >
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-3.5">
           <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="2.5" opacity="0.16" />
           <circle
             cx="10"

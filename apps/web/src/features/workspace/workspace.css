@@ -197,6 +197,9 @@
 .workspace-terminal-screen .xterm {
   height: 100%;
 }
+.workspace-terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
+}
 .workspace-terminal-notice {
   display: flex;
   align-items: center;

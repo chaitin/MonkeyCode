@@ -135,7 +135,7 @@ export default {
     submit: 'Submit',
     skip: 'Skip',
   },
-  mode: { auto: 'Auto', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
+  mode: { auto: 'Partial trust', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {
     activity: {
       running: 'Task running',
@@ -161,10 +161,10 @@ export default {
     permissions: 'Permissions',
     switchMode: 'Switch to {{mode}}',
     modeHelp: {
-      auto: 'Run ordinary actions; ask for protected actions',
+      auto: 'Routine actions run automatically. Protected actions pause for your approval.',
       default: 'Ask for approval before taking action',
       plan: 'Analyze the task and prepare a plan first',
-      bypassPermissions: 'Run file edits and commands, skipping ordinary approval prompts',
+      bypassPermissions: 'File edits and commands run automatically, without the usual approval prompts.',
     },
     addAttachment: 'Add attachment',
     attachments: 'Attachments to send',

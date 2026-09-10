@@ -77,7 +77,7 @@ function ExecutionTrace({
         <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         <span className="execution-summary-label">{t('session.executionProcess')}</span>
         {calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>}
-        {active && (
+        {active && !open && (
           <span className="execution-running" role="status" aria-label={t('status.running')}>
             <Spinner />
           </span>
