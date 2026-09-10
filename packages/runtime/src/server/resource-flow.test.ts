@@ -35,6 +35,10 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     unavailableExpertId = randomUUID()
   const recipientUser = { id: recipient, name: '共享用户', email: 'recipient@example.test' }
   const rules = new Map<string, any>()
+  const connectorShares = new Set<string>(), expertShares = new Set<string>()
+  const grantsFor = (ids: Set<string>) => [...ids].map((user_id) => ({ user_id, usage_requirement: 'optional' }))
+  const usersFor = (ids: Set<string>) => ids.has(recipient) ? [recipientUser] : []
+  let connectorRevision = 1, expertRevision = 1
   const skill = createSkillPackage({ name: 'sample-skill', description: 'A server skill', content: 'Read the project.' })
   const hash = createHash('sha256').update(skill).digest('hex')
   let connectorAuthorized = false,
@@ -58,7 +62,8 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
             provider_id: providerId,
             ownership_type: 'user',
             owner_user_id: owner,
-            revision: 1,
+            revision: connectorRevision,
+            shared_users: usersFor(connectorShares),
             authorization_mode: 'independent',
             authorization_method: 'http_header',
             authorization_status: connectorAuthorized ? 'authorized' : 'authorization_required',
@@ -110,16 +115,24 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     if (path === `/api/v1/skills/${skillId}/package`) return new Response(new Uint8Array(skill))
     if (path === '/api/v1/experts')
       return Response.json({
-        version: 'experts-v1',
+        version: 'experts-' + expertRevision,
         experts: [expertId, unavailableExpertId].map((id) => ({
           id,
           name: 'Server expert',
           version: 'v1',
+          ownership_type: id === expertId ? 'user' : 'system',
+          owner_user_id: owner,
+          revision: expertRevision,
+          ...(id === expertId ? { shared_users: usersFor(expertShares) } : {}),
           manifest_path: `/api/v1/experts/${id}/manifest`,
           available: id === expertId,
           issues: [],
         })),
       })
+    if (path === `/api/v1/experts/${expertId}`) return Response.json({
+      id: expertId, name: 'Server expert', ownership_type: 'user', owner_user_id: owner, revision: expertRevision,
+      grants: grantsFor(expertShares), shared_users: usersFor(expertShares),
+    })
     if (path.startsWith('/api/v1/experts/') && path.endsWith('/manifest'))
       return Response.json({
         expert_id: path.split('/')[4],
@@ -140,21 +153,23 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     }
     if (path === `/api/v1/connectors/${connectorId}`) {
       if (method === 'DELETE') {
-        assert.equal(headers.get('if-match'), '"1"')
+        assert.equal(headers.get('if-match'), `"${connectorRevision}"`)
         deletedConnector = true
         return new Response(null, { status: 204 })
       }
-      return Response.json({ ...connectors[0], grants: [] }, { headers: { etag: '"1"' } })
+      return Response.json({ ...connectors[0], grants: grantsFor(connectorShares) }, { headers: { etag: `"${connectorRevision}"` } })
     }
     if (path === '/api/v1/resources/shares') {
-      const body = JSON.parse(options.body as string),
-        rule = rules.get(body.resources[0].id)
-      assert.equal(body.resources[0].type, 'rule')
-      const ids = new Set<string>(rule.grants.map((grant: any) => grant.user_id))
+      const body = JSON.parse(options.body as string)
+      assert.deepEqual(Object.keys(body).sort(), ['resources', 'user_ids'])
+      assert.equal(body.resources.length, 1, 'sharing must not automatically grant access to dependencies')
+      const type = body.resources[0].type
+      assert.ok(type === 'connector' || type === 'expert')
+      assert.equal(body.resources[0].id, type === 'connector' ? connectorId : expertId)
+      const ids = type === 'connector' ? connectorShares : expertShares
       for (const id of body.user_ids) method === 'POST' ? ids.add(id) : ids.delete(id)
-      rule.grants = [...ids].map((user_id) => ({ user_id, usage_requirement: 'optional' }))
-      rule.shared_users = ids.has(recipient) ? [recipientUser] : []
-      rule.revision++
+      if (type === 'connector') connectorRevision++
+      else expertRevision++
       return new Response(null, { status: 204 })
     }
     if (path === '/api/v1/rules' && method === 'POST') {
@@ -238,19 +253,29 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   assert.match(readFileSync(join(root, 'runtime', 'ohmyagent', 'AGENTS.md'), 'utf8'), /Updated/)
   await assert.rejects(store.getState().saveResource('rule', { name: 'Rule', content: 'Old draft' }, created.resource.id, created.etag), /HTTP 412/)
   assert.equal(store.getState().config.server.rules[0].content, 'Updated')
+  const beforeRuleSharing = requestMethods.length
+  await assert.rejects(store.getState().getRecipients('rule', created.resource.id), /cannot be shared/)
+  await assert.rejects(store.getState().shareResource('rule', created.resource.id, [recipient]), /cannot be shared/)
+  await assert.rejects(store.getState().shareResource('rule', created.resource.id, [recipient], true), /cannot be shared/)
+  assert.equal(requestMethods.length, beforeRuleSharing)
   omitRuleEtag = true
-  await store.getState().shareResource('rule', created.resource.id, [recipient])
-  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [recipientUser])
   await assert.rejects(store.getState().getResource('rule', created.resource.id), /resource_revision_required/)
   omitRuleEtag = false
-  await assert.rejects(store.getState().deleteResource('rule', created.resource.id, edited.etag), /HTTP 412/)
-  omitRuleEtag = true
-  await store.getState().shareResource('rule', created.resource.id, [recipient], true)
-  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [])
-  omitRuleEtag = false
-  const latest = await store.getState().getResource('rule', created.resource.id)
-  await store.getState().deleteResource('rule', created.resource.id, latest.etag)
+  await assert.rejects(store.getState().deleteResource('rule', created.resource.id, created.etag), /HTTP 412/)
+  await store.getState().deleteResource('rule', created.resource.id, edited.etag)
   assert.deepEqual(store.getState().config.server.rules, [])
+
+  for (const [kind, resourceId, directory] of [['connector', connectorId, 'connectors'], ['expert', expertId, 'experts']] as const) {
+    await store.getState().shareResource(kind, resourceId, [recipient])
+    assert.deepEqual(await store.getState().getRecipients(kind, resourceId), [recipientUser])
+    const item = store.getState().config.server[directory].find((item: { id: string }) => item.id === resourceId)
+    assert.equal(item.owner_user_id, owner)
+    assert.deepEqual(item.shared_users, [recipientUser])
+    if (kind === 'expert') assert.deepEqual(store.getState().config.experts.find((item: { id: string }) => item.id === expertId).shared_users, [recipientUser])
+    await store.getState().shareResource(kind, resourceId, [recipient], true)
+    assert.deepEqual(await store.getState().getRecipients(kind, resourceId), [])
+    assert.deepEqual(store.getState().config.server[directory].find((item: { id: string }) => item.id === resourceId).shared_users, [])
+  }
 
   const createSession = () => connection.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [], _meta: { model: modelId } })
   await createSession()
@@ -273,7 +298,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   await store.getState().setConnectorCredential(connectorId, null)
   await createSession()
   assert.deepEqual(calls.at(-1)?.mcpConfig?.servers, [])
-  await store.getState().deleteResource('connector', connectorId, '"1"')
+  await store.getState().deleteResource('connector', connectorId, `"${connectorRevision}"`)
   assert.deepEqual(store.getState().config.server.connectors, [])
 
   holdWrite = true

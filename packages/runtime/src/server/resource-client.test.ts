@@ -21,6 +21,7 @@ for (const [kind, path, input] of [
   ['skill', 'skills', { name: 'new-skill', content: 'Updated instructions' }],
   ['connector', 'connectors', { name: 'Connection', description: 'Test' }],
   ['provider', 'connector-providers', { name: 'Service', description: 'Test' }],
+  ['expert', 'experts', { name: 'Expert', prompt: 'Review the project' }],
 ] as const) {
   test(`${kind} editing uses its resource ID, whitelists fields, and keeps the editor revision`, async (t) => {
     let item = detail(),
@@ -71,23 +72,83 @@ test('creation and deletion use the documented methods and require an acknowledg
   assert.deepEqual(seen, ['POST /api/v1/rules', `GET /api/v1/rules/${id}`, `DELETE /api/v1/rules/${id}`])
 })
 
+test('personal experts use UUID dependencies, preserve tool filters and omit unchanged fields on update', async (t) => {
+  const provider = 'aaaaaaaa-0000-4000-8000-000000000001'
+  const rule = 'bbbbbbbb-0000-4000-8000-000000000002'
+  const skill = 'cccccccc-0000-4000-8000-000000000003'
+  const input = {
+    name: 'Review', prompt: 'Review the project', default_model_id: null,
+    rule_ids: [rule], skill_ids: [skill],
+    providers: [{ provider_id: provider, required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
+  }
+  let item = { ...detail(), ...input }
+  const writes: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
+    if (!options.method || options.method === 'GET') return response(item)
+    const body = JSON.parse(options.body as string)
+    writes.push(body)
+    if (options.method === 'POST') assert.equal(new URL(url).pathname, '/api/v1/experts')
+    else {
+      assert.equal(new URL(url).pathname, `/api/v1/experts/${id}`)
+      assert.equal(new Headers(options.headers).get('if-match'), '"1"')
+    }
+    item = { ...item, ...body }
+    return response(item)
+  })
+  const api = client()
+  await api.save('expert', {
+    ...input, rule_ids: [rule.toUpperCase(), rule],
+    providers: [{ ...input.providers[0], provider_id: provider.toUpperCase(), credential: 'must-not-be-sent' }],
+    ownership_type: 'system', grants: [{ user_id: other }],
+  } as any)
+  assert.deepEqual(writes[0], input)
+  await api.save('expert', { name: 'Renamed' }, id, '"1"')
+  assert.deepEqual(writes[1], { name: 'Renamed' })
+  assert.deepEqual(item.providers, input.providers)
+  assert.deepEqual(item.rule_ids, input.rule_ids)
+  assert.deepEqual(item.skill_ids, input.skill_ids)
+})
+
+test('invalid expert inputs and local expert IDs cannot reach the server', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return response() })
+  const api = client()
+  for (const extra of [
+    { prompt: '' }, { default_model_id: 'local-model' }, { rule_ids: ['local-rule'] }, { skill_ids: 'not-an-array' },
+    { providers: [{ provider_id: other, required: 'yes' }] },
+    { providers: [{ provider_id: other, tool_allowlist: [false] }] },
+    { providers: [{ provider_id: other }, { provider_id: other }] },
+  ]) await assert.rejects(api.save('expert', { name: 'Example', prompt: 'Instructions', ...extra } as any))
+  await assert.rejects(api.save('expert', { name: 'Missing prompt' }))
+  await assert.rejects(api.share('expert', 'local-expert', [other]))
+  assert.equal(calls, 0)
+})
+
 test('a visible system provider can be read but another user’s resources cannot be edited, deleted or reshared', async (t) => {
   const writes: string[] = []
+  let requests = 0
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    requests++
     if (options.method && options.method !== 'GET') writes.push(options.method)
     return response(detail({ ownership_type: 'system', owner_user_id: other }))
   })
   const api = client()
   assert.equal((await api.get('provider', id)).resource.ownership_type, 'system')
   await assert.rejects(api.save('provider', { name: 'changed' }, id, '"1"'), /not owned/)
-  for (const kind of ['rule', 'skill', 'connector'] as ManagedResourceType[]) await assert.rejects(api.get(kind, id), /not owned/)
+  for (const kind of ['rule', 'skill', 'connector', 'expert'] as ManagedResourceType[]) await assert.rejects(api.get(kind, id), /not owned/)
   await assert.rejects(api.delete('rule', id, '"1"'), /not owned/)
-  await assert.rejects(api.share('rule', id, [other]), /not owned/)
-  await assert.rejects(api.share('connector' as 'rule', id, [other]), /cannot be shared/)
+  await assert.rejects(api.share('skill', id, [other]), /not owned/)
+  const beforeUnsupported = requests
+  for (const kind of ['rule', 'provider'] as const) {
+    await assert.rejects(api.recipients(kind as 'skill', id), /cannot be shared/)
+    await assert.rejects(api.share(kind as 'skill', id, [other]), /cannot be shared/)
+    await assert.rejects(api.share(kind as 'skill', id, [other], true), /cannot be shared/)
+  }
+  assert.equal(requests, beforeUnsupported)
   assert.deepEqual(writes, [])
 })
 
-for (const kind of ['rule', 'skill'] as const) {
+for (const kind of ['skill', 'connector', 'expert'] as const) {
   test(`${kind} sharing reads and mutations do not require an editing ETag`, async (t) => {
     let etag: string | undefined
     const writes: string[] = []

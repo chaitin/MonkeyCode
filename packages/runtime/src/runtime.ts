@@ -1199,6 +1199,7 @@ export class Runtime {
             owner_user_id: e.owner_user_id,
             owner_name: e.owner_name,
             creator: e.creator,
+            shared_users: e.shared_users,
             prompt: e.manifest?.prompt ?? '',
             skills: (e.manifest?.skills ?? []).map((s) => s.name),
             tools: [],

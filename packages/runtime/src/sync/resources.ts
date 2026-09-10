@@ -180,6 +180,7 @@ export class ResourceSync {
         owner_user_id: resource.owner_user_id,
         owner_name: resource.owner_name,
         creator: resource.creator,
+        shared_users: resource.shared_users,
         revision: resource.revision,
         version,
         description,

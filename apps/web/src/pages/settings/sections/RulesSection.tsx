@@ -13,14 +13,12 @@ import { ResourceGroup } from '../ResourceGroup'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
-import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function RulesSection() {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error } = useSettingsData()
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
-  const [sharing, setSharing] = useState<ServerRule | null>(null)
   const [deleting, setDeleting] = useState<ServerRule | null>(null)
   const [viewing, setViewing] = useState<ServerRule | null>(null)
   if (loading && !config) return <SectionLoading />
@@ -28,7 +26,7 @@ export function RulesSection() {
   const groups = groupResources(config.server.rules, userId)
   return (
     <ResourcePage>
-      {RESOURCE_CATEGORIES.map((category) => (
+      {RESOURCE_CATEGORIES.filter((category) => category !== 'shared' || groups.shared.length > 0).map((category) => (
         <ResourceGroup
           key={category}
           category={category}
@@ -46,7 +44,7 @@ export function RulesSection() {
                 onOpen={() => (category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule))}
                 actions={
                   category === 'mine' && (
-                    <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />
+                    <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onDelete={() => setDeleting(rule)} />
                   )
                 }
               />
@@ -55,7 +53,6 @@ export function RulesSection() {
         </ResourceGroup>
       ))}
       {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
-      {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'rule', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="rule" item={deleting} onClose={() => setDeleting(null)} />}
       {viewing && (
         <Dialog

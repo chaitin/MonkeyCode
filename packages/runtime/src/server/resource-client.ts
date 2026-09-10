@@ -16,12 +16,14 @@ import type {
 import { AgentApi } from './api.ts'
 import { readSkillPackage, createSkillPackage } from '../store/skill-package.ts'
 
-const PATHS = { rule: 'rules', skill: 'skills', connector: 'connectors', provider: 'connector-providers' } as const
+const PATHS = { rule: 'rules', skill: 'skills', connector: 'connectors', provider: 'connector-providers', expert: 'experts' } as const
+const SHAREABLE = ['skill', 'connector', 'expert']
 const FIELDS = {
   rule: ['name', 'content'],
   skill: ['name', 'description', 'content', 'tag_ids'],
   connector: ['name', 'description', 'provider_id'],
   provider: ['name', 'description', 'url', 'authorization_mode', 'authorization_method', 'oauth_config', 'header_schema', 'oauth_client_secret'],
+  expert: ['name', 'description', 'prompt', 'default_model_id', 'rule_ids', 'skill_ids', 'providers'],
 } as const
 export function resourceId(value: string): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) throw new Error('Invalid resource or user ID')
@@ -46,9 +48,41 @@ function inputFor<K extends ManagedResourceType>(kind: K, input: ResourceInputs[
   const source = input as unknown as Record<string, unknown>
   const body: Record<string, unknown> = { name: input.name.trim() }
   for (const field of FIELDS[kind]) if (field !== 'name' && source[field] !== undefined) body[field] = source[field]
-  for (const field of ['description', 'content', 'oauth_client_secret'])
+  for (const field of ['description', 'content', 'prompt', 'oauth_client_secret'])
     if (body[field] !== undefined && typeof body[field] !== 'string') throw new Error('Invalid resource content')
   if (kind === 'rule' && typeof body.content !== 'string') throw new Error('Rule content is required')
+  if (kind === 'expert') {
+    if ((creating || body.prompt !== undefined) && (typeof body.prompt !== 'string' || !body.prompt.trim())) throw new Error('Expert instructions are required')
+    if (body.default_model_id !== undefined) body.default_model_id = body.default_model_id === null ? null : resourceId(body.default_model_id as string)
+    for (const field of ['rule_ids', 'skill_ids']) {
+      if (body[field] === undefined) continue
+      if (!Array.isArray(body[field])) throw new Error('Invalid expert dependencies')
+      body[field] = [...new Set((body[field] as string[]).map(resourceId))]
+    }
+    if (body.providers !== undefined) {
+      if (!Array.isArray(body.providers)) throw new Error('Invalid expert tool services')
+      const seen = new Set<string>()
+      body.providers = body.providers.map((value: unknown) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid expert tool service')
+        const input = value as Record<string, unknown>
+        const provider_id = resourceId(input.provider_id as string)
+        if (seen.has(provider_id)) throw new Error('Duplicate expert tool service')
+        seen.add(provider_id)
+        const binding: Record<string, unknown> = { provider_id }
+        if (input.required !== undefined) {
+          if (typeof input.required !== 'boolean') throw new Error('Invalid expert tool requirement')
+          binding.required = input.required
+        }
+        for (const field of ['tool_allowlist', 'tool_denylist']) {
+          const names = input[field]
+          if (names === undefined) continue
+          if (!Array.isArray(names) || names.some((name) => typeof name !== 'string')) throw new Error('Invalid expert tool filter')
+          binding[field] = [...new Set(names)]
+        }
+        return binding
+      })
+    }
+  }
   if (body.tag_ids !== undefined) {
     if (!Array.isArray(body.tag_ids)) throw new Error('Invalid skill tags')
     body.tag_ids = [...new Set(body.tag_ids.map(resourceId))]
@@ -141,7 +175,7 @@ export class ResourceClient {
 
   /** 共享按用户追加或撤销，不使用编辑资源时的 If-Match 版本锁。 */
   private async sharingResource(kind: Exclude<ShareableResourceType, 'model'>, id: string): Promise<UserResource> {
-    if (!['rule', 'skill'].includes(kind)) throw new Error('Resource type cannot be shared')
+    if (!SHAREABLE.includes(kind)) throw new Error('Resource type cannot be shared')
     id = resourceId(id)
     const resource = await this.api.request<UserResource>(endpoint(kind, id))
     if (!resource || resource.id !== id) throw new Error('Invalid sharing response')
@@ -166,7 +200,7 @@ export class ResourceClient {
       })
   }
   async share(kind: Exclude<ShareableResourceType, 'model'>, id: string, userIds: string[], remove = false): Promise<void> {
-    if (!['rule', 'skill'].includes(kind)) throw new Error('Resource type cannot be shared')
+    if (!SHAREABLE.includes(kind)) throw new Error('Resource type cannot be shared')
     id = resourceId(id)
     if (!Array.isArray(userIds) || !userIds.length || userIds.length > 100) throw new Error('Select 1–100 users')
     const users = [...new Set(userIds.map(resourceId))]

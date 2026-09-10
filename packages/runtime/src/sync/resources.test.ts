@@ -121,6 +121,7 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
     { id: 'mine', ownership_type: 'user', owner_user_id: 'self', owner_name: 'Me' },
     { id: 'shared', ownership_type: 'user', owner_user_id: 'other', owner_name: 'Colleague' },
   ]
+  const sharedUsers = [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }]
   for (const owner of owners) {
     const dir = join(root, 'packages', owner.id, hash)
     mkdirSync(dir, { recursive: true })
@@ -134,11 +135,12 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
     }
     if (new Headers(options.headers).has('if-none-match')) return new Response(null, { status: 304 })
     const kind = path.split('/').at(-1)!
+    const entries = owners.map((owner) => ({ ...owner, ...(owner.id === 'mine' ? { shared_users: sharedUsers } : {}) }))
     const data = {
-      rules: owners.map((owner) => ({ ...owner, name: owner.id, content: 'rule', sha256: hash, required: false })),
-      skills: owners.map((owner) => ({ ...owner, name: owner.id, description: '', package_sha256: hash, download_path: '/unused.zip' })),
-      experts: owners.map((owner) => ({ ...owner, name: owner.id, version: 'v1', manifest_path: '/manifest/' + owner.id, available: true, issues: [] })),
-      connectors: owners.map((owner) => ({ ...owner, name: owner.id, provider_id: 'provider', authorization_status: 'authorized', tools: [] })),
+      rules: entries.map((owner) => ({ ...owner, name: owner.id, content: 'rule', sha256: hash, required: false })),
+      skills: entries.map((owner) => ({ ...owner, name: owner.id, description: '', package_sha256: hash, download_path: '/unused.zip' })),
+      experts: entries.map((owner) => ({ ...owner, name: owner.id, version: 'v1', manifest_path: '/manifest/' + owner.id, available: true, issues: [] })),
+      connectors: entries.map((owner) => ({ ...owner, name: owner.id, provider_id: 'provider', authorization_status: 'authorized', tools: [] })),
     }
     assert.ok(kind in data)
     return Response.json({ version: 'v1', [kind]: data[kind as keyof typeof data] }, { headers: { etag: 'v1' } })
@@ -151,6 +153,8 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
         list.map(({ id, ownership_type, owner_user_id, owner_name }) => ({ id, ownership_type, owner_user_id, owner_name })),
         owners,
       )
+      assert.deepEqual(list.find((item) => item.id === 'mine')?.shared_users, sharedUsers)
+      assert.equal(list.find((item) => item.id === 'shared')?.shared_users, undefined)
     }
   }
   resource.materialize(engineDirOf(root), '', () => undefined)

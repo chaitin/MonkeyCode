@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { McpServerIcon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
@@ -16,6 +16,7 @@ import { RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../
 import { ConnectorDialog, ProvidersDialog } from './ConnectorDialogs'
 import { ConnectorAccessDialog, ConnectorToolsDialog } from './ConnectorAccess'
 import { LocalToolsSection } from './LocalToolsSection'
+import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function ToolsSection() {
   const { t } = useTranslation()
@@ -30,6 +31,11 @@ export function ToolsSection() {
     [revoking, setRevoking] = useState<ServerConnector | null>(null)
   const [providers, setProviders] = useState(false),
     [testing, setTesting] = useState<string | null>(null)
+  const [sharingId, setSharingId] = useState<string | null>(null)
+  const sharing = config?.server.connectors.find((connector) => connector.id === sharingId && connector.ownership_type === 'user' && connector.owner_user_id === userId)
+  useEffect(() => {
+    if (sharingId && config && !sharing) setSharingId(null)
+  }, [sharingId, config, sharing])
   const inFlight = useRef(false)
   async function testConnection(connector: ServerConnector) {
     if (inFlight.current) return
@@ -82,11 +88,15 @@ export function ToolsSection() {
                     </Badge>
                   </>
                 }
-                metadata={t('settings.tools.toolCount', { count: connector.tools.length })}
+                metadata={[
+                  t('settings.tools.toolCount', { count: connector.tools.length }),
+                  connector.shared_users?.length ? t('settings.resources.sharing.shared', { count: connector.shared_users.length }) : '',
+                ].filter(Boolean).join(' · ')}
                 actions={
                   <ResourceActions
                     name={connector.name}
                     onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
+                    onShare={connector.ownership_type === 'user' && connector.owner_user_id === userId ? () => setSharingId(connector.id) : undefined}
                     onDelete={category === 'mine' ? () => setDeleting(connector) : undefined}
                   >
                     {connector.authorization_mode === 'independent' && (
@@ -113,6 +123,7 @@ export function ToolsSection() {
         </div>
       </details>
       {editing && <ConnectorDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+      {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'connector', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="connector" item={deleting} onClose={() => setDeleting(null)} />}
       {providers && <ProvidersDialog onClose={() => setProviders(false)} />}
       {access && <ConnectorAccessDialog key={access.id} connector={access} onClose={() => setAccess(null)} />}

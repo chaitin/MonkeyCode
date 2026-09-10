@@ -1,19 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
+import { Button } from '@monkeyai/ui/components/button'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
-import { useSettings, type Expert, type ModelListing } from '@/features/settings/store'
+import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
 import { useAuth } from '@/features/auth/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
-import { ResourceActions, ResourceDialog } from '../ResourceEditor'
+import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertItems } from '../ResourceItems'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ResourceSharingDialog } from './ResourceSharingDialog'
+import { ServerExpertDialog } from './ServerExpertDialog'
 
 const FOLLOW = '__default__'
 
@@ -24,6 +27,13 @@ export function ExpertsSection() {
   const save = useSettings((s) => s.saveExperts)
   const [editing, setEditing] = useState<{ expert: Expert | null } | null>(null)
   const [deleting, setDeleting] = useState<Expert | null>(null)
+  const [serverEditing, setServerEditing] = useState<{ id: string | null } | null>(null)
+  const [serverDeleting, setServerDeleting] = useState<ServerExpert | null>(null)
+  const [sharingId, setSharingId] = useState<string | null>(null)
+  const sharing = config?.server.experts.find((expert) => expert.id === sharingId && expert.ownership_type === 'user' && expert.owner_user_id === userId)
+  useEffect(() => {
+    if (sharingId && config && !sharing) setSharingId(null)
+  }, [sharingId, config, sharing])
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const experts = config.experts.filter((expert) => expert.source !== 'server')
@@ -38,10 +48,26 @@ export function ExpertsSection() {
           key={category}
           category={category}
           empty={localGroups[category].length + serverGroups[category].length === 0}
-          actions={category === 'mine' && <ResourceCreateButton label={t('settings.experts.addLocal')} onClick={() => setEditing({ expert: null })} />}
+          actions={category === 'mine' && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setEditing({ expert: null })}>{t('settings.experts.addLocal')}</Button>
+              <ResourceCreateButton label={t('settings.experts.addTitle')} onClick={() => setServerEditing({ id: null })} />
+            </>
+          )}
         >
           <ResourceList>
-            <ExpertItems items={serverGroups[category]} />
+            <ExpertItems
+              items={serverGroups[category]}
+              onOpen={category === 'mine' ? (expert) => setServerEditing({ id: expert.id }) : undefined}
+              actions={category === 'mine' ? (expert) => (
+                <ResourceActions
+                  name={expert.name}
+                  onEdit={() => setServerEditing({ id: expert.id })}
+                  onShare={() => setSharingId(expert.id)}
+                  onDelete={() => setServerDeleting(expert)}
+                />
+              ) : undefined}
+            />
             {localGroups[category].map((expert) => {
               const editable = category === 'mine' && expert.source === 'user'
               return (
@@ -59,6 +85,9 @@ export function ExpertsSection() {
           </ResourceList>
         </ResourceGroup>
       ))}
+      {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'expert', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
+      {serverEditing && <ServerExpertDialog key={serverEditing.id ?? 'new'} id={serverEditing.id} onClose={() => setServerEditing(null)} />}
+      {serverDeleting && <ResourceDeleteDialog key={serverDeleting.id} kind="expert" item={serverDeleting} onClose={() => setServerDeleting(null)} />}
       {editing && (
         <ExpertDialog
           key={editing.expert?.id ?? 'new'}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ResourceRow } from './ResourceList'
 import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
@@ -6,7 +6,11 @@ import { Badge } from '@monkeyai/ui/components/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useSettings, type ServerExpert } from '@/features/settings/store'
 
-export function ExpertItems({ items }: { items: readonly ServerExpert[] }) {
+export function ExpertItems({ items, onOpen, actions }: {
+  items: readonly ServerExpert[]
+  onOpen?: (expert: ServerExpert) => void
+  actions?: (expert: ServerExpert) => ReactNode
+}) {
   const { t } = useTranslation()
   const models = useSettings((s) => s.config?.models.all ?? [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -19,6 +23,7 @@ export function ExpertItems({ items }: { items: readonly ServerExpert[] }) {
         ),
       ]
     : []
+  if (selected && !selected.available && !issues.length) issues.push(t('settings.experts.dependenciesUnavailable'))
   return (
     <>
       {items.map((expert) => (
@@ -28,7 +33,9 @@ export function ExpertItems({ items }: { items: readonly ServerExpert[] }) {
           name={expert.name}
           description={expert.description || expert.prompt.slice(0, 120)}
           badges={!expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
-          onOpen={() => setSelectedId(expert.id)}
+          metadata={expert.shared_users?.length ? t('settings.resources.sharing.shared', { count: expert.shared_users.length }) : undefined}
+          onOpen={() => onOpen ? onOpen(expert) : setSelectedId(expert.id)}
+          actions={actions?.(expert)}
         />
       ))}
       {selected && (

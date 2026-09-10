@@ -144,7 +144,11 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       <DialogContent showCloseButton={false} initialFocus={searchInput} className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{t('settings.resources.sharing.title', { name: resource.name })}</DialogTitle>
-          <DialogDescription>{t('settings.resources.sharing.description')}</DialogDescription>
+          <DialogDescription>
+            {t('settings.resources.sharing.description')}
+            {resource.kind === 'connector' && <span className="mt-2 block">{t('settings.resources.sharing.connectorHint')}</span>}
+            {resource.kind === 'expert' && <span className="mt-2 block">{t('settings.resources.sharing.expertHint')}</span>}
+          </DialogDescription>
         </DialogHeader>
         <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" disabled={busy} aria-label={t('settings.resources.sharing.close')} />}>
           <HugeiconsIcon icon={Cancel01Icon} size={16} />

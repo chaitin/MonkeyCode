@@ -95,6 +95,8 @@ const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSe
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
 const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
+const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
+const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
 
 const config = () => ({
@@ -281,6 +283,118 @@ test('same-name packages require selecting only one before confirming import', a
   await click(checkboxes[0])
   await click(button('settings.skills.confirmImport', dialog))
   assert.deepEqual(received, [[sources[1]]])
+})
+
+test('connector sharing supports adding and revoking users while received connectors only expose their own authentication', async (t) => {
+  const data = config()
+  data.server.connectors = [
+    { id: 'mine-connector', name: 'My connector', ownership_type: 'user', owner_user_id: 'me' },
+    { id: 'received-connector', name: 'Received connector', ownership_type: 'user', owner_user_id: 'other' },
+  ].map((item) => ({ ...item, provider_id: 'provider', authorization_mode: 'independent', authorization_method: 'http_header', authorization_status: 'authorized', tools: [] }))
+  const alice = { id: 'alice', name: 'Alice', email: 'alice@example.test' }
+  const bob = { id: 'bob', name: 'Bob', email: 'bob@example.test' }
+  const reads: unknown[] = [], writes: unknown[] = [], credentials: unknown[] = []
+  await mount(t, ToolsSection, {
+    config: data,
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return [alice] },
+    searchUsers: async () => [bob],
+    shareResource: async (kind: string, id: string, ids: string[], remove = false) => { writes.push([kind, id, ids, remove]) },
+    setConnectorCredential: async (...args: unknown[]) => { credentials.push(args) },
+  })
+  await click(button('settings.resources.actions: My connector'))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  assert.deepEqual(reads, [['connector', 'mine-connector']])
+  let dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.resources.sharing.connectorHint/)
+  assert.match(dialog.textContent!, /alice@example.test/)
+  await click(button('settings.resources.sharing.revoke', dialog))
+  await type('resource-share-search', 'Bob')
+  await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); await tick() })
+  const bobCheckbox = dialog.querySelector('[role="checkbox"][aria-label="Bob (bob@example.test)"]') as HTMLElement
+  assert.ok(bobCheckbox)
+  await click(bobCheckbox)
+  await click(button('settings.resources.sharing.shareSelected', dialog))
+  assert.deepEqual(writes, [['connector', 'mine-connector', ['alice'], true], ['connector', 'mine-connector', ['bob'], false]])
+  await click(button('settings.resources.sharing.close', dialog))
+  await click(button('settings.resources.actions: Received connector'))
+  const menu = document.querySelector('[role="menu"]')!
+  assert.ok(menu)
+  assert.doesNotMatch(menu.textContent!, /settings.resources.sharing.action|settings.common.edit|settings.common.remove/)
+  await click([...menu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.tools.authentication') as HTMLElement)
+  dialog = document.querySelector('[role="dialog"]')!
+  assert.equal((document.getElementById('auth-value-0') as HTMLInputElement).value, '')
+  await type('auth-value-0', 'recipient-credential')
+  await submit()
+  assert.deepEqual(credentials, [['received-connector', { Authorization: 'recipient-credential' }]])
+})
+
+test('server experts expose sharing only to their owner and explain unavailable dependencies to recipients', async (t) => {
+  const data = config()
+  data.server.experts = [
+    { id: 'mine-expert', name: 'My server expert', ownership_type: 'user', owner_user_id: 'me', available: true, issues: [] },
+    { id: 'received-expert', name: 'Received expert', ownership_type: 'user', owner_user_id: 'other', available: false, issues: [{ code: 'skill_disabled', blocking: true }] },
+    { id: 'team-expert', name: 'Team expert', ownership_type: 'system', available: true, issues: [] },
+  ].map((item) => ({ ...item, description: 'Expert description', prompt: 'Expert instructions', skills: [], default_model_id: '' }))
+  const reads: unknown[] = [], writes: unknown[] = []
+  await mount(t, ExpertsSection, {
+    config: data,
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }] },
+    shareResource: async (...args: unknown[]) => { writes.push(args) },
+    getResource: async () => { throw new Error('Received expert details must use the visible catalog') },
+  })
+  assert.equal(document.querySelector('[aria-label="settings.resources.actions: Received expert"]'), null)
+  assert.equal(document.querySelector('[aria-label="settings.resources.actions: Team expert"]'), null)
+  await click(button('settings.resources.actions: My server expert'))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  assert.deepEqual(reads, [['expert', 'mine-expert']])
+  let dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.resources.sharing.expertHint/)
+  await click(button('settings.resources.sharing.revoke', dialog))
+  assert.deepEqual(writes, [['expert', 'mine-expert', ['recipient'], true]])
+  await click(button('settings.resources.sharing.close', dialog))
+  await click(button('Received expert'))
+  dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /Expert instructions/)
+  assert.match(dialog.textContent!, /settings.experts.dependenciesUnavailable/)
+})
+
+test('creating a server expert saves selected dependencies by ID and uses the server creation endpoint', async (t) => {
+  const data = config()
+  data.server.rules = [{ id: 'rule-id', name: 'Rule', ownership_type: 'user', owner_user_id: 'me' }]
+  data.server.skills = [{ id: 'skill-id', name: 'Skill', ownership_type: 'system' }]
+  data.server.connectors = [{ id: 'connector-id', name: 'Connection', provider_id: 'provider-id', authorization_status: 'authorized' }]
+  const saved: unknown[] = []
+  await mount(t, ExpertsSection, { config: data, saveResource: async (...args: unknown[]) => { saved.push(args); return {} } })
+  await click(button('settings.experts.addTitle'))
+  await type('server-expert-name', 'Reviewer')
+  await type('server-expert-prompt', 'Review the project')
+  for (const id of ['expert-rule-rule-id', 'expert-skill-skill-id', 'expert-provider-provider-id']) {
+    const checkbox = document.getElementById(id)
+    assert.ok(checkbox, id)
+    await click(checkbox)
+  }
+  await submit()
+  assert.deepEqual(saved, [['expert', {
+    name: 'Reviewer', description: '', prompt: 'Review the project', default_model_id: null,
+    rule_ids: ['rule-id'], skill_ids: ['skill-id'], providers: [{ provider_id: 'provider-id', required: true }],
+  }, undefined, undefined]])
+})
+
+test('editing a server expert preserves unchanged unavailable dependencies and provider filters', async (t) => {
+  const resource = {
+    id: 'expert-id', name: 'Original', description: 'Description', prompt: 'Instructions', default_model_id: 'unavailable-model',
+    rule_ids: ['unavailable-rule'], skill_ids: ['unavailable-skill'],
+    providers: [{ provider_id: 'unavailable-provider', required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
+  }
+  const saved: unknown[] = []
+  await mount(t, ServerExpertDialog, {
+    getResource: async (kind: string, id: string) => { assert.equal(kind, 'expert'); assert.equal(id, 'expert-id'); return { resource, etag: '"7"' } },
+    saveResource: async (...args: unknown[]) => { saved.push(args); return {} },
+  }, { id: 'expert-id', onClose: () => {} })
+  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 3)
+  await type('server-expert-name', 'Renamed')
+  await submit()
+  assert.deepEqual(saved, [['expert', { name: 'Renamed' }, 'expert-id', '"7"']])
 })
 
 test('resource editor blocks repeated submission and dismissal while saving, retaining drafts after failure', async (t) => {

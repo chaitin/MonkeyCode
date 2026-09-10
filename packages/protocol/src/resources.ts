@@ -3,7 +3,7 @@ import type { UserSummary } from './models'
 /** 设置中的资源归属；共享给别人不会改变资源本身的归属。 */
 export type ResourceCategory = 'team' | 'mine' | 'shared'
 
-export type ShareableResourceType = 'model' | 'skill' | 'rule'
+export type ShareableResourceType = 'model' | 'skill' | 'connector' | 'expert'
 
 /** POST / DELETE /api/v1/resources/shares；只读使用授权。 */
 export interface ShareResourcesInput {
@@ -17,6 +17,8 @@ export interface ResourceOwnership {
   owner_user_id?: string
   owner_name?: string
   creator?: UserSummary
+  /** 所有者可见的共享用户摘要；旧服务端可能省略。 */
+  shared_users?: UserSummary[]
   revision?: number
 }
 
@@ -33,8 +35,6 @@ export interface UserResource extends ResourceOwnership {
   owner_user_id: string
   enabled?: boolean
   grants: ResourceGrant[]
-  /** 所有者读取个人资源时返回的用户摘要；旧服务端可能省略。 */
-  shared_users?: UserSummary[]
   created_at?: string
   updated_at?: string
 }
@@ -77,6 +77,29 @@ export interface UserSkill extends UserResource {
   package_size_bytes: number
   file_count: number
   tags: { id: string; name: string }[]
+}
+export interface ExpertProviderBinding {
+  provider_id: string
+  required?: boolean
+  tool_allowlist?: string[]
+  tool_denylist?: string[]
+}
+export interface UserExpertInput {
+  name: string
+  description?: string
+  prompt?: string
+  default_model_id?: string | null
+  rule_ids?: string[]
+  skill_ids?: string[]
+  providers?: ExpertProviderBinding[]
+}
+export interface UserExpert extends UserResource {
+  description: string
+  prompt: string
+  default_model_id: string | null
+  rule_ids: string[]
+  skill_ids: string[]
+  providers: ExpertProviderBinding[]
 }
 export interface UserConnectorInput {
   name: string
@@ -126,12 +149,14 @@ export interface ManagedResources {
   skill: UserSkill
   connector: UserConnector
   provider: UserConnectorProvider
+  expert: UserExpert
 }
 export interface ResourceInputs {
   rule: UserRuleInput
   skill: UserSkillInput
   connector: UserConnectorInput
   provider: UserConnectorProviderInput
+  expert: UserExpertInput
 }
 export type ManagedResourceType = keyof ManagedResources
 export interface ResourceDetail<T extends UserResource = UserResource> {
