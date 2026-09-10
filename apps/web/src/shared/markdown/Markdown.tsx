@@ -1,9 +1,9 @@
 import { memo, useCallback, useId, type MouseEvent } from 'react'
-import MarkdownRender, { setCustomComponents, type CodeBlockOptions, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
+import MarkdownRender, { setCustomComponents, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
-import { StreamingCodeBlock } from './CodeBlock'
+import { CODE_BLOCK_OPTIONS, StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
 
 // 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
@@ -17,9 +17,6 @@ setCustomComponents(CUSTOM_ID, { code_block: StreamingCodeBlock, list: MarkdownL
 /** 代码块 shiki 主题，顺序固定为 [dark, light] */
 const CODE_THEMES = ['github-dark', 'github-light'] as const
 
-// 代码不换行，横向滚动，和流式阶段的纯文本占位块保持一致
-const codeBlockOptions: CodeBlockOptions = { fontSize: 12, lineHeight: 18, maxHeight: 480, overflow: 'scroll' }
-
 type MarkdownIt = Parameters<NonNullable<NodeRendererProps['customMarkdownIt']>>[0]
 interface InlineState {
   src: string
@@ -28,10 +25,16 @@ interface InlineState {
 }
 type InlineRule = (state: InlineState, silent: boolean) => boolean
 
-// 替换解析器内置的行内公式规则：只认 \(...\) 和行内 $$...$$，单个 $ 一律当普通文本。
-// 模型输出里 $HOME、$1、$5 太常见，内置规则会把 "$5 到 $10" 整段当成公式；
-// 而只拦截 $ 再转发给内置规则会触发它内部的状态 bug（返回 true 却不前进）。块级 $$ 和 \[...\] 由块规则处理，不受影响。
-const inlineMathWithoutSingleDollar: InlineRule = (state, silent) => {
+function isEscaped(src: string, index: number): boolean {
+  let backslashes = 0
+  while (index > 0 && src[--index] === '\\') backslashes++
+  return backslashes % 2 === 1
+}
+
+// 支持 $...$、\(...\) 和行内 $$...$$；块级公式仍交给原来的块规则。
+// 单 $ 的内容不能以空白起止，结束符后不能紧接变量名或数字，避免吃掉 $HOME/$PATH、$5 到 $10。
+// 独立实现以保证成功匹配后一定推进位置，绕开内置行内规则的状态问题。
+const inlineMath: InlineRule = (state, silent) => {
   const { src, pos } = state
   const ch = src.charCodeAt(pos)
   let open: string
@@ -39,20 +42,24 @@ const inlineMathWithoutSingleDollar: InlineRule = (state, silent) => {
   if (ch === 0x5c && src.charCodeAt(pos + 1) === 0x28 && src.charCodeAt(pos - 1) !== 0x5c) {
     open = '\\('
     close = '\\)'
-  } else if (ch === 0x24 && src.charCodeAt(pos + 1) === 0x24) {
-    open = '$$'
-    close = '$$'
+  } else if (ch === 0x24 && !isEscaped(src, pos)) {
+    open = src.charCodeAt(pos + 1) === 0x24 ? '$$' : '$'
+    close = open
   } else {
     return false
   }
-  const endPos = src.indexOf(close, pos + open.length)
+  const startPos = pos + open.length
+  if (open === '$' && (!src[startPos] || /\s/.test(src[startPos]))) return false
+  let endPos = src.indexOf(close, startPos)
+  while (endPos >= 0 && isEscaped(src, endPos)) endPos = src.indexOf(close, endPos + 1)
   if (endPos < 0) return false
-  const content = src.slice(pos + open.length, endPos)
+  if (open === '$' && (/\s/.test(src[endPos - 1]) || /[a-zA-Z0-9_]/.test(src[endPos + 1] ?? ''))) return false
+  const content = src.slice(startPos, endPos)
   if (!content.trim()) return false
   if (!silent) {
     const token = state.push('math_inline', 'math', 0)
     token.content = content
-    token.markup = open === '$$' ? '$$' : '\\(\\)'
+    token.markup = open === '\\(' ? '\\(\\)' : open
     token.raw = open + content + close
     token.loading = false
   }
@@ -60,9 +67,9 @@ const inlineMathWithoutSingleDollar: InlineRule = (state, silent) => {
   return true
 }
 
-function disableSingleDollarMath(md: MarkdownIt): MarkdownIt {
+function configureMath(md: MarkdownIt): MarkdownIt {
   const ruler = md.inline.ruler as unknown as { at(name: string, fn: InlineRule): void }
-  ruler.at('math', inlineMathWithoutSingleDollar)
+  ruler.at('math', inlineMath)
   return md
 }
 
@@ -96,11 +103,11 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   }, [])
 
   return (
-    <div className={cn('markdown text-sm leading-relaxed', className)} onClick={onClick}>
+    <div className={cn('markdown text-[length:var(--chat-text-body)] leading-relaxed', className)} onClick={onClick}>
       <MarkdownRender
         customId={CUSTOM_ID}
         indexKey={indexKey}
-        customMarkdownIt={disableSingleDollarMath}
+        customMarkdownIt={configureMath}
         content={text}
         final={!streaming}
         fade={false}
@@ -109,7 +116,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
         maxLiveNodes={0}
         isDark={isDark}
         themes={CODE_THEMES}
-        codeBlockOptions={codeBlockOptions}
+        codeBlockOptions={CODE_BLOCK_OPTIONS}
         codeBlockProps={codeBlockProps}
       />
     </div>

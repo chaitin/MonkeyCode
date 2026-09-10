@@ -1,14 +1,23 @@
-import { CodeBlockNode, PreCodeNode, getLanguageIcon, languageMap, resolveLanguageId, type CodeBlockNodeProps } from 'markstream-react'
+import { CodeBlockNode, PreCodeNode, getLanguageIcon, languageMap, resolveLanguageId, type CodeBlockNodeProps, type CodeBlockOptions } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 
 // markstream-react 内置的 CodeBlockNode 在流式期间会把每个 chunk 都交给 stream-diffs 的静态 File 面板，
 // 等于每来一个 chunk 就用 shiki 重新渲染整块（CPU 随代码长度二次方增长）。
 // 这里把两个阶段拆开：围栏未闭合时只渲染纯文本；闭合（或消息结束）后再交给内置组件高亮一次。
 
-const PRE_STYLE = {
-  fontSize: 12,
-  lineHeight: '18px',
+// 流式纯文本和完成后的高亮共用字体与行距，避免切换时跳动。
+export const CODE_BLOCK_OPTIONS = {
+  fontSize: 13,
+  lineHeight: 20,
   fontFamily: 'var(--font-mono)',
+  maxHeight: 480,
+  overflow: 'scroll',
+} satisfies CodeBlockOptions
+
+const PRE_STYLE = {
+  fontSize: CODE_BLOCK_OPTIONS.fontSize,
+  lineHeight: `${CODE_BLOCK_OPTIONS.lineHeight}px`,
+  fontFamily: CODE_BLOCK_OPTIONS.fontFamily,
   '--markstream-pre-line-number-top': '8px',
 } as React.CSSProperties
 

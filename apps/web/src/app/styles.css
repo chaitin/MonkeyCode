@@ -6,6 +6,9 @@
 /* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
    在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
 :root {
+  --chat-text-body: 15px;
+  --chat-text-detail: 13px;
+  --chat-text-meta: 12px;
   --mk-fg: var(--foreground);
   --mk-muted: var(--muted);
   --mk-muted-fg: var(--muted-foreground);
@@ -30,6 +33,8 @@
   --link-color: var(--mk-primary);
   --blockquote-border-color: var(--mk-border);
   --ms-font-sans: var(--font-sans);
+  --ms-font-mono: var(--font-mono);
+  --ms-text-label: var(--chat-text-meta);
   color: var(--mk-fg);
 }
 
@@ -47,7 +52,14 @@
 .markstream-react .inline-code {
   background: var(--mk-muted);
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: inherit;
+}
+.markstream-react .table-node {
+  font-size: inherit;
+  line-height: inherit;
+}
+.markstream-react .footnote-node {
+  font-size: var(--chat-text-meta);
 }
 .markstream-react .link-node {
   text-decoration: underline;

@@ -198,7 +198,7 @@ function Transcript({ view }: { view: SessionView }) {
           return m.role === 'user' ? (
             <div
               key={m.id}
-              className="ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col gap-2 self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-sm whitespace-pre-wrap wrap-break-word text-primary-foreground"
+              className="ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col gap-2 self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground"
             >
               {m.parts.map((part, index) =>
                 part.type === 'text' ? (

@@ -1,6 +1,7 @@
 .execution-trace {
   min-width: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  font-size: var(--chat-text-detail);
   color: var(--muted-foreground);
   letter-spacing: normal;
 }
@@ -16,7 +17,7 @@
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--chat-text-detail);
   line-height: 1.5;
   text-align: left;
   transition:
@@ -36,7 +37,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--chat-text-meta);
   opacity: 0.75;
   white-space: nowrap;
 }
@@ -62,7 +63,7 @@
   height: 12px;
 }
 .execution-failed {
-  font-size: 10px;
+  font-size: var(--chat-text-meta);
   color: var(--destructive);
   white-space: nowrap;
 }
@@ -86,7 +87,7 @@
 .execution-marker {
   position: absolute;
   left: -26px;
-  top: 5px;
+  top: 6px;
   display: grid;
   place-items: center;
   width: 14px;
@@ -109,12 +110,12 @@
   background: color-mix(in oklab, var(--muted-foreground) 50%, var(--background));
 }
 .execution-thought-label {
-  font-size: 11px;
-  font-weight: 500;
+  font-size: inherit;
+  font-weight: 400;
 }
 .execution-thought-text {
   padding: 2px 0 5px;
-  font-size: 12px;
+  font-size: var(--chat-text-detail);
   line-height: 1.7;
   opacity: 0.9;
   overflow-wrap: anywhere;
@@ -127,9 +128,9 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 24px;
+  min-height: 26px;
   padding: 2px 4px 2px 0;
-  line-height: 16px;
+  line-height: 1.5;
   border-radius: 4px;
   background: transparent;
   border: 0;
@@ -144,8 +145,8 @@
 }
 .execution-tool-name {
   flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: inherit;
+  font-weight: 400;
   color: var(--foreground);
   font-family: inherit;
 }
@@ -154,7 +155,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: inherit;
   opacity: 0.8;
 }
 .execution-tool-summary[data-code] {
@@ -174,7 +175,7 @@
   border-radius: 6px;
   background: color-mix(in oklab, var(--muted) 55%, transparent);
   color: var(--foreground);
-  font-size: 11px;
+  font-size: var(--chat-text-detail);
   line-height: 1.6;
   container: tool-details / inline-size;
 }
@@ -186,12 +187,13 @@
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
   color: var(--muted-foreground);
+  font-size: var(--chat-text-meta);
 }
 .tool-details-heading code {
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: inherit;
 }
 .tool-details-heading > span {
   flex-shrink: 0;
@@ -212,6 +214,7 @@
   width: 64px;
   flex-shrink: 0;
   color: var(--muted-foreground);
+  font-size: var(--chat-text-meta);
 }
 .tool-fields dd {
   display: flex;
@@ -235,7 +238,7 @@
   gap: 8px;
   margin-bottom: 3px;
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: var(--chat-text-meta);
 }
 .tool-copy {
   flex-shrink: 0;
@@ -250,7 +253,7 @@
 .tool-empty {
   margin: 0;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--chat-text-meta);
 }
 
 .tool-code-lines {
@@ -265,7 +268,7 @@
   display: flex;
   width: max-content;
   min-width: 100%;
-  line-height: 18px;
+  line-height: 20px;
 }
 .tool-line-number {
   position: sticky;
@@ -313,7 +316,7 @@
 .tool-match-meta {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--chat-text-meta);
   color: var(--muted-foreground);
 }
 .tool-search-match + .tool-search-match {
@@ -329,7 +332,7 @@
   display: flex;
   gap: 8px;
   margin-bottom: 5px;
-  font-size: 10px;
+  font-size: var(--chat-text-meta);
 }
 .tool-change-heading > span {
   color: var(--muted-foreground);
@@ -367,8 +370,8 @@
   overflow: auto;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--chat-text-detail);
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   scrollbar-width: thin;

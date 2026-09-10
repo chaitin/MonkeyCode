@@ -202,3 +202,72 @@ test('streaming appends retain earlier batches while the new tail waits to rende
   assert.match(view.container.textContent!, /Appended paragraph\./)
   assert.equal(view.placeholders(), 0)
 })
+
+async function settleMath() {
+  await dom.runIdle()
+  await dom.reveal()
+  await React.act(async () => {
+    // Exercise the real KaTeX fallback used when no math worker is installed.
+    await import('katex')
+    await import('katex/contrib/mhchem')
+    await new Promise(resolve => setImmediate(resolve))
+  })
+  await dom.settle()
+}
+
+const mathSources = (container: Element) => [...container.querySelectorAll('.katex annotation[encoding="application/x-tex"]')].map(node => node.textContent!.trim())
+
+test('single-dollar inline formulas render from history beside display equations', async t => {
+  const text = String.raw`一切狭义相对论效应都由它缩放。$v \ll c$ 时 $\gamma \to 1$；$v \to c$ 时 $\gamma \to \infty$。
+
+设 S′ 系以速度 $v$ 沿 x 轴运动，两系原点在 $t=t'=0$ 重合：
+
+$$
+\gamma = \frac{1}{\sqrt{1-\beta^2}}
+$$`
+  const view = await mount(t, text)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), [String.raw`v \ll c`, String.raw`\gamma \to 1`, String.raw`v \to c`, String.raw`\gamma \to \infty`, 'v', "t=t'=0", String.raw`\gamma = \frac{1}{\sqrt{1-\beta^2}}`])
+  assert.equal(view.container.querySelectorAll('.katex-error').length, 0)
+})
+
+test('parenthesized and double-dollar math retain rendering with single-dollar math enabled', async t => {
+  const text = String.raw`括号 \(a+b\)，双美元 $$c+d$$，转义美元 $x+\$5$，结尾转义 $$x+\$$$。
+
+\[
+E=mc^2
+\]`
+  const view = await mount(t, text)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), ['a+b', 'c+d', String.raw`x+\$5`, String.raw`x+\$`, 'E=mc^2'])
+  assert.equal(view.container.querySelectorAll('.katex-error').length, 0)
+})
+
+test('currency, shell variables, escaped dollars and code remain literal beside inline math', async t => {
+  const text = [
+    String.raw`价格 $5 到 $10，范围 $5-$10。环境变量 $HOME/$PATH 和参数 $1 保留。转义 \$v\$。`,
+    '行内代码 `$v$`，有效公式 $v$。',
+    '```bash\necho "$HOME" "$v$"\n```',
+  ].join('\n\n')
+  const view = await mount(t, text)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), ['v'])
+  for (const literal of ['$5 到 $10', '$5-$10', '$HOME/$PATH', '$1', '转义 $v$']) assert.ok(view.container.textContent!.includes(literal), literal)
+  assert.equal(view.container.querySelector('.inline-code')?.textContent, '$v$')
+  assert.ok(view.container.querySelector('pre')?.textContent?.includes('echo "$HOME" "$v$"'))
+})
+
+test('streamed single-dollar math renders once closed and survives finishing after deferred paragraphs', async t => {
+  const prefix = Array.from({ length: 45 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n') + '\n\n'
+  const view = await mount(t, prefix + String.raw`速度 $\frac{v`, true)
+  await dom.runIdle()
+  assert.equal(view.container.querySelectorAll('.math-inline').length, 0)
+  const completed = prefix + String.raw`速度 $\frac{v}{c}$。`
+  await view.render(completed, true)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), [String.raw`\frac{v}{c}`])
+  await view.render(completed, false)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), [String.raw`\frac{v}{c}`])
+  assert.equal(view.container.querySelectorAll('.math-inline__loading, .katex-error').length, 0)
+})
