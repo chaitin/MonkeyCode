@@ -275,9 +275,6 @@
 .composer-menu.composer-thinking-menu {
   width: 174px;
 }
-.composer-menu.composer-permission-menu {
-  width: 258px;
-}
 .composer-menu-option {
   display: flex;
   flex-direction: column;
@@ -287,9 +284,6 @@
   font-size: 10px;
   line-height: 1.55;
   color: var(--muted-foreground);
-}
-.composer-menu [data-mode='bypassPermissions'] .composer-menu-option > span:first-child {
-  color: var(--composer-warning);
 }
 .composer-tooltip {
   font-size: 11px;

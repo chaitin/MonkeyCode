@@ -141,6 +141,7 @@ export default {
     keyboardHint: '{{shortcut}} 发送 · Shift Enter 换行',
     nextMessage: '可以先写下一条消息',
     permissions: '执行权限',
+    switchMode: '点击切换为「{{mode}}」',
     modeHelp: {
       auto: '常规操作自动执行，受保护操作先确认',
       default: '执行操作前向你请求确认',

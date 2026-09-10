@@ -159,6 +159,7 @@ export default {
     keyboardHint: '{{shortcut}} to send · Shift Enter for a new line',
     nextMessage: 'You can draft your next message',
     permissions: 'Permissions',
+    switchMode: 'Switch to {{mode}}',
     modeHelp: {
       auto: 'Run ordinary actions; ask for protected actions',
       default: 'Ask for approval before taking action',

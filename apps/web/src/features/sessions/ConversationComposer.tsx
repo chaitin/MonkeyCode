@@ -1,18 +1,9 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Shield01Icon, StopIcon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Shield01Icon, StopIcon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { SessionPermissionMode } from '@monkeyai/protocol'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@monkeyai/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -23,7 +14,6 @@ import './composer.css'
 type Draft = { text: string; files: FileAttachment[] }
 const drafts = new Map<string, Draft>()
 const emptyDraft = (): Draft => ({ text: '', files: [] })
-const MODES: SessionPermissionMode[] = ['auto', 'bypassPermissions']
 
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
@@ -395,14 +385,12 @@ function ComposerBody({
 
 function PermissionControl({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (disabled) setOpen(false)
-  }, [disabled])
+  const nextMode: SessionPermissionMode = mode === 'auto' ? 'bypassPermissions' : 'auto'
+  const label = t('mode.' + mode, { defaultValue: mode })
+  const switchHint = t('composer.switchMode', { mode: t('mode.' + nextMode) })
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        disabled={disabled}
+    <Tooltip>
+      <TooltipTrigger
         render={
           <Button
             type="button"
@@ -411,37 +399,23 @@ function PermissionControl({ mode, disabled, onChange }: { mode: string; disable
             className="composer-tool composer-permission"
             data-mode={mode}
             disabled={disabled}
-            aria-label={t('composer.permissions') + ': ' + t('mode.' + mode)}
-            title={t('composer.permissions') + ': ' + t('composer.modeHelp.' + mode)}
+            aria-label={t('composer.permissions') + ': ' + label + ' · ' + switchHint}
+            onClick={() => {
+              if (!disabled) onChange(nextMode)
+            }}
           />
         }
       >
         <HugeiconsIcon icon={Shield01Icon} size={15} strokeWidth={1.6} />
-        <span>{t('mode.' + mode, { defaultValue: mode })}</span>
-        <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu composer-permission-menu">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{t('composer.permissions')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={mode}
-            onValueChange={(value) => {
-              setOpen(false)
-              if (value !== mode) onChange(value as SessionPermissionMode)
-            }}
-          >
-            {MODES.map((value) => (
-              <DropdownMenuRadioItem key={value} value={value} closeOnClick data-mode={value}>
-                <span className="composer-menu-option">
-                  <span>{t('mode.' + value)}</span>
-                  <span className="composer-menu-help">{t('composer.modeHelp.' + value)}</span>
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <span>{label}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">
+        <div className="space-y-1">
+          <p>{switchHint}</p>
+          <p className="opacity-70">{t('composer.modeHelp.' + nextMode)}</p>
+        </div>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

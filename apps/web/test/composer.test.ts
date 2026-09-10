@@ -11,7 +11,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/C
 }).outputText
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
-// 驱动真实组件的输入/选择/提交回调；菜单和原生文件对话框作为宿主边界。
+// 驱动真实组件的输入/选择/提交回调；提示浮层和原生文件对话框作为宿主边界。
 function fixture() {
   let hooks: any[] = []
   let cursor = 0
@@ -44,7 +44,6 @@ function fixture() {
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
     '@monkeyai/ui/components/input-group': { InputGroup: 'div', InputGroupAddon: 'div', InputGroupTextarea: 'textarea' },
-    '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/tooltip': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/services/host': { host },
@@ -159,18 +158,31 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('permission choices are auto and full trust without silently changing an existing plan mode', () => {
+test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', () => {
   const changes: string[] = []
   const composer = fixture().mount('permission', { mode: 'plan', onModeChange: (mode: string) => changes.push(mode) })
-  const nodes = elements(composer.child('PermissionControl'))
-  assert.deepEqual(
-    nodes.filter((node) => node.type === 'DropdownMenuRadioItem').map((node) => node.props.value),
-    ['auto', 'bypassPermissions'],
-  )
+  const button = () => elements(composer.child('PermissionControl')).find((node) => node.type === 'button')
   assert.deepEqual(changes, [])
-  assert.equal(nodes.find((node) => node.type === 'DropdownMenuRadioGroup').props.value, 'plan')
-  nodes.find((node) => node.type === 'DropdownMenuRadioGroup').props.onValueChange('bypassPermissions')
-  assert.deepEqual(changes, ['bypassPermissions'])
+  assert.equal(button().props['data-mode'], 'plan')
+  button().props.onClick()
+  assert.deepEqual(changes, ['auto'])
+  assert.equal(button().props['data-mode'], 'plan', 'the displayed mode waits for acknowledgement')
+  composer.props.mode = 'auto'
+  assert.match(button().props['aria-label'], /mode.auto/)
+  assert.match(textContent(composer.child('PermissionControl')), /composer.modeHelp.bypassPermissions/)
+  button().props.onClick()
+  assert.deepEqual(changes, ['auto', 'bypassPermissions'])
+  composer.props.mode = 'bypassPermissions'
+  assert.match(button().props['aria-label'], /mode.bypassPermissions/)
+  button().props.onClick()
+  assert.deepEqual(changes, ['auto', 'bypassPermissions', 'auto'])
+  for (const state of ['controlsDisabled', 'configuring', 'running']) {
+    const locked = fixture().mount('permission-' + state, { [state]: true, onModeChange: (mode: string) => changes.push(mode) })
+    const control = elements(locked.child('PermissionControl')).find((node) => node.type === 'button')
+    assert.equal(control.props.disabled, true)
+    control.props.onClick()
+  }
+  assert.deepEqual(changes, ['auto', 'bypassPermissions', 'auto'])
 })
 
 test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {
