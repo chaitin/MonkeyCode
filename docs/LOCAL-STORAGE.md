@@ -32,7 +32,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 ```text
 <userData>/
   accounts.json                         main：账号索引、当前账号、上次服务器
-  prefs.json                            main：主题、语言、面板状态
+  prefs.json                            main：主题、语言、面板状态、更新偏好
   profiles/<accountId>/
     auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
     prefs.json                          runtime：default_model_id、model_thinking、additional_directories、last_workspace、my_rules
@@ -48,6 +48,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 ```
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
+设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
 地址变更后重新登录时，先停止使用该 profile 的旧 runtime，再保存新凭证；同地址重新登录不打断已有 runtime。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
@@ -64,7 +65,11 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 
 项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话不会移除工作区中的产物；移除账号时随该账号的本机数据一起删除。
 
-附件选择通过桌面文件对话框返回名称、`file:` URI 和大小。当前支持单个不超过 100 KB 的 UTF-8 文本/代码文件，发送时转成 ACP `resource_link`，runtime 解码文件路径并交给引擎 `mentions`。原始日志保留 mentions，回放只展示文件引用。新增 preload 接口后需要完全退出桌面进程再启动；仅刷新渲染页面不会更新原生接口。
+附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。
+
+composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件仍只传本地路径；截图等没有源路径的剪贴板文件才由 preload 读取字节，经 IPC 交给主进程，保存到系统临时目录下本次进程独占的 `monkeyai-paste-*` 目录。文件以名称和内容的哈希去重，写完后才返回附件元数据；临时副本在桌面进程退出时清理，发送后的工作区副本继续保留。普通文字粘贴走原生输入行为，保留选区替换和撤销，不主动读取系统剪贴板。
+
+每次发送使用独立目录，目录内带 `.gitignore`；失败或发送前取消会清理本次副本，已发送副本随工作区保留。路径不含空白，供引擎识别图片；附件行尾用制表符附加 JSON 文件名，保留原始名称（其中空白用 Unicode 转义）。原始 JSON-RPC 原样落日志，回放将路径行恢复成附件卡片，旧 `mentions` 历史继续兼容。修改原生文件选择、拖放或粘贴桥接逻辑后需要重启桌面进程，仅刷新渲染页面不会更新它。
 
 每个会话由 runtime 单独写入一个目录：
 
@@ -73,6 +78,16 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 - `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。
 
 聊天界面把连续的思考和工具调用归入默认收起的“执行过程”，遇到正文就结束当前分组。展开后按原顺序列出步骤，每段思考和工具详情仍默认收起；流式更新保留用户的展开选择。授权请求、提问和正文直接展示。分组只作用于 UI，不改变原始事件或 replay 数据。
+
+工具行按界面语言显示“执行命令、读取文件、查找文件”等动作，命令优先使用引擎提供的说明，项目内文件显示相对路径，悬停保留完整目标。详情按工具类型呈现命令与结果、带行号的文件内容、搜索列表、修改前后对照和子任务说明；授权确认复用这些详情。长输出先显示预览，可展开完整内容或复制。工具名保留在详情顶部，界面不提供原始参数的调试入口；无法识别的结果格式保留输出原文，展示适配不改写事件和历史。
+
+计划显示在 composer 顶部：默认一行当前步骤与完成数量，点击展开紧凑列表，完成项不加删除线。每条 assistant 回复末尾显示该轮成功的文件改动，可展开文件列表，HTML 等可预览成果直接提供预览按钮。会话 header 的“工作区”入口依次提供文件变动、文件、终端和浏览器四个页签，默认打开文件变动，入口和文件选择按账号、会话在内存中分别保留。展开时聊天区与工作区按 40% / 60% 分配宽度，可拖动调整；收起后聊天区恢复全部宽度。
+
+浏览器由 main 管理 WebContentsView：支持 HTTP(S) 网页和 localhost 服务，没有应用 preload / Node 权限，使用 `userData/Partitions/` 下独立的账号分区保存网站状态；删除账号时清理该分区。切换页签或收起右栏隐藏页面，保持浏览状态。终端由 main 的 node-pty 管理，工作目录来自已验证的会话 meta；xterm.js 经宿主 IPC 收发输入输出。原生请求显式绑定账号、会话和主窗口，终端重连使用独立 attachmentId，迟到的 detach 不会断开新连接。终端缓存最多约 1 MiB，实时输出通过确认序号控制背压；隐藏显示后进程继续运行，删除会话、切换账号或退出时释放。
+
+“文件”通过 `_monkeyai/workspace/list` 分页浏览实际工作目录，`_monkeyai/workspace/read` 读取未修改过的文件也不受会话改动清单限制；路径限制在工作区内，不展开目录或文件符号链接。“文件变动”通过 `_monkeyai/workspace/changes` / `diff` 查看 Git 已暂存、未暂存、未跟踪及重命名变化，禁用外部 diff/textconv；没有 Git 仓库时展示会话记录。终端中产生的修改也会出现在 Git 工作区变动中。原有会话修改记录继续用于回看每轮的对应操作。
+
+成功的 Write、Edit、NotebookEdit 和 apply_patch 由原始事件投影成 `SessionInfo.files`，只在 meta 中保存路径、操作类型、工具 ID 和所属消息 ID；每条 replay 消息另保存本轮的去重文件摘要。失败和未完成的调用不计入，后续失败不覆盖已有的成功改动。预览通过 `_monkeyai/session/files/preview` 获取当前文件内容与对应工具的修改记录，路径必须已被本会话成功修改；修改正文按需从 replay 读取，不进入 meta。预览上限为 2 MiB，拒绝最终路径的符号链接和非普通文件；图片、Markdown 和独立 HTML 可直接预览，依赖项目脚本的 HTML 入口引导查看源码或运行项目。HTML 使用无同源权限的 sandbox iframe 与限制资源加载的 CSP，桌面壳另阻止预览 frame 导航到网络或宿主页面。文件清单来自这些明确的文件操作，不把命令执行推断成文件修改，也不等同于 Git 的完整 diff。
 
 记录点位于引擎适配器、ACP 转换之前。保留原始 `event/stream`、`turn/started`、`turn/stopped`、审批/提问和取消通知，以及实际发送的 `session/sendMessage`、`permission/respond`、`question/respond`、`cancel` 等会话请求及响应。子代理原始消息归入主会话日志，但不混入主会话展示。包含模型调用密钥和 MCP 凭据的 `session/create/session/switchModel` 配置请求不写入。
 

@@ -1,0 +1,165 @@
+import { after, test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { cn } from '@monkeyai/ui/lib/utils'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+const dom = createMarkdownDom()
+after(() => dom.close())
+const { createRoot } = await import('react-dom/client')
+const markstream = await import('markstream-react')
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const dependencies: Record<string, unknown> = {
+  react: React,
+  'react/jsx-runtime': require('react/jsx-runtime'),
+  // Keep asynchronous syntax highlighting outside these visibility tests.
+  // The renderer, parsing, React hooks, and streaming code fallback stay real.
+  'markstream-react': { ...markstream, __esModule: true, CodeBlockNode: markstream.PreCodeNode },
+  '@monkeyai/ui/lib/utils': { cn },
+  '@/services/host': { host: { openExternal: async () => {} } },
+  '@/shared/theme/ThemeProvider': { useIsDark: () => false },
+}
+
+function loadComponent(name: string) {
+  const code = ts.transpileModule(readFileSync(new URL('../src/shared/markdown/' + name + '.tsx', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const module = { exports: {} as Record<string, React.ComponentType<any>> }
+  new Function('require', 'exports', 'module', code)(
+    (name: string) => {
+      if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
+      return dependencies[name]
+    },
+    module.exports,
+    module,
+  )
+  return module.exports
+}
+
+dependencies['./CodeBlock'] = loadComponent('CodeBlock')
+dependencies['./List'] = loadComponent('List')
+const { Markdown } = loadComponent('Markdown')
+
+async function mount(t: TestContext, text: string, streaming = false) {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  let commits = 0
+  const render = async (text: string, streaming = false) => {
+    const content = React.createElement(React.Profiler, { id: 'markdown', onRender: () => commits++ }, React.createElement(Markdown, { text, streaming }))
+    await React.act(async () => root.render(React.createElement(React.StrictMode, null, content)))
+    await dom.settle()
+  }
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    container.remove()
+    dom.clear()
+  })
+  await render(text, streaming)
+  return {
+    container, render,
+    placeholders: () => container.querySelectorAll('.node-placeholder').length,
+    commits: () => commits,
+    indices: () => [...container.querySelectorAll('.markdown-renderer > .node-slot')].map(node => Number((node as HTMLElement).dataset.nodeIndex)),
+  }
+}
+
+// Forty blocks precede the tail, matching the library's default eager-render limit.
+const prefix = [
+  ...Array.from({ length: 39 }, (_, i) => `Paragraph ${i + 1}.`),
+  '| Candidate | Reward |\n| --- | --- |\n| 31 | 1 |',
+].join('\n\n')
+const text = prefix + '\n\n' + [
+  'The reward updates the parameters.',
+  'Check the reasoning independently.',
+  '---',
+  'The training loop is:',
+  '```text\npredict -> evaluate -> update\n```',
+  '**The final conclusion must remain readable.**',
+].join('\n\n')
+
+test('completed answers replace deferred blocks when visibility changes without new content or props', async t => {
+  const view = await mount(t, text)
+  assert.equal(view.placeholders(), 6, 'offscreen content must still be deferred')
+  assert.doesNotMatch(view.container.textContent!, /The final conclusion/)
+  const before = view.commits()
+  assert.equal(await dom.reveal(), 6)
+  assert.equal(view.placeholders(), 0)
+  assert.ok(view.commits() > before, 'visibility must trigger a React commit')
+  assert.equal(view.container.querySelectorAll('.node-slot').length, 46)
+  for (const expected of ['The reward updates', 'Check the reasoning', 'The training loop', 'predict', 'The final conclusion']) assert.ok(view.container.textContent!.includes(expected), expected)
+  assert.ok(view.container.querySelector('hr'))
+  const settled = view.commits()
+  assert.equal(await dom.reveal(), 0, 'revealed nodes are no longer observed')
+  assert.equal(view.commits(), settled, 'repeated visibility notifications do not keep rerendering')
+})
+
+test('unfinished code beyond forty blocks becomes readable while streaming', async t => {
+  const partial = prefix + '\n\nNew streamed text.\n\n```python\nprint("streaming tail")'
+  const view = await mount(t, partial, true)
+  assert.equal(view.placeholders(), 2)
+  await dom.reveal()
+  assert.equal(view.placeholders(), 0)
+  assert.match(view.container.textContent!, /New streamed text\./)
+  assert.match(view.container.textContent!, /streaming tail/)
+  assert.ok(view.container.querySelector('.is-rendering'))
+})
+
+test('a newly streamed tail remains revealable after the stream finishes', async t => {
+  const view = await mount(t, prefix, true)
+  await view.render(prefix + '\n\nLast streamed paragraph.', true)
+  await view.render(prefix + '\n\nLast streamed paragraph.', false)
+  assert.equal(view.placeholders(), 1)
+  await dom.reveal()
+  assert.equal(view.placeholders(), 0)
+  assert.match(view.container.textContent!, /Last streamed paragraph\./)
+})
+
+test('nested blockquotes use the same visibility fix', async t => {
+  const quoted = Array.from({ length: 46 }, (_, i) => `> Quoted paragraph ${i + 1}.`).join('\n>\n')
+  const view = await mount(t, quoted)
+  assert.equal(view.placeholders(), 6)
+  await dom.reveal()
+  assert.equal(view.placeholders(), 0)
+  assert.match(view.container.textContent!, /Quoted paragraph 46\./)
+})
+
+test('idle fallback reveals offscreen nodes without a scroll notification', async t => {
+  const paragraphs = Array.from({ length: 46 }, (_, i) => `Idle paragraph ${i + 1}.`).join('\n\n')
+  const view = await mount(t, paragraphs)
+  assert.equal(view.placeholders(), 6)
+  await dom.runIdle()
+  assert.equal(view.placeholders(), 0)
+  assert.match(view.container.textContent!, /Idle paragraph 46\./)
+})
+
+for (const count of [39, 40, 41, 100, 320]) {
+  test(`visibility updates preserve the default eager limit for ${count} blocks`, async t => {
+    const paragraphs = Array.from({ length: count }, (_, i) => `Boundary paragraph ${i + 1}.`).join('\n\n')
+    const view = await mount(t, paragraphs)
+    assert.equal(view.placeholders(), Math.max(0, count - 40))
+    await dom.reveal()
+    assert.equal(view.placeholders(), 0)
+    assert.match(view.container.textContent!, new RegExp(`Boundary paragraph ${count}\\.`))
+  })
+}
+
+for (const count of [321, 1000]) {
+  test(`long answers retain virtualization and can reveal the tail of ${count} blocks`, async t => {
+    const paragraphs = Array.from({ length: count }, (_, i) => `Long paragraph ${i + 1}.`).join('\n\n')
+    const view = await mount(t, paragraphs)
+    assert.ok(view.container.querySelector('.virtualized'))
+    assert.ok(view.indices().length < count)
+    for (let n = 0; n < 15 && !view.container.textContent!.includes(`Long paragraph ${count}.`); n++) {
+      const last = Math.max(...view.indices())
+      await dom.reveal(element => Number((element as HTMLElement).dataset.nodeIndex) >= last - 5)
+    }
+    assert.equal(view.placeholders(), 0)
+    assert.ok(view.indices().length <= 320)
+    assert.ok(view.container.textContent!.includes(`Long paragraph ${count}.`))
+  })
+}

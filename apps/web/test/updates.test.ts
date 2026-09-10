@@ -1,0 +1,194 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { watchUpdateStatus } from '../src/features/updates/status.ts'
+import { createRequire } from 'node:module'
+import { readFileSync, existsSync } from 'node:fs'
+import { dirname, resolve, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import * as React from 'react'
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const deferred = () => { let resolve!: (value: any) => void; const promise = new Promise<any>(done => { resolve = done }); return { promise, resolve } }
+
+test('live download events win over stale status and check replies', async t => {
+  const initial = deferred(), check = deferred()
+  const states: any[] = []
+  let push!: (state: any) => void
+  let unsubscribed = false
+  const watcher = watchUpdateStatus({ getUpdateStatus: () => initial.promise, checkForUpdates: () => check.promise, onUpdateStatus: listener => { push = listener; return () => { unsubscribed = true } } }, state => states.push(state))
+  t.after(() => watcher.dispose())
+  push({ state: 'downloading', revision: 4, progress: { percent: 50 } })
+  initial.resolve({ state: 'checking', revision: 2 })
+  await tick()
+  assert.equal(states.at(-1).state, 'downloading')
+  const refreshing = watcher.refresh()
+  push({ state: 'downloaded', revision: 6, version: '26.909.1' })
+  check.resolve({ state: 'available', revision: 3 })
+  await refreshing
+  assert.equal(states.at(-1).state, 'downloaded')
+  watcher.dispose()
+  push({ state: 'error', revision: 7 })
+  assert.equal(states.at(-1).state, 'downloaded')
+  assert.equal(unsubscribed, true)
+})
+
+test('legacy snapshots cannot replace a later push and rejected IPC queries are shown as errors', async t => {
+  const initial = deferred()
+  const states: any[] = []
+  let push!: (state: any) => void
+  const watcher = watchUpdateStatus({ getUpdateStatus: () => initial.promise, checkForUpdates: async () => { throw new Error('IPC offline') }, onUpdateStatus: listener => { push = listener; return () => {} } }, state => states.push(state))
+  t.after(() => watcher.dispose())
+  push({ state: 'downloaded' })
+  initial.resolve({ state: 'available' })
+  await tick()
+  assert.equal(states.at(-1).state, 'downloaded')
+  await watcher.refresh()
+  assert.equal(states.at(-1).message, 'IPC offline')
+})
+
+test('real update dialogs handle download, background progress, skip, reminders, and cancelled checks above Settings', async t => {
+  const dom = createMarkdownDom()
+  const require = createRequire(import.meta.url)
+  const { createRoot } = require('react-dom/client')
+  const ts = require('typescript')
+  const window = document.defaultView!
+  // JSDOM 26 尚未实现 PointerEvent；Base UI 用它转发复选框点击。
+  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: window.MouseEvent })
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
+  const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+  globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
+  const subscribers = new Set<(status: any) => void>()
+  let status: any = { state: 'idle', revision: 0 }
+  let promptId = 0
+  const publish = (next: any) => { status = { ...next, revision: status.revision + 1 }; subscribers.forEach(callback => callback(status)); return status }
+  const release = { version: '26.909.1', releaseNotes: 'Improved terminal\nFixed update prompts', canDownload: true, state: 'available' }
+  const calls: any[] = []
+  let checkReply: ReturnType<typeof deferred> | undefined
+  let failSkip = false
+  const host = {
+    getAppInfo: async () => ({ version: '26.904.2', packaged: true }),
+    getUpdateStatus: async () => status,
+    onUpdateStatus: (listener: (status: any) => void) => { subscribers.add(listener); return () => subscribers.delete(listener) },
+    checkForUpdates: async () => { publish({ state: 'checking' }); return checkReply ? checkReply.promise : publish(release) },
+    downloadUpdate: async (version: string) => { calls.push(['download', version]); return publish({ ...release, canDownload: false, state: 'downloading', progress: { percent: 42, total: 1000, transferred: 420 } }) },
+    skipUpdate: async (version: string) => { calls.push(['skip', version]); if (failSkip) throw new Error('disk full'); return publish({ ...release, skipped: true, prompt: false }) },
+    remindUpdateLater: async (version: string) => { calls.push(['remind', version]); return publish({ ...status, prompt: false, remindAt: Date.now() + 86400000 }) },
+    setUpdateAutoDownload: async (enabled: boolean) => { calls.push(['auto', enabled]); return publish({ ...status, autoDownload: enabled }) },
+    installUpdate: async () => { calls.push(['install']); publish({ ...status, state: 'installing' }) },
+  }
+  const strings = require('../src/shared/i18n/locales/en-US.ts').default.settings.updates
+  const dependencies: Record<string, any> = {
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string, values: Record<string, unknown> = {}) => String(strings[key.split('.').at(-1)!] ?? key).replace(/{{(\w+)}}/g, (_: string, name: string) => String(values[name] ?? '')) }) },
+    '@/services/host': { host },
+    '@/features/auth/store': { hostErrorMessage: (error: Error) => error.message },
+    '@/shared/markdown/Markdown': { Markdown: ({ text, className }: any) => React.createElement('article', { className }, text) },
+  }
+  const cache = new Map<string, any>()
+  function load(file: string): any {
+    if (cache.has(file)) return cache.get(file)
+    const module = { exports: {} }
+    cache.set(file, module.exports)
+    const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+    new Function('require', 'exports', 'module', code)((name: string) => {
+      if (name in dependencies) return dependencies[name]
+      if (name.endsWith('.css')) return {}
+      if (name.endsWith('.png')) return '/logo.png'
+      if (name === '../shared') return { SectionHint: ({ children }: any) => React.createElement('p', null, children) }
+      let target = name.startsWith('@/') ? resolve(import.meta.dirname, '../src', name.slice(2))
+        : name.startsWith('@monkeyai/ui/components/') ? resolve(import.meta.dirname, '../../../packages/ui/src/components', name.split('/').at(-1)!)
+        : name.startsWith('.') ? resolve(dirname(file), name) : undefined
+      if (target) {
+        if (!extname(target)) target += existsSync(target + '.tsx') ? '.tsx' : '.ts'
+        return load(target)
+      }
+      return createRequire(file)(name)
+    }, module.exports, module)
+    cache.set(file, module.exports)
+    return module.exports
+  }
+  const feature = (name: string) => fileURLToPath(new URL('../src/features/updates/' + name, import.meta.url))
+  const { UpdateDialog } = load(feature('UpdateDialog.tsx'))
+  const { useUpdateDialog } = load(feature('dialog-store.ts'))
+  const { UpdatesSection } = load(fileURLToPath(new URL('../src/pages/settings/sections/UpdatesSection.tsx', import.meta.url)))
+  const { Dialog, DialogContent, DialogTitle, DialogDescription } = load(fileURLToPath(new URL('../../../packages/ui/src/components/dialog.tsx', import.meta.url)))
+  let settingsClosed = false
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    assert.equal(subscribers.size, 0)
+    dom.close()
+    globals.forEach((name, index) => { if (previous[index]) Object.defineProperty(globalThis, name, previous[index]!); else Reflect.deleteProperty(globalThis, name) })
+  })
+  await React.act(async () => root.render(React.createElement(React.Fragment, null,
+    React.createElement(Dialog, { open: true, onOpenChange: (open: boolean) => { settingsClosed = !open } },
+      React.createElement(DialogContent, null, React.createElement(DialogTitle, null, 'Settings'), React.createElement(DialogDescription, null, 'App settings'), React.createElement(UpdatesSection))),
+    React.createElement(UpdateDialog))))
+  await dom.settle()
+  const popup = () => document.querySelector('.update-dialog')
+  const click = async (label: string, scope: ParentNode = document) => {
+    const button = [...scope.querySelectorAll('button')].find(element => element.textContent?.trim() === label)
+    assert.ok(button, 'Missing button: ' + label)
+    await React.act(async () => button.click())
+    await dom.settle()
+  }
+  assert.equal(popup(), null)
+  await click('Check for updates')
+  assert.match(popup()!.textContent!, /Improved terminal/)
+  assert.equal(document.activeElement?.textContent, 'Download update', 'safe primary action receives focus')
+  const checkbox = popup()!.querySelector('[role="checkbox"]') as HTMLElement
+  await React.act(async () => checkbox.click())
+  assert.deepEqual(calls.at(-1), ['auto', true])
+  await click('Download update', popup()!)
+  assert.deepEqual(calls.at(-1), ['download', release.version])
+  assert.equal(popup()!.querySelector('progress')!.value, 42)
+  await click('Continue in background', popup()!)
+  assert.equal(popup(), null)
+  assert.equal(settingsClosed, false, 'closing update must leave Settings open')
+
+  const offer = async (next = release) => {
+    await React.act(async () => publish({ ...next, prompt: true, promptId: ++promptId }))
+    await dom.settle()
+  }
+  await offer({ ...release, canDownload: false, state: 'downloaded', installOnQuit: true } as any)
+  assert.match(popup()!.textContent!, /Restart MonkeyAI/)
+  await click('Restart and install', popup()!)
+  assert.deepEqual(calls.at(-1), ['install'])
+  assert.match(popup()!.textContent!, /Restarting/)
+
+  await offer()
+  failSkip = true
+  await click('Skip this version', popup()!)
+  assert.match(popup()!.querySelector('[role="alert"]')!.textContent!, /disk full/)
+  failSkip = false
+  await click('Skip this version', popup()!)
+  assert.equal(popup(), null)
+  await offer()
+  await click('Remind me later', popup()!)
+  assert.deepEqual(calls.at(-1), ['remind', release.version])
+  assert.equal(popup(), null)
+
+  await offer()
+  await React.act(async () => document.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  await dom.settle()
+  assert.equal(popup(), null, 'Escape dismisses the update')
+  assert.equal(settingsClosed, false, 'Escape must not dismiss Settings underneath')
+  assert.deepEqual(calls.at(-1), ['remind', release.version])
+
+  checkReply = deferred()
+  await click('Check for updates')
+  await click('Cancel', popup()!)
+  await React.act(async () => checkReply!.resolve(publish(release)))
+  await dom.settle()
+  assert.equal(popup(), null, 'late manual-check results must not reopen a dismissed dialog')
+  await React.act(async () => publish({ state: 'none', version: '26.904.2', releaseNotes: 'Current version notes' }))
+  assert.equal(document.body.textContent!.includes('Current version notes'), false, 'Settings does not inline the changelog')
+  await click('View release notes')
+  assert.match(popup()!.textContent!, /Current version notes/)
+  assert.equal(popup()!.textContent!.includes('Download update'), false)
+  await click('Done', popup()!)
+  assert.equal(useUpdateDialog.getState().open, false)
+})

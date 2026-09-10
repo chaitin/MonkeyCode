@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionHistoryPage, SessionStateNotification, StoredMessage, ModelThinking, NewSessionOptions } from '@monkeyai/protocol'
+import type { SessionHistoryPage, SessionStateNotification, StoredMessage, ModelThinking, NewSessionOptions, SessionFileChange } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, PromptRequest, RequestPermissionRequest, RequestPermissionResponse, SessionNotification, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { connect, disconnect, methods, setHandlers, type Answer, type Question, type QuestionRequest, type QuestionResponse, type RequestCancelled } from '@/services/acp'
@@ -30,7 +30,7 @@ export interface ViewToolCall {
   output?: string
 }
 
-export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'parts'>
+export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'parts' | 'files'>
 
 export interface PermissionAsk {
   id: string
@@ -60,6 +60,7 @@ export interface SessionView {
   messages: ViewMessage[]
   toolCalls: Record<string, ViewToolCall>
   plan: PlanEntry[]
+  files: SessionFileChange[]
   context?: { used: number; size: number }
   ask: PermissionAsk | null
   question: QuestionAsk | null
@@ -109,6 +110,7 @@ const emptyView = (id: string, cwd: string): SessionView => ({
   messages: [],
   toolCalls: {},
   plan: [],
+  files: [],
   ask: null,
   question: null,
   hasMore: false,
@@ -153,7 +155,8 @@ export const useSessions = create<SessionsState>((set, get) => {
   const onUpdate = (notification: SessionNotification) => {
     const { sessionId, update: u, _meta } = notification
     historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
-    if (get().views[sessionId]?.historyCursor && !['session_info_update', 'current_mode_update', 'usage_update'].includes(u.sessionUpdate)) {
+    if (Array.isArray(_meta?.files)) patchView(sessionId, v => ({ ...v, files: _meta.files as unknown as SessionFileChange[] }))
+    if (get().views[sessionId]?.historyCursor && !['session_info_update', 'current_mode_update', 'usage_update', 'plan'].includes(u.sessionUpdate)) {
       patchView(sessionId, (v) => ({ ...v, newMessages: true }))
       return
     }
@@ -213,7 +216,10 @@ export const useSessions = create<SessionsState>((set, get) => {
           }
           const attached = v.messages.some((m) => m.parts.some((part) => part.type === 'tool_call' && part.toolCallId === next.id))
           const base = { ...v, toolCalls: { ...v.toolCalls, [next.id]: next } }
-          return attached ? base : assistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }))
+          const result = attached ? base : assistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }))
+          return Array.isArray(_meta?.messageFiles) && messageId
+            ? { ...result, messages: result.messages.map(message => message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message) }
+            : result
         })
         return
       }
@@ -311,6 +317,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       ...(Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
       ...(state.mode ? { mode: state.mode } : {}),
       ...(state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
+      ...(state.files ? { files: state.files } : {}),
       ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError } : {}),
     }))
     if (state.status || state.title !== undefined || state.updatedAt !== undefined)
@@ -391,6 +398,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           toolCalls: page.toolCalls,
           context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
           plan: (info.plan ?? []) as PlanEntry[],
+          files: info.files ?? [],
           hasMore: page.hasMore,
           nextCursor: page.nextCursor,
           historyCursor: cursor,

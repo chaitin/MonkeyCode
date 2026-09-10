@@ -1,0 +1,39 @@
+/* 更新说明是紧凑的弹窗正文，标题层级不沿用聊天长文的字号。 */
+.update-dialog .update-release-notes,
+.update-dialog .update-release-notes .markstream-react {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.update-dialog .update-release-notes .heading-node {
+  margin: 1.1em 0 0.45em;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 600;
+}
+.update-dialog .update-release-notes .heading-node:first-child {
+  margin-top: 0;
+}
+.update-dialog .update-release-notes .paragraph-node {
+  margin: 0.3em 0;
+}
+.update-dialog .update-release-notes .list-node {
+  margin-block: 0.4em;
+  padding-inline-start: 1.35em;
+}
+.update-dialog .update-release-notes .list-item {
+  margin-block: 0.3em;
+}
+.update-dialog .update-progress {
+  display: block;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--primary);
+}
+.update-dialog .update-progress::-webkit-progress-bar { background: var(--muted); }
+.update-dialog .update-progress::-webkit-progress-value { background: var(--primary); border-radius: 999px; transition: width 150ms; }
+.update-dialog .update-progress::-moz-progress-bar { background: var(--primary); border-radius: 999px; }

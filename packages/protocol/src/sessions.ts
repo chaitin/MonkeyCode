@@ -13,6 +13,29 @@ export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermiss
 export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
+/** 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。 */
+export interface SessionFileChange {
+  path: string
+  operation: 'created' | 'updated' | 'deleted'
+  toolCallId: string
+  messageId: string
+}
+
+export interface SessionFilePreview {
+  path: string
+  kind: 'text' | 'html' | 'markdown' | 'image' | 'unavailable'
+  content?: string
+  imageUrl?: string
+  reason?: 'missing' | 'too_large' | 'binary' | 'not_file'
+  tool?: StoredToolCall
+}
+
+export interface WorkspaceFileEntry { name: string; path: string; kind: 'directory' | 'file' | 'symlink' }
+export interface WorkspaceDirectory { path: string; entries: WorkspaceFileEntry[]; nextOffset: number | null }
+export interface WorkspaceChange { path: string; previousPath?: string; operation: 'created' | 'updated' | 'deleted' | 'renamed' | 'conflict'; staged: boolean }
+export interface WorkspaceChanges { git: boolean; files: WorkspaceChange[] }
+export interface WorkspaceDiff { path: string; diff: string; truncated: boolean; untracked: boolean }
+
 export interface StoredToolCall {
   id: string
   name: string
@@ -38,6 +61,7 @@ export interface StoredMessage {
   role: 'user' | 'assistant'
   at: number
   parts: MessagePart[]
+  files?: SessionFileChange[]
 }
 
 export interface SessionInfo {
@@ -60,6 +84,7 @@ export interface SessionInfo {
   context?: { used: number; window: number }
   lastError?: string
   plan?: { content: string; status: string; priority: string }[]
+  files?: SessionFileChange[]
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */

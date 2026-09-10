@@ -1,0 +1,14 @@
+/** 产物页面运行在独立、无同源权限的 iframe 中，不访问宿主或网络。 */
+export function htmlPreviewDocument(content: string): string {
+  const policy =
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+  return `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer">${content}`
+}
+
+/** 项目入口需要开发服务，不把缺少脚本的空白页面当成预览结果。 */
+export function htmlRequiresServer(content: string): boolean {
+  return (
+    /<script\b[^>]*\bsrc\s*=/i.test(content) ||
+    (content.match(/<link\b[^>]*>/gi) ?? []).some((tag) => /\brel\s*=\s*(?:"[^"]*\bstylesheet\b|'[^']*\bstylesheet\b|stylesheet\b)/i.test(tag) && /\bhref\s*=/i.test(tag))
+  )
+}

@@ -35,13 +35,3 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
   })
   return blocks
 }
-
-/** 工具参数的一行摘要；完整参数和输出保留在展开详情中。 */
-export function summarizeInput(input: unknown): string {
-  if (!input || typeof input !== 'object') return ''
-  const value = input as Record<string, unknown>
-  for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description']) {
-    if (typeof value[key] === 'string') return value[key] as string
-  }
-  return ''
-}

@@ -108,7 +108,7 @@ const bundledEngine = fileURLToPath(
   new URL(`../../../../apps/desktop/resources/bin/${platform}-${process.arch}/ohmyagent${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
 )
 
-test('a picked text attachment reaches the bundled engine and the actual model request through ACP', { timeout: 30000, skip: !existsSync(bundledEngine) }, async (t) => {
+test('picked files reach the bundled engine as paths, and images use its native image processing', { timeout: 30000, skip: !existsSync(bundledEngine) }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-file-integration-'))
   const file = join(profile, '会议 notes #100%.md')
   const marker = 'attachment-roundtrip-7f821 这是附件里的内容'
@@ -120,8 +120,16 @@ test('a picked text attachment reaches the bundled engine and the actual model r
     if (req.url === '/v1/chat/completions') {
       let body = ''
       for await (const chunk of req) body += chunk
-      modelRequests.push(JSON.parse(body))
+      const request = JSON.parse(body)
+      modelRequests.push(request)
       res.setHeader('content-type', 'text/event-stream')
+      const ref = JSON.stringify(request.messages).match(/\[文件\] (\.monkeyai\/uploads\/[^\\\s]+)/)?.[1]
+      if (ref && !request.messages.some((message: any) => message.role === 'tool')) {
+        res.write('data: ' + JSON.stringify({id:'read-request',object:'chat.completion.chunk',choices:[{index:0,delta:{role:'assistant',tool_calls:[{index:0,id:'read-attachment',type:'function',function:{name:'Read',arguments:JSON.stringify({file_path:ref})}}]},finish_reason:null}]}) + '\n\n')
+        res.write('data: ' + JSON.stringify({id:'read-request',object:'chat.completion.chunk',choices:[{index:0,delta:{},finish_reason:'tool_calls'}]}) + '\n\n')
+        res.end('data: [DONE]\n\n')
+        return
+      }
       for (const message of [
         { id: 'response', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: 'Attachment received.' }, finish_reason: null }] },
         {
@@ -150,7 +158,7 @@ test('a picked text attachment reaches the bundled engine and the actual model r
             owner_user_id: '',
             context_window_tokens: 32000,
             max_output_tokens: 1000,
-            supports_vision: false,
+            supports_vision: true,
             credit_multiplier: 1,
           },
         ],
@@ -184,7 +192,25 @@ test('a picked text attachment reaches the bundled engine and the actual model r
       { type: 'resource_link', name: selection.name, uri: selection.uri },
     ],
   })
-  const userMessages = modelRequests.flatMap((request) => request.messages.filter((message: any) => message.role === 'user'))
-  assert.ok(JSON.stringify(userMessages).includes(marker), 'The model request must contain the selected file contents')
-  assert.ok(JSON.stringify(userMessages).includes(file), 'The file path must survive URI decoding')
+  assert.ok(JSON.stringify(modelRequests[0].messages).includes('[文件] .monkeyai/uploads/'))
+  assert.ok(!JSON.stringify(modelRequests[0].messages).includes(marker), 'file contents are not expanded into the prompt')
+  const toolMessages = modelRequests.flatMap((request) => request.messages.filter((message: any) => message.role === 'tool'))
+  assert.ok(JSON.stringify(toolMessages).includes(marker), 'the engine Read tool can read the copied attachment')
+
+  const imageName = '【哲风壁纸】望着天空-章若楠 #1.jpg'
+  const image = join(profile, imageName)
+  // PNG magic under a .jpg name also checks that the engine detects the actual format.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
+  writeFileSync(image, png)
+  const imageSelection = fileAttachment(image)
+  const beforeImage = modelRequests.length
+  await connection.agent.request(acp.methods.agent.session.prompt, {
+    sessionId: created.sessionId,
+    prompt: [{ type: 'text', text: 'Describe this image.' }, { type: 'resource_link', name: imageSelection.name, uri: imageSelection.uri }],
+  })
+  const imageBlocks = modelRequests.slice(beforeImage).flatMap((request) => request.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []))
+  assert.ok(imageBlocks.some((block: any) => block.type === 'image_url' && block.image_url.url.startsWith('data:image/png;base64,')), 'the model receives image data through the engine image pipeline')
+  const history = await connection.agent.request<any>('_monkeyai/session/messages', { sessionId: created.sessionId })
+  const files = history.messages.flatMap((message: any) => message.parts.filter((part: any) => part.type === 'file'))
+  assert.deepEqual(files.map((file: any) => file.name), [selection.name, imageName])
 })

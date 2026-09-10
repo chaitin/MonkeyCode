@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
+import * as presentation from '../src/features/sessions/tool-presentation.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -36,6 +37,8 @@ function fixture() {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
+    './tool-presentation': presentation,
+    './ToolDetails': { ToolDetails: 'ToolDetails' },
     './execution-trace.css': {},
   }
   const module = { exports: {} as any }
@@ -111,12 +114,12 @@ test('activity is collapsed while running, preserves expansion as steps arrive, 
   const collapsedTool = renderTool()
   assert.equal(collapsedTool.props.open, false)
   assert.equal(
-    elements(collapsedTool).some((node) => node.type === 'pre'),
+    elements(collapsedTool).some((node) => node.type === 'ToolDetails'),
     false,
   )
   collapsedTool.props.onOpenChange(true)
   assert.equal(
-    elements(renderTool()).some((node) => node.type === 'pre' && node.props.children === 'Full output'),
+    elements(renderTool()).some((node) => node.type === 'ToolDetails' && node.props.call.output === 'Full output'),
     true,
   )
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning' }] as any, toolCalls)[1]

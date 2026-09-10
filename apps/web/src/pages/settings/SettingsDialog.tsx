@@ -34,18 +34,20 @@ export function SettingsDialog() {
             <ul className="flex gap-0.5 sm:flex-col">
               {SETTINGS_SECTIONS.map((s) => (
                 <li key={s.id} className="shrink-0">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     aria-current={section === s.id ? 'page' : undefined}
                     onClick={() => show(s.id)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      section === s.id && 'bg-accent font-medium text-foreground',
+                      'w-full justify-start whitespace-nowrap text-muted-foreground',
+                      section === s.id && 'bg-accent text-accent-foreground',
                     )}
                   >
                     <HugeiconsIcon icon={s.icon} size={16} />
                     {t(`settings.sections.${s.id}`)}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>

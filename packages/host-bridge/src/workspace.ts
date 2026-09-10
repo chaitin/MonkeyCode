@@ -1,0 +1,51 @@
+export interface WorkspaceScope {
+  accountId: string
+  sessionId: string
+}
+export interface BrowserBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export interface BrowserState extends WorkspaceScope {
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  error?: string
+}
+export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop'
+export interface BrowserHost {
+  show(scope: WorkspaceScope, bounds: BrowserBounds): Promise<BrowserState>
+  hide(scope: WorkspaceScope): Promise<void>
+  navigate(scope: WorkspaceScope, url: string): Promise<BrowserState>
+  action(scope: WorkspaceScope, action: BrowserAction): Promise<BrowserState>
+  onState(listener: (state: BrowserState) => void): () => void
+  onFocusAddress(listener: (scope: WorkspaceScope) => void): () => void
+}
+export interface TerminalState extends WorkspaceScope {
+  id: string
+  cwd: string
+  title: string
+  output: string
+  sequence: number
+  running: boolean
+  exitCode?: number
+}
+export interface TerminalEvent extends WorkspaceScope {
+  id: string
+  sequence: number
+  data?: string
+  exitCode?: number
+}
+export interface TerminalHost {
+  open(scope: WorkspaceScope, cols: number, rows: number, attachmentId: string): Promise<TerminalState>
+  write(scope: WorkspaceScope, terminalId: string, data: string): Promise<void>
+  resize(scope: WorkspaceScope, terminalId: string, cols: number, rows: number): Promise<void>
+  close(scope: WorkspaceScope, terminalId: string): Promise<void>
+  detach(scope: WorkspaceScope, terminalId: string, attachmentId: string): Promise<void>
+  acknowledge(scope: WorkspaceScope, terminalId: string, sequence: number): Promise<void>
+  onData(listener: (event: TerminalEvent) => void): () => void
+}

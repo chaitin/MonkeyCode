@@ -15,8 +15,7 @@
     ├── 中栏 Main（路由出口）
     │   ├── /                      首页：选专家画像、选工作区目录、选模型，快捷任务模板，最近会话
     │   └── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
-    └── 右栏 ContextPanel（Tabs）   只在会话路由存在。浏览器（WebContentsView 宿主）/ 产物预览 / 任务进度与子代理树
-                                   （终端是开发者模式的可选 tab，不是一级功能）
+    └── 工作区 WorkspacePanel       文件变动 / 文件 / 终端 / 浏览器四个入口
 
 叠加层
 ├── 设置弹窗 SettingsDialog       账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 /
@@ -30,7 +29,7 @@
 └── 托盘快捷面板（独立小窗）       最近会话 + 快速输入
 ```
 
-导航是单窗口、路由驱动。会话切换只换中栏，右栏保持（浏览器标签页不随会话销毁）。
+导航是单窗口、路由驱动。文件预览按账号和会话匹配；切换到其它会话不会带入前一个会话的文件。
 
 设置通过当前页面的 `?settings=<分区>` 打开，工作台与会话保持挂载，输入草稿和滚动位置保留。切换分区替换当前历史记录，X、Esc 或遮罩关闭弹窗；编辑器等嵌套弹窗优先处理自己的 Esc。原来的 `/settings/:section?` 链接跳转到首页上的对应设置弹窗。
 
@@ -49,8 +48,10 @@
 ## 2. 布局与窗口 chrome
 
 - 三栏用 `react-resizable-panels`，尺寸落到偏好（经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
-- 标题栏用系统原生的，不自绘。应用内没有单独的顶部工具条：侧栏开关在侧栏头部，右栏关闭按钮在右栏头部；侧栏或右栏收起时在主区角上浮一个小按钮用于重新打开，页面标题由各页面自己的头部承担。
-- 右栏的浏览器标签页是原生 WebContentsView，不在 DOM 里。`BrowserHost` 组件用 ResizeObserver 把矩形经 IPC 同步给 main 做 setBounds；面板折叠、切到别的 tab、弹层盖住时先隐藏视图。这是布局里唯一的原生层，第一周封装。
+- 标题栏用系统原生的，不自绘。导航折叠后在会话 header 左侧显示展开按钮，右侧“工作区”按钮打开或关闭右栏；四个入口位于右栏顶部。
+- 计划和每轮文件改动摘要保留在对话主流程。右栏依次提供文件变动、文件、终端、浏览器，首次打开默认显示文件变动；每个账号、会话分别记住上次入口和文件选择。展开时聊天区占 40%、工作区占 60%，可拖动调整；收起后聊天区恢复全部宽度。
+- 浏览器通过 WebContentsView 加载网页和本地服务，不受网页的 iframe 嵌入限制。ResizeObserver 同步布局，弹窗或菜单打开时隐藏原生视图。网站没有应用 preload 或 Node 权限，cookie 按账号分区。
+- 终端使用 xterm.js + node-pty，在会话工作目录启动交互 shell。切换入口和关闭面板只断开显示，保留进程与有界输出；重连按序号衔接快照和实时数据，输出背压避免刷屏拖垮界面。账号切换、会话删除、窗口关闭或应用退出会释放对应原生资源。
 - 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+K 面板、Cmd+, 设置、Cmd+Enter 发送、Cmd+Shift+B 切右栏、Esc 取消当前轮。
 
 ## 3. 数据流与状态
@@ -76,7 +77,7 @@ main ─────────────────────────
 |---|---|---|
 | 会话数据（投影） | 会话列表、当前会话的消息、工具调用、计划、审批、用量 | Zustand store，数据来自 ACP 方法与通知 |
 | 控制面只读数据 | 账单、任务历史、个人资料 | TanStack Query，直连控制面 HTTP |
-| UI 偏好 | 面板尺寸、主题、语言、缩放、右栏 tab | Zustand，经宿主 IPC persist 到 main |
+| UI 偏好 | 主题、语言、导航展开状态 | Zustand，经宿主 IPC persist 到 main；文件预览选择仅驻留内存 |
 
 会话列表不用 Query 轮询：`_monkeyai/session/list` 取一次，之后靠 `session.status` 通知维护。
 
@@ -93,24 +94,23 @@ main ─────────────────────────
 
 ## 4. 会话视图的组件分解
 
+基础按钮与输入框统一复用 `@monkeyai/ui` 的 shadcn 组件。会话输入区使用 `InputGroup`、`InputGroupTextarea` 和 `InputGroupAddon` 组合，边框、圆角、禁用态和焦点提示由公共组件管理；业务 CSS 负责布局、截断和状态展示。侧栏快捷键直接使用 `Kbd` / `KbdGroup` 的默认样式。
+
 ```
 SessionView
-├── SessionHeader        标题、专家画像、模型选择、工作区、状态、用量条
-├── MessageStream        @tanstack/react-virtual 虚拟列表，按消息分块渲染
+├── SessionHeader        标题、项目 / 工作区、运行状态、工作区入口
+├── Transcript           分页历史 + use-stick-to-bottom，按消息分块渲染
 │   ├── UserMessage      文本 + 附件缩略
 │   ├── AssistantMessage Markdown（markstream-react，流式安全）+ 代码块（stream-diffs，流结束后再高亮）+ 数学（KaTeX，懒加载）+ Mermaid（懒加载）
-│   ├── ToolCallCard     按工具类型分发
-│   │   ├── FileCard     读写与 diff（@git-diff-view/react）
-│   │   ├── ShellCard    命令与输出，长输出折叠，可"在终端里打开"
-│   │   ├── BrowserCard  快照 / 截图缩略，点击定位到右栏浏览器 tab
-│   │   └── McpCard      通用 JSON 输入输出
+│   ├── ExecutionTrace   连续工具与思考默认折叠，工具详情按类型适配
+│   ├── ReplyFiles       本轮成功改动摘要，展开文件列表，成果可直接预览
 │   ├── PermissionCard   内联审批（与 PermissionSheet 同一数据源：投影里的 pendingAsks）
-│   ├── PlanCard         计划与待办勾选态
-│   └── SubagentCard     子会话入口，展开显示子会话投影
-└── Composer             多行输入、附件拖拽、@技能、/命令、选专家与模型、发送与取消
+│   └── QuestionCard     引擎提问与回答
+├── Composer             TaskProgress 当前步骤、输入与附件、模型 / 思考、权限、发送与取消
+└── WorkspacePanel       BrowserPane / TerminalPane / FilesPane / ChangesPane
 ```
 
-Markdown 只有一个组件，放在 `packages/ui`，管理端以后也用它。
+Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 
 ## 5. 技术栈落地
 
@@ -125,7 +125,8 @@ Markdown 只有一个组件，放在 `packages/ui`，管理端以后也用它。
 | 表单 | react-hook-form + zod + shadcn Field | 设置页 |
 | Markdown | markstream-react + stream-diffs（shiki）+ KaTeX + Mermaid | 后两者懒加载 |
 | Diff | @git-diff-view/react | |
-| 终端（可选） | @xterm/xterm | 开发者模式的右栏 tab，不进 M1 |
+| 内置浏览器 | Electron WebContentsView | 原生页面、地址栏、前进后退、刷新、账号隔离 |
+| 终端 | @xterm/xterm + node-pty | 真实 PTY，按会话保留，支持交互命令与本地服务 |
 | 虚拟列表 | @tanstack/react-virtual | 消息流与会话列表 |
 | 命令面板 | cmdk | |
 | i18n | i18next + react-i18next | 公共命名空间在 `@monkeyai/ui`，应用命名空间在 app 内；语言列表与管理端对齐 |
@@ -181,7 +182,7 @@ HostApi 的方法即通道，preload 实现、Zod 校验：
 
 1. **M1 骨架**：AppShell、路由、侧栏、主题与 i18n、设置页骨架、会话视图接一个**假运行时**（几十行的 ACP agent 脚本，按剧本吐 session/update）。页面和 store 不用等真运行时。
 2. **M2 真实会话**：接 IPC 传输层、流式归约、工具卡、审批卡、Composer 完整能力。
-3. **M3 右栏**：BrowserHost、产物预览、子代理树；终端作为开发者模式可选项。
+3. **工作区**：浏览器、终端、文件树、Git 工作区变动与会话修改记录已接入；后续再扩展子代理可视化。
 4. **M4 团队与运维**：设置页接配置快照与团队只读数据、更新提示、诊断页、托盘快捷面板。
 
 假运行时是关键：它讲的是真 ACP，所以 M2 换成真运行时时 renderer 一行不改。

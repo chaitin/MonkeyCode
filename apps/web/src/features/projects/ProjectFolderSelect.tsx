@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, BubbleChatIcon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
 import type { Project } from '@monkeyai/protocol'
 import {
   DropdownMenu,
@@ -49,8 +50,10 @@ export function ProjectFolderSelect({
       <DropdownMenuTrigger
         disabled={disabled}
         render={
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="xs"
             className="composer-workspace"
             disabled={disabled}
             title={workspace || t('composer.noProjectHint')}

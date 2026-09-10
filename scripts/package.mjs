@@ -1,0 +1,83 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
+import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+export function parsePackageArgs(args, host = process) {
+  const { values } = parseArgs({ args, options: {
+    linux: { type: 'boolean', short: 'l' },
+    mac: { type: 'boolean', short: 'm' },
+    win: { type: 'boolean', short: 'w' },
+    x64: { type: 'boolean' },
+    arm64: { type: 'boolean' },
+    dir: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  } })
+  const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
+  const architectures = ['x64', 'arm64'].filter(name => values[name])
+  if (platforms.length > 1 || architectures.length > 1) throw new Error('一次指定一个平台和架构，例如 pnpm package -l --x64。')
+  const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
+  const arch = architectures[0] ?? host.arch
+  if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
+  return { os, arch, dir: Boolean(values.dir), help: Boolean(values.help) }
+}
+
+export function packageCommands(project, target, feedUrl, notesFile) {
+  return [
+    { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
+    { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
+    { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
+    { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
+    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+  ]
+}
+
+export function writePackageChecksums(project, target) {
+  if (target.dir) return
+  const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const output = join(project, 'apps/desktop/dist')
+  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
+  const prefixes = aliases.map(arch => `${productName}-${version}-${target.os}-${arch}.`)
+  const files = readdirSync(output).filter(name => prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe)$/.test(name)).sort()
+  if (!files.length) throw new Error(`未找到 ${target.os}-${target.arch} 安装包：${output}`)
+  const lines = files.map(name => `${createHash('sha256').update(readFileSync(join(output, name))).digest('hex')}  ${name}`)
+  writeFileSync(join(output, `SHA256SUMS-${target.os}-${target.arch}.txt`), lines.join('\n') + '\n')
+}
+
+function main() {
+  const target = parsePackageArgs(process.argv.slice(2))
+  if (target.help) {
+    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\n产物位于 apps/desktop/dist；只打包，不发布。')
+    return
+  }
+  if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
+  console.log(`[package] 目标：${target.os}-${target.arch}`)
+  const feed = updateFeedUrl(process.env.MONKEYAI_UPDATE_BASE_URL, target)
+  const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, Boolean(feed))
+  const commands = packageCommands(root, target, feed, notes)
+  const run = ({ label, cwd, args }) => {
+    console.log(`[package] ${label}`)
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: process.env })
+  }
+  run(commands[0])
+  const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')
+  if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
+  prepareNative({ root, ...target })
+  for (const command of commands.slice(1)) run(command)
+  writePackageChecksums(root, target)
+  stageUpdateFeed(root, target)
+  console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { main() } catch (error) {
+    console.error(`[package] ${error.message}`)
+    process.exitCode = 1
+  }
+}

@@ -1,0 +1,155 @@
+import { lstat, readdir, realpath } from 'node:fs/promises'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { spawn } from 'node:child_process'
+import type { WorkspaceChange, WorkspaceChanges, WorkspaceDiff, WorkspaceDirectory } from '@monkeyai/protocol'
+import { previewFile } from './file-preview.ts'
+import type { SessionStore } from './sessions.ts'
+
+const inside = (root: string, path: string) => {
+  const rel = relative(root, path)
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
+}
+
+async function workspaceRoot(store: SessionStore, id: string): Promise<string> {
+  const session = store.get(id)
+  if (!session) throw new Error('Session not found')
+  return realpath(session.cwd)
+}
+
+function inputPath(store: SessionStore, id: string, root: string, input: string): string {
+  const original = resolve(store.get(id)!.cwd)
+  return typeof input === 'string' && isAbsolute(input) && inside(original, resolve(input)) ? resolve(root, relative(original, resolve(input))) : input
+}
+
+/** 浏览入口只访问会话工作区；逐层检查，连目录符号链接也不跟随。 */
+export async function workspacePath(root: string, input: unknown): Promise<string> {
+  if (typeof input !== 'string' || input.includes('\0')) throw new Error('Invalid workspace path')
+  const path = resolve(root, input || '.')
+  if (!inside(root, path)) throw new Error('Path is outside the workspace')
+  let current = root
+  const parts = relative(root, path).split(sep).filter(Boolean)
+  for (const part of parts) {
+    current = resolve(current, part)
+    if ((await lstat(current)).isSymbolicLink()) throw new Error('Workspace symlinks are not followed')
+  }
+  if (!inside(root, await realpath(path))) throw new Error('Path is outside the workspace')
+  return path
+}
+
+export async function listWorkspace(store: SessionStore, id: string, input = '', offset = 0): Promise<WorkspaceDirectory> {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid directory offset')
+  const root = await workspaceRoot(store, id)
+  const path = await workspacePath(root, inputPath(store, id, root, input))
+  const all = (await readdir(path, { withFileTypes: true })).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+  const entries = all
+    .slice(offset, offset + 500)
+    .map((entry) => ({
+      name: entry.name,
+      path: resolve(path, entry.name),
+      kind: entry.isSymbolicLink() ? ('symlink' as const) : entry.isDirectory() ? ('directory' as const) : ('file' as const),
+    }))
+  return { path, entries, nextOffset: offset + entries.length < all.length ? offset + entries.length : null }
+}
+
+export async function readWorkspaceFile(store: SessionStore, id: string, input: string) {
+  const root = await workspaceRoot(store, id)
+  input = inputPath(store, id, root, input)
+  try {
+    return await previewFile(await workspacePath(root, input))
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return { path: resolve(root, input), kind: 'unavailable' as const, reason: 'missing' as const }
+    throw error
+  }
+}
+
+function git(cwd: string, args: string[], limit = 2 * 1024 * 1024): Promise<{ code: number; output: string; truncated: boolean }> {
+  return new Promise((resolveResult, reject) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key]
+    const proc = spawn('git', ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', '-C', cwd, ...args], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+      env,
+    })
+    const chunks: Buffer[] = []
+    let bytes = 0,
+      truncated = false
+    const timer = setTimeout(() => {
+      proc.kill()
+      reject(new Error('Git request timed out'))
+    }, 10000)
+    proc.stdout.on('data', (chunk: Buffer) => {
+      const remaining = Math.max(0, limit - bytes)
+      chunks.push(chunk.subarray(0, remaining))
+      bytes += Math.min(remaining, chunk.length)
+      if (chunk.length > remaining) {
+        truncated = true
+        proc.kill()
+      }
+    })
+    proc.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    proc.on('close', (code) => {
+      clearTimeout(timer)
+      resolveResult({ code: code ?? -1, output: Buffer.concat(chunks).toString('utf8'), truncated })
+    })
+  })
+}
+
+export function parseGitStatus(output: string, root: string, cwd: string): WorkspaceChange[] {
+  const parts = output.split('\0')
+  const files: WorkspaceChange[] = []
+  for (let index = 0; index < parts.length; index++) {
+    const row = parts[index]
+    if (row.length < 4) continue
+    const status = row.slice(0, 2),
+      path = resolve(root, row.slice(3))
+    const previousPath = /[RC]/.test(status) ? resolve(root, parts[++index] ?? '') : undefined
+    if (!inside(cwd, path)) continue
+    const operation =
+      /U/.test(status) || status === 'AA' || status === 'DD'
+        ? 'conflict'
+        : /R/.test(status)
+          ? 'renamed'
+          : /D/.test(status)
+            ? 'deleted'
+            : status === '??' || /A/.test(status)
+              ? 'created'
+              : 'updated'
+    files.push({ path, operation, staged: status[0] !== ' ' && status[0] !== '?', ...(previousPath ? { previousPath } : {}) })
+  }
+  return files
+}
+
+export async function workspaceChanges(store: SessionStore, id: string): Promise<WorkspaceChanges> {
+  const cwd = await workspaceRoot(store, id)
+  let top
+  try {
+    top = await git(cwd, ['rev-parse', '--show-toplevel'])
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { git: false, files: [] }
+    throw error
+  }
+  if (top.code !== 0) return { git: false, files: [] }
+  const status = await git(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.'])
+  if (status.code !== 0 || status.truncated) throw new Error('Unable to read workspace changes')
+  return { git: true, files: parseGitStatus(status.output, top.output.trim(), cwd) }
+}
+
+export async function workspaceDiff(store: SessionStore, id: string, input: string): Promise<WorkspaceDiff> {
+  const cwd = await workspaceRoot(store, id)
+  input = inputPath(store, id, cwd, input)
+  const changes = await workspaceChanges(store, id)
+  const file = changes.files.find((file) => file.path === input)
+  if (!file) throw new Error('File is not part of the workspace changes')
+  // 删除的文件没有可解析的末级路径，仍要检查其父目录没有离开工作区。
+  await workspacePath(cwd, dirname(input))
+  const top = await git(cwd, ['rev-parse', '--show-toplevel'])
+  const head = await git(cwd, ['rev-parse', '--verify', 'HEAD'])
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...(head.code === 0 ? ['HEAD'] : ['--cached']), '--', relative(top.output.trim(), input)]
+  const diff = await git(top.output.trim(), args, 512 * 1024)
+  if (diff.code !== 0 && !diff.truncated) throw new Error('Unable to read file changes')
+  return { path: input, diff: diff.output, truncated: diff.truncated, untracked: !diff.output && file.operation === 'created' }
+}

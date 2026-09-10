@@ -17,23 +17,6 @@
   color: var(--foreground);
 }
 
-.composer-surface {
-  border: 1px solid color-mix(in oklab, var(--foreground) 14%, var(--background));
-  border-radius: 18px;
-  background: var(--card);
-  box-shadow:
-    0 3px 14px #00000005,
-    0 1px 3px #00000003;
-  transition:
-    border-color 140ms,
-    box-shadow 140ms;
-}
-
-.composer-surface:focus-within {
-  border-color: color-mix(in oklab, var(--foreground) 25%, var(--background));
-  box-shadow: 0 3px 18px #00000008;
-}
-
 .composer-activity {
   display: flex;
   align-items: center;
@@ -79,35 +62,16 @@
 }
 
 .composer-input {
-  display: block;
-  width: 100%;
   min-height: 100px;
   max-height: 240px;
-  resize: none;
   overflow-y: auto;
-  padding: 17px 18px 8px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.65;
   scrollbar-width: thin;
 }
 
 .conversation-composer[data-new-session] .composer-input {
   min-height: 142px;
 }
-.composer-input::placeholder {
-  color: var(--muted-foreground);
-  opacity: 0.7;
-}
-.composer-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 10px;
-}
+
 .composer-tools {
   display: flex;
   align-items: center;
@@ -134,12 +98,7 @@
 }
 .composer-model-context .composer-context {
   position: relative;
-  height: 28px;
-  width: 32px;
-  flex-shrink: 0;
   margin-left: 2px;
-  padding: 0;
-  border-radius: 0;
 }
 .composer-model-context .composer-context::before {
   content: '';
@@ -176,13 +135,6 @@
 }
 .composer-project .composer-workspace {
   max-width: 100%;
-  gap: 6px;
-  border-radius: 6px;
-  padding: 5px 7px;
-  background: var(--muted);
-  color: var(--foreground);
-  font-size: 12px;
-  opacity: 1;
 }
 .composer-project-hint {
   font-size: 10px;
@@ -211,65 +163,16 @@
 }
 
 .composer-tool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
   min-width: 0;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 400;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    color 120ms,
-    background 120ms;
 }
-.composer-tool:hover,
-.composer-tool[data-popup-open],
-.composer-tool[data-state='open'] {
-  background: var(--accent);
-  color: var(--foreground);
-}
-.composer-tool svg {
-  flex-shrink: 0;
-}
-.composer-tool:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.composer-tool:disabled:hover {
-  background: transparent;
-}
-.composer-tool:focus-visible,
-.composer-send:focus-visible,
-.composer-workspace:focus-visible,
-.composer-file button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.composer-icon {
-  width: 30px;
-  padding: 0;
-  flex-shrink: 0;
-}
+
 .composer-model {
   flex-shrink: 1;
-  gap: 6px;
-  color: var(--foreground);
 }
 .composer-model-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 500;
 }
 .composer-model-depth {
   display: inline-flex;
@@ -277,7 +180,6 @@
   gap: 6px;
   flex-shrink: 0;
   color: var(--muted-foreground);
-  font-size: 11px;
 }
 .composer-model-depth::before {
   content: '·';
@@ -290,43 +192,12 @@
 .composer-model-chevron[data-open] {
   transform: rotate(180deg);
 }
-.composer-permission {
-  flex-shrink: 0;
-}
+
 .composer-permission[data-mode='bypassPermissions'] {
   color: var(--composer-warning);
 }
-.composer-send {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--foreground);
-  color: var(--background);
-  cursor: pointer;
-  transition:
-    opacity 120ms,
-    transform 120ms;
-}
-.composer-send:hover {
-  opacity: 0.85;
-}
-.composer-send:active:not(:disabled) {
-  transform: scale(0.94);
-}
-.composer-send:disabled {
-  background: var(--muted);
-  color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
-  cursor: default;
-  opacity: 1;
-}
+
 .composer-context {
-  gap: 6px;
-  padding: 0 3px;
-  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .composer-context[data-level='high'] {
@@ -503,19 +374,7 @@
   font-size: 9px;
   white-space: nowrap;
 }
-.composer-file button {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--muted-foreground);
-}
-.composer-file button:hover {
-  background: var(--accent);
-  color: var(--foreground);
-}
+
 .composer-footnote {
   display: flex;
   align-items: center;
@@ -527,32 +386,14 @@
   font-size: 10px;
 }
 .composer-workspace {
-  display: flex;
-  align-items: center;
-  gap: 5px;
   min-width: 0;
-  padding: 1px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.8;
 }
 .composer-workspace span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.composer-workspace svg {
-  flex-shrink: 0;
-}
-.composer-workspace:hover:not(:disabled) {
-  opacity: 1;
-  color: var(--foreground);
-}
-.composer-workspace:disabled {
-  cursor: default;
-}
+
 .composer-key-hint {
   white-space: nowrap;
   opacity: 0.65;
@@ -568,9 +409,7 @@
   .composer-actions {
     gap: 6px;
   }
-  .composer-permission {
-    gap: 4px;
-  }
+
 }
 @container composer (max-width: 440px) {
   .composer-toolbar {
@@ -578,8 +417,8 @@
     padding-inline: 8px;
   }
   .composer-tool {
-    gap: 4px;
-  }
+  min-width: 0;
+}
   .composer-model-depth {
     gap: 4px;
   }

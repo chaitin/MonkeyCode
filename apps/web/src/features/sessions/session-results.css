@@ -1,0 +1,232 @@
+.task-progress,
+.reply-files,
+.changed-file-list {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  letter-spacing: normal;
+}
+.task-progress {
+  border-bottom: 1px solid var(--border);
+}
+.task-progress-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 15px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--foreground);
+}
+.task-progress-trigger:hover {
+  background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+.task-progress-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.task-progress-count {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+}
+.task-progress-chevron {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: transform 120ms;
+}
+.task-progress-chevron[data-open] {
+  transform: rotate(180deg);
+}
+.task-progress-dot {
+  display: block;
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0.45;
+}
+.task-progress-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 15px 10px;
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.task-progress-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 3px 0;
+  font-size: 11px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.task-progress-steps li[data-status='completed'] {
+  color: var(--muted-foreground);
+}
+.task-progress-steps li[data-status='in_progress'] {
+  font-weight: 500;
+}
+.task-progress-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  height: 18px;
+}
+.task-progress-done,
+.task-progress-steps li[data-status='completed'] .task-progress-marker {
+  color: var(--muted-foreground);
+}
+.reply-files {
+  padding-top: 7px;
+  margin-top: 5px;
+  border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+}
+.reply-files-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.reply-files-trigger:hover {
+  color: var(--foreground);
+}
+.reply-file-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.reply-file-preview {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  background: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--foreground);
+  font-size: 11px;
+}
+.reply-file-preview > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-file-preview > small {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.reply-file-preview > svg {
+  flex-shrink: 0;
+}
+.changed-file-list {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.changed-file-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.changed-file-row:hover,
+.changed-file-row[data-selected] {
+  background: var(--muted);
+}
+.changed-file-icon {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.changed-file-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.changed-file-name > span,
+.changed-file-name > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.changed-file-name > small {
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--muted-foreground);
+}
+.changed-file-operation {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.changed-file-operation[data-operation='created'] {
+  color: #27814a;
+}
+.changed-file-operation[data-operation='deleted'] {
+  color: var(--destructive);
+}
+.dark .changed-file-operation[data-operation='created'] {
+  color: #6bc68a;
+}
+.changed-file-arrow {
+  color: var(--muted-foreground);
+  opacity: 0;
+  flex-shrink: 0;
+}
+.changed-file-row:hover .changed-file-arrow,
+.changed-file-row:focus-visible .changed-file-arrow {
+  opacity: 1;
+}
+.task-progress-trigger:focus-visible,
+.reply-files-trigger:focus-visible,
+.reply-file-preview:focus-visible,
+.changed-file-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-progress-chevron {
+    transition: none;
+  }
+}

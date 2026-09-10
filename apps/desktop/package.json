@@ -1,7 +1,7 @@
 {
   "name": "@monkeyai/desktop",
   "productName": "MonkeyAI",
-  "version": "26.904.2",
+  "version": "26.910.1",
   "private": true,
   "description": "MonkeyAI desktop host (Electron): window, tray, updater, runtime supervisor. UI lives in apps/web.",
   "author": "Chaitin",
@@ -9,20 +9,24 @@
   "desktopName": "monkeyai.desktop",
   "main": "./out/main/index.js",
   "scripts": {
+    "postinstall": "node scripts/prepare-pty.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "package": "electron-vite build && electron-builder --publish never",
+    "package": "node ../../scripts/package.mjs",
     "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "js-yaml": "^4.3.2",
+    "node-pty": "^1.1.0"
   },
   "devDependencies": {
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/runtime": "workspace:*",
     "@types/node": "^24",
+    "@types/js-yaml": "^4.0.9",
     "electron": "^44.1.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",

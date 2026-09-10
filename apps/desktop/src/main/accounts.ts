@@ -13,6 +13,17 @@ let onAccountChanged: () => void = () => {}
 export function setAccountChangeListener(fn: () => void): void {
   onAccountChanged = fn
 }
+const accountObservers = new Set<() => void>()
+export function addAccountChangeListener(fn: () => void): () => void {
+  accountObservers.add(fn)
+  return () => { accountObservers.delete(fn) }
+}
+function notifyAccountChanged(): void {
+  onAccountChanged()
+  for (const observer of accountObservers) observer()
+}
+let beforeAccountRemoval: (accountId: string) => Promise<void> = async () => {}
+export function setBeforeAccountRemoval(fn: typeof beforeAccountRemoval): void { beforeAccountRemoval = fn }
 // 更换地址并覆写同一 profile 的凭证前停止旧 runtime，避免新 token 被旧连接使用。
 let beforeAccountUpdate: (accountId: string) => Promise<void> = async () => {}
 export function setBeforeAccountUpdate(fn: (accountId: string) => Promise<void>): void {
@@ -35,7 +46,7 @@ export function setLogoutHook(fn: () => Promise<void>): void {
 //       prefs.json              默认模型 ID、本机目录和规则
 //       mcp.enc.json            本机 MCP 配置密文
 //       packages/               服务端技能包缓存
-//       browser/                内嵌浏览器的 session partition 数据（Electron 由 partition 名决定）
+//   Partitions/                Electron 内置浏览器分区，按稳定账号 ID 隔离
 //
 // 新账号 accountId = user.id；已有账号复用原 ID。服务器地址更新不改变 profile。
 // 退出登录会撤销并删除 token，目录保留；切回一个没有 token 的账号会重新走一遍浏览器登录。
@@ -228,13 +239,13 @@ export function setupAccounts(): void {
   ipcMain.handle('auth:login', async (_event, server: unknown) => {
     if (!isValidServer(server)) throw new Error('invalid server config')
     const r = await login(server)
-    onAccountChanged()
+    notifyAccountChanged()
     return r
   })
   ipcMain.handle('auth:cancelLogin', () => cancelLogin())
   ipcMain.handle('auth:logout', async () => {
     const r = await logout()
-    onAccountChanged()
+    notifyAccountChanged()
     return r
   })
   app.on('before-quit', () => cancelLogin())
@@ -245,14 +256,16 @@ export function setupAccounts(): void {
   ipcMain.handle('accounts:switch', async (_event, id: unknown) => {
     if (!isAccountId(id)) throw new Error('invalid account id')
     const r = await switchAccount(id)
-    onAccountChanged()
+    notifyAccountChanged()
     return r
   })
   ipcMain.handle('accounts:remove', async (_event, id: unknown) => {
     if (!isAccountId(id)) throw new Error('invalid account id')
+    if (!readAccounts().accounts.some(account => account.id === id)) throw new Error('unknown account')
     await beforeAccountUpdate(id)
+    await beforeAccountRemoval(id)
     const r = removeAccount(id)
-    onAccountChanged()
+    notifyAccountChanged()
     return r
   })
   ipcMain.handle('shell:openExternal', (_event, url: unknown) => {

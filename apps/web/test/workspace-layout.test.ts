@@ -1,0 +1,109 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+
+const require = createRequire(import.meta.url)
+const { JSDOM } = require('jsdom')
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+const previous = new Map<string, PropertyDescriptor | undefined>()
+for (const [key, value] of Object.entries({
+  window: dom.window,
+  document: dom.window.document,
+  navigator: dom.window.navigator,
+  HTMLElement: dom.window.HTMLElement,
+  Element: dom.window.Element,
+  Node: dom.window.Node,
+  DOMRect: dom.window.DOMRect,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  IS_REACT_ACT_ENVIRONMENT: true,
+})) {
+  previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+  Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+}
+// JSDOM has no geometry or ResizeObserver; keep the real React lifecycle and panel registration.
+Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { get: () => 1000 })
+Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { get: () => 800 })
+dom.window.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+after(() => {
+  dom.window.close()
+  for (const [key, descriptor] of previous) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+})
+const { createRoot } = await import('react-dom/client')
+const panels = await import('react-resizable-panels')
+let visible = false
+const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
+const Empty = () => null
+const dependencies: Record<string, unknown> = {
+  react: React,
+  'react/jsx-runtime': require('react/jsx-runtime'),
+  'react-resizable-panels': panels,
+  'react-router': { useNavigate: () => () => {}, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
+  '@monkeyai/ui/components/sidebar': { SidebarProvider: Wrapper, SidebarInset: Wrapper },
+  '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+  '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
+  '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
+  '@/shared/hotkeys/useHotkey': { useHotkey() {} },
+  '@/shared/layout/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {} }) },
+  './AppSidebar': { AppSidebar: Empty },
+  '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => React.createElement('div', null, 'Workspace') },
+  '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
+}
+const ts = require('typescript')
+const code = ts.transpileModule(readFileSync(new URL('../src/app/shell/AppShell.tsx', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+const module = { exports: {} as { AppShell: React.ComponentType } }
+new Function('require', 'exports', 'module', code)(
+  (id: string) => {
+    assert.ok(id in dependencies, 'Unexpected dependency: ' + id)
+    return dependencies[id]
+  },
+  module.exports,
+  module,
+)
+
+for (const initiallyVisible of [false, true]) {
+  test(`real panel registration supports repeated workspace toggles (initially ${initiallyVisible ? 'open' : 'closed'})`, async (t) => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    t.after(async () => {
+      await React.act(async () => root.unmount())
+      container.remove()
+    })
+    const render = async (next: boolean) => {
+      visible = next
+      await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(module.exports.AppShell))))
+    }
+    const layout = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-panel]')].map((panel) => [panel.id, Number(panel.style.flexGrow)]))
+    await render(initiallyVisible)
+    assert.deepEqual(layout(), initiallyVisible ? { conversation: 40, workspace: 60 } : { conversation: 100 })
+    const draft = container.querySelector('textarea')!
+    draft.value = 'Keep this unsent message'
+    for (let i = 0; i < 3; i++) {
+      await render(false)
+      assert.deepEqual(layout(), { conversation: 100 })
+      await render(true)
+      assert.deepEqual(layout(), { conversation: 40, workspace: 60 })
+      const separator = container.querySelector('[role="separator"]')!
+      await React.act(async () => separator.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+      const resized = layout()
+      assert.ok(resized.workspace > 60, 'the workspace can still be resized by the user')
+      await render(true)
+      assert.deepEqual(layout(), resized, 'ordinary updates must preserve the user’s split')
+      assert.equal(container.querySelector('textarea'), draft, 'toggling must not remount the conversation')
+      assert.equal(draft.value, 'Keep this unsent message')
+    }
+    await render(false)
+    assert.deepEqual(layout(), { conversation: 100 })
+  })
+}

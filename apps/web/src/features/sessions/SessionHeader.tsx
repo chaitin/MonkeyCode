@@ -3,14 +3,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import { cn } from '@monkeyai/ui/lib/utils'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import type { SessionView } from './store'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { SidebarRightIcon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { useContextPanel } from '@/shared/layout/useContextPanel'
 
 interface SessionHeaderProps {
-  session: Pick<SessionView, 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question'>
+  session: Pick<SessionView, 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files'>
   projectName?: string
 }
 
 export function SessionHeader({ session, projectName }: SessionHeaderProps) {
   const { t } = useTranslation()
+  const panel = useContextPanel()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
   const project = projectName || folderName
@@ -26,7 +31,10 @@ export function SessionHeader({ session, projectName }: SessionHeaderProps) {
   )
 
   return (
-    <PageHeader title={project === title ? workspace : title} breadcrumb={project && project !== title ? workspace : undefined}>
+    <PageHeader title={project === title ? workspace : title} breadcrumb={project && project !== title ? workspace : undefined}
+      right={<Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => panel.toggle()} aria-label={t('workspace.toggle')}>
+        <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
+      </Button>}>
       {status && (
         <span role="status" className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground', status === 'error' && 'text-destructive')}>
           <span

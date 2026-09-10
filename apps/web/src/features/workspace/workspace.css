@@ -1,0 +1,218 @@
+.workspace-panel {
+  container: workspace / inline-size;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--background);
+}
+.workspace-tabs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 0;
+  min-width: 0;
+}
+.workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 48px;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.workspace-tab-list {
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+}
+.workspace-tab {
+  gap: 5px;
+  padding: 6px;
+  font-size: 11px;
+}
+.workspace-tab-body {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.workspace-tab-body[hidden] {
+  display: none;
+}
+.workspace-file-view,
+.workspace-files,
+.workspace-browser,
+.workspace-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.workspace-pane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.workspace-pane-toolbar > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.workspace-pane-scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 3px 6px 12px;
+  scrollbar-width: thin;
+}
+.workspace-file-entry {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  justify-content: flex-start;
+  gap: 5px;
+  padding-block: 3px;
+  padding-right: 8px;
+  font-size: 11px;
+  font-weight: 400;
+}
+.workspace-file-entry > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-file-entry > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.workspace-tree-arrow {
+  transition: transform 100ms;
+}
+.workspace-tree-arrow[data-open] {
+  transform: rotate(90deg);
+}
+.workspace-tree-spacer {
+  width: 10px;
+  flex-shrink: 0;
+}
+.workspace-tree-notice {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.workspace-staged {
+  font-size: 8px;
+  color: var(--muted-foreground);
+}
+.workspace-diff pre {
+  margin: 0;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.7;
+  tab-size: 2;
+}
+.workspace-diff pre > span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.workspace-diff [data-diff='add'] {
+  background: color-mix(in oklab, #30a46c 12%, transparent);
+}
+.workspace-diff [data-diff='remove'] {
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+}
+.workspace-diff [data-diff='hunk'] {
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.workspace-browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.workspace-address {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  margin: 0 3px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.workspace-browser-viewport {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.workspace-browser-loading {
+  height: 2px;
+  background: var(--primary);
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+.workspace-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100%;
+  padding: 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.workspace-placeholder small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.workspace-terminal {
+  background: #fcfcfc;
+}
+.workspace-terminal[data-dark] {
+  background: #151515;
+}
+.workspace-terminal-screen {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px 5px;
+}
+.workspace-terminal-screen .xterm {
+  height: 100%;
+}
+.workspace-terminal-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+@container workspace (max-width: 290px) {
+  .workspace-tab > span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-tree-arrow {
+    transition: none;
+  }
+}

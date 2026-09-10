@@ -177,9 +177,9 @@ export function HomePage() {
 
         <div className="new-session-suggestions" role="group" aria-label={t('home.templates')}>
           {['notes', 'report', 'todos', 'compare'].map((key) => (
-            <button key={key} type="button" onClick={() => composer.current?.setText(t('home.quickPrompts.' + key))}>
+            <Button key={key} type="button" variant="outline" size="sm" onClick={() => composer.current?.setText(t('home.quickPrompts.' + key))}>
               {t('home.quickTasks.' + key)}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -200,8 +200,10 @@ function ExpertSelect({ experts, value, onChange, disabled }: { experts: Expert[
         <DropdownMenuTrigger
           disabled={disabled}
           render={
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               className="composer-tool home-expert-trigger"
               disabled={disabled}
               aria-label={t('home.expert')}

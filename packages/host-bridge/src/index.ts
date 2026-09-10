@@ -1,7 +1,11 @@
 // 宿主能力接口。前端只依赖这个接口；Electron 的 preload 实现它并挂到 window.monkeyai，
 // 浏览器版没有宿主，用 createBrowserHost() 的降级实现。
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
-// 会话相关一律走 ACP，不在这里。
+// 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
+
+import type { BrowserHost, TerminalHost } from './workspace'
+export { browserUrl } from './browser-url'
+export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
@@ -26,10 +30,22 @@ export interface AppInfo {
 }
 
 export interface UpdateStatus {
-  /** 'idle' 没在检查；'checking'；'available' 有新版本；'downloaded' 已下载等待安装；'none' 已是最新；'error' */
-  state: 'idle' | 'checking' | 'available' | 'downloaded' | 'none' | 'error' | 'unsupported'
+  state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'none' | 'error' | 'unsupported' | 'unconfigured'
   version?: string
+  releaseNotes?: string
   message?: string
+  /** 同一主进程内单调递增，避免 IPC 查询回包覆盖较新的推送。 */
+  revision?: number
+  progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number }
+  installOnQuit?: boolean
+  requiresElevation?: boolean
+  autoDownload?: boolean
+  canDownload?: boolean
+  skipped?: boolean
+  remindAt?: number
+  /** 后台检查产生的提醒；手动检查由界面主动打开，避免关闭后被迟到的结果重新弹出。 */
+  prompt?: boolean
+  promptId?: number
 }
 
 /** 偏好是一个 JSON 对象，结构由前端定义；宿主只负责存取，不解释内容 */
@@ -108,18 +124,30 @@ export interface HostApi {
   checkForUpdates(): Promise<UpdateStatus>
   /** 当前更新状态 */
   getUpdateStatus(): Promise<UpdateStatus>
+  /** 检查、下载进度和安装就绪状态的实时通知。 */
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  downloadUpdate(version: string): Promise<UpdateStatus>
+  skipUpdate(version: string): Promise<UpdateStatus>
+  remindUpdateLater(version: string): Promise<UpdateStatus>
+  setUpdateAutoDownload(enabled: boolean): Promise<UpdateStatus>
   /** 退出并安装已下载的更新 */
   installUpdate(): Promise<void>
   /** 系统文件夹选择框；取消返回 null */
   pickFolder(): Promise<string | null>
-  /** 选择可作为上下文引用的本地文本/代码文件；取消返回空数组。 */
+  /** 选择作为路径引用的本地文件；取消返回空数组。 */
   pickFiles(): Promise<FileAttachment[]>
+  /** 从拖入的原生 File 对象解析本地路径；文件内容不经过 IPC。 */
+  resolveDroppedFiles(files: File[]): Promise<FileAttachment[]>
+  /** 粘贴本地文件或剪贴板图片；没有本地路径的内容由宿主暂存。 */
+  resolvePastedFiles(files: File[]): Promise<FileAttachment[]>
   /**
    * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
    * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
    * 浏览器版没有本地运行时，reject。
    */
   connectAcp(requestId: string): Promise<void>
+  browser: BrowserHost
+  terminal: TerminalHost
 }
 
 /** 页面收到 ACP 端口时的 window message 类型 */
@@ -173,6 +201,7 @@ export function resolveAccountId(accounts: Account[], userId: string, currentId:
 
 /** 浏览器里没有宿主时的降级实现：偏好与账号存 localStorage */
 export function createBrowserHost(): HostApi {
+  const unsupported = async (): Promise<never> => { throw new Error('workspace_host_unavailable') }
   const readAccounts = (): AccountsFile => readJson<AccountsFile>(ACCOUNTS_KEY, { accounts: [], currentId: null, lastServer: null })
   const writeAccounts = (f: AccountsFile) => localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(f))
   const statusOf = (f: AccountsFile): AuthStatus => {
@@ -214,6 +243,11 @@ export function createBrowserHost(): HostApi {
     revealInFolder: async () => {},
     checkForUpdates: async () => ({ state: 'unsupported' }),
     getUpdateStatus: async () => ({ state: 'unsupported' }),
+    onUpdateStatus: () => () => {},
+    downloadUpdate: async () => ({ state: 'unsupported' }),
+    skipUpdate: async () => ({ state: 'unsupported' }),
+    remindUpdateLater: async () => ({ state: 'unsupported' }),
+    setUpdateAutoDownload: async () => ({ state: 'unsupported' }),
     installUpdate: async () => {},
     logout: async () => {
       const f = readAccounts()
@@ -247,6 +281,10 @@ export function createBrowserHost(): HostApi {
     },
     pickFolder: async () => null,
     pickFiles: async () => [],
+    resolveDroppedFiles: unsupported,
+    resolvePastedFiles: unsupported,
+    browser: { show: unsupported, hide: async () => {}, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
+    terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     connectAcp: async () => {
       throw new Error('no local runtime in the browser host')
     },

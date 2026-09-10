@@ -7,7 +7,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/u
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown } from '@/shared/markdown/Markdown'
 import type { ViewToolCall } from './store'
-import { groupAssistantParts, summarizeInput, type ProcessBlock } from './message-blocks'
+import { groupAssistantParts, type ProcessBlock } from './message-blocks'
+import { describeTool } from './tool-presentation'
+import { ToolDetails } from './ToolDetails'
 import './execution-trace.css'
 
 export function AssistantMessage({
@@ -15,11 +17,13 @@ export function AssistantMessage({
   toolCalls,
   streaming,
   running,
+  cwd = '',
 }: {
   parts: MessagePart[]
   toolCalls: Record<string, ViewToolCall>
   streaming: boolean
   running: boolean
+  cwd?: string
 }) {
   const blocks = useMemo(() => groupAssistantParts(parts, toolCalls), [parts, toolCalls])
   return (
@@ -35,6 +39,7 @@ export function AssistantMessage({
             running={running}
             current={streaming && index === blocks.length - 1}
             lastPartIndex={parts.length - 1}
+            cwd={cwd}
           />
         ),
       )}
@@ -48,12 +53,14 @@ function ExecutionTrace({
   running,
   current,
   lastPartIndex,
+  cwd,
 }: {
   block: ProcessBlock
   toolCalls: Record<string, ViewToolCall>
   running: boolean
   current: boolean
   lastPartIndex: number
+  cwd: string
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -82,7 +89,7 @@ function ExecutionTrace({
                 {part.type === 'thought' ? (
                   <ThoughtStep text={part.text} streaming={current && running && index === lastPartIndex} />
                 ) : (
-                  <ToolStep call={toolCalls[part.toolCallId]} running={running} />
+                  <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} />
                 )}
               </li>
             ))}
@@ -110,11 +117,11 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, running }: { call: ViewToolCall; running: boolean }) {
+function ToolStep({ call, running, cwd }: { call: ViewToolCall; running: boolean; cwd: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
-  const summary = summarizeInput(call.input) || (call.title !== call.name ? call.title : '')
+  const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd)
   const hasDetail = call.input !== undefined || call.output !== undefined
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
@@ -131,29 +138,16 @@ function ToolStep({ call, running }: { call: ViewToolCall; running: boolean }) {
           <span className="execution-thought-dot" />
         )}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail} title={summary}>
-        <code className="execution-tool-name">{call.name || call.kind || t('session.executionTool')}</code>
-        {summary && <span className="execution-tool-summary">{summary}</span>}
+      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail} title={[call.name, fullSummary].filter(Boolean).join(' · ')}>
+        <span className="execution-tool-name">{t('tools.actions.' + action)}</span>
+        {summary && (
+          <span className="execution-tool-summary" data-code={code || undefined}>
+            {isPath && summary === '.' ? t('tools.currentFolder') : summary}
+          </span>
+        )}
         {hasDetail && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        {open && hasDetail && (
-          <div className="execution-tool-details">
-            {call.input !== undefined && (
-              <div>
-                <div className="execution-detail-label">{t('session.input')}</div>
-                <pre>{JSON.stringify(call.input, null, 2)}</pre>
-              </div>
-            )}
-            {call.output !== undefined && (
-              <div>
-                <div className="execution-detail-label">{t('session.output')}</div>
-                <pre>{call.output || t('session.executionNoOutput')}</pre>
-              </div>
-            )}
-          </div>
-        )}
-      </CollapsibleContent>
+      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} />}</CollapsibleContent>
     </Collapsible>
   )
 }

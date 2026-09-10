@@ -1,0 +1,184 @@
+import type { AppUpdater, UpdaterEvents } from 'electron-updater'
+import type { UpdateStatus } from '@monkeyai/host-bridge'
+
+export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
+
+export interface UpdatePreferences {
+  autoDownload: boolean
+  skippedVersion?: string
+  remindVersion?: string
+  remindAt?: number
+}
+
+export function readUpdatePreferences(value: unknown): UpdatePreferences {
+  const input = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  return {
+    autoDownload: input.autoDownload === true,
+    skippedVersion: typeof input.skippedVersion === 'string' ? input.skippedVersion : undefined,
+    remindVersion: typeof input.remindVersion === 'string' ? input.remindVersion : undefined,
+    remindAt: typeof input.remindAt === 'number' && Number.isFinite(input.remindAt) ? input.remindAt : undefined,
+  }
+}
+
+export function normalizeReleaseNotes(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined
+  if (!Array.isArray(value)) return undefined
+  const notes = value.flatMap(entry => {
+    if (!entry || typeof entry.note !== 'string' || !entry.note.trim()) return []
+    return [(typeof entry.version === 'string' ? `### ${entry.version}\n\n` : '') + entry.note.trim()]
+  }).join('\n\n')
+  return notes || undefined
+}
+
+// 用户选择在主进程持久化，关闭窗口、重新登录和重启应用都不会丢失。
+export function createUpdateController(
+  updater: AppUpdater,
+  notify: (status: UpdateStatus) => void,
+  requiresElevation = false,
+  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number } = {},
+) {
+  const base = { installOnQuit: !requiresElevation, requiresElevation }
+  const now = options.now ?? Date.now
+  let prefs = readUpdatePreferences(options.preferences)
+  let status: UpdateStatus = { state: 'idle', revision: 0, autoDownload: prefs.autoDownload, ...base }
+  let checking: Promise<UpdateStatus> | null = null
+  let downloading: Promise<UpdateStatus> | null = null
+  let manualCheck = false
+  let disposed = false
+  let available = false
+  let prompt = false
+  let promptId = 0
+  let lastOffer = ''
+  let release: Pick<UpdateStatus, 'version' | 'releaseNotes'> = {}
+
+  const save = (next: UpdatePreferences) => {
+    options.savePreferences?.(next)
+    prefs = next
+  }
+  const captureRelease = (info: { version: string; releaseNotes?: unknown }, keepMissing = false) => {
+    const notes = normalizeReleaseNotes(info.releaseNotes)
+    release = { version: info.version, releaseNotes: keepMissing && notes === undefined && release.version === info.version ? release.releaseNotes : notes }
+  }
+  const publish = (next: Omit<UpdateStatus, 'revision'>) => {
+    if (disposed) return
+    status = {
+      ...base, ...release, ...next, revision: (status.revision ?? 0) + 1,
+      autoDownload: prefs.autoDownload,
+      canDownload: available && ['available', 'error'].includes(next.state),
+      skipped: Boolean(release.version && prefs.skippedVersion === release.version),
+      remindAt: prefs.remindVersion === release.version ? prefs.remindAt : undefined,
+      prompt, promptId,
+    }
+    notify(status)
+  }
+  const fail = (error: unknown) => publish({ state: 'error', message: error instanceof Error ? error.message : String(error) })
+  const offer = () => {
+    if (disposed || !release.version || !['available', 'downloaded'].includes(status.state)) return
+    if (prefs.skippedVersion === release.version || (prefs.remindVersion === release.version && (prefs.remindAt ?? 0) > now())) return
+    if (status.state === 'available' && prefs.autoDownload) {
+      void download(release.version).catch(fail)
+      return
+    }
+    const key = `${release.version}:${status.state}`
+    if (lastOffer === key) return
+    lastOffer = key
+    prompt = true
+    promptId++
+    publish(status)
+  }
+  const listeners: Array<[UpdaterEvents, (...args: any[]) => void]> = [
+    ['checking-for-update', () => publish({ state: 'checking' })],
+    ['update-available', info => { available = true; captureRelease(info); publish({ state: 'available' }) }],
+    ['update-not-available', info => { available = false; captureRelease(info); publish({ state: 'none' }) }],
+    ['download-progress', progress => {
+      if (status.state !== 'downloading') return
+      publish({
+        state: 'downloading',
+        progress: { percent: Math.max(0, Math.min(100, Number(progress.percent) || 0)), transferred: progress.transferred, total: progress.total, bytesPerSecond: progress.bytesPerSecond },
+      })
+    }],
+    ['update-downloaded', info => {
+      if (status.state === 'installing') return
+      available = false
+      captureRelease(info, true)
+      publish({ state: 'downloaded' })
+      offer()
+    }],
+    ['error', fail],
+  ]
+  // 由本控制器决定何时下载；SDK 自动下载会绕过“跳过”和“稍后提醒”。
+  updater.autoDownload = false
+  updater.autoInstallOnAppQuit = !requiresElevation
+  updater.allowDowngrade = false
+  listeners.forEach(([event, listener]) => updater.on(event, listener))
+
+  function download(version: string): Promise<UpdateStatus> {
+    if (downloading && version === release.version) return downloading
+    if (disposed || version !== release.version || !status.canDownload) return Promise.reject(new Error('update_not_available'))
+    save({ ...prefs, skippedVersion: undefined, remindVersion: undefined, remindAt: undefined })
+    prompt = false
+    publish({ state: 'downloading', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } })
+    downloading = Promise.resolve().then(() => updater.downloadUpdate()).then(() => status, error => { fail(error); return status })
+      .finally(() => { downloading = null })
+    return downloading
+  }
+
+  return {
+    getStatus: () => status,
+    check(manual = false): Promise<UpdateStatus> {
+      if (disposed || ['downloading', 'downloaded', 'installing'].includes(status.state)) {
+        if (!manual) offer()
+        return Promise.resolve(status)
+      }
+      if (checking) { manualCheck ||= manual; return checking }
+      manualCheck = manual
+      prompt = false
+      publish({ state: 'checking' })
+      checking = Promise.resolve().then(async () => {
+        try {
+          const result = await updater.checkForUpdates()
+          if (!result) { available = false; publish({ state: 'unsupported' }) }
+          if (!manualCheck) offer()
+        } catch (error) { fail(error) }
+        return status
+      }).finally(() => { checking = null })
+      return checking
+    },
+    download,
+    skip(version: string) {
+      if (disposed || version !== release.version || !status.canDownload) throw new Error('update_not_available')
+      save({ ...prefs, skippedVersion: version, remindVersion: undefined, remindAt: undefined })
+      prompt = false
+      publish(status)
+      return status
+    },
+    remindLater(version: string) {
+      if (disposed || version !== release.version || !(status.canDownload || status.state === 'downloaded')) throw new Error('update_not_available')
+      save({ ...prefs, skippedVersion: undefined, remindVersion: version, remindAt: now() + REMIND_LATER_MS })
+      lastOffer = ''
+      prompt = false
+      publish(status)
+      return status
+    },
+    setAutoDownload(enabled: boolean) {
+      if (typeof enabled !== 'boolean') throw new Error('invalid_update_preference')
+      save({ ...prefs, autoDownload: enabled })
+      publish(status)
+      return status
+    },
+    install() {
+      if (status.state === 'installing') return
+      if (status.state !== 'downloaded') throw new Error('update_not_ready')
+      prompt = false
+      publish({ state: 'installing' })
+      setImmediate(() => {
+        if (disposed || status.state !== 'installing') return
+        try { updater.quitAndInstall(false, true) } catch (error) { fail(error) }
+      })
+    },
+    dispose() {
+      disposed = true
+      listeners.forEach(([event, listener]) => updater.removeListener(event, listener))
+    },
+  }
+}

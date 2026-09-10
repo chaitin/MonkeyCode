@@ -75,7 +75,9 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
     resourceSync = new ResourceSync({ profileDir, api, log })
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
-  runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined })
+  runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
+    onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
+  })
   configSync?.start()
 }
 

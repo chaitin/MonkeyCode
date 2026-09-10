@@ -30,6 +30,9 @@ import { ModelRegistry, validateThinking } from './models.ts'
 import { toolTitle, toolKind, toolLocations } from './engines/ohmyagent/tool-display.ts'
 import { SessionStore, type StoredSession, type StoredToolCall, type RecordedEvent } from './store/sessions.ts'
 import { ProjectStore } from './store/projects.ts'
+import { previewSessionFile } from './store/file-preview.ts'
+import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './store/workspace-files.ts'
+import { attachmentMessage, stageAttachments } from './store/attachments.ts'
 
 // MonkeyAI 运行时：对客户端讲 ACP，对内驱动 Engine。
 // 原始引擎消息先落日志并生成展示投影；仅在客户端出口转换成 ACP。
@@ -53,6 +56,7 @@ interface ActiveTurn {
   cx: AgentContext
   resolve: (r: PromptResponse) => void
   reject: (e: Error) => void
+  preparing?: AbortController
 }
 
 interface LiveSession {
@@ -78,6 +82,7 @@ export interface RuntimeOptions {
   /** 本机偏好和 MCP；模型配置只驻留服务端目录的内存视图 */
   local: LocalConfig
   log?: (line: string) => void
+  onSessionDeleted?: (sessionId: string) => void
 }
 
 export class Runtime {
@@ -95,6 +100,7 @@ export class Runtime {
   private sourceSessions = new Map<string, string>()
   private clients = new Set<AgentContext>()
   private log: (line: string) => void
+  private readonly onSessionDeleted?: (sessionId: string) => void
   private engineStarted: Promise<void> | null = null
 
   constructor(opts: RuntimeOptions) {
@@ -109,6 +115,7 @@ export class Runtime {
     this.store = new SessionStore(opts.profileDir)
     this.projects = new ProjectStore(opts.profileDir)
     this.log = opts.log ?? (() => {})
+    this.onSessionDeleted = opts.onSessionDeleted
     this.app = this.buildApp()
     this.bindEngine()
     // 本机规则启动时物化，服务端资源在目录拉取完成后再生成。
@@ -203,6 +210,7 @@ export class Runtime {
         .onRequest(methods.agent.session.delete, async ({ params }) => {
           await this.closeSession(params.sessionId)
           this.store.delete(params.sessionId)
+          this.onSessionDeleted?.(params.sessionId)
           return {}
         })
         .onRequest(methods.agent.session.close, async ({ params }) => {
@@ -234,6 +242,10 @@ export class Runtime {
         .onNotification(methods.agent.session.cancel, async ({ params }) => {
           const s = this.sessions.get(params.sessionId)
           if (!s?.turn) return
+          if (s.turn.preparing) {
+            this.finishTurn(s, { sessionId: s.stored.id, stopReason: 'interrupted' })
+            return
+          }
           await this.engine.cancel(s.stored.id)
         })
         // 文件位置游标；只读取需要的 replay 页，不装载整个会话。
@@ -244,6 +256,31 @@ export class Runtime {
             if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
             return this.store.page(params.sessionId, { limit: params.limit, cursor: params.cursor })
           },
+        )
+        .onRequest(
+          '_monkeyai/session/files/preview',
+          (p) => p as { sessionId: string; path: string; toolCallId?: string; messageId?: string },
+          ({ params }) => previewSessionFile(this.store, params.sessionId, params.path, params.toolCallId, params.messageId),
+        )
+        .onRequest(
+          '_monkeyai/workspace/list',
+          (p) => p as { sessionId: string; path?: string; offset?: number },
+          ({ params }) => listWorkspace(this.store, params.sessionId, params.path, params.offset),
+        )
+        .onRequest(
+          '_monkeyai/workspace/read',
+          (p) => p as { sessionId: string; path: string },
+          ({ params }) => readWorkspaceFile(this.store, params.sessionId, params.path),
+        )
+        .onRequest(
+          '_monkeyai/workspace/changes',
+          (p) => p as { sessionId: string },
+          ({ params }) => workspaceChanges(this.store, params.sessionId),
+        )
+        .onRequest(
+          '_monkeyai/workspace/diff',
+          (p) => p as { sessionId: string; path: string },
+          ({ params }) => workspaceDiff(this.store, params.sessionId, params.path),
         )
         // 手动命名优先于引擎后续自动生成的标题。
         .onRequest(
@@ -741,7 +778,8 @@ export class Runtime {
   private async closeSession(id: string): Promise<void> {
     const s = this.sessions.get(id)
     if (!s) return
-    if (s.turn) await this.engine.cancel(id).catch(() => {})
+    if (s.turn?.preparing) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
+    else if (s.turn) await this.engine.cancel(id).catch(() => {})
     if (s.engineActive) await this.engine.destroySession(id).catch(() => {})
     s.engineActive = false
     if (this.store.hasPending(id)) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
@@ -762,18 +800,28 @@ export class Runtime {
       .map((b) => (b.type === 'text' ? b.text : b.type === 'resource_link' && !b.uri.startsWith('file:') ? `@${b.uri}` : ''))
       .filter(Boolean)
       .join('\n')
-    const mentions = blocks
+    const attachments = blocks
       .filter((b) => b.type === 'resource_link' && b.uri.startsWith('file:'))
-      .map((b) => ({ type: 'file' as const, path: fileURLToPath((b as { uri: string }).uri) }))
-    if (!text.trim() && !mentions.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
+      .map((b) => ({ path: fileURLToPath((b as { uri: string }).uri), name: (b as { name: string }).name }))
+    if (!text.trim() && !attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
 
     if (s.turn || this.store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
     s.streamed = ''
 
     return new Promise<PromptResponse>((resolve, reject) => {
-      const turn: ActiveTurn = { cx, resolve, reject }
+      const turn: ActiveTurn = { cx, resolve, reject, preparing: attachments.length ? new AbortController() : undefined }
       s.turn = turn
-      this.engine.sendMessage(id, text, mentions).catch((err: Error) => {
+      void (async () => {
+        if (!attachments.length) return this.engine.sendMessage(id, text)
+        const signal = turn.preparing!.signal
+        const prepared = await stageAttachments(s.stored.cwd, attachments, signal)
+        if (s.turn !== turn || signal.aborted) {
+          await prepared.discard()
+          return
+        }
+        delete turn.preparing
+        await this.engine.sendMessage(id, attachmentMessage(text, prepared.references))
+      })().catch((err: Error) => {
         if (s.turn === turn) this.finishTurn(s, { sessionId: id, stopReason: 'error', error: err.message })
       })
     })
@@ -788,6 +836,7 @@ export class Runtime {
   private finishTurn(s: LiveSession, info: EngineTurnStopped): void {
     if (this.restartPending) queueMicrotask(() => void this.applyConfigChange())
     const turn = s.turn
+    turn?.preparing?.abort()
     s.turn = null
     const status = info.stopReason === 'complete' ? 'idle' : info.stopReason === 'interrupted' ? 'interrupted' : info.stopReason === 'error' ? 'error' : 'idle'
     this.writeState(
@@ -803,7 +852,8 @@ export class Runtime {
     this.store.flush(s.stored.id)
     if (!turn) return
     if (info.stopReason === 'error') {
-      turn.reject(new Error(info.error ?? 'turn failed'))
+      const message = info.error ?? 'turn failed'
+      turn.reject(message.startsWith('attachment_') ? new RequestError(-32000, message) : new Error(message))
       return
     }
     const stopReason: StopReason = info.stopReason === 'interrupted' ? 'cancelled' : info.stopReason === 'max_turns' ? 'max_turn_requests' : 'end_turn'
@@ -848,11 +898,17 @@ export class Runtime {
 
   private notifyClient(s: LiveSession, update: SessionUpdate): void {
     const eventSeq = s.lastEvent?.eventSeq ?? this.store.sequence(s.stored.id)
-    const messageId = s.lastEvent?.messageId ?? this.store.activeMessage(s.stored.id)?.id
+    const message = this.store.activeMessage(s.stored.id)
+    const messageId = s.lastEvent?.messageId ?? message?.id
+    const fileUpdate = update.sessionUpdate === 'tool_call_update' && update.status === 'completed' && ['Write', 'Edit', 'NotebookEdit', 'apply_patch'].includes(update.name ?? '')
     const cx = s.turn?.cx ?? s.lastCx ?? [...this.clients].at(-1)
     if (cx)
       void cx
-        .notify(methods.client.session.update, { sessionId: s.stored.id, update, _meta: { eventSeq, messageId } })
+        .notify(methods.client.session.update, {
+          sessionId: s.stored.id,
+          update,
+          _meta: { eventSeq, messageId, ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}) },
+        })
         .catch((err: Error) => this.log('notify failed: ' + err.message))
     if (!s.turn && s.lastEvent?.finished) {
       s.lastEvent.finished = false

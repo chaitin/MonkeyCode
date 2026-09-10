@@ -14,7 +14,7 @@ import { Label } from '@monkeyai/ui/components/label'
 import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { Answer, Question } from '@/services/acp'
-import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView } from '@/features/sessions/store'
+import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView, type ViewToolCall } from '@/features/sessions/store'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/features/sessions/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
@@ -23,8 +23,10 @@ import { useAuth } from '@/features/auth/store'
 import { useProjects } from '@/features/projects/store'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { AssistantMessage } from '@/features/sessions/AssistantMessage'
-import { summarizeInput } from '@/features/sessions/message-blocks'
-export { summarizeInput }
+import { describeTool } from '@/features/sessions/tool-presentation'
+import { ToolDetails } from '@/features/sessions/ToolDetails'
+import { TaskProgress } from '@/features/sessions/TaskProgress'
+import { ReplyFiles } from '@/features/sessions/ChangedFiles'
 
 // Zustand 的快照必须保持引用稳定，包括配置尚未加载或断线清空后的空列表。
 const EMPTY_MODELS: ModelListing[] = []
@@ -101,6 +103,7 @@ export function SessionPage() {
           running={running}
           activity={activity}
           activityDetail={activityDetail}
+          activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
           disabled={!ready}
           configuring={view.configuring}
           mode={view.mode}
@@ -213,7 +216,8 @@ function Transcript({ view }: { view: SessionView }) {
             </div>
           ) : (
             <div key={m.id} className="mr-12 flex flex-col gap-2">
-              <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} />
+              <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} cwd={view.cwd} />
+              {!streaming && m.files?.length ? <ReplyFiles files={m.files} cwd={view.cwd} /> : null}
               {isLast && waiting && m.parts.length === 0 && (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Spinner />
@@ -223,7 +227,7 @@ function Transcript({ view }: { view: SessionView }) {
             </div>
           )
         })}
-        {view.ask && <PermissionCard ask={view.ask} onAnswer={(optionId) => answer(view.id, optionId)} />}
+        {view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
         {view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
         {view.error && (
           <Alert variant="destructive" className="mr-12">
@@ -236,22 +240,20 @@ function Transcript({ view }: { view: SessionView }) {
   )
 }
 
-function PermissionCard({ ask, onAnswer }: { ask: PermissionAsk; onAnswer: (optionId: string) => void }) {
+function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd: string; onAnswer: (optionId: string) => void }) {
   const { t } = useTranslation()
   const tc = ask.toolCall
-  const summary = summarizeInput(tc.rawInput)
-  const title = tc.title ?? tc.toolCallId
-  const label = summary ? title.replace(summary, '').trim() || title : title
+  const call: ViewToolCall = { id: tc.toolCallId, name: tc.name ?? '', title: tc.title ?? '', kind: tc.kind ?? 'other', status: 'pending', input: tc.rawInput }
+  const { action, summary, fullSummary } = describeTool(call, cwd)
+  const optionLabels: Record<string, string> = { allow_once: 'session.allow', allow_always: 'session.allowAlways', reject_once: 'session.reject' }
   return (
     <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
       <div className="text-sm font-medium">{t('session.permissionTitle')}</div>
       <div className="flex items-center gap-2 text-xs">
-        <code className="font-medium">{label}</code>
-        {summary && <span className="truncate text-muted-foreground">{summary}</span>}
+        <span className="shrink-0 font-medium">{t('tools.actions.' + action)}</span>
+        {summary && <span className="truncate text-muted-foreground" title={fullSummary}>{summary}</span>}
       </div>
-      {tc.rawInput !== undefined && !summary && (
-        <pre className="max-h-40 overflow-auto rounded bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{JSON.stringify(tc.rawInput, null, 2)}</pre>
-      )}
+      <ToolDetails call={call} cwd={cwd} approval />
       <div className="flex flex-wrap gap-2">
         {ask.options.map((o) => (
           <Button
@@ -260,7 +262,7 @@ function PermissionCard({ ask, onAnswer }: { ask: PermissionAsk; onAnswer: (opti
             variant={o.kind.startsWith('reject') ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'default'}
             onClick={() => onAnswer(o.optionId)}
           >
-            {o.name}
+            {optionLabels[o.kind] ? t(optionLabels[o.kind]) : o.name}
           </Button>
         ))}
       </div>

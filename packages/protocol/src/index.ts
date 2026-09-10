@@ -13,6 +13,13 @@ export type {
   SessionEvent,
   SessionHistoryPage,
   SessionStateNotification,
+  SessionFileChange,
+  SessionFilePreview,
+  WorkspaceFileEntry,
+  WorkspaceDirectory,
+  WorkspaceChange,
+  WorkspaceChanges,
+  WorkspaceDiff,
 } from './sessions'
 export type {
   ResourceCategory,

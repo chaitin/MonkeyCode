@@ -5,22 +5,17 @@ import { host } from '@/services/host'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type Locale = 'zh-CN' | 'en-US'
-export type ContextTab = 'browser' | 'artifacts' | 'progress'
 
 export interface Prefs {
   theme: Theme
   locale: Locale
   sidebarOpen: boolean
-  contextOpen: boolean
-  contextTab: ContextTab
 }
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   locale: 'zh-CN',
   sidebarOpen: true,
-  contextOpen: true,
-  contextTab: 'browser',
 }
 
 const KEYS = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]

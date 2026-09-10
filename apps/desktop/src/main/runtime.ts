@@ -9,6 +9,9 @@ import { runtimeDebugArguments } from './runtime-debug'
 import type { Account } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
 
+let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
+export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
+
 // 运行时监督：按当前账号的 profile 目录拉起 packages/runtime（utilityProcess），
 // 账号切换时重启；页面要通道时建一对 MessagePort，一头给运行时、一头给页面。
 // 引擎二进制：打包后在 Resources/bin/ohmyagent，开发时由运行时按 PATH 查找（或 MONKEYAI_OHMYAGENT_BIN）。
@@ -54,7 +57,8 @@ function start(account: Account): void {
   if (execArgv.length) console.log('[main] runtime inspector enabled; connect through chrome://inspect')
   proc.stdout?.on('data', (d: Buffer) => console.log(`[runtime] ${String(d).trimEnd()}`))
   proc.stderr?.on('data', (d: Buffer) => console.log(String(d).trimEnd()))
-  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null }) => {
+  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string }) => {
+    if (child === proc && message?.type === 'session/deleted' && typeof message.sessionId === 'string') onSessionDeleted(account.id, message.sessionId)
     // 同一账号改地址时旧进程可能仍在退出，不能把新登录态交给旧连接。
     if (child !== proc) {
       if (message?.type === 'token/request') proc.postMessage({ type: 'token', id: message.id, accessToken: null })

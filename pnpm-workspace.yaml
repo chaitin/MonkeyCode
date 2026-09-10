@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
 allowBuilds:
+  node-pty: true
   electron: true
   esbuild: true
   electron-winstaller: false
@@ -9,3 +10,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@types/react-dom@19.2.7'
   - katex@0.18.7
+patchedDependencies:
+  markstream-react@2.0.8: patches/markstream-react@2.0.8.patch

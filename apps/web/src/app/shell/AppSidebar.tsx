@@ -136,7 +136,7 @@ export function AppSidebar() {
       <SidebarContent className="sidebar-content">
         <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
           <SidebarGroupContent>
-            <Button className="sidebar-compose w-full justify-start" variant="ghost" onClick={() => navigate('/')}>
+            <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/')}>
               <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
               {t('nav.newSession')}
               <Shortcut combo="mod+n" className="ml-auto" />
@@ -154,7 +154,7 @@ export function AppSidebar() {
           <SidebarGroupLabel className="flex items-center justify-between">
             {t('projects.title')}
             <DropdownMenu>
-              <DropdownMenuTrigger render={<button type="button" className="sidebar-section-action" aria-label={t('projects.options')} title={t('projects.options')} />}>
+              <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('projects.options')} title={t('projects.options')} />}>
                 <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="sidebar-popup">
@@ -169,19 +169,21 @@ export function AppSidebar() {
             {projectsError && (
               <p role="alert" className="px-2 py-1 text-xs text-destructive">
                 {projectsError}
-                <button type="button" className="ml-2 underline" onClick={() => void loadProjects()}>
+                <Button type="button" variant="link" size="xs" className="ml-2" onClick={() => void loadProjects()}>
                   {t('session.retry')}
-                </button>
+                </Button>
               </p>
             )}
             {projectsLoaded && projects.length === 0 && (
-              <button
+              <Button
                 type="button"
-                className="w-full cursor-pointer rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-sidebar-accent"
+                variant="ghost"
+                size="sm"
+                className="h-auto w-full justify-start whitespace-normal text-left text-muted-foreground"
                 onClick={() => setCreatingProject(true)}
               >
                 {t('projects.empty')}
-              </button>
+              </Button>
             )}
             <SidebarMenu>
               {visibleProjects.map((project) => {

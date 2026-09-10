@@ -13,7 +13,11 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "engine": "node scripts/engine.mjs",
-    "package": "pnpm engine && pnpm --filter @monkeyai/web build && pnpm --filter @monkeyai/desktop package",
+    "package": "node scripts/package.mjs",
+    "package:linux": "node scripts/package.mjs --linux --x64",
+    "package:win": "node scripts/package.mjs --win --x64",
+    "package:mac": "node scripts/package.mjs --mac",
+    "test:package": "node --test scripts/package.test.mjs scripts/update-feed.test.mjs",
     "brand": "node scripts/brand.mjs",
     "version:date": "node scripts/version.mjs"
   },

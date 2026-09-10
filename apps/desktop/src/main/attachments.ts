@@ -1,62 +1,84 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { rm, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-// 对齐引擎 expandMentions 的文本引用上限。
-const MAX_BYTES = 100 * 1024
-const BINARY_EXTENSIONS = new Set([
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.xls',
-  '.xlsx',
-  '.ppt',
-  '.pptx',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.webp',
-  '.heic',
-  '.svgz',
-  '.zip',
-  '.gz',
-  '.tar',
-  '.rar',
-  '.7z',
-  '.mp3',
-  '.mp4',
-  '.mov',
-  '.exe',
-  '.dll',
-  '.woff',
-  '.woff2',
-])
-
+// 文件选择只返回元数据；内容由 runtime 在发送时复制到会话工作区。
 export function fileAttachment(path: string) {
   const name = basename(path)
-  const fd = openSync(path, 'r')
+  let info
   try {
-    const info = fstatSync(fd)
-    if (!info.isFile() || BINARY_EXTENSIONS.has(extname(path).toLowerCase())) throw new Error('attachment_unsupported: ' + name)
-    if (info.size > MAX_BYTES) throw new Error('attachment_too_large: ' + name)
-    const buffer = Buffer.alloc(MAX_BYTES + 1)
-    let bytes = 0
-    while (bytes < buffer.length) {
-      const count = readSync(fd, buffer, bytes, buffer.length - bytes, null)
-      if (!count) break
-      bytes += count
-    }
-    if (bytes > MAX_BYTES) throw new Error('attachment_too_large: ' + name)
-    const content = buffer.subarray(0, bytes)
+    info = statSync(path)
+  } catch {
+    throw new Error('attachment_unavailable: ' + name)
+  }
+  if (!info.isFile()) throw new Error('attachment_not_file: ' + name)
+  return { name, uri: pathToFileURL(path).href, size: info.size }
+}
+
+/** 文件选择和拖放共用校验；只接受绝对路径，不读取正文。 */
+export function fileAttachments(paths: unknown) {
+  if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !isAbsolute(path) || path.includes('\0'))) {
+    throw new Error('attachment_invalid_paths')
+  }
+  return [...new Set(paths as string[])].map(fileAttachment)
+}
+
+type PastedSource = { path: string } | { name: string; data: Uint8Array }
+
+/** 截图没有源文件。暂存到本次桌面进程独占的目录，发送时沿用工作区附件复制流程。 */
+export class PastedAttachments {
+  private directory?: string
+  private closed = false
+  private pending = new Map<string, Promise<ReturnType<typeof fileAttachment>>>()
+  private readonly tempRoot: string
+
+  constructor(tempRoot: string) { this.tempRoot = tempRoot }
+
+  async resolve(sources: unknown) {
+    if (this.closed) throw new Error('attachment_paste_failed')
+    if (!Array.isArray(sources) || sources.some((source) => !source || typeof source !== 'object' || (
+      'path' in source
+        ? typeof source.path !== 'string' || !isAbsolute(source.path) || source.path.includes('\0')
+        : typeof source.name !== 'string' || !source.name || source.name.includes('\0') || !(source.data instanceof Uint8Array)
+    ))) throw new Error('attachment_invalid_paste')
+    // 先校验全部本地路径，避免无效文件导致截图只暂存了一半。
+    const local = new Map((sources as PastedSource[]).flatMap((source) => 'path' in source ? [[source.path, fileAttachment(source.path)] as const] : []))
+    const files = await Promise.all((sources as PastedSource[]).map((source) => 'path' in source ? local.get(source.path)! : this.save(source.name, source.data)))
+    return [...new Map(files.map((file) => [file.uri, file])).values()]
+  }
+
+  private save(name: string, data: Uint8Array) {
+    const hash = createHash('sha256').update(name).update('\0').update(data).digest('hex')
+    const existing = this.pending.get(hash)
+    if (existing) return existing
+    const result = this.write(name, data, hash).catch((error) => {
+      this.pending.delete(hash)
+      throw error
+    })
+    this.pending.set(hash, result)
+    return result
+  }
+
+  private async write(name: string, data: Uint8Array, hash: string) {
+    let path: string | undefined
     try {
-      if (content.includes(0)) throw new Error('binary')
-      new TextDecoder('utf-8', { fatal: true }).decode(content)
+      this.directory ??= mkdtempSync(join(this.tempRoot, 'monkeyai-paste-'))
+      const extension = extname(name)
+      path = join(this.directory, hash + (/^\.[a-zA-Z0-9]{1,16}$/.test(extension) ? extension : '.bin'))
+      await writeFile(path, data, { flag: 'wx', mode: 0o600 })
+      if (this.closed) throw new Error('closed')
+      return { ...fileAttachment(path), name }
     } catch {
-      throw new Error('attachment_unsupported: ' + name)
+      if (path) await rm(path, { force: true }).catch(() => {})
+      throw new Error('attachment_paste_failed')
     }
-    return { name, uri: pathToFileURL(path).href, size: bytes }
-  } finally {
-    closeSync(fd)
+  }
+
+  dispose() {
+    this.closed = true
+    this.pending.clear()
+    if (this.directory) rmSync(this.directory, { recursive: true, force: true })
   }
 }

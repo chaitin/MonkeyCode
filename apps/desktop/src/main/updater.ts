@@ -1,71 +1,98 @@
-import { app, ipcMain, Notification } from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, BrowserWindow, ipcMain, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
-
-// 自动更新（electron-updater）。
-// 更新源来自打包时写进 Resources/app-update.yml 的 publish 配置；
-// 环境变量 MONKEYAI_UPDATE_URL 可覆盖，供私有化部署和本地测试。
-// 平台差异：macOS 要求应用已签名，否则 updater 拒绝安装；Linux 只支持 AppImage；deb 走 apt。
-// IPC 在开发版也注册，只是返回 unsupported，设置页据此显示说明而不是报错。
+import { createUpdateController, readUpdatePreferences } from './update-controller'
+import { readPrefs, writePrefsPatch } from './prefs'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 
-let status: UpdateStatus = { state: 'idle' }
-
 export function setupUpdater(): void {
-  if (!app.isPackaged) {
-    status = { state: 'unsupported' }
+  const preferences = readUpdatePreferences(readPrefs().updates)
+  const broadcast = (status: UpdateStatus) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      try { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('update:state', status) } catch {}
+    }
+  }
+  const inactive = (state: 'unsupported' | 'unconfigured' | 'error', message?: string) => {
+    let status: UpdateStatus = { state, message, revision: 0, autoDownload: preferences.autoDownload }
     ipcMain.handle('update:status', () => status)
     ipcMain.handle('update:check', () => status)
-    ipcMain.handle('update:install', () => undefined)
-    console.log('[updater] skipped: not packaged')
-    return
+    ipcMain.handle('update:install', () => { throw new Error('update_not_ready') })
+    for (const action of ['download', 'skip', 'remind']) ipcMain.handle(`update:${action}`, () => { throw new Error('update_not_available') })
+    ipcMain.handle('update:auto-download', (_event, enabled: boolean) => {
+      if (typeof enabled !== 'boolean') throw new Error('invalid_update_preference')
+      writePrefsPatch({ updates: { ...readUpdatePreferences(readPrefs().updates), autoDownload: enabled } })
+      status = { ...status, autoDownload: enabled, revision: (status.revision ?? 0) + 1 }
+      broadcast(status)
+      return status
+    })
   }
-
+  if (!app.isPackaged) return inactive('unsupported')
   const override = process.env.MONKEYAI_UPDATE_URL
-  if (override) {
-    autoUpdater.setFeedURL({ provider: 'generic', url: override })
-    console.log(`[updater] feed url overridden: ${override}`)
-  }
-
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
-
-  autoUpdater.on('checking-for-update', () => {
-    status = { state: 'checking' }
-    console.log('[updater] checking')
-  })
-  autoUpdater.on('update-available', (info) => {
-    status = { state: 'available', version: info.version }
-    console.log(`[updater] available: ${info.version}`)
-  })
-  autoUpdater.on('update-not-available', (info) => {
-    status = { state: 'none', version: info.version }
-    console.log(`[updater] up to date: ${info.version}`)
-  })
-  autoUpdater.on('download-progress', (p) => console.log(`[updater] downloading ${p.percent.toFixed(0)}%`))
-  autoUpdater.on('update-downloaded', (info) => {
-    status = { state: 'downloaded', version: info.version }
-    console.log(`[updater] downloaded: ${info.version}`)
-    if (Notification.isSupported()) {
-      new Notification({ title: 'MonkeyAI 有新版本', body: `${info.version} 已下载，退出时自动安装` }).show()
+  try {
+    if (override) {
+      const url = new URL(override)
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('更新地址须为 HTTP(S) URL，且不能包含用户名或密码。')
+      autoUpdater.setFeedURL({ provider: 'generic', url: url.href })
+    } else {
+      const file = join(process.resourcesPath, 'app-update.yml')
+      if (!existsSync(file)) return inactive('unconfigured')
+      const config = load(readFileSync(file, 'utf8')) as { provider?: string; url?: string } | null
+      if (!config?.provider) return inactive('unconfigured')
+      if (config.provider === 'generic' && (!config.url || new URL(config.url).hostname === 'updates.monkeyai.example.com')) return inactive('unconfigured')
     }
-  })
-  autoUpdater.on('error', (err) => {
-    status = { state: 'error', message: err.message }
-    console.error(`[updater] error: ${err.message}`)
-  })
+    if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')
+  } catch (error) { return inactive('error', (error as Error).message) }
 
-  // 网络失败时 checkForUpdates 会 reject；错误已由 'error' 事件记录，这里只吞掉 rejection
-  const check = async (): Promise<UpdateStatus> => {
-    await autoUpdater.checkForUpdates().catch(() => null)
-    return status
-  }
-
-  ipcMain.handle('update:status', () => status)
-  ipcMain.handle('update:check', () => check())
-  ipcMain.handle('update:install', () => autoUpdater.quitAndInstall())
-
-  void check()
-  setInterval(() => void check(), CHECK_INTERVAL_MS)
+  // electron-updater 会识别 deb/rpm；系统包安装可能要提权，留给用户显式点击。
+  const typeFile = join(process.resourcesPath, 'package-type')
+  const type = process.platform === 'linux' && existsSync(typeFile) ? readFileSync(typeFile, 'utf8').trim() : ''
+  const requiresElevation = ['deb', 'rpm', 'pacman'].includes(type)
+  let reminder: ReturnType<typeof setTimeout> | undefined
+  let reminderAt: number | undefined
+  let notified = 0
+  const controller = createUpdateController(autoUpdater, status => {
+    broadcast(status)
+    const deadline = status.remindAt && status.remindAt > Date.now() ? status.remindAt : undefined
+    if (deadline !== reminderAt) {
+      clearTimeout(reminder)
+      reminderAt = deadline
+      if (deadline) {
+        reminder = setTimeout(() => { reminderAt = undefined; void controller.check() }, Math.min(deadline - Date.now(), 2 ** 31 - 1))
+        reminder.unref()
+      }
+    }
+    if (status.prompt && status.promptId !== notified && Notification.isSupported() && !BrowserWindow.getAllWindows().some(win => win.isFocused())) {
+      notified = status.promptId ?? 0
+      const chinese = String(readPrefs().locale ?? app.getLocale()).startsWith('zh')
+      const ready = status.state === 'downloaded'
+      const body = ready
+        ? chinese ? `${status.version} 已下载，打开应用即可重启安装。` : `${status.version} is ready. Open the app to restart and install.`
+        : chinese ? `${status.version} 已发布，打开应用查看更新内容。` : `${status.version} is available. Open the app to see what’s new.`
+      try {
+        const notification = new Notification({ title: chinese ? 'MonkeyAI 更新' : 'MonkeyAI update', body })
+        notification.on('click', () => {
+          const win = BrowserWindow.getAllWindows().find(window => !window.isDestroyed())
+          if (win?.isMinimized()) win.restore()
+          win?.show()
+          win?.focus()
+        })
+        notification.show()
+      } catch {}
+    }
+  }, requiresElevation, { preferences, savePreferences: updates => { writePrefsPatch({ updates }) } })
+  ipcMain.handle('update:status', () => controller.getStatus())
+  ipcMain.handle('update:check', () => controller.check(true))
+  ipcMain.handle('update:download', (_event, version: string) => controller.download(version))
+  ipcMain.handle('update:skip', (_event, version: string) => controller.skip(version))
+  ipcMain.handle('update:remind', (_event, version: string) => controller.remindLater(version))
+  ipcMain.handle('update:auto-download', (_event, enabled: boolean) => controller.setAutoDownload(enabled))
+  ipcMain.handle('update:install', () => controller.install())
+  void controller.check()
+  const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
+  timer.unref()
+  app.once('will-quit', () => { clearInterval(timer); clearTimeout(reminder); controller.dispose() })
 }

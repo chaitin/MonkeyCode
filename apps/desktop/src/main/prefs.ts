@@ -13,6 +13,12 @@ export function readPrefs(): Prefs {
   return read()
 }
 
+export function writePrefsPatch(patch: Prefs): Prefs {
+  const next = { ...read(), ...patch }
+  write(next)
+  return next
+}
+
 function read(): Prefs {
   try {
     return JSON.parse(readFileSync(file(), 'utf8')) as Prefs
@@ -32,8 +38,6 @@ function write(prefs: Prefs): void {
 export function setupPrefs(): void {
   ipcMain.handle('prefs:get', () => read())
   ipcMain.handle('prefs:set', (_event, patch: Prefs) => {
-    const next = { ...read(), ...patch }
-    write(next)
-    return next
+    return writePrefsPatch(patch)
   })
 }

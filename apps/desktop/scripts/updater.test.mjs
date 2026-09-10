@@ -1,0 +1,246 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { createUpdateController, normalizeReleaseNotes, readUpdatePreferences, REMIND_LATER_MS } from '../src/main/update-controller.ts'
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+function fixture(t, options = {}, elevation = false) {
+  const updater = new EventEmitter()
+  const states = []
+  let checks = 0, installs = 0, downloads = 0
+  const release = { version: '26.909.1', releaseNotes: '### 新增\n\n- 应用内更新日志' }
+  updater.checkForUpdates = async () => { checks++; updater.emit('update-available', release); return { updateInfo: release } }
+  updater.downloadUpdate = async () => { downloads++; updater.emit('update-downloaded', { ...release }); return [] }
+  updater.quitAndInstall = () => { installs++ }
+  const controller = createUpdateController(updater, status => states.push(status), elevation, options)
+  t.after(() => controller.dispose())
+  return { updater, controller, states, release, checks: () => checks, installs: () => installs, downloads: () => downloads }
+}
+
+test('checking does not download; explicit downloads coalesce, stream progress, and install only once ready', async t => {
+  const f = fixture(t), check = deferred(), download = deferred()
+  let checks = 0, downloads = 0
+  f.updater.checkForUpdates = () => { checks++; return check.promise }
+  f.updater.downloadUpdate = () => { downloads++; return download.promise }
+  assert.throws(() => f.controller.install(), /update_not_ready/)
+  const first = f.controller.check(), second = f.controller.check()
+  assert.equal(first, second)
+  await tick()
+  assert.equal(checks, 1)
+  f.updater.emit('update-available', f.release)
+  check.resolve({ updateInfo: f.release })
+  await first
+  assert.equal(f.controller.getStatus().state, 'available')
+  assert.equal(f.controller.getStatus().prompt, true)
+  assert.equal(downloads, 0)
+  assert.equal(f.updater.autoDownload, false)
+  const downloading = f.controller.download(f.release.version)
+  assert.equal(f.controller.download(f.release.version), downloading)
+  await tick()
+  f.updater.emit('download-progress', { percent: 42.5, transferred: 425, total: 1000, bytesPerSecond: 100 })
+  assert.equal(f.controller.getStatus().progress.percent, 42.5)
+  assert.equal(f.controller.getStatus().releaseNotes, f.release.releaseNotes)
+  await f.controller.check()
+  assert.equal(checks, 1)
+  f.updater.emit('update-downloaded', { version: f.release.version })
+  download.resolve([])
+  await downloading
+  assert.equal(downloads, 1)
+  f.updater.emit('download-progress', { percent: 99 })
+  assert.equal(f.controller.getStatus().state, 'downloaded')
+  assert.equal(f.controller.getStatus().releaseNotes, f.release.releaseNotes)
+  f.controller.install()
+  f.controller.install()
+  await tick()
+  assert.equal(f.installs(), 1)
+  assert.equal(f.updater.autoInstallOnAppQuit, true)
+  assert.equal(f.updater.allowDowngrade, false)
+  assert.ok(f.states.every((state, index) => index === 0 || state.revision > f.states[index - 1].revision))
+})
+
+test('skip persists across restarts, prevents automatic download, and only affects one version', async t => {
+  let saved
+  const first = fixture(t, { savePreferences: prefs => { saved = structuredClone(prefs) } })
+  await first.controller.check()
+  first.controller.skip(first.release.version)
+  first.controller.setAutoDownload(true)
+  const next = fixture(t, { preferences: saved })
+  await next.controller.check()
+  assert.equal(next.controller.getStatus().skipped, true)
+  assert.equal(next.controller.getStatus().prompt, false)
+  assert.equal(next.downloads(), 0)
+  const manual = await next.controller.check(true)
+  assert.equal(manual.canDownload, true)
+  assert.equal(manual.prompt, false)
+  assert.equal(next.downloads(), 0, 'manual checks still wait for consent')
+  next.release.version = '26.909.2'
+  await next.controller.check()
+  await tick()
+  assert.equal(next.downloads(), 1, 'a future version respects the saved auto-download preference')
+})
+
+test('manual download can recover a skipped version and clears the persisted skip', async t => {
+  let saved
+  const f = fixture(t, { preferences: { skippedVersion: '26.909.1' }, savePreferences: prefs => { saved = prefs } })
+  await f.controller.check(true)
+  await f.controller.download('26.909.1')
+  assert.equal(f.downloads(), 1)
+  assert.equal(saved.skippedVersion, undefined)
+})
+
+test('remind later survives restart, waits 24 hours, and does not suppress a newer version', async t => {
+  let now = 1_000_000, saved
+  const options = { now: () => now, savePreferences: prefs => { saved = structuredClone(prefs) } }
+  const f = fixture(t, options)
+  await f.controller.check()
+  f.controller.skip(f.release.version)
+  const reminder = f.controller.remindLater(f.release.version)
+  assert.equal(reminder.remindAt, now + REMIND_LATER_MS)
+  assert.equal(saved.skippedVersion, undefined, 'requesting a reminder supersedes a prior skip')
+  const restart = fixture(t, { ...options, preferences: saved })
+  assert.equal((await restart.controller.check()).prompt, false)
+  now += REMIND_LATER_MS - 1
+  assert.equal((await restart.controller.check()).prompt, false)
+  now++
+  assert.equal((await restart.controller.check()).prompt, true)
+  const count = restart.controller.getStatus().promptId
+  await restart.controller.check()
+  assert.equal(restart.controller.getStatus().promptId, count, 'periodic checks do not repeat a visible offer')
+  restart.controller.remindLater(restart.release.version)
+  restart.release.version = '26.909.2'
+  assert.equal((await restart.controller.check()).prompt, true)
+})
+
+test('downloaded updates can be reminded later without checking or downloading again', async t => {
+  let now = 1_000_000
+  const f = fixture(t, { now: () => now })
+  await f.controller.check()
+  await f.controller.download(f.release.version)
+  f.controller.remindLater(f.release.version)
+  assert.equal((await f.controller.check()).prompt, false)
+  now += REMIND_LATER_MS
+  assert.equal((await f.controller.check()).prompt, true)
+  assert.equal(f.checks(), 1)
+  assert.equal(f.downloads(), 1)
+})
+
+test('a manual check joining a background request prevents an unsolicited prompt or download', async t => {
+  const f = fixture(t, { preferences: { autoDownload: true } }), result = deferred()
+  f.updater.checkForUpdates = () => result.promise
+  const background = f.controller.check()
+  const manual = f.controller.check(true)
+  assert.equal(background, manual)
+  f.updater.emit('update-available', f.release)
+  result.resolve({ updateInfo: f.release })
+  await manual
+  assert.equal(f.controller.getStatus().prompt, false)
+  assert.equal(f.downloads(), 0)
+})
+
+test('failed checks and downloads can retry; checksum failures never become installable', async t => {
+  const f = fixture(t)
+  const goodCheck = f.updater.checkForUpdates, goodDownload = f.updater.downloadUpdate
+  f.updater.checkForUpdates = async () => { throw new Error('offline') }
+  assert.equal((await f.controller.check()).message, 'offline')
+  assert.equal(f.controller.getStatus().canDownload, false)
+  f.updater.checkForUpdates = goodCheck
+  await f.controller.check()
+  f.updater.downloadUpdate = async () => { throw new Error('checksum mismatch') }
+  assert.equal((await f.controller.download(f.release.version)).message, 'checksum mismatch')
+  assert.equal(f.controller.getStatus().canDownload, true)
+  assert.throws(() => f.controller.install(), /update_not_ready/)
+  f.updater.downloadUpdate = goodDownload
+  assert.equal((await f.controller.download(f.release.version)).state, 'downloaded')
+})
+
+test('persistence failure and stale-version clicks leave the offered update unchanged', async t => {
+  const f = fixture(t, { savePreferences: () => { throw new Error('disk full') } })
+  await f.controller.check()
+  const initial = f.controller.getStatus()
+  assert.throws(() => f.controller.skip(f.release.version), /disk full/)
+  assert.throws(() => f.controller.remindLater(f.release.version), /disk full/)
+  assert.equal(f.controller.getStatus(), initial)
+  assert.throws(() => f.controller.skip('old'), /update_not_available/)
+  await assert.rejects(f.controller.download('old'), /update_not_available/)
+  assert.equal(f.downloads(), 0)
+})
+
+test('system packages require explicit install; disposal cancels a queued install', async t => {
+  const f = fixture(t, {}, true)
+  assert.equal(f.updater.autoInstallOnAppQuit, false)
+  assert.equal(f.controller.getStatus().requiresElevation, true)
+  await f.controller.check()
+  await f.controller.download(f.release.version)
+  f.controller.install()
+  f.controller.dispose()
+  await tick()
+  assert.equal(f.installs(), 0)
+  assert.equal(f.updater.listenerCount('download-progress'), 0)
+})
+
+test('new versions never inherit release notes; malformed preferences use safe defaults', async t => {
+  const f = fixture(t)
+  await f.controller.check()
+  assert.equal(f.controller.getStatus().releaseNotes, f.release.releaseNotes)
+  f.updater.emit('update-not-available', { version: '26.909.2' })
+  assert.equal(f.controller.getStatus().releaseNotes, undefined)
+  assert.equal(f.controller.getStatus().canDownload, false)
+  assert.equal(normalizeReleaseNotes([{ version: '26.909.1', note: '- Improved updates' }, { note: '' }]), '### 26.909.1\n\n- Improved updates')
+  assert.equal(readUpdatePreferences(null).autoDownload, false)
+  assert.equal(readUpdatePreferences({ autoDownload: 'true', remindAt: Infinity }).autoDownload, false)
+  assert.equal(readUpdatePreferences({ remindAt: 'tomorrow' }).remindAt, undefined)
+})
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const source = ts.transpileModule(readFileSync(new URL('../src/main/updater.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+
+test('IPC distinguishes manual checks and persists choices; reminder and interval timers clean up on quit', async () => {
+  function setup(packaged, config) {
+    const handlers = new Map(), lifecycle = new EventEmitter(), emitted = [], timers = []
+    const updater = new EventEmitter()
+    let prefs = { locale: 'zh-CN' }, cleared = false
+    updater.isUpdaterActive = () => true
+    updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
+    const timer = { unref() {} }
+    const dependencies = {
+      'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => config },
+      'node:path': require('node:path'),
+      electron: { app: { isPackaged: packaged, once: lifecycle.once.bind(lifecycle) }, ipcMain: { handle: (name, handler) => handlers.set(name, handler) }, BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (_, status) => emitted.push(status) } }] }, Notification: { isSupported: () => false } },
+      'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
+      './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
+    }
+    const module = { exports: {} }
+    new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', source)(
+      name => dependencies[name], module.exports, module, { env: {}, platform: 'darwin', resourcesPath: '/test-resources' },
+      (_, delay) => { assert.equal(delay, 4 * 60 * 60 * 1000); return timer },
+      value => { assert.equal(value, timer); cleared = true },
+      (run, delay) => { const handle = { run, delay, cleared: false, unref() {} }; timers.push(handle); return handle },
+      value => { if (value) value.cleared = true },
+    )
+    module.exports.setupUpdater()
+    return { handlers, lifecycle, emitted, timers, prefs: () => prefs, cleared: () => cleared }
+  }
+  const dev = setup(false)
+  assert.equal(dev.handlers.get('update:status')().state, 'unsupported')
+  assert.throws(() => dev.handlers.get('update:download')(null, '26.909.1'), /update_not_available/)
+  dev.handlers.get('update:auto-download')(null, true)
+  assert.equal(dev.prefs().updates.autoDownload, true)
+  const missing = setup(true, 'provider: generic\nurl: https://updates.monkeyai.example.com/mac/arm64\n')
+  assert.equal(missing.handlers.get('update:status')().state, 'unconfigured')
+  const live = setup(true, 'provider: generic\nurl: https://updates.example.test/mac/arm64\n')
+  await tick()
+  assert.equal(live.emitted.at(-1).prompt, true)
+  live.handlers.get('update:skip')(null, '26.909.1')
+  assert.equal(live.prefs().updates.skippedVersion, '26.909.1')
+  assert.equal((await live.handlers.get('update:check')()).prompt, false)
+  live.handlers.get('update:remind')(null, '26.909.1')
+  assert.ok(live.timers.at(-1).delay > REMIND_LATER_MS - 1000)
+  assert.equal(live.prefs().locale, 'zh-CN')
+  live.lifecycle.emit('will-quit')
+  assert.equal(live.cleared(), true)
+  assert.equal(live.timers.at(-1).cleared, true)
+})

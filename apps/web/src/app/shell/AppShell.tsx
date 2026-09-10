@@ -1,6 +1,6 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { Outlet, useNavigate } from 'react-router'
-import { Group, Panel, Separator } from 'react-resizable-panels'
+import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
@@ -8,7 +8,7 @@ import { usePrefs } from '@/shared/prefs/store'
 import { useHotkey } from '@/shared/hotkeys/useHotkey'
 import { useContextPanel } from '@/shared/layout/useContextPanel'
 import { AppSidebar } from './AppSidebar'
-import { ContextPanel } from './ContextPanel'
+import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 标题栏用系统原生的；会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
@@ -18,6 +18,18 @@ export function AppShell() {
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const context = useContextPanel()
+  const groupRef = useGroupRef()
+  const appliedVisibility = useRef<boolean | null>(null)
+  const handleLayoutChanged = useCallback(
+    (layout: Layout) => {
+      // 动态面板注册完才设置比例；普通更新和用户拖动不重置布局。
+      const hasWorkspace = layout.workspace !== undefined
+      if (hasWorkspace !== context.visible || appliedVisibility.current === context.visible) return
+      appliedVisibility.current = context.visible
+      if (context.visible) groupRef.current?.setLayout({ conversation: 40, workspace: 60 })
+    },
+    [context.visible, groupRef],
+  )
   useHotkey(
     'mod+n',
     useCallback(() => navigate('/'), [navigate]),
@@ -37,8 +49,8 @@ export function AppShell() {
     <SidebarProvider open={sidebarOpen} onOpenChange={(open) => update({ sidebarOpen: open })}>
       <AppSidebar />
       <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden">
-        <Group orientation="horizontal" className="min-h-0 flex-1">
-          <Panel defaultSize="68%" minSize="40%" className="min-w-0">
+        <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">
+          <Panel id="conversation" defaultSize="40%" minSize="25%" className="min-w-0">
             <div className="h-full min-w-0 overflow-x-hidden overflow-y-auto">
               <Outlet />
             </div>
@@ -46,8 +58,8 @@ export function AppShell() {
           {context.visible && (
             <>
               <Separator className="w-px bg-border transition-colors hover:bg-primary/40 data-[resize-handle-active]:bg-primary" />
-              <Panel defaultSize="32%" minSize="22%" maxSize="55%" className="min-w-0">
-                <ContextPanel />
+              <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
+                <WorkspacePanel />
               </Panel>
             </>
           )}

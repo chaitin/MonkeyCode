@@ -1,0 +1,239 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Button } from '@monkeyai/ui/components/button'
+import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import type { ViewToolCall } from './store'
+import { agentResult, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, readFileLines, searchMatches } from './tool-presentation'
+
+const PREVIEW_LINES = 120
+const PREVIEW_CHARS = 16_000
+
+function CopyButton({ text }: { text: string }) {
+  const { t } = useTranslation()
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  useEffect(() => {
+    if (state === 'idle') return
+    const timer = setTimeout(() => setState('idle'), 2000)
+    return () => clearTimeout(timer)
+  }, [state])
+  const label = t('tools.' + (state === 'idle' ? 'copy' : state === 'copied' ? 'copied' : 'copyFailed'))
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="tool-copy"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        void Promise.resolve()
+          .then(() => navigator.clipboard.writeText(text))
+          .then(
+            () => setState('copied'),
+            () => setState('failed'),
+          )
+      }}
+    >
+      <HugeiconsIcon icon={state === 'copied' ? Tick02Icon : Copy01Icon} size={12} aria-hidden="true" />
+      <span className="sr-only" role="status">
+        {state === 'idle' ? '' : label}
+      </span>
+    </Button>
+  )
+}
+
+function MoreButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Button type="button" variant="link" size="xs" className="tool-show-more" onClick={onClick}>
+      {t('tools.showAll')}
+    </Button>
+  )
+}
+
+function Section({ title, copy, children, className = '' }: { title: string; copy?: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={'tool-section ' + className}>
+      <div className="tool-section-heading">
+        <span>{title}</span>
+        {copy !== undefined && <CopyButton text={copy} />}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function ToolText({ text, prose = false }: { text: string; prose?: boolean }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const preview = expanded ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
+  if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
+  return (
+    <>
+      <pre className={'tool-text' + (prose ? ' tool-prose' : '')}>{preview}</pre>
+      {preview.length < text.length && <MoreButton onClick={() => setExpanded(true)} />}
+    </>
+  )
+}
+
+function FileContent({ output }: { output: string }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const lines = readFileLines(output)
+  if (!lines)
+    return (
+      <Section title={t('tools.fileContent')} copy={output}>
+        <ToolText text={output} />
+      </Section>
+    )
+  const shown = expanded ? lines : lines.slice(0, PREVIEW_LINES)
+  return (
+    <Section title={t('tools.fileContent')} copy={lines.map((line) => line.text).join('\n')}>
+      <div className="tool-code-lines" tabIndex={0} aria-label={t('tools.fileContent')}>
+        {shown.map((line) => (
+          <div className="tool-code-line" key={line.number}>
+            <span className="tool-line-number" aria-hidden="true">
+              {line.number}
+            </span>
+            <code>{line.text || '\n'}</code>
+          </div>
+        ))}
+      </div>
+      {shown.length < lines.length && <MoreButton onClick={() => setExpanded(true)} />}
+    </Section>
+  )
+}
+
+function SearchOutput({ output, files, cwd }: { output: string; files: boolean; cwd: string }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const matches = files ? globFiles(output) : searchMatches(output)
+  if (output.trim() === 'No files matched the pattern.' || output.trim() === 'No matches found.') return <p className="tool-empty">{t('tools.noMatches')}</p>
+  if (!matches)
+    return (
+      <Section title={t('tools.results')} copy={output}>
+        <ToolText text={output} />
+      </Section>
+    )
+  const shown = expanded ? matches : matches.slice(0, PREVIEW_LINES)
+  return (
+    <Section title={t(files ? 'tools.fileCount' : 'tools.matchCount', { count: matches.length })} copy={output}>
+      <ul className="tool-match-list">
+        {shown.map((match, index) => (
+          <li key={index} className={'tool-match' + (files ? '' : ' tool-search-match')}>
+            <div className="tool-match-location">
+              <HugeiconsIcon icon={File01Icon} size={12} aria-hidden="true" />
+              <span title={match.path}>{displayPath(match.path, cwd)}</span>
+              {'line' in match ? <span className="tool-match-meta">:{match.line}</span> : <span className="tool-match-meta">{t('tools.bytes', { count: match.bytes })}</span>}
+            </div>
+            {'text' in match && <pre>{match.text}</pre>}
+          </li>
+        ))}
+      </ul>
+      {shown.length < matches.length && <MoreButton onClick={() => setExpanded(true)} />}
+    </Section>
+  )
+}
+
+export function ToolDetails({ call, cwd = '', running = false, approval = false }: { call: ViewToolCall; cwd?: string; running?: boolean; approval?: boolean }) {
+  const { t } = useTranslation()
+  const input = inputRecord(call.input)
+  const { action } = describeTool(call, cwd)
+  const command = inputText(input, 'command')
+  const path = inputText(input, 'file_path', 'notebook_path', 'path')
+  const changes = action === 'edit' ? editReplacements(input) : []
+  const active = running && (call.status === 'pending' || call.status === 'in_progress')
+  const status = call.status === 'completed' ? 'completed' : call.status === 'failed' ? 'failed' : active ? 'running' : 'unfinished'
+  const fields: { key: string; value: string; copy?: string }[] = []
+  const search = action === 'glob' || action === 'grep'
+  if (path || (search && cwd)) fields.push({ key: search ? 'folder' : 'file', value: displayPath(path || cwd, cwd), copy: path || cwd })
+  const fieldNames = ['pattern', 'include', 'url', 'query', 'subagent_type', 'task_id', 'operation', 'to', 'name', 'skill']
+  for (const key of fieldNames) if (typeof input[key] === 'string') fields.push({ key, value: input[key] as string })
+  if (action === 'read' && typeof input.offset === 'number') fields.push({ key: 'startLine', value: String(input.offset + 1) })
+  if (typeof input.limit === 'number') fields.push({ key: 'limit', value: String(input.limit) })
+  if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
+  if (input.run_in_background === true) fields.push({ key: 'execution', value: t('tools.background') })
+
+  return (
+    <div className="execution-tool-details" data-status={status}>
+      <div className="tool-details-heading">
+        <code>{call.name || t('session.executionTool')}</code>
+        <span>{t(approval ? 'status.awaitingApproval' : 'session.executionStatus.' + status)}</span>
+      </div>
+      {fields.length > 0 && (
+        <dl className="tool-fields">
+          {fields.map((field) => (
+            <div key={field.key}>
+              <dt>{t('tools.fields.' + field.key)}</dt>
+              <dd title={field.copy ?? field.value}>
+                <span>{field.copy && field.value === '.' ? t('tools.currentFolder') : field.value}</span>
+                {field.copy && <CopyButton text={field.copy} />}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {action === 'command' && command && (
+        <Section title={t('tools.command')} copy={command} className="tool-command">
+          <ToolText text={command} />
+        </Section>
+      )}
+      {action === 'write' && typeof input.content === 'string' && (
+        <Section title={t('tools.writeContent')} copy={input.content}>
+          <ToolText text={input.content} />
+        </Section>
+      )}
+      {changes.map((change, index) => (
+        <section className="tool-change" key={index}>
+          <div className="tool-change-heading">
+            {t('tools.change', { count: index + 1 })}
+            {change.all && <span>{t('tools.replaceAll')}</span>}
+          </div>
+          <div className="tool-diff">
+            <Section title={t('tools.before')} copy={change.before} className="tool-diff-before">
+              <ToolText text={change.before} />
+            </Section>
+            <Section title={t('tools.after')} copy={change.after} className="tool-diff-after">
+              <ToolText text={change.after} />
+            </Section>
+          </div>
+        </section>
+      ))}
+      {action === 'patch' && typeof input.patch === 'string' && (
+        <Section title={t('tools.patch')} copy={input.patch}>
+          <ToolText text={input.patch} />
+        </Section>
+      )}
+      {action === 'editNotebook' && typeof input.new_source === 'string' && (
+        <Section title={t('tools.writeContent')} copy={input.new_source}>
+          <ToolText text={input.new_source} />
+        </Section>
+      )}
+      {typeof input.prompt === 'string' && (
+        <Section title={t(action === 'agent' ? 'tools.assignment' : 'tools.instructions')} copy={input.prompt}>
+          <ToolText text={input.prompt} prose />
+        </Section>
+      )}
+      {call.output !== undefined ? (
+        !call.output ? (
+          <p className="tool-empty">{t('session.executionNoOutput')}</p>
+        ) : call.status === 'failed' ? (
+          <Section title={t('tools.error')} copy={call.output} className="tool-error">
+            <ToolText text={call.output} />
+          </Section>
+        ) : action === 'read' ? (
+          <FileContent output={call.output} />
+        ) : search ? (
+          <SearchOutput output={call.output} files={action === 'glob'} cwd={cwd} />
+        ) : (
+          <Section title={t(action === 'agent' ? 'tools.agentResult' : 'tools.result')} copy={action === 'agent' ? agentResult(call.output) : call.output}>
+            <ToolText text={action === 'agent' ? agentResult(call.output) : call.output} prose={action === 'agent'} />
+          </Section>
+        )
+      ) : (
+        !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
+      )}
+    </div>
+  )
+}

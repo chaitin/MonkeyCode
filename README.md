@@ -24,7 +24,10 @@ pnpm dev          # 同时起前端 dev server（5180）和 Electron 壳，带 H
 pnpm dev:web      # 只起前端，在浏览器里开 http://localhost:5180（宿主降级为 browser）
 pnpm typecheck
 pnpm build        # 前端构建到 apps/web/dist，壳构建到 apps/desktop/out
-pnpm package      # 先构建前端，再打安装包到 apps/desktop/dist
+pnpm package      # 自动编译本机 agent、准备终端模块，再构建并打包到 apps/desktop/dist
+pnpm package:linux # 一条命令打 Linux x64 的 AppImage 和 deb，附带 SHA256 校验文件
+pnpm package:win   # Windows x64 的 exe 安装包
+pnpm package:mac   # macOS 的 dmg 和 zip，默认当前机器架构
 ```
 
 不带 dev server 直接跑壳时，壳经 `app://` 协议加载 `apps/web/dist`（先 `pnpm --filter @monkeyai/web build`）。
@@ -60,38 +63,81 @@ MonkeyAI-26.904.2-linux-amd64.deb
 
 ### 升级包（自动更新）
 
-自动更新用 electron-updater，更新源是任意静态 HTTP 目录（generic provider）。`pnpm package` 已带 `--publish never`：只生成元数据，不上传。每个平台产物里带更新用的文件：
+客户端已接入 electron-updater：启动和每 4 小时检查一次，也可在“设置 → 更新”手动检查。
+发现新版后弹窗展示紧凑的更新日志，可选择“下载更新”“跳过此版本”或“稍后提醒我”。默认经确认后下载，也可勾选“以后自动下载更新”。
+跳过只针对该版本；稍后提醒延迟 24 小时，重启后仍有效。手动检查始终可以查看和下载被跳过的版本。
+下载期间可关闭弹窗继续使用，完成后提示“重启并安装”；设置页保留版本、检查入口和更新偏好。
+macOS、Windows 和 AppImage 默认在真正退出应用时安装（关窗收进托盘不算退出）；deb 等系统包下载后由用户显式安装，可能需要管理员授权。
+
+更新源使用 HTTPS 静态目录（generic provider）。默认地址是占位值，未配置的安装包会显示“尚未配置更新服务”。
+在首次对外分发前设置真实地址：
+
+```bash
+pnpm version:date
+# 按输出的版本号填写 release-notes/<版本>.md
+MONKEYAI_UPDATE_BASE_URL=https://updates.example.com pnpm package:linux
+# Windows 用 package:win；macOS 用 package:mac，正式包需配置签名证书。
+```
+
+`MONKEYAI_UPDATE_BASE_URL` 是统一根目录，脚本自动追加 `/linux/x64/`、`/win/x64/`、`/mac/arm64/` 等。
+每次打包生成的可上传目录在 `apps/desktop/dist/updates/<平台>/<架构>/`。同一根地址下各架构分开，避免覆盖更新索引。
+`pnpm package` 始终使用 `--publish never`，准备文件但不上传。各平台更新文件如下：
 
 | 平台 | 更新器要的文件 | 说明 |
 |---|---|---|
-| macOS | `*-mac-arm64.zip`、`.zip.blockmap`、`latest-mac.yml` | 更新用 zip 不用 dmg；应用必须签名并公证，否则 updater 拒绝安装 |
+| macOS | `.dmg`、`.zip`、`.zip.blockmap`、`latest-mac.yml` | 自动更新使用 zip；应用必须签名，正式分发还需公证 |
 | Windows | `*-win-x64.exe`、`.exe.blockmap`、`latest.yml` | blockmap 用于差量下载；未签名会弹 SmartScreen |
-| Linux | `*.AppImage`、`latest-linux.yml` | 只支持 AppImage 原地替换；deb 走 apt |
+| Linux x64 | `.AppImage`、`.deb`、`latest-linux.yml` | AppImage 原地替换；deb 通过系统包管理器安装 |
+| Linux ARM64 | `.AppImage`、`.deb`、`latest-linux-arm64.yml` | 独立的 ARM64 更新目录和索引 |
 
-发布就是把这些文件按平台放到更新源目录下，客户端启动时和每 4 小时拉一次 `latest*.yml`，有新版本就后台下载，退出时安装：
+将 `dist/updates/` 的内容上传到更新根目录，保持层次。先上传安装包与 blockmap，最后上传 `latest*.yml`；
+索引建议禁用长期缓存，并保留旧版本的 blockmap 供差分更新使用：
 
 ```
 https://updates.example.com/
-  mac/    latest-mac.yml  MonkeyAI-26.904.2-mac-arm64.zip  MonkeyAI-26.904.2-mac-arm64.zip.blockmap
-  win/    latest.yml      MonkeyAI-26.904.2-win-x64.exe    MonkeyAI-26.904.2-win-x64.exe.blockmap
-  linux/  latest-linux.yml  MonkeyAI-26.904.2-linux-x86_64.AppImage
+  mac/arm64/  latest-mac.yml  MonkeyAI-<版本>-mac-arm64.zip  …
+  mac/x64/    latest-mac.yml  MonkeyAI-<版本>-mac-x64.zip    …
+  win/x64/    latest.yml      MonkeyAI-<版本>-win-x64.exe    …
+  linux/x64/  latest-linux.yml  MonkeyAI-<版本>-linux-x86_64.AppImage  …
 ```
 
-更新源地址在 `electron-builder.yml` 的 publish.url（`${os}` 会替换成 mac / win / linux），打包时写进应用的 `app-update.yml`。运行时可用环境变量 `MONKEYAI_UPDATE_URL` 覆盖，私有化部署时由团队控制面下发。本地验证：把 dist 目录用 `python3 -m http.server 8765` 起个静态服务，`MONKEYAI_UPDATE_URL=http://127.0.0.1:8765` 启动打包后的应用，日志里能看到 `[updater]` 的检查结果。
+更新地址会写进安装包的 `app-update.yml`；已分发的占位地址测试包需要先手动换成正确配置的版本。
+本地验证可在 `apps/desktop/dist/updates` 下运行 `python3 -m http.server 8765 --bind 127.0.0.1`，然后用
+`MONKEYAI_UPDATE_URL=http://127.0.0.1:8765/linux/x64/` 启动一个较旧的安装版。
+这个运行时变量是完整的目标目录，不再自动追加平台；开发模式本身不启用更新。
+
+更新日志默认读取 `release-notes/<版本>.md`，打包后嵌入更新索引的 `releaseNotes`。也可用 `MONKEYAI_RELEASE_NOTES` 指定文件。
+配置了真实更新根目录的构建必须有日志，防止误发空白或其他版本的内容。
+
+GitHub Actions 使用仓库变量 `MONKEYAI_UPDATE_BASE_URL`。签名通过 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`、
+`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets 配置；macOS 公证使用 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。
+macOS 要发布可自动升级的版本，不能继续使用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 的未签名测试流程。
 
 版本比较按 semver，所以 `26.904.2` 之后只能发更大的号；灰度可在 `latest*.yml` 里加 `stagingPercentage`。
 
-### 打 Windows 和 Linux 的包
+### 按平台打包
 
-在 macOS 上可以直接交叉打包，electron-builder 会自动下载对应平台的 Electron 和 NSIS：
+在仓库根目录运行即可。入口会把目标平台和架构同时传给 agent 编译、终端模块准备和 electron-builder：
 
 ```bash
-cd apps/desktop
-pnpm build
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --win --x64      # dist/MonkeyAI-<版本>-win-x64.exe
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --linux --x64    # dist/MonkeyAI-<版本>-linux-x86_64.AppImage 与 -linux-amd64.deb
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac --win --linux --x64 --arm64   # 一次全出
+pnpm package:linux                               # Linux x64：AppImage + deb
+pnpm package -l --x64                             # 同上；--linux 也可以
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package:win # Windows x64
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package:mac # macOS，默认本机架构
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --x64 # 指定 Intel Mac
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --arm64 # 指定 Apple Silicon Mac
+pnpm package -l --x64 --dir                       # 只生成未封装的安装目录
 ```
+
+一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go，并准备 OhMyAgent 源码；默认读取
+`../../chaitin/OhMyAgent`，可通过 `MONKEYAI_OHMYAGENT_SRC` 改路径。每次都会重新编译目标平台的 agent，
+版本使用该源码当前 commit，工作区有改动时带 `-dirty`。
+
+Linux 终端模块若已存在，会校验架构并缓存到 `.cache/package-native/`；重装 `node_modules` 后可自动恢复。
+首次缺少模块和缓存时，需要启动 Docker Desktop 或 OrbStack，脚本会自动用带编译器的 Node 镜像编译并运行终端测试。
+后续打包无需手工操作 Docker。缓存按目标平台、Electron 版本和原生模块源码生成，依赖更新后会重新准备。
+特殊网络环境可通过 `MONKEYAI_NATIVE_BUILD_IMAGE` 指定包含 Node 24、headers、node-gyp、Python 和 C++ 编译器的 Linux 镜像。
+macOS 安装包需在 macOS 上构建。平台参数和原生模块回归测试：`pnpm test:package`。
 
 正式出包走 `.github/workflows/desktop.yml`：三平台矩阵，在各自的原生系统上构建，产物作为 artifact 上传；手动触发或 push `v*` tag。
 

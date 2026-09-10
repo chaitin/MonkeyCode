@@ -16,7 +16,15 @@ function fixture() {
   let hooks: any[] = []
   let cursor = 0
   let files: unknown[] = []
-  const host: { kind: string; platform: string; pickFiles?: () => Promise<unknown[]> } = { kind: 'electron', platform: 'darwin', pickFiles: async () => files }
+  const drops: unknown[][] = []
+  const pastes: unknown[][] = []
+  let resolveDrop = async (_files: unknown[]) => files
+  let resolvePaste = async (_files: unknown[]) => files
+  const host: { kind: string; platform: string; pickFiles?: () => Promise<unknown[]>; resolveDroppedFiles?: (files: unknown[]) => Promise<unknown[]>; resolvePastedFiles?: (files: unknown[]) => Promise<unknown[]> } = {
+    kind: 'electron', platform: 'darwin', pickFiles: async () => files,
+    resolveDroppedFiles: async (values) => { drops.push(values); return resolveDrop(values) },
+    resolvePastedFiles: async (values) => { pastes.push(values); return resolvePaste(values) },
+  }
   const useState = (initial: any) => {
     const index = cursor++
     const values = hooks
@@ -34,6 +42,8 @@ function fixture() {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
     '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/input-group': { InputGroup: 'div', InputGroupAddon: 'div', InputGroupTextarea: 'textarea' },
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/tooltip': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
@@ -50,6 +60,13 @@ function fixture() {
     module,
   )
   return {
+    drops,
+    pastes,
+    resolver: (value: typeof resolveDrop) => { resolveDrop = value },
+    pasteResolver: (value: typeof resolvePaste) => { resolvePaste = value },
+    removePasteResolver: () => { delete host.resolvePastedFiles },
+    hostKind: (value: string) => { host.kind = value },
+    removeDropResolver: () => { delete host.resolveDroppedFiles },
     removePicker: () => {
       delete host.pickFiles
     },
@@ -68,6 +85,13 @@ function fixture() {
       const nodes = () => elements(render())
       return {
         props,
+        dragging: () => nodes().find((node) => node.props.className === 'conversation-composer').props['data-dragging-files'],
+        drag: (kind: string, values: unknown[] = [], types = ['Files']) => {
+          const event = { dataTransfer: { types, files: values, dropEffect: '' }, prevented: false, stopped: false,
+            preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true } }
+          nodes().find((node) => node.props.className === 'conversation-composer').props[kind](event)
+          return event
+        },
         activity: () => nodes().find((node) => node.props.role === 'status'),
         child: (name: string) => {
           const component = nodes().find((node) => typeof node.type === 'function' && node.type.name === name)
@@ -77,6 +101,11 @@ function fixture() {
         },
         error: () => nodes().find((node) => node.props.role === 'alert')?.props.children,
         input: () => nodes().find((node) => node.type === 'textarea'),
+        paste: (files: unknown[] = []) => {
+          const event = { clipboardData: { files }, prevented: false, preventDefault() { this.prevented = true } }
+          nodes().find((node) => node.type === 'textarea').props.onPaste(event)
+          return event
+        },
         text: (text: string) =>
           nodes()
             .find((node) => node.type === 'textarea')
@@ -258,4 +287,162 @@ test('Enter submits new tasks and existing conversations while respecting compos
   running.key()
   assert.equal(running.input().props.value, 'Next message')
   assert.equal(sent.length, 2)
+})
+
+test('file drops merge path metadata with existing attachments, preserve text, and do not submit', async () => {
+  const f = fixture()
+  const sent: unknown[] = []
+  const composer = f.mount('drop-files', { onSubmit: async (...args: unknown[]) => { sent.push(args) } })
+  const first = { name: 'photo.jpg', uri: 'file:///fixture/photo.jpg', size: 200000 }
+  const second = { name: '文档 #2.pdf', uri: 'file:///fixture/document.pdf', size: 300000 }
+  f.files([first])
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  composer.text('Existing draft')
+  f.files([first, second])
+  assert.equal(composer.drag('onDragEnter').prevented, true)
+  composer.drag('onDragEnter')
+  composer.drag('onDragLeave')
+  assert.equal(composer.dragging(), true, 'moving between children keeps the drop hint visible')
+  assert.equal(composer.drag('onDragOver').dataTransfer.dropEffect, 'copy')
+  const nativeFiles = [{ name: first.name }, { name: second.name }]
+  const drop = composer.drag('onDrop', nativeFiles)
+  assert.ok(drop.prevented && drop.stopped)
+  await tick()
+  assert.equal(composer.dragging(), undefined)
+  assert.deepEqual(f.drops, [nativeFiles])
+  assert.deepEqual(composer.filenames(), [first.name, second.name])
+  assert.equal(composer.input().props.value, 'Existing draft')
+  assert.deepEqual(sent, [])
+  composer.button('session.send').props.onClick()
+  await tick()
+  assert.deepEqual(sent, [['Existing draft', [first, second]]])
+})
+
+test('text dragging is left to the textarea; leaving the composer clears a file hint', () => {
+  const f = fixture()
+  const composer = f.mount('drop-text')
+  composer.text('Keep this text')
+  for (const kind of ['onDragEnter', 'onDragOver', 'onDrop']) assert.equal(composer.drag(kind, [], ['text/plain']).prevented, false)
+  assert.equal(composer.dragging(), undefined)
+  assert.equal(composer.input().props.value, 'Keep this text')
+  assert.deepEqual(f.drops, [])
+  composer.drag('onDragEnter')
+  composer.drag('onDragLeave', [], [])
+  assert.equal(composer.dragging(), undefined, 'drag-leave works even after protected data has been cleared')
+})
+
+test('pending drops retain subsequent typing and block send or duplicate resolution until complete', async () => {
+  const f = fixture()
+  let finish!: (files: unknown[]) => void
+  f.resolver(() => new Promise((resolve) => { finish = resolve }))
+  const sent: unknown[] = []
+  const composer = f.mount('drop-pending', { onSubmit: async (...args: unknown[]) => { sent.push(args) } })
+  composer.text('Before drop')
+  composer.drag('onDrop', [{ name: 'file.txt' }])
+  composer.text('Written while resolving')
+  assert.equal(composer.drag('onDragOver').dataTransfer.dropEffect, 'none')
+  composer.drag('onDrop', [{ name: 'duplicate.txt' }])
+  composer.key()
+  assert.deepEqual(sent, [])
+  assert.equal(f.drops.length, 1)
+  finish([{ name: 'file.txt', uri: 'file:///fixture/file.txt' }])
+  await tick()
+  assert.equal(composer.input().props.value, 'Written while resolving')
+  assert.deepEqual(composer.filenames(), ['file.txt'])
+  assert.equal(composer.button('session.send').props.disabled, false)
+})
+
+test('failed drops preserve the draft and expose local-file or restart guidance', async () => {
+  const f = fixture()
+  const composer = f.mount('drop-failed')
+  composer.text('Keep this draft')
+  f.resolver(async () => { throw new Error('attachment_not_file: folder') })
+  composer.drag('onDragEnter')
+  composer.drag('onDrop', [{ name: 'folder' }])
+  await tick()
+  assert.equal(composer.error(), 'composer.attachmentError.not_file')
+  assert.equal(composer.dragging(), undefined)
+  assert.equal(composer.input().props.value, 'Keep this draft')
+  f.removeDropResolver()
+  composer.drag('onDrop', [{ name: 'file.txt' }])
+  await tick()
+  assert.equal(composer.error(), 'composer.attachmentRestart')
+  f.hostKind('browser')
+  assert.equal(composer.drag('onDragOver').dataTransfer.dropEffect, 'none')
+  assert.equal(composer.drag('onDrop', [{ name: 'file.txt' }]).prevented, true)
+  assert.equal(composer.error(), 'composer.attachmentDesktop')
+  assert.equal(composer.input().props.value, 'Keep this draft')
+})
+
+test('pasted screenshots and copied files become deduplicated attachments without replacing or submitting the draft', async () => {
+  const f = fixture()
+  const sent: unknown[] = []
+  const composer = f.mount('paste-files', {onSubmit: async (...args: unknown[]) => {sent.push(args)}})
+  const image = { name:'image.png', uri:'file:///temp/screenshot.png', size:300000 }
+  const file = { name:'文档.pdf', uri:'file:///fixture/document.pdf', size:200000 }
+  const nativeFiles = [{name:'image.png'}, {name:'文档.pdf'}]
+  f.files([image, file])
+  composer.text('Keep my draft')
+  assert.equal(composer.paste(nativeFiles).prevented, true)
+  await tick()
+  assert.deepEqual(f.pastes, [nativeFiles])
+  assert.deepEqual(composer.filenames(), [image.name, file.name])
+  composer.paste(nativeFiles)
+  await tick()
+  assert.deepEqual(composer.filenames(), [image.name, file.name])
+  assert.equal(composer.input().props.value, 'Keep my draft')
+  assert.deepEqual(sent, [])
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [['Keep my draft', [image, file]]])
+})
+
+test('plain text paste keeps native selection and undo behavior and never calls the attachment host', () => {
+  const f = fixture()
+  const composer = f.mount('paste-text')
+  composer.text('Existing text')
+  assert.equal(composer.paste().prevented, false)
+  assert.deepEqual(f.pastes, [])
+  assert.equal(composer.input().props.value, 'Existing text')
+})
+
+test('typing during a pending paste is retained, and send waits until the attachment is ready', async () => {
+  const f = fixture()
+  let finish!: (files: unknown[]) => void
+  f.pasteResolver(() => new Promise((resolve) => {finish = resolve}))
+  const sent: unknown[] = []
+  const composer = f.mount('paste-pending', {onSubmit: async (...args: unknown[]) => {sent.push(args)}})
+  composer.paste([{name:'image.png'}])
+  composer.text('Typed while saving')
+  composer.paste([{name:'duplicate.png'}])
+  composer.key()
+  assert.equal(f.pastes.length, 1)
+  assert.deepEqual(sent, [])
+  finish([{name:'image.png',uri:'file:///temp/screenshot.png'}])
+  await tick()
+  assert.equal(composer.input().props.value, 'Typed while saving')
+  assert.equal(composer.button('session.send').props.disabled, false)
+})
+
+test('failed pastes preserve existing attachments and report save, restart, or desktop guidance', async () => {
+  const f = fixture()
+  const composer = f.mount('paste-error')
+  f.files([{name:'existing.pdf',uri:'file:///existing.pdf'}])
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  composer.text('Keep everything')
+  f.pasteResolver(async () => {throw new Error("Error invoking remote method 'attachments:paste': Error: attachment_paste_failed")})
+  composer.paste([{name:'image.png'}])
+  await tick()
+  assert.equal(composer.error(), 'composer.attachmentError.paste_failed')
+  f.removePasteResolver()
+  composer.paste([{name:'image.png'}])
+  await tick()
+  assert.equal(composer.error(), 'composer.attachmentRestart')
+  f.hostKind('browser')
+  composer.paste([{name:'image.png'}])
+  assert.equal(composer.error(), 'composer.attachmentDesktop')
+  assert.equal(composer.input().props.value, 'Keep everything')
+  assert.deepEqual(composer.filenames(), ['existing.pdf'])
 })

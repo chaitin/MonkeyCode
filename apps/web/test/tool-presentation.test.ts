@@ -1,0 +1,89 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { agentResult, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/features/sessions/tool-presentation.ts'
+import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import enUS from '../src/shared/i18n/locales/en-US.ts'
+
+test('tool summaries describe the action and target without changing protocol input or commands', () => {
+  const input = { command: 'ls -la /repo/src', description: '查看项目结构' }
+  const before = structuredClone(input)
+  assert.deepEqual(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input }, '/repo'), {
+    action: 'command',
+    summary: '查看项目结构',
+    fullSummary: '查看项目结构',
+    code: false,
+    isPath: false,
+  })
+  assert.deepEqual(input, before)
+  const literal = 'echo "$HOME" && ls -la "/repo/my folder"'
+  assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: literal } }, '/repo').summary, literal)
+  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'apps/web/index.ts')
+  assert.equal(describeTool({ name: 'Grep', title: 'Grep', kind: 'search', input: { path: '/repo/src', pattern: 'useState' } }, '/repo').summary, 'useState')
+  assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Detailed assignment', description: 'Review changes' } }).summary, 'Review changes')
+})
+
+test('relative paths preserve workspace boundaries, full external paths, and Windows drive identity', () => {
+  assert.equal(displayPath('/repo/a.ts', '/repo/'), 'a.ts')
+  assert.equal(displayPath('/repository/a.ts', '/repo'), '/repository/a.ts')
+  assert.equal(displayPath('/outside/a.ts', '/repo'), '/outside/a.ts')
+  assert.equal(displayPath('/repo', '/repo'), '.')
+  assert.equal(displayPath('C:\\Work\\App\\src\\Main.ts', 'c:\\work\\app'), 'src/Main.ts')
+  assert.equal(displayPath('C:\\Work\\App.ts', 'C:\\Work\\App'), 'C:\\Work\\App.ts')
+  assert.equal(displayPath('D:\\Work\\a.ts', 'C:\\Work'), 'D:\\Work\\a.ts')
+  assert.equal(displayPath('C:\\Work\\a.ts', 'c:\\'), 'Work/a.ts')
+  assert.equal(displayPath('/tmp/a.ts', '/'), 'tmp/a.ts')
+  assert.equal(displayPath('/', '/'), '.')
+})
+
+test('unknown and partially streamed tools retain their identity and do not invent a translation', () => {
+  assert.deepEqual(describeTool({ name: 'mcp__docs__search', kind: 'search', title: 'mcp__docs__search', input: undefined }), {
+    action: 'other',
+    summary: 'mcp__docs__search',
+    fullSummary: 'mcp__docs__search',
+    code: false,
+    isPath: false,
+  })
+  assert.equal(describeTool({ name: 'constructor', kind: 'other', title: '', input: null }).action, 'other')
+  assert.equal(describeTool({ kind: 'other', title: 'Fetching resource', input: '{"query":' }).summary, 'Fetching resource')
+})
+
+test('read, search, and batch edit adapters preserve content and fall back on incomplete formats', () => {
+  assert.deepEqual(readFileLines('41\t  const value = 1\n42\t\treturn value\n'), [
+    { number: 41, text: '  const value = 1' },
+    { number: 42, text: '\treturn value' },
+  ])
+  assert.equal(readFileLines('Error reading file: denied'), null)
+  assert.equal(readFileLines('1\ta\n3\tb\n'), null)
+  assert.equal(readFileLines('1\ta\n[truncated]'), null)
+  assert.deepEqual(globFiles('src/a (draft).ts (42 bytes)\nsrc/b.ts (0 bytes)\n'), [
+    { path: 'src/a (draft).ts', bytes: 42 },
+    { path: 'src/b.ts', bytes: 0 },
+  ])
+  assert.equal(globFiles('src/a.ts (42 bytes)\n... more files'), null)
+  assert.deepEqual(searchMatches('C:\\Work\\a.ts:12:const url = "https://a"\n'), [{ path: 'C:\\Work\\a.ts', line: 12, text: 'const url = "https://a"' }])
+  assert.equal(searchMatches('src/a.ts:3:match\n--\ncontext'), null)
+  assert.deepEqual(
+    editReplacements({
+      edits: [
+        { old_string: 'a', new_string: 'b', replace_all: true },
+        { old_string: 'delete me', new_string: '' },
+      ],
+    }),
+    [
+      { before: 'a', after: 'b', all: true },
+      { before: 'delete me', after: '', all: false },
+    ],
+  )
+  assert.deepEqual(editReplacements({ old_string: 'partial' }), [])
+  const result = JSON.stringify({ agentId: 'a', content: 'Review complete', status: 'completed' })
+  assert.equal(agentResult(result), 'Review complete')
+  assert.equal(agentResult('{"agentId":"a"'), '{"agentId":"a"')
+  assert.equal(agentResult('{"content":"a normal document"}'), '{"content":"a normal document"}')
+})
+
+test('both languages cover the same tool actions and parameter labels', () => {
+  assert.deepEqual(Object.keys(zhCN.tools.actions).sort(), Object.keys(enUS.tools.actions).sort())
+  assert.deepEqual(Object.keys(zhCN.tools.fields).sort(), Object.keys(enUS.tools.fields).sort())
+  assert.equal(zhCN.tools.actions.glob, '查找文件')
+  assert.equal(enUS.tools.actions.glob, 'Find files')
+})

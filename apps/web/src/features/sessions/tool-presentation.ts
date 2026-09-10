@@ -1,0 +1,178 @@
+import type { ViewToolCall } from './store'
+
+// 翻译只发生在展示层；工具名、参数与输出始终保留引擎原值。
+const ACTIONS: Record<string, string> = {
+  Bash: 'command',
+  PowerShell: 'command',
+  Cmd: 'command',
+  Read: 'read',
+  Write: 'write',
+  Edit: 'edit',
+  NotebookEdit: 'editNotebook',
+  apply_patch: 'patch',
+  Glob: 'glob',
+  Grep: 'grep',
+  LSP: 'code',
+  Agent: 'agent',
+  TaskOutput: 'taskOutput',
+  TaskStop: 'taskStop',
+  WebFetch: 'webFetch',
+  WebSearch: 'webSearch',
+  Skill: 'skill',
+  SkillSearch: 'skillSearch',
+  ToolSearch: 'toolSearch',
+  McpListResources: 'listResources',
+  McpReadResource: 'readResource',
+  EnterPlanMode: 'enterPlan',
+  ExitPlanMode: 'exitPlan',
+  AskUserQuestion: 'ask',
+  SendMessage: 'sendMessage',
+  SendUserMessage: 'sendUserMessage',
+  Workflow: 'workflow',
+  EnterWorktree: 'enterWorktree',
+  ExitWorktree: 'exitWorktree',
+  MemoryRead: 'memoryRead',
+  MemoryWrite: 'memoryWrite',
+  MemorySearch: 'memorySearch',
+  MemoryDelete: 'memoryDelete',
+  Monitor: 'monitor',
+  MonitorList: 'monitorList',
+  MonitorStop: 'monitorStop',
+  CronCreate: 'schedule',
+  ScheduleWakeup: 'schedule',
+  CronList: 'scheduleList',
+  CronDelete: 'scheduleDelete',
+  ReportFindings: 'report',
+  StructuredOutput: 'structured',
+}
+
+export function inputRecord(input: unknown): Record<string, unknown> {
+  return input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
+}
+
+export function inputText(input: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) if (typeof input[key] === 'string' && input[key]) return input[key] as string
+  return ''
+}
+
+/** 只缩短工作区内部的路径，避免把同名的外部文件显示成项目文件。 */
+export function displayPath(path: string, cwd = ''): string {
+  if (!path || !cwd) return path
+  const normalized = path.replaceAll('\\', '/')
+  const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '')
+  if (!root && cwd !== '/') return path
+  const windows = /^[a-z]:\//i.test(normalized) && /^[a-z]:/i.test(root)
+  const target = windows ? normalized.toLowerCase() : normalized
+  const base = windows ? root.toLowerCase() : root
+  if (target === base || (!base && target === '/')) return '.'
+  return target.startsWith(base + '/') ? normalized.slice(root.length + 1) : path
+}
+
+export function describeTool(call: Pick<ViewToolCall, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
+  const input = inputRecord(call.input)
+  const name = call.name ?? ''
+  const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
+  let summary = ''
+  let code = false
+  let path = false
+  switch (action) {
+    case 'command':
+      summary = inputText(input, 'description', 'command')
+      code = !inputText(input, 'description')
+      break
+    case 'read':
+    case 'write':
+    case 'edit':
+    case 'editNotebook':
+    case 'code':
+      summary = inputText(input, 'file_path', 'notebook_path', 'path')
+      path = code = true
+      break
+    case 'glob':
+    case 'grep':
+      summary = inputText(input, 'pattern', 'path')
+      path = !inputText(input, 'pattern')
+      code = true
+      break
+    case 'agent':
+      summary = inputText(input, 'description', 'name', 'subagent_type', 'prompt')
+      break
+    default:
+      summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
+  }
+  if (!summary && call.title && call.title !== name) {
+    summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
+  }
+  if (action === 'other' && !summary) summary = name
+  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: summary, code, isPath: path }
+}
+
+export interface FileLine {
+  number: number
+  text: string
+}
+
+/** Read 的原生格式是“行号 + tab + 内容”；只有整段格式一致时才拆分。 */
+export function readFileLines(output: string): FileLine[] | null {
+  const lines = output.replace(/\n$/, '').split('\n')
+  const result: FileLine[] = []
+  for (const line of lines) {
+    const match = /^(\d+)\t(.*)$/.exec(line)
+    if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) < 1) return null
+    const number = Number(match[1])
+    if (result.length && number !== result.at(-1)!.number + 1) return null
+    result.push({ number, text: match[2] })
+  }
+  return result
+}
+
+export interface FileMatch {
+  path: string
+  bytes: number
+}
+
+/** Glob 原生结果保留大小；无法完整识别时使用原始文本，不猜测文件名。 */
+export function globFiles(output: string): FileMatch[] | null {
+  const result: FileMatch[] = []
+  for (const line of output.replace(/\n$/, '').split('\n')) {
+    const match = /^(.*) \((\d+) bytes\)$/.exec(line)
+    if (!match || !match[1] || !Number.isSafeInteger(Number(match[2]))) return null
+    result.push({ path: match[1], bytes: Number(match[2]) })
+  }
+  return result
+}
+
+export interface SearchMatch {
+  path: string
+  line: number
+  text: string
+}
+
+export function searchMatches(output: string): SearchMatch[] | null {
+  const result: SearchMatch[] = []
+  for (const line of output.replace(/\n$/, '').split('\n')) {
+    const match = /^(.+?):(\d+):(.*)$/.exec(line)
+    if (!match || !Number.isSafeInteger(Number(match[2])) || Number(match[2]) < 1) return null
+    result.push({ path: match[1], line: Number(match[2]), text: match[3] })
+  }
+  return result
+}
+
+export function editReplacements(input: Record<string, unknown>): { before: string; after: string; all: boolean }[] {
+  const items = Array.isArray(input.edits) ? input.edits : [input]
+  return items.flatMap((item) => {
+    const edit = inputRecord(item)
+    return typeof edit.old_string === 'string' && typeof edit.new_string === 'string' ? [{ before: edit.old_string, after: edit.new_string, all: edit.replace_all === true }] : []
+  })
+}
+
+/** Agent 的同步结果有时带元信息外壳，主视图只提取正文，不改写会话记录。 */
+export function agentResult(output: string): string {
+  try {
+    const value = JSON.parse(output)
+    if (value && typeof value.content === 'string' && typeof value.agentId === 'string') return value.content
+  } catch {
+    /* 部分输出或普通文本直接展示 */
+  }
+  return output
+}

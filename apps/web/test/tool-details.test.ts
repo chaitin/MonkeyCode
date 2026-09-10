@@ -1,0 +1,195 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createInstance } from 'i18next'
+import * as reactI18next from 'react-i18next'
+import * as icons from '@hugeicons/core-free-icons'
+import * as presentation from '../src/features/sessions/tool-presentation.ts'
+import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import enUS from '../src/shared/i18n/locales/en-US.ts'
+
+const require = createRequire(import.meta.url)
+const { I18nextProvider } = reactI18next
+const ts = require('typescript')
+function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: unknown) {
+  const code = ts.transpileModule(readFileSync(url, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const localRequire = createRequire(url)
+  const module = { exports: {} as any }
+  new Function('require', 'exports', 'module', 'navigator', code)((name: string) => dependencies[name] ?? localRequire(name), module.exports, module, navigator)
+  return module.exports
+}
+const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
+const dependencies = { './tool-presentation': presentation, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
+const { ToolDetails } = load(new URL('../src/features/sessions/ToolDetails.tsx', import.meta.url), dependencies)
+const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
+
+async function locale(lng = 'zh-CN') {
+  const i18n = createInstance()
+  await i18n.init({ lng, fallbackLng: false, resources: { 'zh-CN': { translation: zhCN }, 'en-US': { translation: enUS } }, interpolation: { escapeValue: false } })
+  return i18n
+}
+
+test('real detail components render translated command, file, search, and edit views without raw parameters', async () => {
+  for (const language of ['zh-CN', 'en-US']) {
+    const i18n = await locale(language)
+    const render = (tool: unknown, extra = {}) =>
+      renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool, cwd: '/repo', ...extra })))
+    const shell = render(call('Bash', { command: 'echo "$HOME" && pwd', timeout: 5000 }, 'done'))
+    assert.ok(shell.includes(i18n.t('tools.command')))
+    assert.ok(shell.includes('echo &quot;$HOME&quot; &amp;&amp; pwd'))
+    assert.ok(shell.includes('done'))
+    assert.ok(!shell.includes('tool-raw'))
+    assert.ok(!shell.includes('&quot;command&quot;:'), 'raw input is not displayed')
+    assert.ok(!shell.includes('tools.'), 'no missing translation keys')
+
+    const read = render(call('Read', { file_path: '/repo/src/a.ts', offset: 40 }, '41\t  const a = 1\n42\t\treturn a\n'))
+    assert.ok(read.includes('title="/repo/src/a.ts"'))
+    assert.ok(read.includes('>src/a.ts</span>'))
+    assert.ok(read.includes('class="tool-line-number"'))
+    assert.ok(read.includes('<code>  const a = 1</code>'))
+    assert.ok(read.includes(i18n.t('tools.fields.startLine')))
+
+    const glob = render(call('Glob', { pattern: '**/*.ts', path: '/repo' }, 'src/a.ts (20 bytes)\nsrc/b.ts (0 bytes)\n'))
+    assert.ok(glob.includes(i18n.t('tools.fileCount', { count: 2 })))
+    assert.ok(glob.includes(i18n.t('tools.currentFolder')))
+    assert.ok(glob.includes('class="tool-match-list"'))
+    assert.ok(!glob.includes('tools.'))
+
+    const grep = render(call('Grep', { pattern: '.', include: '*.ts' }, '/repo/src/a.ts:41:const a = 1\n'))
+    assert.ok(grep.includes(i18n.t('tools.matchCount', { count: 1 })))
+    assert.ok(grep.includes('class="tool-match-meta">:41</span>'))
+    assert.ok(grep.includes('<pre>const a = 1</pre>'))
+    assert.ok(grep.includes('title="."><span>.</span>'), 'a dot search expression is not a directory label')
+    assert.ok(!grep.includes('tools.'))
+
+    const edit = render(
+      call(
+        'Edit',
+        {
+          file_path: '/repo/a.ts',
+          edits: [
+            { old_string: 'const a = 1', new_string: 'const a = 2', replace_all: true },
+            { old_string: 'unused', new_string: '' },
+          ],
+        },
+        'Updated',
+      ),
+    )
+    assert.ok(edit.includes('tool-diff-before'))
+    assert.ok(edit.includes('tool-diff-after'))
+    assert.ok(edit.includes(i18n.t('tools.before')) && edit.includes(i18n.t('tools.after')))
+    assert.ok(edit.includes(i18n.t('tools.replaceAll')))
+    assert.ok(edit.includes(i18n.t('tools.emptyContent')))
+    assert.ok(!edit.includes('old_string'), 'raw edit JSON should not replace the before/after view')
+    const write = render(call('Write', { file_path: '/repo/new.ts', content: 'export const value = 42' }, 'Created /repo/new.ts'))
+    assert.ok(write.includes(i18n.t('tools.writeContent')))
+    assert.ok(write.includes('export const value = 42'))
+    assert.ok(!write.includes('&quot;content&quot;:'))
+    const patch = '*** Begin Patch\n*** Delete File: unused.ts\n*** End Patch'
+    assert.ok(render(call('apply_patch', { patch }, 'Done')).includes(patch))
+  }
+})
+
+test('details preserve errors, unfamiliar tools, empty results, and long or incomplete output', async () => {
+  const i18n = await locale()
+  const render = (tool: unknown, extra = {}) =>
+    renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool, cwd: '/repo', ...extra })))
+  const failed = render(call('Read', { file_path: '/repo/a.ts' }, '<script>alert(1)</script>\npermission denied', 'failed'))
+  assert.ok(failed.includes('data-status="failed"'))
+  assert.ok(failed.includes(i18n.t('tools.error')))
+  assert.ok(failed.includes('&lt;script&gt;'))
+  assert.ok(!failed.includes('<script>'))
+  const pending = render(call('Bash', { command: 'sleep 1' }, undefined, 'in_progress'), { running: true })
+  assert.ok(pending.includes(i18n.t('tools.waitingOutput')))
+  const approval = render(call('Bash', { command: 'rm draft.txt' }, undefined, 'pending'), { approval: true })
+  assert.ok(approval.includes('rm draft.txt'), 'approval must always expose the actual command')
+  assert.ok(approval.includes(i18n.t('status.awaitingApproval')))
+  assert.ok(!approval.includes(i18n.t('tools.noResult')))
+  assert.ok(render(call('Bash', {}, '')).includes(i18n.t('session.executionNoOutput')))
+  assert.ok(render(call('Glob', { pattern: '*.ts' }, 'No files matched the pattern.')).includes(i18n.t('tools.noMatches')))
+  const unfamiliar = render(call('mcp__service__tool', { query: 'release notes', filters: { status: 'open' } }, '{partial'))
+  assert.ok(unfamiliar.includes('release notes') && unfamiliar.includes('{partial'))
+  assert.ok(!unfamiliar.includes('filters') && !unfamiliar.includes('&quot;status&quot;:'))
+  const lengthy = render(call('Bash', { command: 'cat result' }, 'x'.repeat(20_000) + 'END_OF_OUTPUT'))
+  assert.ok(lengthy.includes(i18n.t('tools.showAll')))
+  assert.ok(!lengthy.includes('END_OF_OUTPUT'))
+  const agent = render(call('Agent', { description: 'Review', prompt: 'Check changes' }, JSON.stringify({ agentId: 'child', content: 'All good', status: 'completed' })))
+  assert.ok(agent.includes('All good') && agent.includes('Check changes'))
+  assert.ok(!agent.includes('&quot;agentId&quot;'))
+})
+
+function elements(node: any): any[] {
+  if (Array.isArray(node)) return node.flatMap(elements)
+  if (!node?.props) return []
+  return [node, ...elements(node.props.children)]
+}
+
+test('expanding long output preserves content; copying uses the full original value', async () => {
+  const i18n = await locale()
+  let cells: unknown[] = [],
+    cursor = 0
+  const writes: string[] = []
+  const { ToolDetails: Details } = load(
+    new URL('../src/features/sessions/ToolDetails.tsx', import.meta.url),
+    {
+      ...dependencies,
+      react: {
+        useEffect() {},
+        useState(initial: unknown) {
+          const values = cells,
+            index = cursor++
+          if (!(index in values)) values[index] = initial
+          return [
+            values[index],
+            (next: unknown) => {
+              values[index] = next
+            },
+          ]
+        },
+      },
+      'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
+    },
+    {
+      clipboard: {
+        writeText: async (value: string) => {
+          writes.push(value)
+        },
+      },
+    },
+  )
+  const renderer = (element: any) => {
+    const state: unknown[] = []
+    return () => {
+      cells = state
+      cursor = 0
+      return element.type(element.props)
+    }
+  }
+  const output = Array.from({ length: 200 }, (_, i) => 'line ' + i).join('\n')
+  const input = { command: 'cat /repo/a.txt', timeout: 5000 }
+  const root = Details({ call: call('Bash', input, output), cwd: '/repo' })
+  const resultSection = elements(root).find((node) => node.type.name === 'Section' && node.props.copy === output)
+  const renderText = renderer(elements(resultSection).find((node) => node.type.name === 'ToolText'))
+  const short = renderText()
+  assert.ok(
+    !elements(short)
+      .find((node) => node.type === 'pre')
+      .props.children.includes('line 199'),
+  )
+  elements(short)
+    .find((node) => node.type.name === 'MoreButton')
+    .props.onClick()
+  assert.equal(elements(renderText()).find((node) => node.type === 'pre').props.children, output)
+
+  const section = resultSection.type(resultSection.props)
+  const renderCopy = renderer(elements(section).find((node) => node.type.name === 'CopyButton'))
+  renderCopy().props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(writes, [output])
+  assert.equal(renderCopy().props['aria-label'], i18n.t('tools.copied'))
+})

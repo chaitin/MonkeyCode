@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import fsPromises from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { splitAttachmentMessage } from '../store/attachments.ts'
 import * as acp from '@agentclientprotocol/sdk'
 import type { SessionEvent, SessionHistoryPage, SessionStateNotification, ModelThinking, NewSessionOptions, Project } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
@@ -13,7 +16,7 @@ import { AgentApi } from './api.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { LocalConfig } from '../store/local-config.ts'
 
-async function fixture(t: any, options: NewSessionOptions = {}) {
+async function fixture(t: any, options: NewSessionOptions = {}, cwd = '/workspace') {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-session-events-'))
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
@@ -157,7 +160,7 @@ async function fixture(t: any, options: NewSessionOptions = {}) {
     )
     .connect(runtime.app)
   await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
-  await connection.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [], _meta: { ...options } })
+  await connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
   t.after(async () => {
     connection.close()
     await runtime.shutdown()
@@ -287,6 +290,29 @@ test('failed default-workspace creation removes only empty directories', async (
   assert.equal(readFileSync(join(cwd, 'output.txt'), 'utf8'), 'retained')
 })
 
+test('successful file changes reach live ACP updates, history, and the file preview endpoint', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const path = join(f.root, 'result.html')
+  writeFileSync(path, '<h1>Result</h1>')
+  const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Create a page' }] })
+  await f.messageSent
+  f.event('tool_call', { id: 'write', name: 'Write', input: { file_path: path, content: '<h1>Result</h1>' } })
+  f.event('tool_result', { content: 'Created result.html', is_error: false }, 'write')
+  const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(page.session.files?.[0].path, path)
+  assert.equal(page.messages.at(-1)?.files?.[0].toolCallId, 'write')
+  const update = f.updates.find(event => event.update.sessionUpdate === 'tool_call_update' && event.update.toolCallId === 'write')
+  assert.deepEqual(update?._meta?.files, page.session.files)
+  assert.deepEqual(update?._meta?.messageFiles, page.messages.at(-1)?.files)
+  const preview = await agent.request<any>('_monkeyai/session/files/preview', { sessionId: 'session', path, toolCallId: 'write' })
+  assert.equal(preview.content, '<h1>Result</h1>')
+  assert.equal(preview.kind, 'html')
+  await assert.rejects(agent.request('_monkeyai/session/files/preview', { sessionId: 'session', path: join(f.root, 'auth.json') }))
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await prompt
+})
+
 test('generated titles reach ACP, session listings and persisted metadata after the placeholder is set', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent
@@ -411,39 +437,96 @@ test('raw engine content and interactions are journaled while ACP and history re
   assert.equal(readFileSync(join(f.directory, 'events.jsonl'), 'utf8'), before)
 })
 
-test('file references decode paths for the engine and survive journal replay without expanding user text', async (t) => {
-  const f = await fixture(t)
-  const path = '/workspace/会议 notes #100%.md'
+test('file attachments become copied path references and survive journal replay with their original names', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'monkeyai-attachment-workspace-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const f = await fixture(t, {}, cwd)
+  const name = '会议 notes #100%.md'
+  const path = join(cwd, name)
+  const content = 'The attached document.\n' + '大文件'.repeat(40000)
+  writeFileSync(path, content)
   const uri = pathToFileURL(path).href
+  const copied: string[] = []
   for (const text of ['Read these notes', '']) {
     const sent = f.nextMessage()
     const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, {
       sessionId: 'session',
-      prompt: [...(text ? [{ type: 'text' as const, text }] : []), { type: 'resource_link', name: '会议 notes #100%.md', uri }],
+      prompt: [...(text ? [{ type: 'text' as const, text }] : []), { type: 'resource_link', name, uri }],
     })
     await sent
-    const request = f
-      .readEvents()
-      .filter((event) => event.message.method === 'session/sendMessage')
-      .at(-1)!
-    assert.equal(request.message.params?.message, text)
-    assert.deepEqual(request.message.params?.mentions, [{ type: 'file', path }])
-    f.event('user_message', { message: text + '\n<file>expanded content</file>' })
+    const request = f.readEvents().filter((event) => event.message.method === 'session/sendMessage').at(-1)!
+    assert.equal(request.message.params?.mentions, undefined)
+    const input = splitAttachmentMessage(String(request.message.params?.message), cwd)
+    assert.equal(input.text, text)
+    assert.equal(input.files.length, 1)
+    assert.equal(input.files[0]!.name, name)
+    assert.equal(readFileSync(fileURLToPath(input.files[0]!.uri), 'utf8'), content)
+    assert.notEqual(input.files[0]!.uri, uri)
+    copied.push(input.files[0]!.uri)
+    assert.ok(!String(request.message.params?.message).includes('The attached document.'))
+    f.event('user_message', { message: request.message.params?.message })
     f.event('model_delta', { text: 'Done' })
     f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
     await prompt
   }
+  rmSync(path)
+  assert.notEqual(copied[0], copied[1])
   const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
   assert.equal(page.messages.length, 4)
-  const file = { type: 'file', name: '会议 notes #100%.md', uri }
-  assert.deepEqual(page.messages[0].parts, [{ type: 'text', text: 'Read these notes' }, file])
-  assert.deepEqual(page.messages[2].parts, [file])
+  assert.deepEqual(page.messages[0].parts, [{ type: 'text', text: 'Read these notes' }, { type: 'file', name, uri: copied[0] }])
+  assert.deepEqual(page.messages[2].parts, [{ type: 'file', name, uri: copied[1] }])
   await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
-  await f.connection.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: '/workspace', mcpServers: [] })
+  await f.connection.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd, mcpServers: [] })
   const links = f.updates.filter((event) => event._meta?.replay && event.update.sessionUpdate === 'user_message_chunk' && event.update.content.type === 'resource_link')
   assert.equal(links.length, 2)
-  assert.deepEqual((links[0].update as any).content, { type: 'resource_link', name: file.name, uri })
+  assert.deepEqual((links[0].update as any).content, { type: 'resource_link', name, uri: copied[0] })
+  assert.equal(readFileSync(fileURLToPath(copied[0]!), 'utf8'), content)
   await assert.rejects(f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [] }))
+})
+
+for (const action of ['cancel', 'close'] as const) {
+  test(`${action} during attachment preparation never sends a late message or leaves partial files`, { timeout: 5000 }, async (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'monkeyai-attachment-cancel-'))
+    t.after(() => rmSync(cwd, { recursive: true, force: true }))
+    const f = await fixture(t, {}, cwd)
+    const file = join(cwd, 'file.bin')
+    writeFileSync(file, Buffer.from([0, 255]))
+    let begin!: () => void, release!: () => void
+    const started = new Promise<void>((resolve) => { begin = resolve })
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const originalCopy = fsPromises.copyFile
+    const copying = t.mock.method(fsPromises, 'copyFile', async (...args: Parameters<typeof originalCopy>) => {
+      begin()
+      await gate
+      return originalCopy(...args)
+    })
+    syncBuiltinESMExports()
+    t.after(() => { release(); copying.mock.restore(); syncBuiltinESMExports() })
+    const sending = t.mock.method(f.engine, 'sendMessage', async () => {})
+    const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'resource_link', name: 'file.bin', uri: pathToFileURL(file).href }] })
+    await started
+    if (action === 'cancel') await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+    else await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+    assert.equal((await prompt).stopReason, 'cancelled')
+    release()
+    const directory = join(cwd, '.monkeyai/uploads')
+    for (let attempt = 0; attempt < 100 && readdirSync(directory).some((name) => name.startsWith('attachment-')); attempt++) await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.deepEqual(readdirSync(directory), ['.gitignore'])
+    assert.equal(sending.mock.callCount(), 0)
+  })
+}
+
+test('attachment preparation errors retain their reason in the ACP response and release the conversation', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'monkeyai-attachment-error-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const f = await fixture(t, {}, cwd)
+  await assert.rejects(f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'resource_link', name: 'missing.jpg', uri: pathToFileURL(join(cwd, 'missing.jpg')).href }] }), /attachment_unavailable: missing.jpg/)
+  const sent = f.nextMessage()
+  const retry = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Retry without attachments' }] })
+  await sent
+  f.event('model_delta', { text: 'Done' })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  assert.equal((await retry).stopReason, 'end_turn')
 })
 
 test('permission selection is applied at creation, persisted on change, and locked during a turn', async (t) => {

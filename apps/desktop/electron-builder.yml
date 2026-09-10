@@ -5,7 +5,11 @@ directories:
   output: dist
 files:
   - out/**
+  # package 入口把目标平台的原生模块准备到 prebuilds，避免带入宿主机的 build/Release。
+  - '!node_modules/node-pty/build/**/*'
 asar: true
+asarUnpack:
+  - node_modules/node-pty/**
 # 所有平台统一产物名：MonkeyAI-<版本>-<平台>-<架构>.<后缀>，版本即日期 YY.MDD.N（scripts/version.mjs）
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
@@ -28,6 +32,8 @@ mac:
     - dmg
     - zip
   hardenedRuntime: true
+  binaries:
+    - Contents/Resources/bin/ohmyagent
 win:
   icon: resources/icon.png
   target:
@@ -55,5 +61,5 @@ deb:
 # 运行时可用环境变量 MONKEYAI_UPDATE_URL 覆盖（私有化部署 / 本地测试）。
 publish:
   provider: generic
-  url: https://updates.monkeyai.example.com/${os}
+  url: https://updates.monkeyai.example.com/${os}/${arch}
   channel: latest

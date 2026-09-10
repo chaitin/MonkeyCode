@@ -19,6 +19,7 @@ import type { SessionEvent, SessionHistoryPage, SessionInfo, StoredMessage, Stor
 import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
 import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
+import { successfulFileChanges } from './file-changes.ts'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
@@ -87,6 +88,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     context: raw.context,
     lastError: raw.lastError,
     plan: raw.plan,
+    files: raw.files?.map(file => ({ ...file })) ?? [],
   }
 }
 
@@ -173,6 +175,23 @@ export class SessionStore {
     return this.state(id)?.pending?.toolCalls[toolId]
   }
 
+  /** 预览只能引用本会话实际成功修改过的文件；历史修改内容按需读一条 replay。 */
+  fileTool(id: string, path: string, toolCallId?: string, messageId?: string): StoredToolCall {
+    const state = this.state(id)
+    const file = state?.info.files?.find(file => file.path === path)
+    if (!state || !file) throw new Error('File is not part of this session')
+    const wanted = toolCallId ?? file.toolCallId
+    const pending = state.pending?.toolCalls[wanted]
+    const matches = (tool: StoredToolCall) => successfulFileChanges(tool, state.info.cwd, '').some(change => change.path === path)
+    if (pending && (!messageId || state.pending?.messages.some(message => message.id === messageId && message.files?.some(file => file.path === path && file.toolCallId === wanted))) && matches(pending)) return pending
+    for (const row of readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), state.replayBytes)) {
+      if (messageId && row.value.message.id !== messageId) continue
+      const tool = row.value.toolCalls[wanted]
+      if (tool && matches(tool)) return tool
+    }
+    throw new Error('File change not found')
+  }
+
   private state(id: string): State | null {
     const cached = this.cache.get(id)
     if (cached) return cached
@@ -228,7 +247,7 @@ export class SessionStore {
       // replay 写入完成、meta 尚未更新时发生崩溃：截掉未提交投影，再按事件重做。
       truncateSync(replay, saved.replay_bytes)
     } else {
-      state = this.newState(path, { ...saved, status: 'created', updatedAt: saved.createdAt })
+      state = this.newState(path, { ...saved, files: [], status: 'created', updatedAt: saved.createdAt })
     }
     state.viewSeq = saved.view_seq ?? 0
     const rebuiltPath = rebuild ? join(path, `replay.${randomUUID()}.tmp`) : replay

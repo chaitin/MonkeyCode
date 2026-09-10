@@ -1,5 +1,5 @@
 # 三平台打包。push tag 或手动触发；产物作为 workflow artifact 上传，测试时直接下载。
-# 签名和公证暂未接入：mac 产物未签名，Windows 产物未签名（测试机会弹 SmartScreen）。
+# 配置签名 secrets 后生成发布包；未配置时仅生成未签名测试包。
 name: desktop
 
 on:
@@ -54,12 +54,11 @@ jobs:
           go-version-file: .ohmyagent/go.mod
           cache-dependency-path: .ohmyagent/go.sum
 
-      - name: Build engine
-        shell: bash
-        run: MONKEYAI_OHMYAGENT_SRC="$PWD/.ohmyagent" pnpm engine
-
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Test packaging entry
+        run: pnpm test:package
 
       # 版本 = 日期 YY.MDD.N。tag 触发用 tag（vYY.MDD.N）；
       # 手动触发用当天 UTC 日期，N 取 run_number，同一天多次触发也唯一且递增
@@ -72,14 +71,17 @@ jobs:
             pnpm version:date --build "${GITHUB_RUN_NUMBER}"
           fi
 
-      - name: Build web
-        run: pnpm --filter @monkeyai/web build
-
       - name: Build and package
-        working-directory: apps/desktop
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm build && pnpm exec electron-builder ${{ matrix.target }} --publish never
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.artifact == 'macos' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          CSC_LINK: ${{ matrix.artifact == 'macos' && secrets.MAC_CSC_LINK || matrix.artifact == 'windows' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.artifact == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || matrix.artifact == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.artifact == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.artifact == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.artifact == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          MONKEYAI_OHMYAGENT_SRC: ${{ github.workspace }}/.ohmyagent
+          MONKEYAI_UPDATE_BASE_URL: ${{ vars.MONKEYAI_UPDATE_BASE_URL }}
+        run: pnpm package ${{ matrix.target }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -92,4 +94,5 @@ jobs:
             apps/desktop/dist/*.deb
             apps/desktop/dist/*.blockmap
             apps/desktop/dist/latest*.yml
+            apps/desktop/dist/updates/**
           if-no-files-found: error

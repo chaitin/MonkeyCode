@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
 import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
 import {
   DropdownMenu,
@@ -78,8 +79,10 @@ export function SessionControls({
       <DropdownMenuTrigger
         disabled={disabled || selecting}
         render={
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             disabled={disabled || selecting}
             className="composer-tool composer-model"
             title={currentLabel + (current ? ' · ' + t('session.thinkingDepth') + ': ' + depth(value) : '')}

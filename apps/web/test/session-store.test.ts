@@ -56,6 +56,22 @@ function fixture() {
   }
 }
 
+test('session file summaries survive paging and live changes update the summary while older messages remain visible', async () => {
+  const f = fixture()
+  const first = { path: '/workspace/a.ts', operation: 'created', toolCallId: 'write-a', messageId: 'a' }
+  const second = { path: '/workspace/b.ts', operation: 'updated', toolCallId: 'edit-b', messageId: 'latest' }
+  f.setReader(async (params) => ({ ...page(params.cursor ?? 'latest', params.cursor ? null : 'older'), session: { ...page('', null).session, files: [first] } }) as any)
+  await f.store.getState().open('s')
+  await f.store.getState().loadOlder('s')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'edit-b', status: 'completed' }, _meta: { eventSeq: 11, messageId: 'latest', files: [first, second], messageFiles: [second] } })
+  assert.deepEqual(f.store.getState().views.s.files, [first, second])
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'older')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'plan', entries: [{ content: 'Build', status: 'in_progress', priority: 'medium' }] }, _meta: { eventSeq: 12 } })
+  assert.equal(f.store.getState().views.s.plan[0].content, 'Build')
+  f.store.getState().reset()
+  assert.deepEqual(f.store.getState().views, {})
+})
+
 test('late initialization and list responses cannot repopulate a different account', async () => {
   for (const fail of [false, true]) {
     const f = fixture()

@@ -1,86 +1,53 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AppInfo, UpdateStatus } from '@monkeyai/host-bridge'
-import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
+import type { AppInfo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
-import { Spinner } from '@monkeyai/ui/components/spinner'
+import logo from '@monkeyai/ui/assets/logo.png'
 import { host } from '@/services/host'
+import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
+import { useUpdateDialog } from '@/features/updates/dialog-store'
+import { AutoDownloadOption } from '@/features/updates/AutoDownloadOption'
 import { SectionHint } from '../shared'
 
 export function UpdatesSection() {
   const { t } = useTranslation()
   const [info, setInfo] = useState<AppInfo | null>(null)
-  const [status, setStatus] = useState<UpdateStatus>({ state: 'idle' })
-  const [busy, setBusy] = useState(false)
-
+  const [error, setError] = useState('')
+  const { status, check } = useUpdateStatus()
+  const show = useUpdateDialog(state => state.show)
   useEffect(() => {
-    void host.getAppInfo().then(setInfo)
-    void host.getUpdateStatus().then(setStatus)
+    let active = true
+    void host.getAppInfo().then(value => { if (active) setInfo(value) }).catch(() => {})
+    return () => { active = false }
   }, [])
 
-  const check = () => {
-    setBusy(true)
-    setStatus({ state: 'checking' })
-    void host
-      .checkForUpdates()
-      .then(setStatus)
-      .catch((err: Error) => setStatus({ state: 'error', message: err.message }))
-      .finally(() => setBusy(false))
-  }
-
-  const statusText = (() => {
-    switch (status.state) {
-      case 'checking':
-        return t('settings.updates.checking')
-      case 'none':
-        return t('settings.updates.latest')
-      case 'available':
-        return t('settings.updates.available', { version: status.version })
-      case 'downloaded':
-        return t('settings.updates.downloaded', { version: status.version })
-      case 'error':
-        return t('settings.updates.error', { message: status.message ?? '' })
-      case 'unsupported':
-        return t('settings.updates.unsupported')
-      default:
-        return ''
-    }
-  })()
-
+  const inProgress = ['downloading', 'downloaded', 'installing'].includes(status.state)
+  const unavailable = status.state === 'unsupported' || status.state === 'unconfigured'
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
-        <dt className="text-muted-foreground">{t('settings.updates.current')}</dt>
-        <dd>{info ? `${info.version}` : '-'}</dd>
-        {info?.packaged && (
-          <>
-            <dt className="text-muted-foreground">{t('settings.updates.channel')}</dt>
-            <dd className="text-muted-foreground">{t('settings.updates.channelHint')}</dd>
-          </>
-        )}
-      </dl>
-      {status.state === 'unsupported' ? (
-        <SectionHint>{statusText}</SectionHint>
-      ) : (
-        <>
-          {statusText && (
-            <Alert variant={status.state === 'error' ? 'destructive' : 'default'}>
-              {status.state === 'checking' && <Spinner />}
-              <AlertDescription>{statusText}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={check}>
-              {t(busy ? 'settings.updates.checking' : 'settings.updates.check')}
-            </Button>
-            {status.state === 'downloaded' && (
-              <Button size="sm" onClick={() => void host.installUpdate()}>
-                {t('settings.updates.install')}
-              </Button>
-            )}
-          </div>
-        </>
+      <div className="flex flex-wrap items-center gap-4 rounded-xl border p-5">
+        <img src={logo} alt="" className="size-12 rounded-xl" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-medium">MonkeyAI</p>
+          <p className="text-xs text-muted-foreground">{t('settings.updates.currentVersion', { version: info?.version ?? '—' })}</p>
+        </div>
+        <Button size="sm" variant="outline" disabled={status.state === 'checking' || status.state === 'installing'} onClick={() => { show(); void check() }}>
+          {t(inProgress ? 'settings.updates.view' : status.state === 'checking' ? 'settings.updates.checking' : 'settings.updates.check')}
+        </Button>
+      </div>
+      {unavailable ? <SectionHint>{t(`settings.updates.${status.state}`)}</SectionHint> : (
+        <div className="space-y-3">
+          <AutoDownloadOption enabled={status.autoDownload ?? false} onError={setError} />
+          <SectionHint>{t(status.autoDownload ? 'settings.updates.autoDownloadHint' : 'settings.updates.askBeforeDownloadHint')}</SectionHint>
+        </div>
       )}
+      {status.version && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+          <span>{t(status.skipped ? 'settings.updates.skipped' : status.state === 'none' ? 'settings.updates.latest' : 'settings.updates.available', { version: status.version })}</span>
+          <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => show(status.state === 'none')}>{t('settings.updates.viewNotes')}</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   )
 }

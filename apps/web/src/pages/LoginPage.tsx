@@ -47,16 +47,18 @@ export function LoginPage() {
   }
 
   const legalLink = (url: string, label: string) => (
-    <button
+    <Button
       type="button"
-      className="text-foreground underline underline-offset-2 hover:text-primary"
+      variant="link"
+      size="xs"
+      className="h-auto p-0 align-baseline text-inherit underline"
       onClick={(e) => {
         e.preventDefault()
         void host.openExternal(url)
       }}
     >
       {label}
-    </button>
+    </Button>
   )
 
   return (

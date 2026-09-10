@@ -28,9 +28,12 @@ const outDir = join(root, 'apps/desktop/resources/bin', `${values.os}-${values.a
 const out = join(outDir, GOOS === 'windows' ? 'ohmyagent.exe' : 'ohmyagent')
 mkdirSync(outDir, { recursive: true })
 
-const version = execFileSync('git', ['-C', values.src, 'describe', '--always', '--dirty'], { encoding: 'utf8' }).trim()
+// 用实际源码 commit 标识引擎；工作区有未提交改动时追加 -dirty，避免和纯提交构建混淆。
+const commit = execFileSync('git', ['-C', values.src, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim()
+const dirty = execFileSync('git', ['-C', values.src, 'status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''
+const version = `${commit}${dirty ? '-dirty' : ''}`
 console.log(`building ohmyagent ${version} for ${GOOS}/${GOARCH} → ${out}`)
-execFileSync('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', out, './cmd/ohmyagent'], {
+execFileSync('go', ['build', '-trimpath', '-ldflags', `-s -w -X github.com/chaitin/ohmyagent/internal/buildinfo.Version=${version}`, '-o', out, './cmd/ohmyagent'], {
   cwd: values.src,
   stdio: 'inherit',
   env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },

@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@monkeyai/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import logo from '@monkeyai/ui/assets/logo.png'
+import { host } from '@/services/host'
+import { hostErrorMessage } from '@/features/auth/store'
+import { Markdown } from '@/shared/markdown/Markdown'
+import { useUpdateStatus } from './useUpdateStatus'
+import { useUpdateDialog } from './dialog-store'
+import { AutoDownloadOption } from './AutoDownloadOption'
+import './update-dialog.css'
+
+export function UpdateDialog() {
+  const { t } = useTranslation()
+  const { status, check } = useUpdateStatus()
+  const { open, notesOnly, show, close } = useUpdateDialog()
+  const [currentVersion, setCurrentVersion] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const choosing = useRef(false)
+  const notified = useRef(0)
+  const primary = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    let active = true
+    void host.getAppInfo().then(info => { if (active) setCurrentVersion(info.version) }).catch(() => {})
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    if (status.prompt && status.promptId && status.promptId > notified.current) {
+      notified.current = status.promptId
+      show()
+    }
+  }, [status.prompt, status.promptId, show])
+  useEffect(() => { setError('') }, [open, status.version])
+
+  const canDownload = !notesOnly && status.canDownload && Boolean(status.version)
+  const ready = !notesOnly && status.state === 'downloaded'
+  const downloading = !notesOnly && status.state === 'downloading'
+  const checking = !notesOnly && ['idle', 'checking'].includes(status.state)
+  const installing = !notesOnly && status.state === 'installing'
+  const hasRelease = Boolean(status.version) && (notesOnly || canDownload || ready || downloading)
+  const title = notesOnly ? t('settings.updates.releaseNotes', { version: status.version })
+    : checking ? t('settings.updates.checking')
+    : installing ? t('settings.updates.installing')
+    : downloading ? t('settings.updates.downloadTitle')
+    : ready ? t('settings.updates.readyTitle')
+    : status.state === 'error' ? t('settings.updates.errorTitle')
+    : canDownload ? t('settings.updates.availableTitle')
+    : status.state === 'none' ? t('settings.updates.latest')
+    : t('settings.updates.unavailableTitle')
+
+  // 等主进程写入成功再关闭；写入失败时保留弹窗，让用户重试。
+  const choose = async (action: () => Promise<unknown>) => {
+    if (choosing.current) return
+    choosing.current = true
+    setBusy(true)
+    setError('')
+    try { await action(); close() } catch (error) { setError(hostErrorMessage(error)) }
+    finally { choosing.current = false; setBusy(false) }
+  }
+  const dismiss = () => {
+    if (choosing.current || installing) return
+    if ((canDownload || ready) && status.version) void choose(() => host.remindUpdateLater(status.version!))
+    else close()
+  }
+  const download = () => {
+    if (!status.version) return
+    setError('')
+    void host.downloadUpdate(status.version).catch(error => setError(hostErrorMessage(error)))
+  }
+  const install = () => {
+    setError('')
+    void host.installUpdate().catch(error => setError(hostErrorMessage(error)))
+  }
+  const description = hasRelease && !notesOnly
+    ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })
+    : t('settings.updates.currentVersion', { version: currentVersion || '—' })
+  const percent = Math.round(status.progress?.percent ?? 0)
+  const size = status.progress?.total ? `${(status.progress.transferred / 1048576).toFixed(1)} / ${(status.progress.total / 1048576).toFixed(1)} MB` : ''
+
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) dismiss() }}>
+      <DialogContent showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 shadow-2xl sm:max-w-[540px]">
+        <div className="flex shrink-0 items-center gap-4 px-6 pt-6 pb-5">
+          <img src={logo} alt="" className="size-14 shrink-0 rounded-xl" />
+          <div className="min-w-0 space-y-1.5">
+            <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
+            <DialogDescription className="text-xs">{description}</DialogDescription>
+          </div>
+        </div>
+
+        {hasRelease && (
+          <section className="mx-6 mb-5 flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/20" aria-label={t('settings.updates.whatsNew')}>
+            <div className="shrink-0 border-b px-4 py-2.5 text-xs font-medium text-muted-foreground">{t('settings.updates.whatsNew')}</div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-gutter:stable] sm:max-h-[280px]">
+              {status.releaseNotes
+                ? <Markdown text={status.releaseNotes} className="update-release-notes" />
+                : <p className="py-2 text-[13px] text-muted-foreground">{t('settings.updates.noReleaseNotes')}</p>}
+            </div>
+          </section>
+        )}
+
+        {checking && <div className="flex items-center gap-2 px-6 pb-5 text-[13px] text-muted-foreground" role="status"><Spinner />{t('settings.updates.checkingHint')}</div>}
+        {!notesOnly && (status.state === 'unsupported' || status.state === 'unconfigured') && (
+          <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t(`settings.updates.${status.state}`)}</p>
+        )}
+        {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t('settings.updates.latestHint')}</p>}
+
+        {downloading && (
+          <div className="space-y-2 px-6 pb-5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground"><span>{size || t('settings.updates.preparing')}</span><span className="tabular-nums">{percent}%</span></div>
+            <progress aria-label={t('settings.updates.progress')} className="update-progress h-1.5 w-full" max={100} value={percent} />
+            <p className="text-xs text-muted-foreground">{t('settings.updates.backgroundHint')}</p>
+          </div>
+        )}
+        {ready && <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint')}</p>}
+        {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
+        {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
+        {(error || (!notesOnly && status.state === 'error')) && (
+          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-[13px] break-words text-destructive">{error || t('settings.updates.error', { message: status.message ?? '' })}</p>
+        )}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/20 px-6 py-4">
+          {canDownload ? (
+            <>
+              <Button variant="ghost" size="sm" className="mr-auto text-muted-foreground" disabled={busy} onClick={() => void choose(() => host.skipUpdate(status.version!))}>{t('settings.updates.skip')}</Button>
+              <Button variant="outline" size="sm" disabled={busy} title={t('settings.updates.remindHint')} onClick={dismiss}>{t('settings.updates.remind')}</Button>
+              <Button ref={primary} size="sm" disabled={busy} onClick={download}>{t(status.state === 'error' ? 'settings.updates.retryDownload' : 'settings.updates.download')}</Button>
+            </>
+          ) : ready ? (
+            <>
+              <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>{t('settings.updates.installLater')}</Button>
+              <Button ref={primary} size="sm" disabled={busy} onClick={install}>{t('settings.updates.install')}</Button>
+            </>
+          ) : !notesOnly && status.state === 'error' ? (
+            <>
+              <Button variant="outline" size="sm" onClick={dismiss}>{t('settings.updates.close')}</Button>
+              <Button ref={primary} size="sm" onClick={() => { setError(''); void check() }}>{t('settings.updates.retry')}</Button>
+            </>
+          ) : (
+            <Button ref={primary} variant={checking ? 'outline' : 'default'} size="sm" disabled={installing} onClick={dismiss}>
+              {t(downloading ? 'settings.updates.background' : checking ? 'settings.updates.cancel' : 'settings.updates.done')}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

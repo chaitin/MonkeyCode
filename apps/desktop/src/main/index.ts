@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   app,
+  autoUpdater as nativeAutoUpdater,
   BrowserWindow,
   ipcMain,
   Menu,
@@ -13,7 +14,9 @@ import {
   dialog,
   type OpenDialogOptions,
 } from 'electron'
-import { fileAttachment } from './attachments'
+import { fileAttachments, PastedAttachments } from './attachments'
+import { preventPreviewNavigation } from './preview-navigation'
+import { setupWorkspaceHost } from './workspace-host'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -50,6 +53,7 @@ function registerWebProtocol(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
 
@@ -80,6 +84,7 @@ function createWindow(): void {
     },
   })
   mainWindow = win
+  workspaceHost?.attach(win)
 
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
@@ -105,6 +110,8 @@ function createWindow(): void {
     event.preventDefault()
     openExternalOnly(url)
   })
+  // 文件预览允许内联脚本，但子 frame 不能跳转到网络页面或宿主的 app:// 页面。
+  win.webContents.on('will-frame-navigate', preventPreviewNavigation)
 
   void win.loadURL(webDevUrl ?? `${WEB_SCHEME}://${WEB_HOST}/`)
 }
@@ -158,6 +165,7 @@ void app.whenReady().then(() => {
   setupPrefs()
   setupAccounts()
   setupRuntime()
+  workspaceHost = setupWorkspaceHost()
   ipcMain.handle('dialog:pickFolder', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
@@ -166,8 +174,12 @@ void app.whenReady().then(() => {
     const parent = BrowserWindow.fromWebContents(event.sender)
     const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'] }
     const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
-    return result.canceled ? [] : result.filePaths.map(fileAttachment)
+    return result.canceled ? [] : fileAttachments(result.filePaths)
   })
+  ipcMain.handle('attachments:resolve', (_event, paths: unknown) => fileAttachments(paths))
+  const pastedAttachments = new PastedAttachments(app.getPath('temp'))
+  ipcMain.handle('attachments:paste', (_event, sources: unknown) => pastedAttachments.resolve(sources))
+  app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   createTray()
   createWindow()
@@ -179,6 +191,8 @@ void app.whenReady().then(() => {
 app.on('before-quit', () => {
   quitting = true
 })
+// Squirrel 可能先关窗口再发 before-quit；更新退出不能被“收进托盘”拦下。
+nativeAutoUpdater.on('before-quit-for-update', () => { quitting = true })
 
 // 常驻托盘：所有窗口关闭也不退出
 app.on('window-all-closed', () => {})

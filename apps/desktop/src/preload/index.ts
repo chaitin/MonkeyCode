@@ -1,5 +1,11 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE, type HostApi, type HostPlatform, type Prefs, type ServerConfig } from '@monkeyai/host-bridge'
+
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
 
 // preload 实现 @monkeyai/host-bridge 的 HostApi 并挂到 window.monkeyai。
 // 只暴露宿主的事；参数在 main 侧校验。
@@ -20,10 +26,48 @@ const host: HostApi = {
   revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  onUpdateStatus: listener => subscribe('update:state', listener),
+  downloadUpdate: version => ipcRenderer.invoke('update:download', version),
+  skipUpdate: version => ipcRenderer.invoke('update:skip', version),
+  remindUpdateLater: version => ipcRenderer.invoke('update:remind', version),
+  setUpdateAutoDownload: enabled => ipcRenderer.invoke('update:auto-download', enabled),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  resolveDroppedFiles: async (files) => {
+    const paths = files.map((file) => {
+      const path = webUtils.getPathForFile(file)
+      if (!path) throw new Error('attachment_not_local: ' + file.name)
+      return path
+    })
+    return ipcRenderer.invoke('attachments:resolve', [...new Set(paths)])
+  },
+  resolvePastedFiles: async (files) => {
+    const sources = await Promise.all(files.map(async (file) => {
+      const path = webUtils.getPathForFile(file)
+      // Finder / Explorer 复制的文件直接引用路径；截图没有路径，才读取字节。
+      return path ? { path } : { name: file.name, data: new Uint8Array(await file.arrayBuffer()) }
+    }))
+    return ipcRenderer.invoke('attachments:paste', sources)
+  },
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
+  browser: {
+    show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
+    hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
+    navigate: (sessionId, url) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url),
+    action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
+    onState: listener => subscribe('workspace:browser:state', listener),
+    onFocusAddress: listener => subscribe('workspace:browser:focus-address', listener),
+  },
+  terminal: {
+    open: (scope, cols, rows, attachmentId) => ipcRenderer.invoke('workspace:terminal:open', scope, cols, rows, attachmentId),
+    write: (sessionId, id, data) => ipcRenderer.invoke('workspace:terminal:write', sessionId, id, data),
+    resize: (sessionId, id, cols, rows) => ipcRenderer.invoke('workspace:terminal:resize', sessionId, id, cols, rows),
+    close: (sessionId, id) => ipcRenderer.invoke('workspace:terminal:close', sessionId, id),
+    detach: (scope, id, attachmentId) => ipcRenderer.invoke('workspace:terminal:detach', scope, id, attachmentId),
+    acknowledge: (sessionId, id, sequence) => ipcRenderer.invoke('workspace:terminal:acknowledge', sessionId, id, sequence),
+    onData: listener => subscribe('workspace:terminal:data', listener),
+  },
 }
 
 contextBridge.exposeInMainWorld('monkeyai', host)

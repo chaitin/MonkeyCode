@@ -6,6 +6,7 @@ node_modules/
 out/
 dist/
 .turbo/
+.cache/
 *.tsbuildinfo
 .eslintcache
 coverage/

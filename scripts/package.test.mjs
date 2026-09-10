@@ -1,0 +1,155 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parsePackageArgs, packageCommands } from './package.mjs'
+import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
+
+const mac = { platform: 'darwin', arch: 'arm64' }
+
+test('package defaults to the host and applies Linux aliases and explicit architecture to the whole build', () => {
+  assert.deepEqual(parsePackageArgs([], mac), { os: 'mac', arch: 'arm64', dir: false, help: false })
+  for (const flag of ['-l', '--linux']) {
+    const target = parsePackageArgs([flag, '--x64'], mac)
+    assert.deepEqual(target, { os: 'linux', arch: 'x64', dir: false, help: false })
+    const commands = packageCommands('/project', target)
+    assert.deepEqual(commands[0].args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
+    assert.ok(commands.at(-1).args.includes('--linux'))
+    assert.ok(commands.at(-1).args.includes('--x64'))
+    assert.deepEqual(commands.at(-1).args.slice(-2), ['--publish', 'never'])
+    assert.equal(commands.filter(command => command.args.includes('--run')).length, 3)
+  }
+  assert.equal(parsePackageArgs(['-w', '--x64'], mac).os, 'win')
+  assert.equal(parsePackageArgs(['-m', '--arm64'], mac).os, 'mac')
+  assert.ok(packageCommands('/project', parsePackageArgs(['-l', '--dir'], mac)).at(-1).args.includes('--dir'))
+})
+
+test('ambiguous targets and unsupported options fail before any build begins', () => {
+  for (const args of [['-l', '-m'], ['--x64', '--arm64'], ['--ia32'], ['--linux', 'appimage'], ['--publish', 'always']]) assert.throws(() => parsePackageArgs(args, mac))
+})
+
+function binary(os, arch) {
+  const data = Buffer.alloc(256)
+  if (os === 'linux') { data.write('7f454c460201', 0, 'hex'); data.writeUInt16LE(arch === 'x64' ? 62 : 183, 18) }
+  if (os === 'mac') { data.writeUInt32LE(0xfeedfacf, 0); data.writeUInt32LE(arch === 'x64' ? 0x01000007 : 0x0100000c, 4) }
+  if (os === 'win') { data.write('MZ'); data.writeUInt32LE(128, 60); data.write('50450000', 128, 'hex'); data.writeUInt16LE(arch === 'x64' ? 0x8664 : 0xaa64, 132) }
+  return data
+}
+
+function temporary(t) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-package-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
+test('binary checks reject other operating systems, wrong architectures, missing and truncated files', t => {
+  const file = join(temporary(t), 'native')
+  for (const os of ['linux', 'mac', 'win']) for (const arch of ['x64', 'arm64']) {
+    writeFileSync(file, binary(os, arch))
+    for (const otherOS of ['linux', 'mac', 'win']) for (const otherArch of ['x64', 'arm64']) assert.equal(binaryMatchesTarget(file, { os: otherOS, arch: otherArch }), os === otherOS && arch === otherArch)
+  }
+  writeFileSync(file, Buffer.from('not a binary'))
+  assert.equal(binaryMatchesTarget(file, { os: 'linux', arch: 'x64' }), false)
+  assert.equal(binaryMatchesTarget(file + '.missing', { os: 'linux', arch: 'x64' }), false)
+})
+
+function fixture(t) {
+  const root = temporary(t)
+  const modules = join(root, 'apps/desktop/node_modules')
+  const pty = join(modules, 'node-pty')
+  for (const path of [join(pty, 'src/unix'), join(pty, 'lib'), join(modules, 'node-addon-api'), join(modules, 'electron')]) mkdirSync(path, { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), '{}')
+  writeFileSync(join(pty, 'package.json'), JSON.stringify({ name: 'node-pty', version: '1.1.0', main: 'lib/index.js' }))
+  writeFileSync(join(pty, 'binding.gyp'), '{}')
+  writeFileSync(join(pty, 'src/unix/pty.cc'), 'source')
+  writeFileSync(join(pty, 'lib/index.js'), 'module.exports = {}')
+  writeFileSync(join(modules, 'node-addon-api/package.json'), JSON.stringify({ name: 'node-addon-api', version: '7.1.1' }))
+  writeFileSync(join(modules, 'electron/package.json'), JSON.stringify({ name: 'electron', version: '44.1.1' }))
+  const destination = join(pty, 'prebuilds/linux-x64/pty.node')
+  const writeNative = (os = 'linux', arch = 'x64') => { mkdirSync(join(pty, 'prebuilds/linux-x64'), { recursive: true }); writeFileSync(destination, binary(os, arch)) }
+  const options = { root, os: 'linux', arch: 'x64', run: () => { throw new Error('Docker should not be needed') } }
+  return { root, pty, destination, writeNative, options }
+}
+
+test('a verified native module survives dependency reinstallation through the persistent cache', t => {
+  const f = fixture(t)
+  f.writeNative()
+  prepareNative(f.options)
+  const expected = readFileSync(f.destination)
+  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
+  prepareNative(f.options)
+  assert.deepEqual(readFileSync(f.destination), expected)
+})
+
+test('a matching Release build is copied into the target prebuild without modifying the host build', t => {
+  const f = fixture(t)
+  const release = join(f.pty, 'build/Release')
+  mkdirSync(release, { recursive: true })
+  const expected = binary('linux', 'x64')
+  writeFileSync(join(release, 'pty.node'), expected)
+  prepareNative(f.options)
+  assert.deepEqual(readFileSync(f.destination), expected)
+  assert.deepEqual(readFileSync(join(release, 'pty.node')), expected)
+})
+
+test('a damaged cache is rejected even if its executable header still matches', t => {
+  const f = fixture(t)
+  f.writeNative()
+  prepareNative(f.options)
+  const cache = join(f.root, '.cache/package-native/linux-x64')
+  const file = join(cache, readdirSync(cache)[0], 'pty.node')
+  const damaged = readFileSync(file)
+  damaged[100] = 1
+  writeFileSync(file, damaged)
+  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
+  assert.throws(() => prepareNative(f.options), /需要 Docker/)
+  assert.equal(existsSync(f.destination), false)
+})
+
+test('a native source change invalidates both the cache and the previously prepared module', t => {
+  const f = fixture(t)
+  f.writeNative()
+  prepareNative(f.options)
+  writeFileSync(join(f.pty, 'src/unix/pty.cc'), 'updated source')
+  assert.throws(() => prepareNative(f.options), /需要 Docker/)
+  assert.equal(existsSync(f.destination), true, 'failed rebuilds leave the previous file untouched, but stop packaging')
+})
+
+test('a wrong-platform prebuild triggers the requested Linux Docker build and cleans its temporary sources', t => {
+  const f = fixture(t)
+  f.writeNative('mac', 'x64')
+  let work
+  const calls = []
+  const run = (command, args) => {
+    calls.push({ command, args })
+    assert.equal(command, 'docker')
+    if (args[0] === 'info') return 'linux'
+    assert.equal(args[args.indexOf('--platform') + 1], 'linux/amd64')
+    assert.deepEqual(args.slice(-3), ['node', '/work/build.cjs', 'x64'])
+    work = args[args.indexOf('--mount') + 1].slice('type=bind,source='.length).replace(/,target=\/work$/, '')
+    assert.ok(existsSync(join(work, 'node-pty/node_modules/node-addon-api/package.json')))
+    mkdirSync(join(work, 'node-pty/build/Release'), { recursive: true })
+    writeFileSync(join(work, 'node-pty/build/Release/pty.node'), binary('linux', 'x64'))
+  }
+  prepareNative({ ...f.options, run })
+  assert.equal(calls.length, 2)
+  assert.equal(binaryMatchesTarget(f.destination, { os: 'linux', arch: 'x64' }), true)
+  assert.equal(existsSync(work), false)
+  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
+  prepareNative(f.options)
+  assert.equal(binaryMatchesTarget(f.destination, { os: 'linux', arch: 'x64' }), true)
+})
+
+test('failed Docker builds do not leave a valid cache or replace the installed prebuild', t => {
+  const f = fixture(t)
+  let work
+  const run = (_, args) => {
+    if (args[0] === 'info') return 'linux'
+    work = args[args.indexOf('--mount') + 1].slice('type=bind,source='.length).replace(/,target=\/work$/, '')
+    throw new Error('compiler failed')
+  }
+  assert.throws(() => prepareNative({ ...f.options, run }), /compiler failed/)
+  assert.equal(existsSync(f.destination), false)
+  assert.equal(existsSync(work), false)
+})

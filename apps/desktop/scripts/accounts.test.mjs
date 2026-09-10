@@ -23,7 +23,9 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-const bridge = loadModule(bridgePath)
+const bridge = loadModule(bridgePath, {
+  './browser-url': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))),
+})
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
