@@ -52,6 +52,12 @@ const host: HostApi = {
     return ipcRenderer.invoke('attachments:paste', sources)
   },
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
+  htmlPreview: {
+    create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
+    show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),
+    hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
+    revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
+  },
   browser: {
     show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),

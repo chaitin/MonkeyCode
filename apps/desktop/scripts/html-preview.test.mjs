@@ -1,0 +1,52 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { HtmlPreviewPages } from '../src/main/html-preview.ts'
+
+function fixture() {
+  return { pages: new HtmlPreviewPages() }
+}
+const scope = { accountId: 'account-a', sessionId: 'session-a' }
+const content = '<!doctype html><canvas></canvas><script>localStorage.setItem("score", "5")</script>'
+
+test('preview URLs serve only the registered document and preserve its doctype', async () => {
+  const { pages } = fixture()
+  const url = pages.create(1, scope, '/project/game.html', content)
+  const response = pages.response(new Request(url))
+  assert.equal(pages.response(new Request(url), 'other-account').status, 404)
+  assert.equal(await response.text(), content)
+  assert.match(response.headers.get('content-security-policy'), /script-src 'unsafe-inline'/)
+  assert.match(response.headers.get('content-security-policy'), /connect-src 'none'/)
+  assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts allow-same-origin/)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  for (const input of [new URL('/game.js', url), new URL('/../../private/file', url), url + '?other', 'app://monkeyai/'])
+    assert.equal(pages.response(new Request(input)).status, 404)
+  assert.equal(pages.response(new Request(url, { method: 'POST', body: 'data' })).status, 404)
+  assert.equal(pages.response(new Request(url + '#board')).status, 200)
+  pages.revoke(2, url)
+  assert.equal(pages.response(new Request(url)).status, 200)
+  pages.revoke(1, url)
+  assert.equal(pages.response(new Request(url)).status, 404)
+})
+
+test('refresh preserves storage origin while files, accounts and sessions have separate origins', () => {
+  const { pages } = fixture()
+  const url = pages.create(1, scope, '/project/game.html', content)
+  const refresh = pages.create(1, scope, '/project/game.html', content + '\n')
+  assert.notEqual(url, refresh)
+  assert.equal(new URL(url).host, new URL(refresh).host)
+  const others = [
+    pages.create(1, scope, '/project/other.html', content),
+    pages.create(1, { ...scope, accountId: 'account-b' }, '/project/game.html', content),
+    pages.create(1, { ...scope, sessionId: 'session-b' }, '/project/game.html', content),
+  ]
+  assert.equal(new Set([url, ...others].map(value => new URL(value).host)).size, 4)
+  const restarted = new HtmlPreviewPages()
+  assert.equal(new URL(restarted.create(1, scope, '/project/game.html', content)).host, new URL(url).host)
+})
+
+test('preview input is bounded in UTF-8 bytes', () => {
+  const { pages } = fixture()
+  assert.throws(() => pages.create(1, scope, '', content), /invalid_html_preview/)
+  assert.throws(() => pages.create(1, scope, '/game.html', null), /invalid_html_preview/)
+  assert.throws(() => pages.create(1, scope, '/game.html', '好'.repeat(1024 * 1024)), /invalid_html_preview/)
+})

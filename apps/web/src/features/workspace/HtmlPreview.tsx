@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import { host } from '@/services/host'
+import { htmlPreviewDocument } from '@/features/sessions/file-preview'
+import { HtmlPreviewViewport } from './HtmlPreviewViewport'
+
+interface Props {
+  scope: WorkspaceScope
+  path: string
+  content: string
+}
+
+export function HtmlPreview({ scope, path, content }: Props) {
+  const { t } = useTranslation()
+  const [page, setPage] = useState<(Props & { url?: string; error?: boolean }) | null>(null)
+  useEffect(() => {
+    if (host.kind !== 'electron') return
+    if (!host.htmlPreview) {
+      setPage({ scope, path, content, error: true })
+      return
+    }
+    let current = true, url: string | undefined
+    const revoke = (value: string) => { void host.htmlPreview.revoke(value).catch(() => {}) }
+    void host.htmlPreview.create(scope, path, content).then(value => {
+      if (!current) return revoke(value)
+      url = value
+      setPage({ scope, path, content, url })
+    }).catch(() => {
+      if (current) setPage({ scope, path, content, error: true })
+    })
+    return () => {
+      current = false
+      if (url) revoke(url)
+    }
+  }, [scope.accountId, scope.sessionId, path, content])
+  const title = path.split(/[\\/]/).at(-1)
+  if (host.kind !== 'electron')
+    return <iframe title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={htmlPreviewDocument(content)} />
+  const current = page?.scope.accountId === scope.accountId && page?.scope.sessionId === scope.sessionId && page.path === path && page.content === content ? page : null
+  if (current?.error) return <div className="file-panel-empty" role="alert">{t('files.loadError')}</div>
+  if (!current?.url) return <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>
+  return <HtmlPreviewViewport key={current.url} url={current.url} />
+}

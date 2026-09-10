@@ -11,7 +11,8 @@ import { host } from '@/services/host'
 import { connect } from '@/services/acp'
 import { ToolDetails } from '@/features/sessions/ToolDetails'
 import { displayPath } from '@/features/sessions/tool-presentation'
-import { htmlPreviewDocument, htmlRequiresServer } from '@/features/sessions/file-preview'
+import { htmlRequiresServer } from '@/features/sessions/file-preview'
+import { HtmlPreview } from './HtmlPreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import '../sessions/file-panel.css'
 
@@ -125,7 +126,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
               </Button>
             </div>
           ) : mode === 'preview' && data.kind === 'html' && active ? (
-            <iframe title={file.path.split(/[\\/]/).at(-1)} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={htmlPreviewDocument(data.content ?? '')} />
+            <HtmlPreview scope={scope} path={file.path} content={data.content ?? ''} />
           ) : null}
         </div>
       )}

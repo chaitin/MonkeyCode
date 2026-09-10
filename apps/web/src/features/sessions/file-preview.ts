@@ -1,4 +1,4 @@
-/** 产物页面运行在独立、无同源权限的 iframe 中，不访问宿主或网络。 */
+/** 浏览器宿主的降级预览使用无同源权限的 iframe；桌面预览由独立原生视图承载。 */
 export function htmlPreviewDocument(content: string): string {
   const policy =
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"

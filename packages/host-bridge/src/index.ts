@@ -3,9 +3,9 @@
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
 // 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
-import type { BrowserHost, TerminalHost } from './workspace'
+import type { BrowserHost, HtmlPreviewHost, TerminalHost } from './workspace'
 export { browserUrl } from './browser-url'
-export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
@@ -148,6 +148,7 @@ export interface HostApi {
    * 浏览器版没有本地运行时，reject。
    */
   connectAcp(requestId: string): Promise<void>
+  htmlPreview: HtmlPreviewHost
   browser: BrowserHost
   terminal: TerminalHost
 }
@@ -286,6 +287,7 @@ export function createBrowserHost(): HostApi {
     pickFiles: async () => [],
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
+    htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     connectAcp: async () => {

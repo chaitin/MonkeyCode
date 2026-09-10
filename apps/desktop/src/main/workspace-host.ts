@@ -6,6 +6,7 @@ import { addAccountChangeListener, currentAccount, profileDir, setBeforeAccountR
 import { readAuthFile } from './credentials'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
+import { HtmlPreviewHost } from './html-preview-host'
 import { setSessionDeletedListener } from './runtime'
 
 function activeScope(value: unknown): WorkspaceScope {
@@ -31,24 +32,38 @@ function ownerOf(event: IpcMainInvokeEvent): BrowserWindow {
 
 export function setupWorkspaceHost() {
   const browser = new BrowserHost(),
-    terminal = new TerminalHost()
+    terminal = new TerminalHost(),
+    previews = new HtmlPreviewHost()
   const cleanup = () => {
     browser.release()
     terminal.release()
+    previews.release()
   }
   setSessionDeletedListener((accountId, sessionId) => {
     browser.release(accountId, sessionId)
     terminal.release(accountId, sessionId)
+    previews.release(accountId, sessionId)
   })
   app.on('before-quit', cleanup)
   addAccountChangeListener(() => {
     const id = currentAccount()?.id ?? null
     browser.retainAccount(id)
     terminal.retainAccount(id)
+    previews.retainAccount(id)
   })
   setBeforeAccountRemoval(async (id) => {
     terminal.release(id)
+    await previews.removeAccount(id)
     await browser.removeAccount(id)
+  })
+  ipcMain.handle('workspace:html-preview:create', (event, value: unknown, path: string, content: string) => {
+    const owner = ownerOf(event), scope = sessionWorkspace(value)
+    return previews.create(owner, scope, path, content)
+  })
+  ipcMain.handle('workspace:html-preview:show', (event, url: string, bounds: BrowserBounds) => previews.show(ownerOf(event), url, bounds))
+  ipcMain.handle('workspace:html-preview:hide', (event, url: string) => previews.hide(ownerOf(event), url))
+  ipcMain.handle('workspace:html-preview:revoke', (event, url: string) => {
+    previews.revoke(ownerOf(event), url)
   })
   const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
@@ -118,6 +133,7 @@ export function setupWorkspaceHost() {
       owner.on('closed', () => {
         browser.release(undefined, undefined, id)
         terminal.release(undefined, undefined, id)
+        previews.release(undefined, undefined, id)
       })
     },
   }

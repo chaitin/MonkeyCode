@@ -94,7 +94,8 @@
   flex-direction: column;
   padding: 0;
 }
-.file-panel-page iframe {
+.file-panel-page iframe,
+.html-preview-viewport {
   flex: 1;
   min-height: 300px;
   width: 100%;

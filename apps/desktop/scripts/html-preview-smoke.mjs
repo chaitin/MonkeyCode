@@ -1,0 +1,152 @@
+// Real Electron regression check. An optional snake.html argument also checks the reported game.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const directory = mkdtempSync(join(tmpdir(), 'monkeyai-html-preview-smoke-'))
+for (const name of ['html-preview', 'html-preview-host']) {
+  const source = readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  writeFileSync(join(directory, `${name}.cjs`), compiled.replaceAll('require("./html-preview")', 'require("./html-preview.cjs")'))
+}
+const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
+writeFileSync(join(directory, 'input.json'), JSON.stringify({
+  policy: shell.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1],
+  game: process.argv[2] ? readFileSync(process.argv[2], 'utf8') : null,
+}))
+writeFileSync(join(directory, 'main.cjs'), String.raw`
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { app, BrowserWindow, protocol } = require('electron');
+const { createServer } = require('node:http');
+const { join } = require('node:path');
+const { HtmlPreviewHost } = require('./html-preview-host.cjs');
+const { HTML_PREVIEW_SCHEME } = require('./html-preview.cjs');
+const input = require('./input.json');
+app.setName('MonkeyAI HTML Preview Test');
+app.setPath('userData', join(__dirname, 'profile'));
+app.on('window-all-closed', () => {});
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true } },
+  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
+]);
+const host = new HtmlPreviewHost();
+const scope = { accountId: 'a', sessionId: 's' };
+const html = '<!doctype html><canvas id="game" width="20" height="20"></canvas><button id="start">Start</button><output id="state">ready</output><output id="best"></output><output id="key"></output><script>' +
+  'document.getElementById("best").textContent = localStorage.getItem("best") || "0";' +
+  'document.getElementById("start").addEventListener("click", () => {' +
+  'document.getElementById("state").textContent="playing"; localStorage.setItem("best", "12");' +
+  'const ctx=document.getElementById("game").getContext("2d");ctx.fillStyle="red";ctx.fillRect(0,0,20,20);});' +
+  'window.addEventListener("keydown", event => {document.getElementById("key").textContent=event.key;});' +
+  '</script>';
+let owner, server, requests = 0, phase = 'initialization';
+app.whenReady().then(async () => {
+  app.dock?.hide();
+  const document = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + input.policy + '"><script>window.inlineHostRan=true</script><h1>Host</h1>';
+  protocol.handle('app', () => new Response(document, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  server = createServer((req, res) => {
+    if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(document); }
+    if (req.url === '/favicon.ico') { res.writeHead(404); return res.end(); }
+    requests++; res.setHeader('Access-Control-Allow-Origin', '*'); res.end('network');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  owner = new BrowserWindow({ show: false, width: 900, height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  await owner.loadURL('app://monkeyai/');
+  await owner.webContents.executeJavaScript('localStorage.setItem("host-secret", "private")');
+  assert.equal(await owner.webContents.executeJavaScript('window.inlineHostRan'), undefined, 'host still blocks inline scripts');
+  async function load(account = scope, path = '/game.html', content = html) {
+    const url = await host.create(owner, account, path, content);
+    const view = owner.contentView.children.find(view => view.webContents?.getURL() === url);
+    assert.ok(view, 'native preview exists');
+    return { url, view, contents: view.webContents };
+  }
+  let preview = await load();
+  const prefs = preview.contents.getLastWebPreferences();
+  assert.equal(prefs.sandbox, true); assert.equal(prefs.contextIsolation, true); assert.equal(prefs.nodeIntegration, false); assert.ok(!prefs.preload);
+  assert.equal(await preview.contents.executeJavaScript('document.compatMode'), 'CSS1Compat');
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("best").textContent'), '0');
+  assert.equal(await preview.contents.executeJavaScript('typeof window.monkeyai + ":" + typeof require'), 'undefined:undefined');
+  assert.equal(await preview.contents.executeJavaScript('parent === window && opener === null'), true);
+  assert.equal(await preview.contents.executeJavaScript('localStorage.getItem("host-secret")'), null);
+  assert.equal(preview.view.getVisible(), false);
+  host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 });
+  assert.equal(preview.view.getVisible(), true);
+  host.hide(owner, preview.url); assert.equal(preview.view.getVisible(), false);
+  owner.webContents.setZoomFactor(1.25);
+  host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 });
+  assert.deepEqual(preview.view.getBounds(), { x: 13, y: 25, width: 375, height: 500 });
+  await preview.contents.executeJavaScript('document.getElementById("start").click()');
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("state").textContent'), 'playing');
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("game").getContext("2d").getImageData(0,0,1,1).data[0]'), 255);
+  await preview.contents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight"}))');
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("key").textContent'), 'ArrowRight');
+  const devOrigin = 'http://127.0.0.1:' + server.address().port;
+  const probe = devOrigin + '/probe';
+  assert.equal(await preview.contents.executeJavaScript('fetch(' + JSON.stringify(probe) + ').then(()=>false,()=>true)'), true);
+  assert.equal(requests, 0);
+  for (const destination of [probe, 'app://monkeyai/']) {
+    phase = 'navigation rejection: ' + destination;
+    const navigation = once(preview.contents, 'will-frame-navigate');
+    await preview.contents.executeJavaScript('window.location.href=' + JSON.stringify(destination));
+    await navigation;
+    assert.equal(preview.contents.getURL(), preview.url);
+  }
+  assert.equal(requests, 0);
+  phase = 'preview disposal';
+  const destroyed = once(preview.contents, 'destroyed');
+  host.revoke(owner, preview.url); await destroyed;
+  preview = await load();
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("best").textContent'), '12', 'refresh retains score');
+  const otherFile = await load(scope, '/another.html');
+  assert.equal(await otherFile.contents.executeJavaScript('document.getElementById("best").textContent'), '0');
+  const otherAccount = await load({ ...scope, accountId: 'b' });
+  assert.equal(await otherAccount.contents.executeJavaScript('document.getElementById("best").textContent'), '0');
+  await otherAccount.contents.executeJavaScript('localStorage.setItem("best", "34")');
+  phase = 'account storage cleanup';
+  await host.removeAccount(scope.accountId);
+  preview = await load();
+  assert.equal(await preview.contents.executeJavaScript('document.getElementById("best").textContent'), '0', 'account removal clears preview storage');
+  assert.equal(await otherAccount.contents.executeJavaScript('localStorage.getItem("best")'), '34');
+  assert.equal(await owner.webContents.executeJavaScript('localStorage.getItem("host-secret")'), 'private');
+  await owner.loadURL(devOrigin + '/');
+  phase = 'development host';
+  const dev = await load(scope, '/development.html');
+  await dev.contents.executeJavaScript('document.getElementById("start").click()');
+  assert.equal(await dev.contents.executeJavaScript('document.getElementById("state").textContent'), 'playing');
+  if (input.game) {
+    phase = 'reported game';
+    const game = await load(scope, '/reported-snake.html', input.game);
+    assert.equal(await game.contents.executeJavaScript('document.getElementById("game").style.width'), '480px');
+    await game.contents.executeJavaScript('document.getElementById("startBtn").click()');
+    assert.equal(await game.contents.executeJavaScript('document.getElementById("overlay").classList.contains("hidden")'), true);
+    assert.equal(await game.contents.executeJavaScript('const event=new KeyboardEvent("keydown", {key:"ArrowRight",cancelable:true}); window.dispatchEvent(event); event.defaultPrevented'), true);
+  }
+  console.log(JSON.stringify({ inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
+}).catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
+  host.release();
+  if (owner && !owner.isDestroyed()) owner.destroy();
+  if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  app.exit(process.exitCode || 0);
+});
+setTimeout(() => { console.error('HTML preview check timed out during ' + phase); app.exit(2); }, 25000).unref();
+`)
+const env = { ...process.env }
+delete env.ELECTRON_RUN_AS_NODE
+const proc = spawn(require('electron'), [join(directory, 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+let stdout = '', stderr = ''
+proc.stdout.on('data', data => { stdout += data })
+proc.stderr.on('data', data => { stderr += data })
+const timer = setTimeout(() => proc.kill('SIGKILL'), 30000)
+try {
+  const code = await new Promise(resolve => proc.once('exit', resolve))
+  assert.equal(code, 0, stderr || stdout)
+  console.log('Native HTML preview verified:', stdout.trim())
+} finally {
+  clearTimeout(timer)
+  rmSync(directory, { recursive: true, force: true })
+}

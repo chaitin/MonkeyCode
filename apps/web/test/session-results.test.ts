@@ -89,6 +89,8 @@ async function fixture(language = 'zh-CN') {
       },
     },
     '@/features/sessions/ToolDetails': { ToolDetails: 'ToolDetails' },
+    './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
+    './HtmlPreviewViewport': { HtmlPreviewViewport: 'HtmlPreviewViewport' },
     './tool-presentation': presentation,
     '@/features/sessions/tool-presentation': presentation,
     './file-preview': preview,
@@ -269,7 +271,7 @@ test('workspace selection preserves all four tabs and is scoped to the current a
   assert.equal(useContextPanel().view.changes, null)
 })
 
-test('file previews load through ACP, isolate HTML scripts, and reuse content when switching to changes', async () => {
+test('file previews load through ACP, delegate HTML rendering, and reuse content when switching to changes', async () => {
   const f = await fixture()
   const { FileViewer } = f.load('features/workspace/FileViewer.tsx')
   const mounted = f.mount(FileViewer, {
@@ -280,11 +282,10 @@ test('file previews load through ACP, isolate HTML scripts, and reuse content wh
   })
   mounted.render()
   await tick()
-  const frame = elements(mounted.render()).find((node) => node.type === 'iframe')
-  assert.equal(frame.props.sandbox, 'allow-scripts')
-  assert.equal(frame.props.referrerPolicy, 'no-referrer')
-  assert.ok(frame.props.srcDoc.includes("connect-src 'none'"))
-  assert.ok(frame.props.srcDoc.includes('<h1>Snake</h1>'))
+  const preview = elements(mounted.render()).find((node) => node.type === 'HtmlPreview')
+  assert.deepEqual(preview.props.scope, { accountId: 'account', sessionId: 's' })
+  assert.equal(preview.props.path, file.path)
+  assert.ok(preview.props.content.includes('<h1>Snake</h1>'))
   assert.deepEqual(f.requests[0], { sessionId: 's', path: file.path, toolCallId: 'write', messageId: undefined })
   mounted.props.file = { ...mounted.props.file, mode: 'changes' }
   assert.equal(
@@ -314,7 +315,7 @@ test('closing a preview discards its late response and project entry points give
   await tick()
   assert.equal(text(mounted.render()).includes('OLD_ACCOUNT_CONTENT'), false)
   assert.equal(
-    elements(mounted.render()).some((node) => node.type === 'iframe'),
+    elements(mounted.render()).some((node) => node.type === 'HtmlPreview'),
     false,
   )
   assert.equal(preview.htmlRequiresServer('<script type="module" src="/src/main.tsx"></script>'), true)
@@ -325,9 +326,112 @@ test('closing a preview discards its late response and project entry points give
   await tick()
   const fallback = projectEntry.render()
   assert.equal(
-    elements(fallback).some((node) => node.type === 'iframe'),
+    elements(fallback).some((node) => node.type === 'HtmlPreview'),
     false,
   )
   assert.ok(text(fallback).includes(f.i18n.t('workspace.files.needsServer')))
   projectEntry.dispose()
+})
+
+test('desktop HTML previews use independent URLs and revoke them on content changes and close', async () => {
+  const f = await fixture()
+  const created: unknown[][] = [], revoked: string[] = []
+  f.dependencies['@/services/host'].host = {
+    kind: 'electron',
+    htmlPreview: {
+      create: async (...args: unknown[]) => { created.push(args); return `monkeyai-preview://file/${created.length}.html` },
+      revoke: async (url: string) => { revoked.push(url) },
+    },
+  }
+  const { HtmlPreview } = f.load('features/workspace/HtmlPreview.tsx')
+  const props = { scope: { accountId: 'account', sessionId: 's' }, path: file.path, content: '<h1>Game</h1>' }
+  const mounted = f.mount(HtmlPreview, props)
+  assert.equal(mounted.render().props.role, 'status')
+  await tick()
+  const frame = mounted.render()
+  assert.equal(frame.type, 'HtmlPreviewViewport')
+  assert.equal(frame.props.url, 'monkeyai-preview://file/1.html')
+  assert.deepEqual(created[0], [props.scope, file.path, '<h1>Game</h1>'])
+  props.content = '<h1>Updated</h1>'
+  assert.equal(mounted.render().props.role, 'status')
+  assert.deepEqual(revoked, ['monkeyai-preview://file/1.html'])
+  await tick()
+  assert.equal(mounted.render().props.url, 'monkeyai-preview://file/2.html')
+  mounted.dispose()
+  assert.deepEqual(revoked, ['monkeyai-preview://file/1.html', 'monkeyai-preview://file/2.html'])
+})
+
+test('closing an HTML preview before its URL arrives revokes the late result', async () => {
+  const f = await fixture()
+  let resolve!: (url: string) => void
+  const revoked: string[] = []
+  f.dependencies['@/services/host'].host = {
+    kind: 'electron',
+    htmlPreview: { create: () => new Promise(done => { resolve = done }), revoke: async (url: string) => { revoked.push(url) } },
+  }
+  const { HtmlPreview } = f.load('features/workspace/HtmlPreview.tsx')
+  const mounted = f.mount(HtmlPreview, { scope: { accountId: 'account', sessionId: 's' }, path: file.path, content: 'game' })
+  mounted.render()
+  mounted.dispose()
+  resolve('monkeyai-preview://file/late.html')
+  await tick()
+  assert.deepEqual(revoked, ['monkeyai-preview://file/late.html'])
+})
+
+test('native HTML previews track layout, hide under dialogs, and detach observers on close', async t => {
+  const f = await fixture()
+  const shown: unknown[][] = [], hidden: string[] = [], callbacks: (() => void)[] = [], observers: any[] = []
+  const listeners = new Map<string, () => void>()
+  let obscured = false
+  const rect = { x: 100, y: 200, width: 300, height: 400 }
+  const element = { getBoundingClientRect: () => rect }
+  const globals: Record<string, unknown> = {
+    document: {
+      body: {}, visibilityState: 'visible',
+      querySelectorAll: () => obscured ? [{ getClientRects: () => [rect] }] : [],
+      addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
+      removeEventListener: (name: string) => listeners.delete(name),
+    },
+    window: {
+      addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
+      removeEventListener: (name: string) => listeners.delete(name),
+    },
+    requestAnimationFrame: (callback: () => void) => callbacks.push(callback),
+    cancelAnimationFrame: () => {},
+  }
+  class Observer {
+    disconnected = false
+    callback: () => void
+    constructor(callback: () => void) { this.callback = callback; observers.push(this) }
+    observe() {}
+    disconnect() { this.disconnected = true }
+  }
+  Object.assign(globals, { ResizeObserver: Observer, MutationObserver: Observer })
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key) })
+  }
+  f.dependencies.react.useRef = () => ({ current: element })
+  f.dependencies['@/services/host'].host.htmlPreview = {
+    show: async (...args: unknown[]) => { shown.push(args) },
+    hide: async (url: string) => { hidden.push(url) },
+  }
+  const { HtmlPreviewViewport } = f.load('features/workspace/HtmlPreviewViewport.tsx')
+  const url = 'monkeyai-preview://file/game.html'
+  const mounted = f.mount(HtmlPreviewViewport, { url })
+  mounted.render()
+  const flush = () => { for (const callback of callbacks.splice(0)) callback() }
+  flush()
+  assert.deepEqual(shown, [[url, { ...rect }]])
+  obscured = true
+  observers[1].callback(); flush()
+  assert.deepEqual(hidden, [url])
+  obscured = false; rect.width = 500
+  observers[0].callback(); flush()
+  assert.deepEqual(shown.at(-1), [url, { ...rect }])
+  mounted.dispose()
+  assert.equal(listeners.size, 0)
+  assert.ok(observers.every(observer => observer.disconnected))
+  assert.deepEqual(hidden, [url, url])
 })

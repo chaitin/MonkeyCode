@@ -2,6 +2,13 @@ export interface WorkspaceScope {
   accountId: string
   sessionId: string
 }
+export interface HtmlPreviewHost {
+  /** 为已经读出的 HTML 分配独立来源；文件读取仍经 ACP。 */
+  create(scope: WorkspaceScope, path: string, content: string): Promise<string>
+  show(url: string, bounds: BrowserBounds): Promise<void>
+  hide(url: string): Promise<void>
+  revoke(url: string): Promise<void>
+}
 export interface BrowserBounds {
   x: number
   y: number

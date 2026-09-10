@@ -15,6 +15,7 @@ import {
   type OpenDialogOptions,
 } from 'electron'
 import { fileAttachments, PastedAttachments } from './attachments'
+import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { preventPreviewNavigation } from './preview-navigation'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupAccounts } from './accounts'
@@ -32,6 +33,7 @@ const WEB_SCHEME = 'app'
 const WEB_HOST = 'monkeyai'
 protocol.registerSchemesAsPrivileged([
   { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
 ])
 
 const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
@@ -110,9 +112,8 @@ function createWindow(): void {
     event.preventDefault()
     openExternalOnly(url)
   })
-  // 文件预览允许内联脚本，但子 frame 不能跳转到网络页面或宿主的 app:// 页面。
+  // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
   win.webContents.on('will-frame-navigate', preventPreviewNavigation)
-
   void win.loadURL(webDevUrl ?? `${WEB_SCHEME}://${WEB_HOST}/`)
 }
 
