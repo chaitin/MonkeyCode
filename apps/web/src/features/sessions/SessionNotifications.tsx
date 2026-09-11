@@ -1,0 +1,113 @@
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import type { SessionNotificationTarget } from '@monkeyai/host-bridge'
+import { host } from '@/services/host'
+import { useAuth } from '@/features/auth/store'
+import { useSessions, type SessionNotice } from './store'
+import { friendlyError } from '@/shared/errors'
+
+function currentScope(target: { accountId: string; serverUrl: string }) {
+  const account = useAuth.getState().account
+  return account?.id === target.accountId && account.server.url === target.serverUrl
+}
+
+function viewingSession(pathname: string, sessionId: string) {
+  return pathname === `/sessions/${encodeURIComponent(sessionId)}` && document.visibilityState === 'visible' && document.hasFocus()
+}
+
+export function SessionNotifications() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const notifications = useSessions(state => state.notifications)
+  const attention = useSessions(state => state.attention)
+  const shown = useRef(new Map<string, { notice: SessionNotice; nativeDismissed?: boolean }>())
+  const targetOf = (notice: SessionNotice): SessionNotificationTarget | null => notice.scope && { ...notice.scope, id: notice.id, sessionId: notice.sessionId }
+  const open = (target: SessionNotificationTarget) => {
+    const state = useSessions.getState()
+    if (!currentScope(target) || (!state.views[target.sessionId] && !state.sessions.some(session => session.id === target.sessionId))) return
+    navigate(`/sessions/${encodeURIComponent(target.sessionId)}`)
+    state.acknowledge(target.sessionId)
+    toast.dismiss(target.id)
+  }
+
+  useEffect(() => {
+    // Drain synchronously: React StrictMode and prompt/state duplicate events must
+    // not create a second toast or native notification for the same completion.
+    for (const notice of useSessions.getState().takeNotifications()) {
+      const target = targetOf(notice)
+      if (!target || !currentScope(target)) continue
+      const previous = shown.current.get(notice.sessionId)
+      if (previous) {
+        toast.dismiss(previous.notice.id)
+        const oldTarget = targetOf(previous.notice)
+        if (oldTarget) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
+      }
+      const viewing = viewingSession(pathname, notice.sessionId)
+      if (notice.kind === 'success' && viewing) {
+        shown.current.delete(notice.sessionId)
+        useSessions.getState().acknowledge(notice.sessionId)
+        continue
+      }
+      shown.current.set(notice.sessionId, { notice })
+      const state = useSessions.getState()
+      const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]
+      const title = t(`notifications.${notice.kind === 'request' ? notice.request === 'approval' ? 'approval' : 'input' : notice.kind}`)
+      const body = session?.title || t('nav.newSession')
+      const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
+      show(title, {
+        id: notice.id,
+        className: 'session-toast',
+        description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
+        duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
+        closeButton: true,
+        action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
+      })
+      void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
+    }
+  }, [notifications, t, navigate, pathname])
+
+  useEffect(() => {
+    for (const [id, entry] of shown.current) {
+      if (attention[id]?.id === entry.notice.id) continue
+      const target = targetOf(entry.notice)
+      if (target && !entry.nativeDismissed) void host.dismissSessionNotification?.(target).catch(() => {})
+      entry.nativeDismissed = true
+      // A resolved request must disappear immediately. Completed/error toasts
+      // can finish their display duration when the active conversation is read.
+      if (entry.notice.kind === 'request' || attention[id]) { toast.dismiss(entry.notice.id); shown.current.delete(id) }
+    }
+  }, [attention])
+
+  useEffect(() => {
+    const read = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      const id = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
+      const notice = id ? useSessions.getState().attention[id] : undefined
+      if (id && notice && notice.kind !== 'request') {
+        if (notice.kind === 'success') toast.dismiss(notice.id)
+        useSessions.getState().acknowledge(id)
+      }
+    }
+    read()
+    window.addEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
+    return () => { window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
+  }, [pathname, attention])
+
+  useEffect(() => host.onSessionNotificationClick?.(open), [navigate])
+  useEffect(() => {
+    const entries = shown.current
+    return () => {
+      for (const { notice } of entries.values()) {
+        toast.dismiss(notice.id)
+        const target = targetOf(notice)
+        if (target) void host.dismissSessionNotification?.(target).catch(() => {})
+      }
+      entries.clear()
+    }
+  }, [])
+  return null
+}

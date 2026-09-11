@@ -42,6 +42,7 @@ function loadComponent(name: string) {
 
 dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
+dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
 const { Markdown } = loadComponent('Markdown')
 
 async function mount(t: TestContext, text: string, streaming = false, Component = Markdown) {

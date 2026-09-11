@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as errors from '../src/shared/errors.ts'
+import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+
+const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
+const t = (key: string, values: Record<string, unknown> = {}) => {
+  const text = key.split('.').reduce((value: any, key: string) => value?.[key], zhCN) as string
+  return String(text ?? key).replace(/{{(\w+)}}/g, (_, key: string) => String(values[key] ?? ''))
+}
+
+test('ACP and Electron error envelopes retain their actual reason without stacks', () => {
+  const wrapped = Object.assign(new Error('Internal error'), { data: { details: reason } })
+  assert.equal(errors.errorMessage(wrapped), reason)
+  assert.equal(errors.errorMessage({ message: 'Internal error', data: { message: reason, stack: 'DO NOT SHOW' } }), reason)
+  assert.equal(errors.errorMessage(new Error("Error invoking remote method 'models:set': Error: " + reason)), reason)
+  assert.equal(errors.errorMessage({ message: 'A specific error', data: { details: 'secondary' } }), 'A specific error')
+  assert.equal(errors.errorMessage({ message: 'Invalid params', data: { reason: 'session_running' } }), 'session_running')
+  const cyclic: any = { message: 'Internal error' }; cyclic.data = cyclic
+  assert.equal(errors.errorMessage(cyclic), 'Internal error')
+  assert.equal(errors.errorMessage(null), 'Unknown error')
+})
+
+test('unsupported thinking and running-session errors explain the available action in Chinese', () => {
+  assert.equal(errors.friendlyError({ message: 'Internal error', data: { details: reason } }, t), '当前模型不支持「最高」。可选档位：最低、低、中、高、更高。')
+  assert.equal(errors.friendlyError({ message: 'Invalid params', data: { reason: 'session_running' } }, t), '任务正在执行，请在结束后修改设置。')
+  assert.equal(errors.friendlyError(new Error('Internal error'), t), '操作失败，未收到具体原因，请重试。')
+})
+
+test('the shared reporter displays a detailed operation error and skips a previously reported turn failure', () => {
+  const require = createRequire(import.meta.url)
+  const ts = require('typescript')
+  const calls: any[] = []
+  const dependencies: Record<string, unknown> = { './errors': errors, i18next: { __esModule: true, default: { t } }, sonner: { toast: { error: (...args: unknown[]) => calls.push(args) } } }
+  const code = ts.transpileModule(readFileSync(new URL('../src/shared/notify-error.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} as any }
+  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name], module.exports, module)
+  module.exports.notifyError({ message: 'Internal error', data: { details: reason } }, '无法修改思考深度')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], '无法修改思考深度')
+  assert.equal(calls[0][1].description, '当前模型不支持「最高」。可选档位：最低、低、中、高、更高。')
+  assert.equal(calls[0][1].closeButton, true)
+  module.exports.notifyError(new errors.ReportedError('Task already notified'))
+  assert.equal(calls.length, 1)
+})

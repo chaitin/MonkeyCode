@@ -5,6 +5,7 @@ import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { CODE_BLOCK_OPTIONS, StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
+import { MermaidBlock } from './MermaidBlock'
 
 // 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
 // markstream-react 流式期间只重解析追加的尾部；代码块由 StreamingCodeBlock 接管：
@@ -12,7 +13,7 @@ import { MarkdownList } from './List'
 
 /** 本应用的组件注册命名空间，MarkdownRender 通过 customId 取用 */
 const CUSTOM_ID = 'monkeyai'
-setCustomComponents(CUSTOM_ID, { code_block: StreamingCodeBlock, list: MarkdownList })
+setCustomComponents(CUSTOM_ID, { code_block: StreamingCodeBlock, list: MarkdownList, mermaid: MermaidBlock })
 
 /** 代码块 shiki 主题，顺序固定为 [dark, light] */
 const CODE_THEMES = ['github-dark', 'github-light'] as const

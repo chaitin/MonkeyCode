@@ -1,14 +1,25 @@
 import { create } from 'zustand'
 import type { SessionHistoryPage, SessionStateNotification, StoredMessage, ModelThinking, NewSessionOptions, SessionFileChange } from '@monkeyai/protocol'
-import type { FileAttachment } from '@monkeyai/host-bridge'
+import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, PromptRequest, RequestPermissionRequest, RequestPermissionResponse, SessionNotification, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { connect, disconnect, methods, setHandlers, type Answer, type Question, type QuestionRequest, type QuestionResponse, type RequestCancelled } from '@/services/acp'
 import { useSettings } from '@/features/settings/store'
+import { errorMessage, ReportedError } from '@/shared/errors'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
 // 历史按消息分页读取；正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块。
 
 export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
+
+export interface SessionNotice {
+  id: string
+  sessionId: string
+  kind: 'success' | 'request' | 'error'
+  request?: 'approval' | 'input'
+  requestId?: string
+  scope: SessionNotificationScope | null
+  message?: string
+}
 
 export interface SessionSummary {
   id: string
@@ -54,7 +65,6 @@ export interface SessionView {
   model?: string
   thinking: ModelThinking | null
   configuring: boolean
-  configError?: string
   mode: string
   status: SessionStatus
   messages: ViewMessage[]
@@ -79,7 +89,12 @@ interface SessionsState {
   connectError: string | null
   sessions: SessionSummary[]
   views: Record<string, SessionView>
-  init(): Promise<void>
+  attention: Record<string, SessionNotice>
+  notifications: SessionNotice[]
+  notificationScope: SessionNotificationScope | null
+  takeNotifications(): SessionNotice[]
+  acknowledge(id: string): void
+  init(scope?: SessionNotificationScope): Promise<void>
   reset(): void
   refresh(): Promise<void>
   open(id: string): Promise<void>
@@ -138,11 +153,49 @@ export const useSessions = create<SessionsState>((set, get) => {
   type Buffered = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number }
   const historyBuffers = new Map<string, Buffered[]>()
   const historyLoads = new Map<string, { cursor: string | null; promise: Promise<void> }>()
+  const running = new Set<string>()
   const patchView = (id: string, fn: (v: SessionView) => SessionView) =>
     set((s) => {
       const v = s.views[id]
       return v ? { views: { ...s.views, [id]: fn(v) } } : {}
     })
+
+  const clearAttention = (id: string) => set(state => {
+    const attention = { ...state.attention }
+    delete attention[id]
+    return { attention, notifications: state.notifications.filter(notice => notice.sessionId !== id) }
+  })
+  const notify = (sessionId: string, kind: SessionNotice['kind'], request?: SessionNotice['request'], requestId?: string) => {
+    const notice: SessionNotice = { id: nextId('notice'), sessionId, kind, request, requestId, scope: get().notificationScope, ...(kind === 'error' ? { message: get().views[sessionId]?.error } : {}) }
+    set(state => ({ attention: { ...state.attention, [sessionId]: notice }, notifications: [...state.notifications.filter(item => item.sessionId !== sessionId), notice] }))
+  }
+  const syncRequest = (id: string) => {
+    const view = get().views[id]
+    const request = view?.ask ? 'approval' : view?.question ? 'input' : undefined
+    const requestId = view?.ask?.id ?? view?.question?.requestId
+    if (request && get().attention[id]?.requestId !== requestId) notify(id, 'request', request, requestId)
+    else if (!request && get().attention[id]?.kind === 'request') clearAttention(id)
+  }
+  const trackStatus = (id: string, status: SessionStatus) => {
+    if (status === 'running') {
+      if (!running.has(id)) { running.add(id); clearAttention(id) }
+      return
+    }
+    if (!running.delete(id)) return
+    patchView(id, view => {
+      view.ask?.resolve({ outcome: { outcome: 'cancelled' } })
+      view.question?.resolve({ cancelled: true })
+      return { ...view, ask: null, question: null }
+    })
+    if (status === 'idle') notify(id, 'success')
+    else if (status === 'error') notify(id, 'error')
+    else clearAttention(id)
+  }
+  const ensureView = (id: string) => {
+    if (get().views[id]) return
+    const summary = get().sessions.find(session => session.id === id)
+    set(state => ({ views: { ...state.views, [id]: { ...emptyView(id, summary?.cwd ?? ''), ...summary } } }))
+  }
 
   /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
   const withAssistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage, messageId?: string): SessionView => {
@@ -255,14 +308,22 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onPermission = (req: RequestPermissionRequest): Promise<RequestPermissionResponse> =>
     new Promise((resolve) => {
+      ensureView(req.sessionId)
+      setStatus(req.sessionId, 'running')
+      get().views[req.sessionId].ask?.resolve({ outcome: { outcome: 'cancelled' } })
       const ask: PermissionAsk = { id: nextId('ask'), toolCall: req.toolCall, options: req.options, resolve }
       patchView(req.sessionId, (v) => ({ ...v, ask }))
+      syncRequest(req.sessionId)
     })
 
   const onQuestion = (req: QuestionRequest): Promise<QuestionResponse> =>
     new Promise((resolve) => {
+      ensureView(req.sessionId)
+      setStatus(req.sessionId, 'running')
+      get().views[req.sessionId].question?.resolve({ cancelled: true })
       const ask: QuestionAsk = { requestId: req.requestId, questions: req.questions, resolve }
       patchView(req.sessionId, (v) => ({ ...v, question: ask }))
+      syncRequest(req.sessionId)
     })
 
   const onRequestCancelled = (info: RequestCancelled) => {
@@ -273,6 +334,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       }
       return v
     })
+    syncRequest(info.sessionId)
   }
 
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -280,10 +342,13 @@ export const useSessions = create<SessionsState>((set, get) => {
     generation++
     historyBuffers.clear()
     historyLoads.clear()
+    running.clear()
     useSettings.getState().reset()
     set((st) => ({
       ready: false,
       connectError: null,
+      attention: Object.fromEntries(Object.entries(st.attention).filter(([, notice]) => notice.kind !== 'request')),
+      notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
@@ -306,7 +371,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (useSettings.getState().config) void useSettings.getState().load()
   }
 
-  const onSessionState = (notification: SessionStateNotification) => {
+  const onSessionState = (notification: SessionStateNotification, replay = false) => {
     const { sessionId, state, finish, eventSeq } = notification
     historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
     patchView(sessionId, (v) => ({
@@ -333,6 +398,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             : item,
         ),
       }))
+    if (state.status && !replay) trackStatus(sessionId, state.status)
     const view = get().views[sessionId]
     if (finish && view) {
       if (view.historyCursor) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
@@ -345,19 +411,17 @@ export const useSessions = create<SessionsState>((set, get) => {
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
     set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, status, updatedAt: new Date().toISOString() } : x)) }))
+    trackStatus(id, status)
   }
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
     const current = generation
-    patchView(id, (v) => ({ ...v, configuring: true, configError: undefined }))
+    patchView(id, (v) => ({ ...v, configuring: true }))
     try {
       const agent = await connect()
       if (current !== generation) return
       const result = await agent.request<T>(method, params)
       return current === generation ? result : undefined
-    } catch (error) {
-      if (current === generation) patchView(id, (v) => ({ ...v, configError: (error as Error).message }))
-      throw error
     } finally {
       if (current === generation) patchView(id, (v) => ({ ...v, configuring: false }))
     }
@@ -414,7 +478,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         for (const event of buffered)
           if (event.seq > page.eventSeq) {
             if (event.type === 'update') onUpdate(event.value)
-            else onSessionState(event.value)
+            else onSessionState(event.value, true)
           }
       } catch (error) {
         if (current === generation) patchView(id, (v) => ({ ...v, loadingHistory: false, historyError: (error as Error).message }))
@@ -431,8 +495,18 @@ export const useSessions = create<SessionsState>((set, get) => {
     connectError: null,
     sessions: [],
     views: {},
+    attention: {},
+    notifications: [],
+    notificationScope: null,
+    takeNotifications: () => {
+      const notifications = get().notifications
+      if (notifications.length) set({ notifications: [] })
+      return notifications
+    },
+    acknowledge: id => { if (get().attention[id]?.kind !== 'request') clearAttention(id) },
 
-    init: async () => {
+    init: async (scope) => {
+      if (scope) set({ notificationScope: scope })
       const current = generation
       try {
         await connect()
@@ -448,11 +522,12 @@ export const useSessions = create<SessionsState>((set, get) => {
       generation++
       historyBuffers.clear()
       historyLoads.clear()
+      running.clear()
       useSettings.getState().reset()
       if (reconnectTimer) clearTimeout(reconnectTimer)
       reconnectTimer = null
       disconnect()
-      set({ ready: false, connectError: null, sessions: [], views: {} })
+      set({ ready: false, connectError: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null })
     },
 
     refresh: async () => {
@@ -472,6 +547,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           updatedAt: s.updatedAt ?? '',
         })),
       })
+      for (const session of get().sessions) if (session.status === 'running') running.add(session.id)
     },
 
     open: async (id) => {
@@ -563,7 +639,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         setStatus(id, r.stopReason === 'cancelled' ? 'interrupted' : 'idle')
       } catch (err) {
         if (current !== generation) return
-        promptError = (err as Error).message
+        promptError = errorMessage(err)
         patchView(id, (v) => ({ ...v, error: promptError }))
         setStatus(id, 'error')
       } finally {
@@ -576,7 +652,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (get().views[id] && !get().views[id].historyCursor) await loadPage(id, null, [])
       if (current === generation && promptError) {
         patchView(id, (v) => ({ ...v, error: promptError }))
-        throw new Error(promptError)
+        throw new ReportedError(promptError)
       }
     },
 
@@ -590,6 +666,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!ask) return
       ask.resolve({ outcome: { outcome: 'selected', optionId } })
       patchView(id, (v) => ({ ...v, ask: null }))
+      syncRequest(id)
     },
 
     answerQuestion: (id, answers) => {
@@ -597,6 +674,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!q) return
       q.resolve({ answers })
       patchView(id, (v) => ({ ...v, question: null }))
+      syncRequest(id)
     },
 
     dismissQuestion: (id) => {
@@ -604,6 +682,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!q) return
       q.resolve({ cancelled: true })
       patchView(id, (v) => ({ ...v, question: null }))
+      syncRequest(id)
     },
 
     setMode: async (id, mode) => {
@@ -636,6 +715,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     remove: async (id) => {
       const agent = await connect()
       await agent.request(methods.agent.session.delete, { sessionId: id })
+      running.delete(id)
+      clearAttention(id)
       set((st) => {
         const views = { ...st.views }
         delete views[id]

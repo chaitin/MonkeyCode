@@ -4,6 +4,7 @@ import { TooltipProvider } from '@monkeyai/ui/components/tooltip'
 import { usePrefs } from '@/shared/prefs/store'
 import { ThemeProvider } from '@/shared/theme/ThemeProvider'
 import { UpdateDialog } from '@/features/updates/UpdateDialog'
+import '@/shared/notifications.css'
 
 // 组合根：所有 Provider 只在这里叠。
 export function Providers({ children }: { children: ReactNode }) {
@@ -13,7 +14,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <TooltipProvider>
         {children}
         <UpdateDialog />
-        <Toaster theme={theme} position="bottom-right" />
+        <Toaster theme={theme} position="top-center" offset={64} mobileOffset={64} closeButton />
       </TooltipProvider>
     </ThemeProvider>
   )

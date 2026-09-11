@@ -9,6 +9,8 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
 import { host } from '@/services/host'
+import { errorMessage, isReportedError } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
 import './composer.css'
 
 type Draft = { text: string; files: FileAttachment[] }
@@ -29,7 +31,7 @@ interface ComposerProps {
   draftKey: string
   modelControl: ReactNode
   mode: string
-  onModeChange(mode: SessionPermissionMode): void
+  onModeChange(mode: SessionPermissionMode): void | Promise<void>
   context?: { used?: number; size?: number }
   workspace: string
   workspaceControl?: ReactNode
@@ -81,9 +83,11 @@ function ComposerBody({
   const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
   const inFlight = useRef(false)
-  const [localError, setLocalError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const mounted = useRef(true)
+  useEffect(() => {
+    if (error) notifyError(error, undefined, `composer:${draftKey}`)
+  }, [error, draftKey])
   const resetDrag = () => {
     dragDepth.current = 0
     setDraggingFiles(false)
@@ -143,17 +147,17 @@ function ComposerBody({
   }, [draft.text])
 
   const showError = (err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err)
+    if (isReportedError(err)) return
+    const message = errorMessage(err)
     const attachmentError = message.match(/attachment_(not_file|not_local|unavailable|copy_failed): ([\s\S]*)/)
     const missingHost = message === 'attachment_host_outdated' || message.includes("No handler registered for 'dialog:pickFiles'") || /No handler registered for 'attachments:(resolve|paste)'/.test(message) || /attachment_(unsupported|too_large):/.test(message)
     if (mounted.current)
-      setLocalError(missingHost ? t('composer.attachmentRestart') : attachmentError ? t('composer.attachmentError.' + attachmentError[1], { name: attachmentError[2] }) : /attachment_paste_failed/.test(message) ? t('composer.attachmentError.paste_failed') : message === 'attachment_directory_invalid' ? t('composer.attachmentError.directory_invalid') : message)
+      notifyError(missingHost ? t('composer.attachmentRestart') : attachmentError ? t('composer.attachmentError.' + attachmentError[1], { name: attachmentError[2] }) : /attachment_paste_failed/.test(message) ? t('composer.attachmentError.paste_failed') : message === 'attachment_directory_invalid' ? t('composer.attachmentError.directory_invalid') : err)
   }
   const addFiles = async (resolve: () => Promise<FileAttachment[]>) => {
     if (pickingRef.current) return
     pickingRef.current = true
     setPicking(true)
-    setLocalError(null)
     try {
       const files = await resolve()
       if (!mounted.current) return
@@ -199,7 +203,7 @@ function ComposerBody({
     const files = Array.from(event.dataTransfer.files)
     if (!files.length || pickingRef.current) return
     if (host.kind !== 'electron') {
-      setLocalError(t('composer.attachmentDesktop'))
+      notifyError(t('composer.attachmentDesktop'))
       return
     }
     void addFiles(() => {
@@ -214,7 +218,7 @@ function ComposerBody({
     event.preventDefault()
     if (pickingRef.current) return
     if (host.kind !== 'electron') {
-      setLocalError(t('composer.attachmentDesktop'))
+      notifyError(t('composer.attachmentDesktop'))
       return
     }
     void addFiles(() => {
@@ -228,7 +232,6 @@ function ComposerBody({
     const sent = currentDraft.current
     inFlight.current = true
     setSubmitting(true)
-    setLocalError(null)
     updateDraft(emptyDraft())
     input.current?.focus()
     try {
@@ -334,7 +337,10 @@ function ComposerBody({
                 <span>{t(host.kind === 'electron' ? 'composer.attachmentHint' : 'composer.attachmentDesktop')}</span>
               </TooltipContent>
             </Tooltip>
-            <PermissionControl mode={mode} disabled={controlsDisabled || configuring || running || submitting} onChange={onModeChange} />
+            <PermissionControl mode={mode} disabled={controlsDisabled || configuring || running || submitting} onChange={async next => {
+              try { await onModeChange(next) }
+              catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
+            }} />
           </div>
           <div className="composer-actions">
             <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
@@ -371,11 +377,6 @@ function ComposerBody({
           </div>
         </InputGroupAddon>
       </InputGroup>
-      {(localError || error) && (
-        <p className="composer-error" role="alert">
-          {localError || error}
-        </p>
-      )}
       <div className="composer-footnote">
         <span className="composer-key-hint">{running ? t('composer.nextMessage') : t('composer.keyboardHint', { shortcut })}</span>
       </div>

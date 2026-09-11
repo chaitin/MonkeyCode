@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import * as errors from '../src/shared/errors.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -13,6 +14,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 
 // 驱动真实组件的输入/选择/提交回调；提示浮层和原生文件对话框作为宿主边界。
 function fixture() {
+  const notifications: string[] = []
   let hooks: any[] = []
   let cursor = 0
   let files: unknown[] = []
@@ -47,6 +49,8 @@ function fixture() {
     '@monkeyai/ui/components/tooltip': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/services/host': { host },
+    '@/shared/errors': errors,
+    '@/shared/notify-error': { notifyError: (error: unknown) => { if (!errors.isReportedError(error)) notifications.push(errors.errorMessage(error)) } },
     './composer.css': {},
   }
   const module = { exports: {} as any }
@@ -59,6 +63,7 @@ function fixture() {
     module,
   )
   return {
+    notifications,
     drops,
     pastes,
     resolver: (value: typeof resolveDrop) => { resolveDrop = value },
@@ -98,7 +103,8 @@ function fixture() {
           cursor = 0
           return component.type(component.props)
         },
-        error: () => nodes().find((node) => node.props.role === 'alert')?.props.children,
+        error: () => notifications.at(-1),
+        inlineError: () => nodes().find((node) => node.props.role === 'alert')?.props.children,
         input: () => nodes().find((node) => node.type === 'textarea'),
         paste: (files: unknown[] = []) => {
           const event = { clipboardData: { files }, prevented: false, preventDefault() { this.prevented = true } }
@@ -455,4 +461,35 @@ test('failed pastes preserve existing attachments and report save, restart, or d
   assert.equal(composer.error(), 'composer.attachmentDesktop')
   assert.equal(composer.input().props.value, 'Keep everything')
   assert.deepEqual(composer.filenames(), ['existing.pdf'])
+})
+
+test('operation failures use one notification and leave no error text below the composer', async () => {
+  const f = fixture()
+  f.removePicker()
+  const composer = f.mount('unified-errors', { onModeChange: async () => { throw Object.assign(new Error('Internal error'), { data: { details: 'Permission change rejected' } }) }, onCancel: async () => { throw new Error('Stop failed') } })
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  assert.equal(composer.error(), 'composer.attachmentRestart')
+  const permission = elements(composer.child('PermissionControl')).find(node => node.type === 'button')
+  permission.props.onClick()
+  await tick()
+  assert.equal(composer.error(), 'Permission change rejected')
+  composer.props.running = true
+  composer.button('session.cancel').props.onClick()
+  await tick()
+  assert.deepEqual(f.notifications, ['composer.attachmentRestart', 'Permission change rejected', 'Stop failed'])
+  assert.equal(composer.inlineError(), undefined)
+})
+
+test('reported turn failures restore the draft without another toast; unsent request failures notify once', async () => {
+  for (const reported of [true, false]) {
+    const f = fixture()
+    const composer = f.mount('reported-' + reported, { onSubmit: async () => { throw reported ? new errors.ReportedError('Run failed') : Object.assign(new Error('Internal error'), { data: { details: 'Connection failed' } }) } })
+    composer.text('Keep my draft')
+    composer.key()
+    await tick()
+    assert.equal(composer.input().props.value, 'Keep my draft')
+    assert.equal(composer.inlineError(), undefined)
+    assert.deepEqual(f.notifications, reported ? [] : ['Connection failed'])
+  }
 })

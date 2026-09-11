@@ -1,0 +1,20 @@
+/* All notifications share the same compact card, including operation errors. */
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] {
+  gap: 10px;
+  padding: 10px 36px 10px 12px;
+  border-color: color-mix(in oklab, var(--border) 70%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+  font-family: var(--font-sans);
+}
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-content] { flex: 1; min-width: 0; gap: 2px; }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-title] { font-size: 13px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-description] { max-height: 144px; overflow: auto; color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button] { flex-shrink: 0; height: 26px; margin-left: 0; padding: 0 8px; border-radius: 5px; background: var(--muted); color: var(--foreground); font-family: inherit; font-size: 12px; font-weight: 400; }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button]:hover { background: var(--accent); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-close-button] { top: 50%; right: 7px; left: auto; width: 24px; height: 24px; transform: translateY(-50%); border: 0; border-radius: 5px; background: transparent; color: var(--muted-foreground); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true']:hover [data-close-button]:hover { background: var(--muted); color: var(--foreground); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='success'] [data-icon] { color: var(--color-emerald-500); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='warning'] [data-icon] { color: var(--color-amber-500); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='error'] [data-icon] { color: var(--destructive); }
+.toaster [data-sonner-toast].cn-toast.session-toast:not([data-type='error']) [data-description] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

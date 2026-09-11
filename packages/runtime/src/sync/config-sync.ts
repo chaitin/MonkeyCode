@@ -55,26 +55,41 @@ export function validateModelInput(value: UserModelInput, creating: boolean): Us
   }
 }
 
-export function validateDirectory(value: unknown): ModelDirectory {
+// Model API responses can carry the owner as user.id or owner_user_id.
+// Normalize at the boundary so grouping and ownership checks use the same ID.
+function normalizeModelOwner<T extends { ownership_type: string; owner_user_id: string }>(item: T, currentUserId?: string): T {
+  const wire = item as T & { user?: UserSummary; creator?: UserSummary }
+  const user = wire.user
+  if (typeof user?.id !== 'string') return item
+  const ownerId = item.owner_user_id ?? user.id
+  return {
+    ...item,
+    owner_user_id: ownerId,
+    ...(currentUserId && item.ownership_type === 'user' && ownerId !== currentUserId && !wire.creator && user.id === ownerId && typeof user.name === 'string'
+      ? { creator: { id: user.id, name: user.name, ...(typeof user.email === 'string' ? { email: user.email } : {}) } }
+      : {}),
+  }
+}
+
+export function validateDirectory(value: unknown, currentUserId?: string): ModelDirectory {
   const d = value as ModelDirectory
   if (!d || typeof d.version !== 'string' || !Array.isArray(d.models) || d.model_gateway?.authentication !== 'api_key') throw new Error('Invalid model directory')
   const url = new URL(d.model_gateway.base_url)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid model gateway')
   const ids = new Set<string>()
-  for (const m of d.models) {
-    if (
-      !m ||
-      typeof m.id !== 'string' ||
-      !m.id ||
-      ids.has(m.id) ||
-      typeof m.model !== 'string' ||
-      !m.model ||
-      typeof m.display_name !== 'string' ||
-      !PROTOCOLS.has(m.protocol) ||
-      !['system', 'user'].includes(m.ownership_type) ||
-      typeof m.owner_user_id !== 'string'
-    )
-      throw new Error('Invalid model directory entry')
+  const models: AgentModel[] = []
+  for (const [index, raw] of d.models.entries()) {
+    if (!raw) throw new Error(`Invalid model directory entry #${index + 1}: expected a model object`)
+    const m = normalizeModelOwner(raw, currentUserId)
+    const invalid = [
+      (typeof m.id !== 'string' || !m.id || ids.has(m.id)) && 'id (missing or duplicate)',
+      (typeof m.model !== 'string' || !m.model) && 'model',
+      typeof m.display_name !== 'string' && 'display_name',
+      !PROTOCOLS.has(m.protocol) && 'protocol',
+      !['system', 'user'].includes(m.ownership_type) && 'ownership_type',
+      typeof m.owner_user_id !== 'string' && 'owner_user_id / user.id',
+    ].filter(Boolean)
+    if (invalid.length) throw new Error(`Invalid model directory entry #${index + 1}: ${invalid.join(', ')}`)
     if (
       !Number.isSafeInteger(m.context_window_tokens) ||
       m.context_window_tokens <= 0 ||
@@ -86,8 +101,9 @@ export function validateDirectory(value: unknown): ModelDirectory {
     )
       throw new Error('Invalid model capabilities')
     ids.add(m.id)
+    models.push(m)
   }
-  return d
+  return { ...d, models }
 }
 
 /** 配置目录只在内存中；个人模型增删改同步请求服务端，没有本地模型库或待上传队列。 */
@@ -162,7 +178,7 @@ export class ConfigSync extends EventEmitter {
     let changed = false
     const errors: string[] = []
     // 各目录独立刷新：技能下载失败不会阻止模型更新。
-    const results = await Promise.allSettled([this.directory.refresh(this.o.api, '/api/v1/models', validateDirectory), this.o.resources?.refresh() ?? Promise.resolve(false)])
+    const results = await Promise.allSettled([this.directory.refresh(this.o.api, '/api/v1/models', value => validateDirectory(value, this.userId)), this.o.resources?.refresh() ?? Promise.resolve(false)])
     for (const result of results) {
       if (result.status === 'fulfilled') changed ||= result.value
       else errors.push((result.reason as Error).message)
@@ -185,7 +201,7 @@ export class ConfigSync extends EventEmitter {
   }
 
   async getModel(id: string): Promise<UserModel> {
-    const item = await this.o.api.request<UserModel>(`/api/v1/models/${encodeURIComponent(id)}`)
+    const item = normalizeModelOwner(await this.o.api.request<UserModel>(`/api/v1/models/${encodeURIComponent(id)}`), this.userId)
     if (item.ownership_type !== 'user' || item.owner_user_id !== this.userId || item.id !== id) throw new Error('Model is not owned by the current user')
     return item
   }
@@ -193,7 +209,7 @@ export class ConfigSync extends EventEmitter {
     const body = validateModelInput(input, !id)
     // 服务端仍是授权的最终执行方；读取编辑详情也验证所有权。
     if (id) await this.getModel(id)
-    const item = await this.o.api.request<UserModel>(id ? `/api/v1/models/${encodeURIComponent(id)}` : '/api/v1/models', id ? 'PUT' : 'POST', body)
+    const item = normalizeModelOwner(await this.o.api.request<UserModel>(id ? `/api/v1/models/${encodeURIComponent(id)}` : '/api/v1/models', id ? 'PUT' : 'POST', body), this.userId)
     if (this.running) await this.running
     await this.refresh()
     return item

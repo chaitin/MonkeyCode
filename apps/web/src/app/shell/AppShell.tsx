@@ -9,6 +9,7 @@ import { useHotkey } from '@/shared/hotkeys/useHotkey'
 import { useContextPanel } from '@/shared/layout/useContextPanel'
 import { AppSidebar } from './AppSidebar'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
+import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 标题栏用系统原生的；会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
@@ -66,6 +67,7 @@ export function AppShell() {
         </Group>
       </SidebarInset>
       <SettingsDialog />
+      <SessionNotifications />
     </SidebarProvider>
   )
 }

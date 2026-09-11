@@ -26,7 +26,16 @@ export default {
     deleteDesc: '会话记录会从本机删除，工作区里的文件不受影响。',
   },
   common: { cancel: '取消', confirm: '确定', save: '保存' },
-  status: { created: '未开始', running: '执行中', idle: '空闲', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
+  status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
+  notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话' },
+  errors: {
+    listSeparator: '、',
+    changeThinking: '无法修改思考深度', changeModel: '无法切换模型', changeMode: '无法修改权限模式',
+    rememberThinking: '设置已应用，但未能记住默认思考深度',
+    unsupportedThinking: '当前模型不支持「{{effort}}」。可选档位：{{supported}}。',
+    sessionRunning: '任务正在执行，请在结束后修改设置。', unknown: '操作失败，未收到具体原因，请重试。',
+  },
+  diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },
   home: {
     title: '今天要做什么？',
     subtitle: '说说你想做什么，也可以选择一个项目。',

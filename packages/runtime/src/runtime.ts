@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Engine, EngineEvent, EnginePermissionRequest, EngineTurnStopped, PermissionMode, EngineAnswer, EngineQuestionRequest, EngineExchange } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
+import { EngineRpcError } from './engines/ohmyagent/rpc.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
 import { connectorName, isCallableConnector, type ResourceSync } from './sync/resources.ts'
 import type { ManagedResourceType, ResourceInputs, ShareableResourceType, UserModelInput, ModelThinking, ProjectInput } from '@monkeyai/protocol'
@@ -661,10 +662,17 @@ export class Runtime {
   /** 会话配置与新输入串行；引擎成功后才提交该会话的设置。 */
   private configureSession<T>(s: LiveSession, operation: () => Promise<T>): Promise<T> {
     const previous = s.configuring ?? Promise.resolve()
-    const task = previous.then(() => {
+    const task = previous.then(async () => {
       if (this.sessions.get(s.stored.id) !== s) throw RequestError.resourceNotFound(s.stored.id)
       if (s.turn || s.stored.status === 'running' || this.store.hasPending(s.stored.id)) throw RequestError.invalidParams({ reason: 'session_running' })
-      return operation()
+      try {
+        return await operation()
+      } catch (error) {
+        // Preserve actionable engine errors instead of letting ACP hide them
+        // behind an Internal error envelope.
+        if (error instanceof EngineRpcError) throw new RequestError(error.code, error.message)
+        throw error
+      }
     })
     const settled = task.then(
       () => {},

@@ -46,21 +46,15 @@ import {
   SidebarTrigger,
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { useSessions, type SessionStatus, type SessionSummary } from '@/features/sessions/store'
+import { useSessions, type SessionSummary } from '@/features/sessions/store'
+import { sessionDisplayStatus } from '@/features/sessions/session-status'
+import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
 import './sidebar.css'
-
-const STATUS_DOT: Record<SessionStatus, string> = {
-  created: 'bg-muted-foreground/40',
-  running: 'bg-emerald-500 animate-pulse',
-  idle: 'bg-muted-foreground/40',
-  interrupted: 'bg-amber-500',
-  error: 'bg-destructive',
-}
 
 type GroupKey = 'today' | 'yesterday' | 'week' | 'older'
 
@@ -281,12 +275,13 @@ export function AppSidebar() {
 
 function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { session: SessionSummary; pathname: string; onRename(): void; onDelete(): void }) {
   const { t } = useTranslation()
+  const status = useSessions(state => sessionDisplayStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
   const to = `/sessions/${s.id}`
   return (
     <SidebarMenuItem>
       <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} />} title={s.cwd}>
         <span className="min-w-0 flex-1 truncate">{sessionLabel(s, t('nav.newSession'))}</span>
-        {s.status !== 'idle' && s.status !== 'created' && <span className={cn('sidebar-session-status', STATUS_DOT[s.status])} aria-label={t('status.' + s.status)} />}
+        <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>
       <DropdownMenu>
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>

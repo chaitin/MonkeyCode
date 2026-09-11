@@ -31,6 +31,7 @@ export default {
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
   status: {
+    success: 'Completed',
     created: 'Not started',
     running: 'Running',
     idle: 'Idle',
@@ -39,6 +40,15 @@ export default {
     awaitingApproval: 'Needs approval',
     awaitingInput: 'Needs a reply',
   },
+  notifications: { success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation' },
+  errors: {
+    listSeparator: ', ',
+    changeThinking: 'Could not change thinking depth', changeModel: 'Could not switch models', changeMode: 'Could not change permission mode',
+    rememberThinking: 'Setting applied, but the default thinking depth could not be saved',
+    unsupportedThinking: 'This model does not support {{effort}}. Available levels: {{supported}}.',
+    sessionRunning: 'A task is running. Change this setting after it finishes.', unknown: 'The operation failed without a specific reason. Please try again.',
+  },
+  diagram: { title: 'Mermaid diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to window', actualSize: 'Actual size', close: 'Close', hint: 'Scroll to zoom · Drag to pan · + / − to zoom · Arrow keys to pan · 0 to fit' },
   home: {
     title: 'What do you want to get done?',
     subtitle: 'Tell me what you have in mind. Choosing a project is optional.',

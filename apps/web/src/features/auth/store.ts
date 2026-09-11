@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Account, AuthStatus as HostAuthStatus, ServerConfig } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
+import { errorMessage } from '@/shared/errors'
 
 // 登录态与账号列表的前端投影。权威在宿主（宿主负责 OAuth、凭证和 profile 目录），这里只缓存结果。
 
@@ -58,8 +59,7 @@ export const useAuth = create<AuthState>((set) => ({
 
 /** IPC 抛过来的错误带一层 Electron 前缀，取出服务端/宿主给的那句 */
 export function hostErrorMessage(err: unknown): string {
-  const m = err instanceof Error ? err.message : String(err)
-  return m.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(?:OAuthError|Error): /, '')
+  return errorMessage(err)
 }
 
 /** 账号在列表里的显示：用户名 + 服务器主机名 */

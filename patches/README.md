@@ -37,3 +37,16 @@ corepack pnpm --filter @monkeyai/web exec node --test test/markdown.test.ts
 可见性刷新、流式尾部、嵌套引用、39/40/41/100/320 块边界，以及依赖默认窗口的 321/1000 块向后加载。
 应用组件另验证 442/1000 块长回复的首尾正文同时保留，以及流式追加不会重置已加载的批次。
 异步代码高亮由纯文本组件隔离。这些是组件回归测试，不代替 Electron 的实际布局和滚动验收。
+
+## Mermaid 标签换行
+
+同一补丁也修复 Mermaid 标签的换行：`markstream-react` 的严格配置只设置了旧的
+`flowchart.htmlLabels: false`，当前 Mermaid 的 HTML 标签路径仍可能启用；SVG 专用的清理规则
+随后移除了标签中的 `<br/>`，并把 HTML 标签转成了单行 SVG text，原来的节点尺寸却未重新计算。
+
+补丁在严格配置中增加全局 `htmlLabels: false`，让 Mermaid 直接计算 SVG 文字的分行和节点尺寸，
+并在标签解析阶段保留 `br` 换行标记。`securityLevel: strict`、事件属性清理和最终 SVG 清理均保留。
+最终图形使用 SVG text/tspan，不依赖 HTML 标签布局；预览和放大弹窗共用这个结果。
+
+`apps/web/test/mermaid-rendering.test.ts` 使用实际 Mermaid 与渲染器，覆盖中英文标签、显式换行、
+长文本自动换行、明暗主题和弹窗复制后的行位置。JSDOM 仅代替浏览器的文本测量和 stylesheet API。

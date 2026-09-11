@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
+import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
@@ -62,13 +62,15 @@ export function SessionControls({
     setOpen(false)
     setSelecting(true)
     const next = thinkingFromValue(choice)
+    let applied = false
     try {
       if (model.id !== modelId) await onModelChange(model.id, next)
       else if (choice !== value || !thinking || (thinking.enabled && !thinking.effort)) await onThinkingChange(next)
+      applied = true
       if (useAuth.getState().account?.id !== accountId) return
       await remember(model.id, next)
     } catch (error) {
-      toast.error((error as Error).message)
+      if (useAuth.getState().account?.id === accountId) notifyError(error, t(applied ? 'errors.rememberThinking' : model.id === modelId ? 'errors.changeThinking' : 'errors.changeModel'))
     } finally {
       setSelecting(false)
     }

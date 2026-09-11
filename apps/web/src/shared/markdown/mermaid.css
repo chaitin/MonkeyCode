@@ -1,0 +1,17 @@
+.mermaid-viewer {
+  display: flex;
+  flex-direction: column;
+  width: min(96vw, 1280px);
+  max-width: calc(100vw - 2rem);
+  height: min(88svh, 960px);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.mermaid-viewer-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+.mermaid-viewer-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--background); }
+.mermaid-viewer-viewport[data-dragging] { cursor: grabbing; }
+.mermaid-viewer-viewport:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.mermaid-viewer-diagram { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; }
+.mermaid-viewer-diagram > svg { display: block; max-width: none; max-height: none; }
+.mermaid-viewer-hint { flex-shrink: 0; padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; }

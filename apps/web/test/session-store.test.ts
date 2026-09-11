@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { SessionHistoryPage, ModelThinking } from '@monkeyai/protocol'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
+import * as errors from '../src/shared/errors.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -42,7 +43,7 @@ function fixture() {
   }
   const settings = { useSettings: { getState: () => ({ reset: () => {}, config: null }) } }
   const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)((id: string) => (id === 'zustand' ? { create } : id === '@/services/acp' ? acp : settings), module.exports, module)
+  new Function('require', 'exports', 'module', code)((id: string) => (id === 'zustand' ? { create } : id === '@/services/acp' ? acp : id === '@/shared/errors' ? errors : settings), module.exports, module)
   return {
     store: module.exports.useSessions,
     handlers,
@@ -418,13 +419,14 @@ test('a file-only message is sent as a resource link and a failed prompt reports
   )
   const file = { name: 'notes.md', uri: 'file:///workspace/notes.md' }
   const sent = f.store.getState().send('s', '', [file])
-  const rejected = assert.rejects(sent, /prompt failed/)
+  const rejected = assert.rejects(sent, error => errors.isReportedError(error) && (error as Error).message === 'prompt failed')
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(f.requests.at(-1).params.prompt, [{ type: 'resource_link', ...file }])
   assert.deepEqual(f.store.getState().views.s.messages.at(-2).parts, [{ type: 'file', ...file }])
-  reject(new Error('prompt failed'))
+  reject(Object.assign(new Error('Internal error'), { data: { details: 'prompt failed' } }))
   await rejected
   assert.equal(f.store.getState().views.s.error, 'prompt failed')
+  assert.deepEqual(f.store.getState().notifications.map((notice: any) => [notice.kind, notice.message]), [['error', 'prompt failed']])
 })
 
 test('replayed attachment chunks append to their user message in order', async () => {
@@ -465,7 +467,7 @@ test('permission controls wait for acknowledgement and retain their previous sel
   })
   await assert.rejects(f.store.getState().setMode('s', 'bypassPermissions'))
   assert.equal(f.store.getState().views.s.mode, 'plan')
-  assert.equal(f.store.getState().views.s.configError, 'mode failed')
+  assert.equal(f.store.getState().views.s.configError, undefined, 'configuration failures are reported by the initiating control')
 })
 
 test('changing a model retains the latest reported context usage while updating capacity', async () => {
@@ -521,7 +523,7 @@ test('model and thinking edits update only their conversation and survive reopen
   )
 })
 
-test('failed thinking edits retain the previous choice and expose the configuration error', async () => {
+test('failed thinking edits retain the previous choice and reject to the initiating control', async () => {
   const f = fixture()
   const snapshot = page('reply', null)
   snapshot.session.thinking = { enabled: true, effort: 'high' }
@@ -530,9 +532,9 @@ test('failed thinking edits retain the previous choice and expose the configurat
   f.setResponder(() => {
     throw new Error('cannot change thinking')
   })
-  await assert.rejects(f.store.getState().setThinking('s', { enabled: false }))
+  await assert.rejects(f.store.getState().setThinking('s', { enabled: false }), /cannot change thinking/)
   assert.deepEqual(f.store.getState().views.s.thinking, { enabled: true, effort: 'high' })
-  assert.equal(f.store.getState().views.s.configError, 'cannot change thinking')
+  assert.equal(f.store.getState().views.s.configError, undefined)
   assert.equal(f.store.getState().views.s.configuring, false)
 })
 
@@ -558,4 +560,85 @@ test('disconnect releases configuration controls and discards a late setting res
   await changing
   assert.deepEqual(f.store.getState().views.s.thinking, { enabled: true, effort: 'high' })
   f.store.getState().reset()
+})
+
+test('live completion emits one scoped success for both state events and the prompt response; history is silent', async () => {
+  const f = fixture()
+  const scope = { accountId: 'alice', serverUrl: 'https://example.test' }
+  f.store.setState({ notificationScope: scope })
+  await f.store.getState().open('s')
+  assert.deepEqual(f.store.getState().notifications, [])
+  let finish!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { finish = resolve }))
+  const sending = f.store.getState().send('s', 'hello')
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 11, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 12, finish: true })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 12, finish: true })
+  finish({ stopReason: 'end_turn' })
+  await sending
+  const notices = f.store.getState().takeNotifications()
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].kind, 'success')
+  assert.deepEqual(notices[0].scope, scope)
+  assert.deepEqual(f.store.getState().takeNotifications(), [])
+  await f.store.getState().open('s')
+  assert.equal(f.store.getState().attention.s.id, notices[0].id, 'opening history does not lose unread completion')
+  f.store.getState().acknowledge('s')
+  assert.equal(f.store.getState().attention.s, undefined)
+})
+
+test('requests work before opening a session and remain pending until answered or cancelled', async () => {
+  const f = fixture()
+  f.store.setState({ sessions: [{ id: 's', title: 'Session', status: 'running', cwd: '/workspace', updatedAt: '' }] })
+  const permission = f.handlers.onPermission({ sessionId: 's', toolCall: { toolCallId: 'tool' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] })
+  assert.equal(f.store.getState().attention.s.kind, 'request')
+  assert.equal(f.store.getState().attention.s.request, 'approval')
+  assert.equal(f.store.getState().views.s.status, 'running')
+  f.store.getState().acknowledge('s')
+  assert.equal(f.store.getState().attention.s.kind, 'request', 'reading cannot answer a pending request')
+  await f.store.getState().open('s')
+  assert.ok(f.store.getState().views.s.ask, 'history hydration keeps the live permission callback')
+  f.store.getState().answer('s', 'allow')
+  assert.deepEqual(await permission, { outcome: { outcome: 'selected', optionId: 'allow' } })
+  assert.equal(f.store.getState().attention.s, undefined)
+  assert.deepEqual(f.store.getState().notifications, [])
+  const answer = f.handlers.onQuestion({ sessionId: 's', requestId: 'question', questions: [] })
+  assert.equal(f.store.getState().attention.s.request, 'input')
+  f.handlers.onRequestCancelled({ sessionId: 's', requestId: 'unrelated' })
+  assert.equal(f.store.getState().attention.s.request, 'input')
+  f.handlers.onRequestCancelled({ sessionId: 's', requestId: 'question' })
+  assert.deepEqual(await answer, { cancelled: true })
+  assert.equal(f.store.getState().attention.s, undefined)
+  assert.equal(f.store.getState().views.s.question, null)
+})
+
+test('interrupted tasks never report success and terminal errors replace pending requests once', async () => {
+  const f = fixture()
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, finish: false, eventSeq: 1 })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'interrupted' }, finish: true, eventSeq: 2 })
+  assert.deepEqual(f.store.getState().notifications, [])
+  const question = f.handlers.onQuestion({ sessionId: 's', requestId: 'q', questions: [] })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'error', lastError: 'failed' }, finish: true, eventSeq: 3 })
+  assert.deepEqual(await question, { cancelled: true })
+  assert.equal(f.store.getState().views.s.question, null)
+  assert.equal(f.store.getState().attention.s.kind, 'error')
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'error' }, finish: true, eventSeq: 4 })
+  assert.deepEqual(f.store.getState().takeNotifications().map((notice: any) => notice.kind), ['error'])
+})
+
+test('switching accounts clears attention and rejects late completion notifications', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  f.store.setState({ notificationScope: { accountId: 'old', serverUrl: 'https://old.test' } })
+  let finish!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { finish = resolve }))
+  const sending = f.store.getState().send('s', 'hello')
+  await new Promise(resolve => setImmediate(resolve))
+  f.store.getState().reset()
+  finish({ stopReason: 'end_turn' })
+  await sending
+  assert.deepEqual(f.store.getState().attention, {})
+  assert.deepEqual(f.store.getState().notifications, [])
+  assert.equal(f.store.getState().notificationScope, null)
 })

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
 import * as resources from '../src/features/settings/resources.ts'
 import * as thinking from '../src/features/sessions/thinking.ts'
+import { errorMessage } from '../src/shared/errors.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -13,10 +14,12 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/S
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
-function fixture(modelId = 'team', preference: ModelThinking | null = { enabled: true, effort: 'high' }, remembered: Record<string, ModelThinking> = {}) {
+function fixture(modelId = 'team', preference: ModelThinking | null = { enabled: true, effort: 'high' }, remembered: Record<string, ModelThinking> = {}, sharedModel: Partial<ModelListing> = {}) {
   const calls: { kind: string; args: unknown[] }[] = []
   const saved: Record<string, ModelThinking> = { ...remembered }
   const errors: string[] = []
+  const errorTitles: string[] = []
+  let rememberError: Error | null = null
   const auth = { account: { id: 'account', user: { id: 'me' } } }
   const useAuth = Object.assign((selector: (state: unknown) => unknown) => selector(auth), { getState: () => auth })
   let apply = async () => {}
@@ -35,11 +38,12 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
         selector({
           config: { models: { thinking: saved } },
           rememberThinking: async (id: string, value: ModelThinking) => {
+            if (rememberError) throw rememberError
             saved[id] = value
           },
         }),
     },
-    sonner: { toast: { error: (message: string) => errors.push(message) } },
+    '@/shared/notify-error': { notifyError: (error: unknown, title: string) => { errors.push(errorMessage(error)); errorTitles.push(title) } },
     '@/features/settings/resources': resources,
     './thinking': thinking,
   }
@@ -66,6 +70,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
       max_output_tokens: 8000,
       supports_vision: true,
       credit_multiplier: 1,
+      ...(id === 'shared' ? sharedModel : {}),
     }),
   )
   const tree = module.exports.SessionControls({
@@ -86,6 +91,8 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     calls,
     saved,
     errors,
+    errorTitles,
+    failRemember: (error: Error) => { rememberError = error },
     auth,
     onApply: (fn: () => Promise<void>) => {
       apply = fn
@@ -186,4 +193,36 @@ test('failed changes and account switches cannot save a choice for the new accou
     assert.deepEqual(f.saved, {})
     if (kind === 'failed') assert.deepEqual(f.errors, ['rejected'])
   }
+})
+
+test('DeepSeek keeps the original protocol choices and reports an engine rejection without changing the selection', async () => {
+  const f = fixture('shared', { enabled: true, effort: 'high' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
+  const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
+  f.onApply(async () => { throw Object.assign(new Error('Internal error'), { data: { details: reason } }) })
+  const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'low', 'medium', 'high', 'max'])
+  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'max' }] }])
+  assert.deepEqual(f.errors, [reason])
+  assert.deepEqual(f.saved, {})
+  assert.equal(elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.value, 'high')
+})
+
+test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {
+  const f = fixture()
+  f.onApply(async () => { throw Object.assign(new Error('Internal error'), { data: { details: 'thinking effort "max" is not supported by this model (supported: high, xhigh)' } }) })
+  const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
+  assert.deepEqual(f.errors, ['thinking effort "max" is not supported by this model (supported: high, xhigh)'])
+  assert.deepEqual(f.saved, {})
+})
+
+test('a preference save failure is distinguished from an already applied model change', async () => {
+  const f = fixture()
+  f.failRemember(new Error('Preferences could not be written'))
+  const row = elements(f.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+  await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
+  assert.equal(f.calls[0].kind, 'model')
+  assert.deepEqual(f.errorTitles, ['errors.rememberThinking'])
+  assert.deepEqual(f.errors, ['Preferences could not be written'])
 })

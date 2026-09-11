@@ -391,12 +391,6 @@
   white-space: nowrap;
   opacity: 0.65;
 }
-.composer-error {
-  margin: 8px 6px 0;
-  color: var(--destructive);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 
 @container composer (max-width: 580px) {
   .composer-actions {

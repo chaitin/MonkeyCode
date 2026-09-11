@@ -10,6 +10,14 @@ export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, Browse
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
 
+export interface SessionNotificationScope { accountId: string; serverUrl: string }
+export interface SessionNotificationTarget extends SessionNotificationScope { id: string; sessionId: string }
+export interface NativeSessionNotification extends SessionNotificationTarget {
+  kind: 'success' | 'request' | 'error'
+  title: string
+  body: string
+}
+
 export interface FileAttachment {
   name: string
   uri: string
@@ -126,6 +134,10 @@ export interface HostApi {
   getUpdateStatus(): Promise<UpdateStatus>
   /** 检查、下载进度和安装就绪状态的实时通知。 */
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Show only while the desktop window is in the background. Browser uses in-app toasts. */
+  showSessionNotification(notification: NativeSessionNotification): Promise<boolean>
+  dismissSessionNotification(target: SessionNotificationTarget): Promise<void>
+  onSessionNotificationClick(listener: (target: SessionNotificationTarget) => void): () => void
   downloadUpdate(version: string): Promise<UpdateStatus>
   skipUpdate(version: string): Promise<UpdateStatus>
   remindUpdateLater(version: string): Promise<UpdateStatus>
@@ -247,6 +259,9 @@ export function createBrowserHost(): HostApi {
     checkForUpdates: async () => ({ state: 'unsupported' }),
     getUpdateStatus: async () => ({ state: 'unsupported' }),
     onUpdateStatus: () => () => {},
+    showSessionNotification: async () => false,
+    dismissSessionNotification: async () => {},
+    onSessionNotificationClick: () => () => {},
     downloadUpdate: async () => ({ state: 'unsupported' }),
     skipUpdate: async () => ({ state: 'unsupported' }),
     remindUpdateLater: async () => ({ state: 'unsupported' }),

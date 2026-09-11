@@ -104,14 +104,11 @@ export function SessionPage() {
           disabled={!ready}
           configuring={view.configuring}
           mode={view.mode}
-          onModeChange={(mode) => {
-            void setMode(view.id, mode).catch(() => {})
-          }}
+          onModeChange={(mode) => setMode(view.id, mode)}
           context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
           workspace={view.cwd}
           onSubmit={(text, files) => send(view.id, text, files)}
           onCancel={() => cancel(view.id)}
-          error={view.configError}
           modelControl={
             <SessionControls
               models={modelList}

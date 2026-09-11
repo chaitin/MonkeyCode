@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentModel, GatewayKey, ModelDirectory, UserModelInput } from '@monkeyai/protocol'
 import { AgentApi } from './api.ts'
-import { ConfigSync } from '../sync/config-sync.ts'
+import { ConfigSync, validateDirectory } from '../sync/config-sync.ts'
 import { ModelRegistry, validateThinking } from '../models.ts'
 import { LocalConfig } from '../store/local-config.ts'
 
@@ -41,6 +41,12 @@ function fixture(t: TestContext) {
   }
   let key: GatewayKey | null = null
   let fail = false
+  let nestedOwners = false
+  const responseModel = (item: any) => {
+    if (!nestedOwners) return item
+    const { owner_user_id, creator, ...rest } = item
+    return { ...rest, user: { id: owner_user_id, name: creator?.name ?? (owner_user_id === owner ? 'Me' : 'Colleague') } }
+  }
   const requests: { path: string; method: string; body?: any; etag: string | null }[] = []
   const edits = new Map<string, UserModelInput>([['own', { ...input }]])
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
@@ -54,13 +60,14 @@ function fixture(t: TestContext) {
     if (path === '/api/v1/api-keys' || path.endsWith('/rotate'))
       return Response.json({ id: 'key-id', api_key: 'synthetic-gateway-key', key_prefix: 'prefix', scopes: ['model:invoke'], expires_at: '2099-01-01T00:00:00Z' })
     if (path === '/api/v1/models' && method === 'GET')
-      return headers.get('if-none-match') === directory.version ? new Response(null, { status: 304 }) : Response.json(directory, { headers: { etag: directory.version } })
+      return headers.get('if-none-match') === directory.version ? new Response(null, { status: 304 }) : Response.json({ ...directory, models: directory.models.map(responseModel) }, { headers: { etag: directory.version } })
     if (path.startsWith('/api/v1/models')) {
       const id = method === 'POST' ? `created-${requests.length}` : path.split('/').at(-1)!
       if (method === 'GET') {
         const edit = edits.get(id)
+        const entry = directory.models.find(item => item.id === id)
         return edit
-          ? Response.json({ ...edit, api_key: undefined, id, ownership_type: 'user', owner_user_id: owner, api_key_configured: true })
+          ? Response.json(responseModel({ ...edit, api_key: undefined, id, ownership_type: entry?.ownership_type ?? 'user', owner_user_id: entry?.owner_user_id ?? owner, api_key_configured: true }))
           : new Response(null, { status: 404 })
       }
       if (method === 'DELETE') {
@@ -73,7 +80,7 @@ function fixture(t: TestContext) {
       edits.set(id, { ...body, api_key: body.api_key || old?.api_key })
       directory.models = [...directory.models.filter((m) => m.id !== id), { ...model(id, body.protocol, 'user', owner), display_name: body.display_name }]
       directory.version += 'u'
-      return Response.json({ ...body, api_key: undefined, id, ownership_type: 'user', owner_user_id: owner, api_key_configured: true })
+      return Response.json(responseModel({ ...body, api_key: undefined, id, ownership_type: 'user', owner_user_id: owner, api_key_configured: true }))
     }
     throw new Error('Unexpected request ' + path)
   })
@@ -99,6 +106,7 @@ function fixture(t: TestContext) {
     requests,
     edits,
     keys,
+    useNestedOwners: () => { nestedOwners = true },
     setFail: (value: boolean) => {
       fail = value
     },
@@ -268,4 +276,38 @@ test('failed gateway credential persistence never publishes a usable model confi
   assert.equal(sync.status().state, 'error')
   assert.equal(new ModelRegistry(f.local, sync).runtimeConfig('own'), null)
   sync.stop()
+})
+
+test('user-shaped model responses load and preserve system, mine and shared ownership through edits', async t => {
+  const f = fixture(t)
+  f.useNestedOwners()
+  await f.sync.refresh()
+  assert.equal(f.sync.status().state, 'ok')
+  const list = f.registry.list()
+  assert.deepEqual(list.map(model => model.source), ['system', 'mine', 'shared'])
+  assert.deepEqual(list.map(model => model.owner_user_id), [other, owner, other])
+  assert.equal(list[0].creator, undefined)
+  assert.equal(list[1].creator, undefined)
+  assert.deepEqual(list[2].creator, { id: other, name: 'Colleague' })
+  assert.equal(f.registry.runtimeConfig('own')?.model, 'gateway-own')
+  assert.equal((await f.sync.getModel('own')).owner_user_id, owner)
+  const saved = await f.sync.saveModel('own', { ...input, display_name: 'Updated', api_key: '' })
+  assert.equal(saved.owner_user_id, owner)
+  assert.equal(f.registry.list().find(model => model.id === 'own')?.source, 'mine')
+  f.edits.set('shared', input)
+  const writes = f.requests.filter(request => request.method === 'PUT').length
+  await assert.rejects(f.sync.saveModel('shared', input), /not owned/)
+  assert.equal(f.requests.filter(request => request.method === 'PUT').length, writes, 'another user’s nested identity never grants edit access')
+})
+
+test('model owner normalization leaves the response untouched and still reports missing identity or invalid protocols', () => {
+  const item: any = { ...model('example', 'anthropic', 'user', other), user: { id: other, name: 'Colleague' } }
+  delete item.owner_user_id
+  const directory = { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [item] }
+  const before = JSON.stringify(directory)
+  assert.equal(validateDirectory(directory).models[0].owner_user_id, other)
+  assert.equal(JSON.stringify(directory), before)
+  assert.equal(validateDirectory({ ...directory, models: [{ ...item, owner_user_id: owner }] }).models[0].owner_user_id, owner, 'an explicit legacy owner remains authoritative')
+  assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, user: null }] }), /entry #1: owner_user_id \/ user.id/)
+  assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, protocol: 'unknown' }] }), /entry #1: protocol/)
 })

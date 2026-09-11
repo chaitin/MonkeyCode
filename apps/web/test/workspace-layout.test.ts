@@ -56,6 +56,7 @@ const dependencies: Record<string, unknown> = {
   './AppSidebar': { AppSidebar: Empty },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => React.createElement('div', null, 'Workspace') },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
+  '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
 }
 const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/app/shell/AppShell.tsx', import.meta.url), 'utf8'), {

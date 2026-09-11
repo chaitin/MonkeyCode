@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  markstream-react@2.0.8: 9dd56d292d7332eca41e52d458aee903d739dc64c870a537ae148449fd40df18
+  markstream-react@2.0.8: 21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8
 
 importers:
 
@@ -107,7 +107,7 @@ importers:
         version: 0.18.7
       markstream-react:
         specifier: 2.0.8
-        version: 2.0.8(patch_hash=9dd56d292d7332eca41e52d458aee903d739dc64c870a537ae148449fd40df18)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
+        version: 2.0.8(patch_hash=21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
       mermaid:
         specifier: ^11.17.2
         version: 11.17.2
@@ -7309,7 +7309,7 @@ snapshots:
 
   markstream-core@2.0.8: {}
 
-  markstream-react@2.0.8(patch_hash=9dd56d292d7332eca41e52d458aee903d739dc64c870a537ae148449fd40df18)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)):
+  markstream-react@2.0.8(patch_hash=21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)):
     dependencies:
       '@floating-ui/dom': 1.8.0
       clsx: 2.1.1

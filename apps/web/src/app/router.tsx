@@ -27,7 +27,7 @@ function Authed() {
     const store = useSessions.getState()
     store.reset()
     useProjects.getState().reset()
-    void store.init()
+    void store.init(accountId && serverUrl ? { accountId, serverUrl } : undefined)
     return () => {
       store.reset()
       useProjects.getState().reset()

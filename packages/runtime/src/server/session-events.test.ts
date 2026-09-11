@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fsPromises from 'node:fs/promises'
@@ -674,10 +675,11 @@ test('session thinking changes are blocked during a turn and the next prompt wai
 
 test('a failed session thinking change leaves its previous setting effective', async (t) => {
   const f = await fixture(t, { model: 'model', thinking: { enabled: true, effort: 'high' } })
+  const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
   f.setThinkingHook(async () => {
-    throw new Error('thinking change failed')
+    throw new EngineRpcError(-32000, reason)
   })
-  await assert.rejects(f.connection.agent.request('_monkeyai/session/thinking/set', { sessionId: 'session', thinking: { enabled: true, effort: 'low' } }))
+  await assert.rejects(f.connection.agent.request('_monkeyai/session/thinking/set', { sessionId: 'session', thinking: { enabled: true, effort: 'max' } }), (error: any) => error.code === -32000 && error.message === reason)
   const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
   assert.deepEqual(page.session.thinking, { enabled: true, effort: 'high' })
   const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Question' }] })

@@ -23,6 +23,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/features/sessions/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { thinkingForModel } from '@/features/sessions/thinking'
+import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
 import './home.css'
@@ -70,19 +71,17 @@ export function HomePage() {
   const composer = useRef<ComposerHandle>(null)
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const selectedProject = projects.find((project) => project.cwd === cwd)
   const missingProject = Boolean(projectId && !requestedProject)
 
   const pick = async () => {
     if (pickingFolder) return
     setPickingFolder(true)
-    setError(null)
     try {
       const dir = await host.pickFolder()
       if (dir) setCwd(dir)
     } catch (err) {
-      setError((err as Error).message)
+      notifyError(err)
     } finally {
       setPickingFolder(false)
     }
@@ -91,7 +90,6 @@ export function HomePage() {
   const start = async (text: string, attachments: FileAttachment[]) => {
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
-    setError(null)
     try {
       const dir = cwd.trim()
       const id = await createSession(
@@ -102,7 +100,6 @@ export function HomePage() {
       )
       navigate(`/sessions/${id}`)
     } catch (err) {
-      setError((err as Error).message)
       setBusy(false)
       throw err
     }
@@ -135,7 +132,6 @@ export function HomePage() {
                 disabled={busy || pickingFolder}
                 onSelect={(project) => {
                   setCwd(project?.cwd ?? '')
-                  setError(null)
                 }}
                 onPickFolder={host.kind === 'electron' ? () => void pick() : undefined}
               />
@@ -147,7 +143,6 @@ export function HomePage() {
             onSubmit={start}
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??
-              error ??
               configError ??
               config?.models.status?.error ??
               (connectError ? `${t('session.connectError')}: ${connectError}` : null)

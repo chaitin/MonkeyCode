@@ -92,13 +92,6 @@
 .app-sidebar .sidebar-project-tasks [data-sidebar='menu-button'] {
   font-size: 12px;
 }
-.app-sidebar .sidebar-session-status {
-  width: 5px;
-  height: 5px;
-  margin-right: 2px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
 
 .app-sidebar [data-slot='sidebar-footer'] {
   padding: 10px;

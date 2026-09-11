@@ -24,6 +24,7 @@ import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { setupPrefs } from './prefs'
 import { setupUpdater } from './updater'
+import { setupSessionNotifications } from './session-notifications'
 
 // 骨架阶段：main 只做宿主的事——窗口、托盘、拉起运行时、暴露一个只读的 app:info。
 // 前端是独立应用 apps/web：开发时加载它的 dev server（MONKEYAI_WEB_URL），
@@ -194,6 +195,7 @@ void app.whenReady().then(() => {
   createTray()
   createWindow()
   setupUpdater()
+  setupSessionNotifications(() => mainWindow)
 
   app.on('activate', showMainWindow)
 })
