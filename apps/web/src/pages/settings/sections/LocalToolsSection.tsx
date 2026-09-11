@@ -6,6 +6,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useSettings, type McpServer } from '@/features/settings/store'
+import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourceRow } from '../ResourceList'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
@@ -44,6 +45,7 @@ export function LocalToolsSection() {
             key={server.name}
             icon={McpServerIcon}
             name={server.name}
+            badges={<ResourceToggle id={'mcp/' + server.name} name={server.name} defaultEnabled={server.enabled !== false} />}
             description={server.transport === 'stdio' ? server.command : server.url}
             metadata={t(server.transport === 'stdio' ? 'settings.tools.stdio' : 'settings.tools.http')}
             onOpen={() => setEditing({ server })}
@@ -82,25 +84,27 @@ function ServerDialog({ server, onClose, onSave }: { server: McpServer | null; o
     [url, setUrl] = useState(server?.url ?? ''),
     [headers, setHeaders] = useState(kvToText(server?.headers, ': '))
   const TRANSPORTS = { stdio: t('settings.tools.stdio'), 'streamable-http': t('settings.tools.http') }
-  const valid = Boolean(name.trim()) && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()))
+  const nameValid = Boolean(name.trim()) && !/[\s/]/.test(name.trim()) && !name.includes('__')
+  const valid = nameValid && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()))
   return (
     <ResourceDialog
       title={t(server ? 'settings.tools.editTitle' : 'settings.tools.addLocal')}
-      successText={t('settings.common.savedNextSession')}
+      successText={t('settings.liveResources.saved')}
       onClose={onClose}
       valid={valid}
       onSave={() =>
         onSave(
           transport === 'stdio'
-            ? { name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
-            : { name: name.trim(), transport, url: url.trim(), headers: textToKv(headers, ':') },
+            ? { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }), name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
+            : { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }), name: name.trim(), transport, url: url.trim(), headers: textToKv(headers, ':') },
         )
       }
     >
       <div className="grid grid-cols-2 gap-4">
         <Field>
           <FieldLabel htmlFor="s-name">{t('settings.tools.name')}</FieldLabel>
-          <Input id="s-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input id="s-name" value={name} aria-invalid={Boolean(name) && !nameValid} onChange={(e) => setName(e.target.value)} />
+          <FieldDescription>{t('settings.liveResources.serverNameHint')}</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="s-transport">{t('settings.tools.transport')}</FieldLabel>

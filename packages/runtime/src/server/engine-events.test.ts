@@ -16,12 +16,12 @@ test('real engine transport preserves original messages before projection and ex
 import { createInterface } from 'node:readline'
 const send = value => process.stdout.write(JSON.stringify(value) + '\\n')
 const notify = (method, params) => send({jsonrpc:'2.0',method,params})
-notify('system/ready', {version:'test',protocolVersion:'1',capabilities:[]})
+notify('system/ready', {version:'test',protocolVersion:'1',capabilities:['sessionResources']})
 createInterface({input:process.stdin}).on('line', line => {
   const r = JSON.parse(line), p = r.params
   if (r.method === 'session/create') {
     if (p.model_config.thinking?.enabled !== true || p.model_config.thinking?.effort !== 'high') throw new Error('thinking configuration was dropped')
-    send({jsonrpc:'2.0',id:r.id,result:{session_id:'session',model:p.model,configured:p.model_config.api_key === 'engine-secret'}})
+    send({jsonrpc:'2.0',id:r.id,result:{session_id:'session',model:p.model,configured:p.model_config.api_key === 'engine-secret',resources:{revision:1,state_version:1,items:[]}}})
     return
   }
   if (r.method === 'session/setThinking') {
@@ -42,7 +42,7 @@ createInterface({input:process.stdin}).on('line', line => {
     { mode: 0o755 },
   )
   const store = new SessionStore(root)
-  const engine = new OhmyagentEngine({ bin, profileDir: root })
+  const engine = new OhmyagentEngine({ bin: process.execPath, args: [bin], profileDir: root })
   const path = join(root, 'runtime', 'sessions', 'session', 'events.jsonl')
   t.after(async () => {
     await engine.stop()
@@ -65,6 +65,7 @@ createInterface({input:process.stdin}).on('line', line => {
   await engine.createSession({
     cwd: '/workspace',
     model: 'model-id',
+    resourceConfig: { revision: 1, rules: [], skills: [], experts: [], builtin_tools: {}, mcp_config: { servers: [] } },
     modelConfig: { name: 'model-id', type: 'anthropic', api_key: 'engine-secret', thinking: { enabled: true, effort: 'high' } },
   })
   store.create({ id: 'session', cwd: '/workspace', model: 'model-id', mode: 'auto', status: 'created', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })

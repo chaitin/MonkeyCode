@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { EngineMessage, ModelThinking } from '@monkeyai/protocol'
+import type { EngineMessage, ModelThinking, ResourceSnapshot } from '@monkeyai/protocol'
 import type {
   Engine,
   EngineCreateSessionParams,
@@ -16,6 +16,7 @@ import type {
   EngineExpertCard,
   EngineModelConfig,
   EngineExchange,
+  EngineResourceConfig,
 } from '../types.ts'
 import { NdjsonRpc } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
@@ -25,6 +26,8 @@ import { materializeSettings } from './settings.ts'
 export interface OhmyagentOptions {
   /** 二进制路径；缺省按 MONKEYAI_OHMYAGENT_BIN → PATH → ~/.local/bin → ~/go/bin 查找 */
   bin?: string
+  /** Command prefix arguments, e.g. a Node-based stdio transport fixture. */
+  args?: string[]
   /** 账号的 profile 目录；引擎数据目录是 <profileDir>/runtime/ohmyagent */
   profileDir: string
   /** 进程级默认权限模式 */
@@ -56,6 +59,7 @@ export class OhmyagentEngine implements Engine {
   private rpc: NdjsonRpc | null = null
   private emitter = new EventEmitter()
   private interactions = new Map<string, string>()
+  private snapshots = new Map<string, ResourceSnapshot>()
 
   constructor(opts: OhmyagentOptions) {
     this.opts = opts
@@ -81,15 +85,26 @@ export class OhmyagentEngine implements Engine {
 
   async start(): Promise<EngineInfo> {
     this.materialize()
+    this.snapshots.clear()
     const env: NodeJS.ProcessEnv = { ...process.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
-    const rpc = new NdjsonRpc({ bin: this.bin, args: ['--stdio'], env })
+    const rpc = new NdjsonRpc({ bin: this.bin, args: [...(this.opts.args ?? []), '--stdio'], env })
     this.rpc = rpc
-    rpc.on('exchange', (exchange: EngineExchange) => this.emit('message', exchange))
+    rpc.on('exchange', (exchange: EngineExchange) => { if (this.rpc === rpc) this.emit('message', exchange) })
     rpc.on('stderr', (line: string) => this.emit('log', line))
     rpc.on('exit', (code: number | null) => {
+      if (this.rpc !== rpc) return
       this.rpc = null
       this.interactions.clear()
+      this.snapshots.clear()
+      this.info = null
       this.emit('exit', code)
+    })
+    rpc.on('notification', (method: string, params: Record<string, unknown>, message: EngineMessage) => {
+      if (this.rpc !== rpc) return
+      if (method === 'system/ready') return
+      // Resource state has its own channel; it is not conversation history.
+      if (method !== 'session/resources/changed' && typeof params?.session_id === 'string') this.emit('message', { sessionId: params.session_id, direction: 'in', message })
+      this.dispatch(method, params)
     })
 
     const info = await new Promise<EngineInfo>((resolve, reject) => {
@@ -112,10 +127,6 @@ export class OhmyagentEngine implements Engine {
       })
     })
     this.info = info
-    rpc.on('notification', (method: string, params: Record<string, unknown>, message: EngineMessage) => {
-      if (typeof params?.session_id === 'string') this.emit('message', { sessionId: params.session_id, direction: 'in', message })
-      this.dispatch(method, params)
-    })
     return info
   }
 
@@ -137,6 +148,12 @@ export class OhmyagentEngine implements Engine {
 
   private dispatch(method: string, params: Record<string, unknown>): void {
     switch (method) {
+      case 'session/resources/changed': {
+        const id = String(params.session_id)
+        const snapshot = this.rememberResources(id, params as unknown as ResourceSnapshot)
+        this.emit('resourcesChanged', id, snapshot)
+        break
+      }
       case 'event/stream':
         this.emit('event', params as never)
         break
@@ -185,21 +202,44 @@ export class OhmyagentEngine implements Engine {
   }
 
   async createSession(params: EngineCreateSessionParams): Promise<EngineSession> {
-    const r = await this.live.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean }>('session/create', {
+    if (!this.info?.capabilities.includes('sessionResources')) throw new Error('引擎不支持会话资源配置，请重新构建最新版 OhMyAgent')
+    const r = await this.live.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean; expert_id?: string; resources: ResourceSnapshot }>('session/create', {
       ...(params.resume ? { resume: params.resume } : { cwd: params.cwd }),
       ...(params.model ? { model: params.model } : {}),
       ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
       ...(params.modelConfig ? { model_config: params.modelConfig } : {}),
-      ...(params.mcpConfig ? { mcp_config: params.mcpConfig } : {}),
-      ...(params.expertId && !params.resume ? { expert_id: params.expertId } : {}),
+      resource_config: params.resourceConfig,
+      ...(params.expertId ? { expert_id: params.expertId } : {}),
       interactive: true,
       execution_mode: 'interactive',
     })
-    return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed }
+    return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed, expertId: r.expert_id, resources: this.rememberResources(r.session_id, r.resources) }
   }
 
-  async sendMessage(sessionId: string, message: string, mentions?: { type: 'file'; path: string }[]): Promise<void> {
-    await this.live.call('session/sendMessage', { session_id: sessionId, message, ...(mentions?.length ? { mentions } : {}) }, sessionId)
+  private rememberResources(id: string, value: ResourceSnapshot): ResourceSnapshot {
+    const previous = this.snapshots.get(id)
+    if (previous && previous.state_version >= value.state_version) return previous
+    const snapshot = { revision: value.revision, state_version: value.state_version, items: value.items }
+    this.snapshots.set(id, snapshot)
+    return snapshot
+  }
+
+  async updateResources(sessionId: string, resourceConfig: EngineResourceConfig): Promise<void> {
+    await this.live.call('session/resources/update', { session_id: sessionId, resource_config: resourceConfig })
+  }
+
+  async listResources(sessionId: string): Promise<ResourceSnapshot> {
+    const snapshot = await this.live.call<ResourceSnapshot>('session/resources/list', { session_id: sessionId })
+    return this.rememberResources(sessionId, snapshot)
+  }
+
+  async listSkills(sessionId: string): Promise<{ name: string; description: string }[]> {
+    const result = await this.live.call<{ skills: { name: string; description: string }[] }>('skill/list', { session_id: sessionId })
+    return result.skills.map(({ name, description }) => ({ name, description }))
+  }
+
+  async sendMessage(sessionId: string, message: string): Promise<void> {
+    await this.live.call('session/sendMessage', { session_id: sessionId, message }, sessionId)
   }
 
   async cancel(sessionId: string): Promise<{ stopped: boolean }> {
@@ -209,6 +249,7 @@ export class OhmyagentEngine implements Engine {
 
   async destroySession(sessionId: string): Promise<void> {
     await this.live.call('session/destroy', { session_id: sessionId }, sessionId)
+    this.snapshots.delete(sessionId)
   }
 
   async switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode> {

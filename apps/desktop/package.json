@@ -15,7 +15,8 @@
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "package": "node ../../scripts/package.mjs",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --test scripts/*.test.mjs",
+    "smoke:resources": "node scripts/resource-runtime-smoke.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",

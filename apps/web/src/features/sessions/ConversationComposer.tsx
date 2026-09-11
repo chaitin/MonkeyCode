@@ -1,9 +1,9 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { SessionPermissionMode } from '@monkeyai/protocol'
+import type { SessionPermissionMode, SkillCommand } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -11,6 +11,9 @@ import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/co
 import { host } from '@/services/host'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
+import { ComposerMenu } from './ComposerMenu'
+import { SkillCommandMenu } from './SkillCommandMenu'
+import { beginSkillCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
 import './composer.css'
 
 type Draft = { text: string; files: FileAttachment[] }
@@ -30,12 +33,15 @@ interface ComposerProps {
   ref?: Ref<ComposerHandle>
   draftKey: string
   modelControl: ReactNode
+  capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
+  skillCommands?: SkillCommand[]
+  skillsLoading?: boolean
+  skillsError?: string
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
   context?: { used?: number; size?: number }
   workspace: string
   workspaceControl?: ReactNode
-  profileControl?: ReactNode
   newSession?: boolean
   disabled?: boolean
   controlsDisabled?: boolean
@@ -57,12 +63,15 @@ function ComposerBody({
   ref,
   draftKey,
   modelControl,
+  capabilityControl,
+  skillCommands = [],
+  skillsLoading,
+  skillsError,
   mode,
   onModeChange,
   context,
   workspace,
   workspaceControl,
-  profileControl,
   newSession,
   disabled,
   controlsDisabled = disabled,
@@ -84,6 +93,18 @@ function ComposerBody({
   const [submitting, setSubmitting] = useState(false)
   const inFlight = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const skillMenuId = useId()
+  const [caret, setCaret] = useState(() => draft.text.length)
+  const [selectionEnd, setSelectionEnd] = useState(() => draft.text.length)
+  const [focused, setFocused] = useState(false)
+  const [dismissedSlash, setDismissedSlash] = useState<string | null>(null)
+  const [activeSkill, setActiveSkill] = useState(0)
+  const [skillPlacement, setSkillPlacement] = useState({ above: true, height: 280 })
+  const query = slashQuery(draft.text, caret, selectionEnd)
+  const queryKey = query ? `${query.start}:${query.query}` : null
+  const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
+  const commands = matchSkillCommands(skillCommands, query?.query ?? '')
+  const selectedSkill = Math.min(activeSkill, Math.max(0, commands.length - 1))
   const mounted = useRef(true)
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
@@ -133,10 +154,43 @@ function ComposerBody({
     else drafts.delete(draftKey)
     if (mounted.current) setDraft(next)
   }
+  const positionInput = (next: { text: string; caret: number }) => {
+    updateDraft({ ...currentDraft.current, text: next.text })
+    setCaret(next.caret)
+    setSelectionEnd(next.caret)
+    queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret) })
+  }
+  const chooseSkill = (command: SkillCommand) => {
+    if (!query) return
+    positionInput(completeSkillCommand(currentDraft.current.text, query, command.name))
+    setDismissedSlash(queryKey)
+  }
+  const useSkill = () => {
+    setDismissedSlash(null)
+    setFocused(true)
+    positionInput(beginSkillCommand(currentDraft.current.text))
+  }
+  useEffect(() => { setActiveSkill(0) }, [queryKey])
+  useLayoutEffect(() => {
+    if (!skillMenuOpen || !input.current) return
+    const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
+    const measure = () => {
+      const rect = surface.getBoundingClientRect()
+      const above = Math.max(0, rect.top - 12), below = Math.max(0, window.innerHeight - rect.bottom - 12)
+      const onTop = above >= 180 || above >= below
+      const height = Math.max(40, Math.min(280, onTop ? above : below))
+      setSkillPlacement(previous => previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    resize?.observe(surface)
+    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
+  }, [skillMenuOpen])
   useImperativeHandle(ref, () => ({
     setText(text) {
-      updateDraft({ ...currentDraft.current, text })
-      input.current?.focus()
+      positionInput({ text, caret: text.length })
     },
   }))
   useLayoutEffect(() => {
@@ -247,7 +301,21 @@ function ComposerBody({
     }
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (skillMenuOpen) {
+      if (event.key === 'Escape') { event.preventDefault(); setDismissedSlash(queryKey); return }
+      if (commands.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault()
+        setActiveSkill((selectedSkill + (event.key === 'ArrowDown' ? 1 : -1) + commands.length) % commands.length)
+        return
+      }
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && (commands.length || skillsLoading || query?.query === '')) {
+        event.preventDefault()
+        if (!skillsLoading && commands[selectedSkill]) chooseSkill(commands[selectedSkill])
+        return
+      }
+    }
+    if (event.key !== 'Enter') return
     if (!event.shiftKey) {
       event.preventDefault()
       void submit()
@@ -259,7 +327,15 @@ function ComposerBody({
 
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <InputGroup className="composer-surface">
+      {(activitySlot || currentActivity) && <div className="composer-status">
+        {activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
+          {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
+          <span className="composer-activity-label">{t('composer.activity.' + currentActivity)}</span>
+        </div>}
+      </div>}
+      <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
+        {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
+          loading={skillsLoading} error={skillsError} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
         {draggingFiles && (
           <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
             <HugeiconsIcon icon={Attachment01Icon} size={20} />
@@ -269,28 +345,32 @@ function ComposerBody({
         <InputGroupTextarea
           ref={input}
           className="composer-input"
-          rows={3}
-          placeholder={t(newSession ? 'home.prompt' : 'composer.placeholder')}
+          rows={2}
+          placeholder={t(skillCommands.length ? 'composer.skillPlaceholder' : newSession ? 'home.prompt' : 'composer.placeholder')}
           aria-label={t(newSession ? 'home.prompt' : 'composer.placeholder')}
+          aria-autocomplete="list"
+          aria-controls={skillMenuOpen ? skillMenuId : undefined}
+          aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}
           value={draft.text}
-          onChange={(event) => updateDraft({ ...currentDraft.current, text: event.target.value })}
+          onChange={(event) => {
+            updateDraft({ ...currentDraft.current, text: event.target.value })
+            setCaret(event.target.selectionStart ?? event.target.value.length)
+            setSelectionEnd(event.target.selectionEnd ?? event.target.value.length)
+            setDismissedSlash(null)
+          }}
+          onSelect={event => { setCaret(event.currentTarget.selectionStart); setSelectionEnd(event.currentTarget.selectionEnd) }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           autoFocus
         />
-        {(activitySlot || currentActivity || newSession || draft.files.length > 0) && (
+        {(newSession || draft.files.length > 0) && (
           <InputGroupAddon align="block-start" className="flex-col items-stretch gap-0 p-0">
-            {activitySlot ?? (currentActivity && (
-              <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
-                {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
-                <span className="composer-activity-label">{t('composer.activity.' + currentActivity)}</span>
-              </div>
-            ))}
             {newSession && (
               <div className="composer-project">
                 {workspaceControl}
                 {!workspace && <span className="composer-project-hint">{t('composer.projectFolderHint')}</span>}
-                {profileControl}
               </div>
             )}
             {draft.files.length > 0 && (
@@ -317,32 +397,15 @@ function ComposerBody({
         )}
         <InputGroupAddon align="block-end" className="composer-toolbar">
           <div className="composer-tools">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="composer-tool composer-icon"
-                    disabled={picking || host.kind !== 'electron'}
-                    aria-label={t('composer.addAttachment')}
-                    onClick={() => void pickFiles()}
-                  />
-                }
-              >
-                {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="size-3.5" />}
-              </TooltipTrigger>
-              <TooltipContent className="composer-tooltip">
-                <span>{t(host.kind === 'electron' ? 'composer.attachmentHint' : 'composer.attachmentDesktop')}</span>
-              </TooltipContent>
-            </Tooltip>
+            <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || host.kind !== 'electron'} picking={picking}>
+              {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
+            </ComposerMenu>
+          </div>
+          <div className="composer-actions">
             <PermissionControl mode={mode} disabled={controlsDisabled || configuring || running || submitting} onChange={async next => {
               try { await onModeChange(next) }
               catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
             }} />
-          </div>
-          <div className="composer-actions">
             <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
               {modelControl}
               <ContextUsage context={context} />

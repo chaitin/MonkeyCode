@@ -30,7 +30,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd = '/workspac
           display_name: 'Model',
           protocol: 'anthropic',
           ownership_type: 'user',
-          owner_user_id: 'owner',
+          user: { id: 'owner', name: 'Owner' },
           context_window_tokens: 2000,
           max_output_tokens: 1000,
           supports_vision: false,
@@ -115,9 +115,9 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd = '/workspac
     },
     destroySession: async () => {},
     listExperts: async () => [],
-    sendMessage: async (sessionId: string, message: string, mentions?: Parameters<Engine['sendMessage']>[2]) => {
+    sendMessage: async (sessionId: string, message: string) => {
       sentConfigs.push(activeConfig)
-      call('session/sendMessage', { session_id: sessionId, message, ...(mentions?.length ? { mentions } : {}) })
+      call('session/sendMessage', { session_id: sessionId, message })
       sent()
       sentNext?.()
       sentNext = undefined

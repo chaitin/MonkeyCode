@@ -361,7 +361,7 @@ test('creation sends model, expert, thinking and permission mode before the firs
   let finish!: (value: unknown) => void
   f.setResponder((method) => {
     if (method === methods.agent.session.new)
-      return { sessionId: 's', modes: { currentModeId: 'plan' }, _meta: { projectId: 'project', model: 'chosen', thinking: { enabled: true, effort: 'high' } } }
+      return { sessionId: 's', modes: { currentModeId: 'plan' }, _meta: { projectId: 'project', model: 'chosen', expertId: 'expert', thinking: { enabled: true, effort: 'high' } } }
     if (method === methods.agent.session.prompt)
       return new Promise((resolve) => {
         finish = resolve
@@ -371,7 +371,7 @@ test('creation sends model, expert, thinking and permission mode before the firs
   const files = [{ name: 'file.md', uri: 'file:///workspace/file.md', size: 120 }]
   const id = await f.store
     .getState()
-    .create('/workspace', 'Question', { projectId: 'project', profile: 'expert', model: 'chosen', thinking: { enabled: true, effort: 'high' }, mode: 'plan' }, files)
+    .create('/workspace', 'Question', { projectId: 'project', profile: 'expert', model: 'chosen', thinking: { enabled: true, effort: 'high' }, mode: 'plan', resourceChanges: [{ kind: 'resource', id: 'skill/local/notes', enabled: false }] }, files)
   assert.equal(id, 's')
   assert.deepEqual(f.requests.find((r) => r.method === methods.agent.session.new).params._meta, {
     projectId: 'project',
@@ -379,9 +379,11 @@ test('creation sends model, expert, thinking and permission mode before the firs
     model: 'chosen',
     thinking: { enabled: true, effort: 'high' },
     mode: 'plan',
+    resourceChanges: [{ kind: 'resource', id: 'skill/local/notes', enabled: false }],
   })
   assert.deepEqual(f.store.getState().views.s.thinking, { enabled: true, effort: 'high' })
   assert.equal(f.store.getState().views.s.model, 'chosen')
+  assert.equal(f.store.getState().views.s.expertId, 'expert')
   assert.equal(f.store.getState().views.s.mode, 'plan')
   assert.equal(f.store.getState().views.s.projectId, 'project')
   assert.equal(f.store.getState().sessions[0].projectId, 'project')

@@ -1,3 +1,4 @@
+import { resourceFolder } from '../store/resource-paths.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -19,7 +20,7 @@ function fixture(t: TestContext) {
   const packages = ['normal', 'expert-only'].map((name) => {
     const bytes = createSkillPackage({ name, description: name, content: `${name} instructions` })
     const hash = createHash('sha256').update(bytes).digest('hex')
-    return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(profile, 'packages', name, hash, 'SKILL.md') }
+    return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(resourceFolder(profile, 'skills', 'team', name === 'normal' ? name : 'expert-' + createHash('sha256').update('expert/' + name).digest('hex')), hash, 'SKILL.md') }
   })
   let downloads = 0, failedCatalog = '', failManifest = false, removed = false
   t.mock.method(globalThis, 'fetch', async (value: string, options: RequestInit = {}) => {
@@ -31,7 +32,7 @@ function fixture(t: TestContext) {
     }
     if (path === '/api/v1/experts/expert/manifest') {
       if (failManifest) return new Response(null, { status: 503 })
-      return Response.json({ expert_id: 'expert', name: 'Expert', version: 'v1', prompt: '', available: true, issues: [], rules: [], skills: [packages[1].skill], providers: [] })
+      return Response.json({ expert_id: 'expert', name: 'Expert', version: 'v1', prompt: '', available: true, issues: [], rules: [], skills: [packages[1].skill], connectors: [] })
     }
     const kind = path.split('/').at(-1)!
     if (kind === failedCatalog) return new Response(null, { status: 503 })
@@ -48,7 +49,7 @@ function fixture(t: TestContext) {
   function boot() {
     const logs: string[] = []
     const api = new AgentApi('https://server.invalid', async () => 'fixture-token')
-    const resources = new ResourceSync({ profileDir: profile, api, log: (line) => logs.push(line) })
+    const resources = new ResourceSync({ userId: 'owner', profileDir: profile, api, log: (line) => logs.push(line) })
     const catalog = new ConfigSync({
       api, resources, userId: 'owner', deviceName: 'test',
       keys: { get: () => ({ id: 'key', api_key: 'fixture-key', key_prefix: 'test', scopes: [], expires_at: null }), set: async () => {} },

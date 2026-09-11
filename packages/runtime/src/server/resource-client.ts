@@ -9,21 +9,23 @@ import type {
   ResourceInputs,
   ShareableResourceType,
   SkillManifest,
-  UserConnectorProvider,
+  CredentialInput,
+  CredentialPatch,
+  ConnectorCredential,
+  CredentialDetail,
   UserResource,
   UserSummary,
 } from '@monkeyai/protocol'
 import { AgentApi } from './api.ts'
 import { readSkillPackage, createSkillPackage } from '../store/skill-package.ts'
 
-const PATHS = { rule: 'rules', skill: 'skills', connector: 'connectors', provider: 'connector-providers', expert: 'experts' } as const
+const PATHS = { rule: 'rules', skill: 'skills', connector: 'connectors', expert: 'experts' } as const
 const SHAREABLE = ['skill', 'connector', 'expert']
 const FIELDS = {
   rule: ['name', 'content'],
   skill: ['name', 'description', 'content', 'tag_ids'],
-  connector: ['name', 'description', 'provider_id'],
-  provider: ['name', 'description', 'url', 'authorization_mode', 'authorization_method', 'oauth_config', 'header_schema', 'oauth_client_secret'],
-  expert: ['name', 'description', 'prompt', 'default_model_id', 'rule_ids', 'skill_ids', 'providers'],
+  connector: ['name', 'description', 'url', 'authorization_mode', 'authorization_method', 'oauth_config', 'oauth_client_secret'],
+  expert: ['name', 'description', 'prompt', 'default_model_id', 'rule_ids', 'skill_ids', 'connectors'],
 } as const
 export function resourceId(value: string): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) throw new Error('Invalid resource or user ID')
@@ -59,16 +61,16 @@ function inputFor<K extends ManagedResourceType>(kind: K, input: ResourceInputs[
       if (!Array.isArray(body[field])) throw new Error('Invalid expert dependencies')
       body[field] = [...new Set((body[field] as string[]).map(resourceId))]
     }
-    if (body.providers !== undefined) {
-      if (!Array.isArray(body.providers)) throw new Error('Invalid expert tool services')
+    if (body.connectors !== undefined) {
+      if (!Array.isArray(body.connectors)) throw new Error('Invalid expert tool services')
       const seen = new Set<string>()
-      body.providers = body.providers.map((value: unknown) => {
+      body.connectors = body.connectors.map((value: unknown) => {
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid expert tool service')
         const input = value as Record<string, unknown>
-        const provider_id = resourceId(input.provider_id as string)
-        if (seen.has(provider_id)) throw new Error('Duplicate expert tool service')
-        seen.add(provider_id)
-        const binding: Record<string, unknown> = { provider_id }
+        const connector_id = resourceId(input.connector_id as string)
+        if (seen.has(connector_id)) throw new Error('Duplicate expert tool service')
+        seen.add(connector_id)
+        const binding: Record<string, unknown> = { connector_id }
         if (input.required !== undefined) {
           if (typeof input.required !== 'boolean') throw new Error('Invalid expert tool requirement')
           binding.required = input.required
@@ -88,17 +90,12 @@ function inputFor<K extends ManagedResourceType>(kind: K, input: ResourceInputs[
     body.tag_ids = [...new Set(body.tag_ids.map(resourceId))]
   }
   if (kind === 'connector') {
-    if (creating || body.provider_id !== undefined) body.provider_id = resourceId(body.provider_id as string)
-  }
-  if (kind === 'provider') {
     if (creating || body.url !== undefined) httpUrl(body.url)
     if ((creating || body.authorization_mode !== undefined) && !['none', 'independent'].includes(body.authorization_mode as string)) throw new Error('Invalid authorization mode')
     if (body.authorization_method !== undefined && !['http_header', 'oauth', null].includes(body.authorization_method as string | null))
       throw new Error('Invalid authorization method')
     if (body.oauth_config !== undefined && (!body.oauth_config || typeof body.oauth_config !== 'object' || Array.isArray(body.oauth_config)))
       throw new Error('Invalid OAuth configuration')
-    if (body.header_schema !== undefined && (!body.header_schema || typeof body.header_schema !== 'object' || Array.isArray(body.header_schema)))
-      throw new Error('Invalid header schema')
   }
   return body
 }
@@ -113,39 +110,34 @@ export class ResourceClient {
   }
 
   private owner(resource: UserResource): void {
-    if (resource.ownership_type !== 'user' || resource.owner_user_id?.toLowerCase() !== this.userId) throw new Error('Resource is not owned by the current user')
+    if (resource.ownership_type !== 'user' || resource.user?.id?.toLowerCase() !== this.userId) throw new Error('Resource is not owned by the current user')
   }
-  private async detail<K extends ManagedResourceType>(response: Response, kind: K, id?: string, owned = true): Promise<ResourceDetail<ManagedResources[K]>> {
+  private async detail<K extends ManagedResourceType>(response: Response, kind: K, id?: string): Promise<ResourceDetail<ManagedResources[K]>> {
     const resource = (await response.json()) as ManagedResources[K]
     const etag = response.headers.get('etag') ?? ''
     revision(etag)
     if (!resource || !Number.isSafeInteger(resource.revision) || resource.revision < 1 || etag !== `"${resource.revision}"` || (id && resource.id !== id))
       throw new Error('Invalid resource detail')
     resourceId(resource.id)
-    if (owned || kind !== 'provider') this.owner(resource)
+    this.owner(resource)
     return { resource, etag }
   }
-  async get<K extends ManagedResourceType>(kind: K, id: string, owned = kind !== 'provider'): Promise<ResourceDetail<ManagedResources[K]>> {
+  async get<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>> {
     id = resourceId(id)
-    return this.detail(await this.api.fetch(endpoint(kind, id)), kind, id, owned)
+    return this.detail(await this.api.fetch(endpoint(kind, id)), kind, id)
   }
   async save<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>> {
     const path = endpoint(kind, id)
     if (kind === 'skill' && !id) throw new Error('Create skills with a ZIP package')
     const body = inputFor(kind, input, !id)
     const headers = id ? revision(etag) : undefined
-    if (id) await this.get(kind, id, true)
+    if (id) await this.get(kind, id)
     return this.detail(await this.api.fetch(path, { method: id ? 'PUT' : 'POST', headers, body: JSON.stringify(body) }), kind, id && resourceId(id))
   }
   async delete(kind: ManagedResourceType, id: string, etag: string): Promise<void> {
     const headers = revision(etag)
-    await this.get(kind, id, true)
+    await this.get(kind, id)
     await this.api.fetch(endpoint(kind, id), { method: 'DELETE', headers })
-  }
-  async providers(): Promise<UserConnectorProvider[]> {
-    const value = await this.api.request<{ items: UserConnectorProvider[] }>(endpoint('provider'))
-    if (!Array.isArray(value?.items)) throw new Error('Invalid provider directory')
-    return value.items
   }
   async skillManifest(id: string): Promise<SkillManifest> {
     const manifest = await this.api.request<SkillManifest>(endpoint('skill', id) + '/manifest')
@@ -161,7 +153,7 @@ export class ResourceClient {
   }
   private async upload(bytes: Uint8Array, id?: string, etag?: string): Promise<ResourceDetail<ManagedResources['skill']>> {
     const headers = id ? revision(etag) : undefined
-    if (id) await this.get('skill', id, true)
+    if (id) await this.get('skill', id)
     const body = new FormData()
     body.set('package', new Blob([new Uint8Array(bytes)], { type: 'application/zip' }), 'skill.zip')
     return this.detail(await this.api.fetch(endpoint('skill', id) + (id ? '/package' : ''), { method: id ? 'PUT' : 'POST', headers, body }), 'skill', id && resourceId(id))
@@ -208,46 +200,71 @@ export class ResourceClient {
     await this.sharingResource(kind, id)
     await this.api.request('/api/v1/resources/shares', remove ? 'DELETE' : 'POST', { resources: [{ type: kind, id }], user_ids: users })
   }
-  async setCredential(id: string, headers: Record<string, string> | null): Promise<void> {
-    if (headers !== null && (!headers || typeof headers !== 'object' || Array.isArray(headers) || Object.values(headers).some((value) => typeof value !== 'string')))
-      throw new Error('Invalid authentication headers')
-    if (headers !== null) {
-      const entries = Object.entries(headers)
-      const names = entries.map(([name]) => name.toLowerCase())
-      if (
-        !entries.length ||
-        entries.length > 30 ||
-        new Set(names).size !== entries.length ||
-        entries.some(
-          ([name, value]) =>
-            !name ||
-            /[ :\t\r\n]/.test(name) ||
-            /[\r\n]/.test(value) ||
-            ['host', 'content-length', 'connection'].includes(name.toLowerCase()) ||
-            name.toLowerCase().startsWith('mcp-'),
-        )
-      )
-        throw new Error('Invalid authentication headers')
-    }
-    await this.api.request(endpoint('connector', id) + '/credential', headers === null ? 'DELETE' : 'PUT', headers === null ? undefined : { http_headers: headers })
+  private credentialPath(id: string, credentialId?: string): string {
+    return endpoint('connector', id) + '/credentials' + (credentialId ? '/' + resourceId(credentialId) : '')
   }
-  testConnector(id: string) {
-    return this.api.request<ConnectorTestResult>(endpoint('connector', id) + '/test', 'POST')
+  private credentialHeaders(headers: Record<string, string>): void {
+    if (!headers || typeof headers !== 'object' || Array.isArray(headers)) throw new Error('Invalid authentication headers')
+    const entries = Object.entries(headers), names = entries.map(([name]) => name.toLowerCase())
+    const forbidden = ['host', 'content-length', 'connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'keep-alive', 'proxy-connection', 'content-type', 'accept']
+    if (!entries.length || entries.length > 30 || new Set(names).size !== names.length || entries.some(([name, value]) =>
+      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || typeof value !== 'string' || /[\r\n]/.test(value) || forbidden.includes(name.toLowerCase()) || name.toLowerCase().startsWith('mcp-'))) throw new Error('Invalid authentication headers')
   }
-  async tools(id: string): Promise<MCPTool[]> {
-    const result = await this.api.request<{ items: MCPTool[] }>(endpoint('connector', id) + '/tools')
+  private credentialName(name: string): string {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 128) throw new Error('Credential name is required')
+    return name.trim()
+  }
+  private async credentialDetail(response: Response, connectorId: string, credentialId?: string): Promise<CredentialDetail> {
+    const credential = await response.json() as ConnectorCredential
+    const etag = response.headers.get('etag') ?? ''
+    revision(etag)
+    if (!credential || credential.connector_id !== resourceId(connectorId) || credentialId && credential.id !== resourceId(credentialId) ||
+      credential.user?.id?.toLowerCase() !== this.userId || !Number.isSafeInteger(credential.revision) || etag !== `"${credential.revision}"`) throw new Error('Invalid credential detail')
+    resourceId(credential.id)
+    return { credential, etag }
+  }
+  async credentials(id: string): Promise<ConnectorCredential[]> {
+    const result = await this.api.request<{ items: ConnectorCredential[] }>(this.credentialPath(id))
+    if (!Array.isArray(result?.items) || result.items.some(item => item.connector_id !== resourceId(id) || item.user?.id?.toLowerCase() !== this.userId)) throw new Error('Invalid credentials')
+    return result.items
+  }
+  async credential(id: string, credentialId: string): Promise<CredentialDetail> {
+    return this.credentialDetail(await this.api.fetch(this.credentialPath(id, credentialId)), id, credentialId)
+  }
+  async createCredential(id: string, input: CredentialInput): Promise<CredentialDetail> {
+    const name = this.credentialName(input?.name)
+    this.credentialHeaders(input.http_headers)
+    return this.credentialDetail(await this.api.fetch(this.credentialPath(id), { method: 'POST', body: JSON.stringify({ name, http_headers: input.http_headers }) }), id)
+  }
+  async updateCredential(id: string, credentialId: string, input: CredentialPatch, etag: string): Promise<CredentialDetail> {
+    const body: CredentialPatch = {}
+    if (input?.name !== undefined) body.name = this.credentialName(input.name)
+    if (input?.http_headers !== undefined) { this.credentialHeaders(input.http_headers); body.http_headers = input.http_headers }
+    if (!Object.keys(body).length) throw new Error('Credential change is empty')
+    return this.credentialDetail(await this.api.fetch(this.credentialPath(id, credentialId), { method: 'PATCH', headers: revision(etag), body: JSON.stringify(body) }), id, credentialId)
+  }
+  async revokeCredential(id: string, credentialId: string, etag: string): Promise<void> {
+    await this.api.fetch(this.credentialPath(id, credentialId), { method: 'DELETE', headers: revision(etag) })
+  }
+  testConnector(id: string, credentialId?: string) {
+    return this.api.request<ConnectorTestResult>((credentialId ? this.credentialPath(id, credentialId) : endpoint('connector', id)) + '/test', 'POST')
+  }
+  async tools(id: string, credentialId?: string): Promise<MCPTool[]> {
+    const result = await this.api.request<{ items: MCPTool[] }>((credentialId ? this.credentialPath(id, credentialId) : endpoint('connector', id)) + '/tools')
     if (!Array.isArray(result?.items)) throw new Error('Invalid connector tools')
     return result.items
   }
-  async authorizeConnector(id: string) {
-    const result = await this.api.request<ConnectorAuthorization>(endpoint('connector', id) + '/oauth/authorizations', 'POST')
+  async authorizeConnector(id: string, name: string, credentialId?: string, etag?: string) {
+    const path = (credentialId ? this.credentialPath(id, credentialId) : endpoint('connector', id)) + '/oauth/authorizations'
+    const response = await this.api.fetch(path, { method: 'POST', ...(credentialId ? { headers: revision(etag) } : { body: JSON.stringify({ name: this.credentialName(name) }) }) })
+    const result = await response.json() as ConnectorAuthorization
     resourceId(result.id)
     httpUrl(result.authorization_url)
     return result
   }
   async authorization(id: string) {
     const result = await this.api.request<ConnectorAuthorizationStatus>('/api/v1/connector-authorizations/' + resourceId(id))
-    if (result?.id !== id || !['pending', 'processing', 'authorized', 'error', 'expired'].includes(result.status)) throw new Error('Invalid authorization status')
+    if (result?.id !== id || !['pending', 'processing', 'succeeded', 'failed', 'expired'].includes(result.status)) throw new Error('Invalid authorization status')
     return result
   }
 }

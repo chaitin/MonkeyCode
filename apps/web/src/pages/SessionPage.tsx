@@ -18,7 +18,10 @@ import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView, ty
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/features/sessions/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
+import { ConversationCapabilities } from '@/features/sessions/ConversationCapabilities'
+import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationComposer } from '@/features/sessions/ConversationComposer'
+import { useSessionSkillCommands } from '@/features/sessions/useSessionSkillCommands'
 import { useAuth } from '@/features/auth/store'
 import { useProjects } from '@/features/projects/store'
 import { PageHeader } from '@/shared/layout/PageHeader'
@@ -35,11 +38,13 @@ const EMPTY_MODELS: ModelListing[] = []
 export function SessionPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
+  const settingsDialog = useSettingsDialog()
   const accountId = useAuth((s) => s.account?.id)
   const view = useSessions((s) => s.views[id])
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
   const ready = useSessions((s) => s.ready)
+  const skills = useSessionSkillCommands(id, ready && Boolean(view))
   const open = useSessions((s) => s.open)
   const send = useSessions((s) => s.send)
   const cancel = useSessions((s) => s.cancel)
@@ -109,6 +114,11 @@ export function SessionPage() {
           workspace={view.cwd}
           onSubmit={(text, files) => send(view.id, text, files)}
           onCancel={() => cancel(view.id)}
+          skillCommands={skills.commands}
+          skillsLoading={skills.loading}
+          skillsError={skills.error}
+          capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
+            onManage={settingsDialog.show} />}
           modelControl={
             <SessionControls
               models={modelList}

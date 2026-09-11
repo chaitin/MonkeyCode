@@ -1,14 +1,15 @@
+import { resourceFolder } from '../store/resource-paths.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
 import { Runtime } from '../runtime.ts'
-import type { Engine, EngineCreateSessionParams } from '../engines/types.ts'
+import type { Engine, EngineCreateSessionParams, EngineResourceConfig } from '../engines/types.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { AgentApi } from './api.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
@@ -30,7 +31,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     modelId = randomUUID(),
     skillId = randomUUID(),
     connectorId = randomUUID(),
-    providerId = randomUUID()
+    credentialId = randomUUID()
   const expertId = randomUUID(),
     unavailableExpertId = randomUUID()
   const recipientUser = { id: recipient, name: '共享用户', email: 'recipient@example.test' }
@@ -59,17 +60,17 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
           {
             id: connectorId,
             name: 'Shared service',
-            provider_id: providerId,
             ownership_type: 'user',
-            owner_user_id: owner,
+            user: { id: owner, name: 'Owner' },
             revision: connectorRevision,
             shared_users: usersFor(connectorShares),
             authorization_mode: 'independent',
             authorization_method: 'http_header',
-            authorization_status: connectorAuthorized ? 'authorized' : 'authorization_required',
             capabilities: ['catalog', 'invoke'],
-            mcp_gateway: { url: `https://server.invalid/mcp/connectors/${connectorId}`, transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' },
-            tools: [],
+            credentials: connectorAuthorized ? [{ id: credentialId, connector_id: connectorId, user: { id: owner, name: 'Owner' }, name: 'Work', revision: 1,
+              authorization_status: 'authorized', connection_status: 'connected', tools: [{ name: 'read' }],
+              mcp_gateway: { url: `https://server.invalid/mcp/connectors/${connectorId}/credentials/${credentialId}`, transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' },
+            }] : [],
           },
         ]
     if (path === '/api/v1/models')
@@ -81,7 +82,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
             model: 'wire-model',
             display_name: 'Model',
             ownership_type: 'system',
-            owner_user_id: owner,
+            user: { id: owner, name: 'Owner' },
             protocol: 'openai_responses',
             context_window_tokens: 32000,
             max_output_tokens: 2000,
@@ -104,7 +105,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
             name: 'sample-skill',
             description: 'A server skill',
             ownership_type: 'user',
-            owner_user_id: owner,
+            user: { id: owner, name: 'Owner' },
             revision: 1,
             package_sha256: hash,
             download_path: `/api/v1/skills/${skillId}/package`,
@@ -121,7 +122,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
           name: 'Server expert',
           version: 'v1',
           ownership_type: id === expertId ? 'user' : 'system',
-          owner_user_id: owner,
+          user: { id: owner, name: 'Owner' },
           revision: expertRevision,
           ...(id === expertId ? { shared_users: usersFor(expertShares) } : {}),
           manifest_path: `/api/v1/experts/${id}/manifest`,
@@ -130,7 +131,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
         })),
       })
     if (path === `/api/v1/experts/${expertId}`) return Response.json({
-      id: expertId, name: 'Server expert', ownership_type: 'user', owner_user_id: owner, revision: expertRevision,
+      id: expertId, name: 'Server expert', ownership_type: 'user', user: { id: owner, name: 'Owner' }, revision: expertRevision,
       grants: grantsFor(expertShares), shared_users: usersFor(expertShares),
     })
     if (path.startsWith('/api/v1/experts/') && path.endsWith('/manifest'))
@@ -142,13 +143,24 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
         default_model_id: modelId,
         rules: [],
         skills: [],
-        providers: [],
+        connectors: [],
         available: !path.includes(unavailableExpertId),
         issues: [],
       })
     if (path === '/api/v1/connectors') return Response.json({ version: JSON.stringify(connectors), connectors })
-    if (path === `/api/v1/connectors/${connectorId}/credential`) {
-      connectorAuthorized = method === 'PUT'
+    if (path === '/api/v1/resources/resolve') {
+      const input = JSON.parse(options.body as string)
+      if (input.connector_bindings?.[connectorId] && !connectorAuthorized) return new Response(null, { status: 404 })
+      const chosen = input.connector_ids?.includes(connectorId) && connectorAuthorized ? [{ ...connectors[0], ...connectors[0].credentials[0], id: connectorId, credential_id: credentialId }] : []
+      return Response.json({ expert_id: input.expert_id ?? '', prompt: '', version: 'resolved', available: true, rules: [], skills: [], connectors: chosen, issues: [] })
+    }
+    if (path === `/api/v1/connectors/${connectorId}/credentials` && method === 'POST') {
+      connectorAuthorized = true
+      return Response.json({ id: credentialId, connector_id: connectorId, user: { id: owner, name: 'Owner' }, name: 'Work', revision: 1, authorization_status: 'authorized', connection_status: 'unknown' }, { headers: { etag: '"1"' } })
+    }
+    if (path === `/api/v1/connectors/${connectorId}/credentials/${credentialId}` && method === 'DELETE') {
+      assert.equal(headers.get('if-match'), '"1"')
+      connectorAuthorized = false
       return new Response(null, { status: 204 })
     }
     if (path === `/api/v1/connectors/${connectorId}`) {
@@ -177,7 +189,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
         await new Promise<void>((resolve) => {
           releaseWrite = resolve
         })
-      const item = { ...JSON.parse(options.body as string), id: randomUUID(), revision: 1, ownership_type: 'user', owner_user_id: owner, grants: [] }
+      const item = { ...JSON.parse(options.body as string), id: randomUUID(), revision: 1, ownership_type: 'user', user: { id: owner, name: 'Owner' }, grants: [] }
       rules.set(item.id, item)
       return Response.json(item, { status: 201, headers: { etag: '"1"' } })
     }
@@ -196,7 +208,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     throw new Error(`Unexpected fixture request: ${method} ${path}`)
   })
   const api = new AgentApi('https://server.invalid', async () => 'access-token')
-  const resources = new ResourceSync({ profileDir: root, api })
+  const resources = new ResourceSync({ userId: owner, profileDir: root, api })
   const sync = new ConfigSync({
     api,
     resources,
@@ -206,6 +218,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   })
   await sync.refresh()
   const calls: EngineCreateSessionParams[] = []
+  const resourceConfigs = new Map<string, EngineResourceConfig>()
   const info = { name: 'test', version: '1', protocolVersion: '1', capabilities: [] }
   const engine = Object.assign(new EventEmitter(), {
     info,
@@ -215,8 +228,12 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     destroySession: async () => {},
     createSession: async (params: EngineCreateSessionParams) => {
       calls.push(params)
-      return { sessionId: randomUUID(), model: 'wire-model', contextWindow: 32000 }
+      const sessionId = randomUUID()
+      resourceConfigs.set(sessionId, params.resourceConfig)
+      return { sessionId, model: 'wire-model', expertId: params.expertId, contextWindow: 32000, resources: { revision: params.resourceConfig.revision, state_version: 1, items: [] } }
     },
+    updateResources: async (id: string, config: EngineResourceConfig) => { resourceConfigs.set(id, config) },
+    listResources: async (id: string) => ({ revision: resourceConfigs.get(id)!.revision, state_version: resourceConfigs.get(id)!.revision + 1, items: [] }),
     switchModel: async () => ({ model: 'wire-model', contextWindow: 32000 }),
   }) as unknown as Engine
   const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: sync, resourceSync: resources })
@@ -232,9 +249,9 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   const store = module.exports.useSettings
   await store.getState().load()
   assert.equal(store.getState().config.server.skills[0].ready, true)
-  const skillFolder = join(root, 'runtime', 'ohmyagent', 'skills', 'sample-skill')
+  const skillFolder = join(resourceFolder(root, 'skills', 'mine', skillId), hash)
   const importSources = await connection.agent.request('_monkeyai/resources/skills/discover', { paths: [join(skillFolder, '..'), skillFolder] })
-  assert.deepEqual(importSources, [{ path: realpathSync(skillFolder), name: 'sample-skill', skillName: 'sample-skill', description: 'A server skill', fileCount: 1 }])
+  assert.deepEqual(importSources, [{ path: realpathSync(skillFolder), name: hash, skillName: 'sample-skill', description: 'A server skill', fileCount: 1 }])
   assert.deepEqual(await store.getState().getSkillContent(skillId), { content: 'Read the project.' })
   assert.equal(requestMethods.includes(`GET /api/v1/skills/${skillId}/manifest`), false)
   assert.equal(store.getState().config.server.experts.length, 2)
@@ -244,13 +261,16 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     false,
   )
   assert.ok(store.getState().config.experts.some((expert: { id: string }) => expert.id === expertId))
-  assert.equal(JSON.parse(readFileSync(join(root, 'runtime', 'ohmyagent', 'experts', 'custom', `${expertId}.json`), 'utf8')).prompt, 'Expert instructions')
-  assert.match(readFileSync(join(root, 'runtime', 'ohmyagent', 'skills', 'sample-skill', 'SKILL.md'), 'utf8'), /Read the project/)
+  await connection.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [], _meta: { profile: expertId } })
+  const expertPath = calls.at(-1)!.resourceConfig.experts.find(e => e.id === expertId)!.path
+  const expertPackage = JSON.parse(readFileSync(join(expertPath, 'expert.json'), 'utf8'))
+  assert.equal(readFileSync(join(expertPath, expertPackage.prompt_file), 'utf8'), 'Expert instructions')
+  assert.match(readFileSync(join(skillFolder, 'SKILL.md'), 'utf8'), /Read the project/)
 
   const created = await store.getState().saveResource('rule', { name: 'Rule', content: 'Original' })
   assert.equal(store.getState().config.server.rules[0].id, created.resource.id)
   const edited = await store.getState().saveResource('rule', { name: 'Rule', content: 'Updated' }, created.resource.id, created.etag)
-  assert.match(readFileSync(join(root, 'runtime', 'ohmyagent', 'AGENTS.md'), 'utf8'), /Updated/)
+  assert.equal(existsSync(join(root, 'runtime', 'ohmyagent', 'AGENTS.md')), false)
   await assert.rejects(store.getState().saveResource('rule', { name: 'Rule', content: 'Old draft' }, created.resource.id, created.etag), /HTTP 412/)
   assert.equal(store.getState().config.server.rules[0].content, 'Updated')
   const beforeRuleSharing = requestMethods.length
@@ -269,7 +289,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     await store.getState().shareResource(kind, resourceId, [recipient])
     assert.deepEqual(await store.getState().getRecipients(kind, resourceId), [recipientUser])
     const item = store.getState().config.server[directory].find((item: { id: string }) => item.id === resourceId)
-    assert.equal(item.owner_user_id, owner)
+    assert.equal(item.user?.id, owner)
     assert.deepEqual(item.shared_users, [recipientUser])
     if (kind === 'expert') assert.deepEqual(store.getState().config.experts.find((item: { id: string }) => item.id === expertId).shared_users, [recipientUser])
     await store.getState().shareResource(kind, resourceId, [recipient], true)
@@ -279,25 +299,31 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
 
   const createSession = () => connection.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [], _meta: { model: modelId } })
   await createSession()
-  assert.deepEqual(calls.at(-1)?.mcpConfig?.servers, [])
+  assert.deepEqual(calls.at(-1)?.resourceConfig.mcp_config.servers, [])
   await connection.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [], _meta: { profile: expertId } })
   assert.equal(calls.at(-1)?.expertId, expertId)
-  await store.getState().setConnectorCredential(connectorId, { Authorization: 'Bearer upstream-secret' })
-  assert.equal(store.getState().needsRestart, true)
+  await store.getState().createCredential(connectorId, { name: 'Work', http_headers: { Authorization: 'Bearer upstream-secret' } })
+  assert.equal(store.getState().needsRestart, false)
   await createSession()
-  assert.deepEqual(calls.at(-1)?.mcpConfig?.servers, [
+  const mounted = calls.at(-1)!.resourceConfig.mcp_config.servers[0]
+  assert.match(mounted.headers!['X-MonkeyAI-Resource-Version'], /^[a-f0-9]{64}$/)
+  assert.deepEqual([{ ...mounted, headers: { Authorization: mounted.headers!.Authorization } }], [
     {
       name: connectorName(connectorId),
       transport: 'streamable-http',
-      url: `https://server.invalid/mcp/connectors/${connectorId}`,
+      url: `https://server.invalid/mcp/connectors/${connectorId}/credentials/${credentialId}`,
       headers: { Authorization: 'Bearer gateway-secret' },
+      connector: { id: connectorId, provider: connectorId },
+      tool_filter: { whitelist: ['read'] },
+      enabled: true,
+      tool_states: {},
     },
   ])
   assert.equal(JSON.stringify(store.getState().config).includes('gateway-secret'), false)
   assert.equal(JSON.stringify(store.getState().config).includes('upstream-secret'), false)
-  await store.getState().setConnectorCredential(connectorId, null)
+  await store.getState().revokeCredential(connectorId, credentialId, '"1"')
   await createSession()
-  assert.deepEqual(calls.at(-1)?.mcpConfig?.servers, [])
+  assert.deepEqual(calls.at(-1)?.resourceConfig.mcp_config.servers, [])
   await store.getState().deleteResource('connector', connectorId, `"${connectorRevision}"`)
   assert.deepEqual(store.getState().config.server.connectors, [])
 

@@ -130,7 +130,7 @@ pnpm package -l --x64 --dir                       # 只生成未封装的安装�
 ```
 
 一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go，并准备 OhMyAgent 源码；默认读取
-`../../chaitin/OhMyAgent`，可通过 `MONKEYAI_OHMYAGENT_SRC` 改路径。每次都会重新编译目标平台的 agent，
+`../../chaitin/OhMyAgent`，可通过 `MONKEYAI_OHMYAGENT_SRC` 改路径。源码需包含原生 `resource_config.rules` 协议（本次验证提交 `c9aa7a067806`），不支持旧版引擎。每次都会重新编译目标平台的 agent，
 版本使用该源码当前 commit，工作区有改动时带 `-dirty`。
 
 Linux 终端模块若已存在，会校验架构并缓存到 `.cache/package-native/`；重装 `node_modules` 后可自动恢复。

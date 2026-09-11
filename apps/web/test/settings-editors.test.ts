@@ -98,13 +98,185 @@ const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/Experts
 const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
+const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'features/sessions/ConversationCapabilities.tsx'))
+const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
+const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
+  mode: props.mode ?? 'auto', modeDisabled: props.modeDisabled, filesDisabled: props.filesDisabled,
+  onAddFiles: () => props.onAddFiles?.(), onModeChange: (mode: string) => props.onModeChange?.(mode),
+  children: (close: () => void) => React.createElement(CapabilityItems, { ...props, onCloseMenu: close }),
+})
 
 const config = () => ({
+  resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} },
+  resourceSkills: [],
+  resourceRules: [],
+  rulesReady: true,
+  expertIssues: {},
+  expertSummaries: [],
+  skills: [],
   models: { all: [], status: { keyPrefix: 'test' }, thinking: {} },
   experts: [],
   mcp: [],
   server: { experts: [], skills: [], rules: [], connectors: [] },
 })
+
+function capabilityFixture() {
+  const skill = { id: 'skill/notes', name: 'Meeting notes', description: 'Turn meetings into notes', version: '1', enabled: true }
+  const expert = { id: 'reviewer', name: 'Code reviewer', description: 'Review code changes', skills: [{ id: 'skill/review', name: 'Review checklist', description: 'Checks before shipping' }] }
+  const writer = { id: 'writer', name: 'Report writer', description: 'Write reports', skills: [] }
+  const catalog = { ...config(), expertSummaries: [expert, writer], resourceSkills: [skill, { ...skill, id: 'skill/review', name: 'Review checklist' }],
+    mcp: [{ name: 'workspace', transport: 'stdio', command: 'fixture' }],
+    server: { ...config().server, connectors: [{ runtimeName: 'team', name: 'Team documents', authorization_status: 'authorized', tools: [{ name: 'write', description: 'Write a shared document' }] }] },
+  }
+  const state = { sessionId: 'session', instance: 1, updating: false, error: null, expert, preferencesRevision: 1,
+    preferences: { connector_bindings: {}, enabled: { 'skill/notes': true, 'skill/review': false, 'mcp/workspace': false, 'mcp/team': true }, tool_states: { team: { write: false } }, builtin_tools: {} },
+    snapshot: { revision: 1, state_version: 1, items: [
+      { id: 'skill/notes', name: 'Meeting notes', kind: 'skill', source: 'client', enabled: true, available: true, status: 'ready' },
+      { id: 'expert-skill/review', name: 'Review checklist', kind: 'skill', source: 'active_expert', enabled: true, available: true, status: 'ready' },
+      { id: 'writer', name: 'Report writer', kind: 'expert', source: 'client', enabled: true, available: true, status: 'ready' },
+      { id: 'mcp-server/team', name: 'team', kind: 'mcp_server', enabled: true, available: true, status: 'ready' },
+      { id: 'mcp-tool/team/write', name: 'write', kind: 'tool', parent_id: 'mcp-server/team', enabled: false, available: false, status: 'disabled', reason: 'tool_disabled' },
+      { id: 'builtin-tool/Bash', name: 'Bash', kind: 'tool', enabled: true, available: false, status: 'failed', reason: 'session_policy' },
+      { id: 'builtin-tool/Read', name: 'Read', kind: 'tool', enabled: true, available: true, status: 'ready' },
+      { id: 'builtin-tool/Skill', name: 'Skill', kind: 'tool', enabled: true, available: true, status: 'ready' },
+    ] },
+  }
+  return { catalog, state }
+}
+
+test('capability skills show only task skills and keep expert supplied skills separate', async t => {
+  const { catalog, state } = capabilityFixture()
+  const calls: unknown[] = []
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
+    setSessionResourceEnabled: async (sessionId: string, id: string, enabled: boolean) => {
+      calls.push([sessionId, id, enabled])
+      settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, enabled: { ...state.preferences.enabled, [id]: enabled } } } } })
+    },
+  }, { sessionId: 'session', expertId: 'reviewer', onManage: () => {} })
+  assert.equal(view.querySelectorAll('button').length, 1, 'infrequent configuration has one entry point')
+  await openCapabilities(view, 'skills')
+  const dialog = activeSubmenu()!
+  assert.match(dialog.textContent!, /Review checklist/)
+  assert.match(dialog.textContent!, /capabilities.skills.included/)
+  assert.doesNotMatch(dialog.textContent!, /Report writer|Team documents|Bash|state_version/)
+  const choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
+  assert.equal(choices.length, 1, 'required expert skill has no misleading toggle')
+  await click(choices[0] as HTMLElement)
+  assert.deepEqual(calls, [['session', 'skill/notes', false]])
+  assert.equal(choices[0].getAttribute('aria-checked'), 'false', 'saved choices win over an older native snapshot')
+  assert.equal(activeSubmenu(), dialog)
+  assert.notEqual(dialog.getAttribute('aria-modal'), 'true')
+  assert.equal(document.querySelector('[data-slot="dialog-overlay"]'), null, 'configuration does not dim or block the conversation')
+  await click(button('capabilities.tools.label', document.querySelector('.composer-options-menu')!))
+  await click(button('capabilities.skills.label', document.querySelector('.composer-options-menu')!))
+  assert.equal(activeSubmenu()!.querySelector('[role="menuitemcheckbox"]')!.getAttribute('aria-checked'), 'false', 'switching categories retains saved choices')
+  await React.act(async () => {
+    document.activeElement?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick()
+  })
+  assert.equal(activeSubmenu(), null, 'Escape closes the current level')
+  assert.ok(document.querySelector('.composer-options-menu'), 'the parent menu remains available')
+  await React.act(async () => {
+    document.activeElement?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick()
+  })
+  assert.equal(document.querySelector('.composer-options-menu'), null)
+})
+
+test('capability tools group service operations and show permission restrictions', async t => {
+  const { catalog, state } = capabilityFixture()
+  const calls: unknown[] = []
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
+    setSessionToolEnabled: async (sessionId: string, server: string, name: string, enabled: boolean) => {
+      calls.push([sessionId, server, name, enabled])
+      settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, tool_states: { team: { write: enabled } } } } } })
+    },
+  }, { sessionId: 'session', onManage: () => {} })
+  await openCapabilities(view, 'tools')
+  const dialog = activeSubmenu()!
+  assert.doesNotMatch(dialog.textContent!, /Meeting notes|Report writer|Review checklist/)
+  assert.equal(dialog.querySelectorAll('[role="menuitemcheckbox"]').length, 0, 'details start collapsed')
+  await click([...dialog.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('Team documents'))!)
+  let choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
+  assert.equal(choices.length, 1)
+  await click(choices[0] as HTMLElement)
+  assert.deepEqual(calls, [['session', 'team', 'write', true]])
+  assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+  await click([...dialog.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('capabilities.tools.builtin'))!)
+  choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
+  assert.equal(choices.length, 3, 'internal skill loading is not exposed as a tool toggle')
+  assert.match(dialog.textContent!, /capabilities.issues.restricted/)
+  const bash = [...dialog.querySelectorAll('[role="menuitemcheckbox"]')].find(item => item.textContent?.includes('Bash'))!
+  assert.equal(bash.getAttribute('aria-disabled'), 'true')
+})
+
+test('capability expert choice is single select and only changes the new conversation draft', async t => {
+  const { catalog } = capabilityFixture()
+  const selected: string[] = []
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {} }, {
+    expertId: '', draft: { changes: [], onChange: () => { throw new Error('expert is not a resource switch') }, onExpertChange: (id: string) => selected.push(id) }, onManage: () => {},
+  })
+  await openCapabilities(view, 'experts')
+  const dialog = activeSubmenu()!
+  assert.equal(dialog.querySelectorAll('[role="menuitemcheckbox"], [role="switch"]').length, 0)
+  const radios = dialog.querySelectorAll('[role="menuitemradio"]')
+  assert.equal(radios.length, 3)
+  await click(radios[2] as HTMLElement)
+  assert.deepEqual(selected, ['writer'])
+})
+
+test('existing conversation menus omit expert selection while keeping rules, skills and tools', async t => {
+  const { catalog, state } = capabilityFixture()
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {} }, {
+    sessionId: 'session', expertId: 'reviewer', onManage: () => {},
+  })
+  await click(button('composer.actions', view))
+  const menu = document.querySelector('.composer-options-menu')!
+  assert.ok(menu)
+  assert.doesNotMatch(menu.textContent!, /capabilities.experts.label|capabilities.experts.newConversation/)
+  for (const section of ['rules', 'skills', 'tools']) assert.ok(button('capabilities.' + section + '.label', menu))
+})
+
+async function openCapabilities(view: ParentNode, section: string) {
+  await click(button('composer.actions', view))
+  await click(button('capabilities.' + section + '.label', document.querySelector('.composer-options-menu')!))
+}
+
+function activeSubmenu(): HTMLElement | null {
+  return document.querySelector('.capability-submenu[data-open]')
+}
+
+test('rules menu replaces permissions, keeps team rules automatic and saves personal choices per conversation', async t => {
+  const { catalog, state } = capabilityFixture()
+  catalog.resourceRules = [
+    { id: 'rule/server/team', referenceId: 'team', name: 'Team language', content: 'Reply in Chinese.', source: 'team' },
+    { id: 'rule/server/personal', referenceId: 'personal', name: 'My writing style', content: 'Keep answers concise.', source: 'personal' },
+  ]
+  const calls: unknown[] = []
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
+    setSessionResourceEnabled: async (id: string, rule: string, enabled: boolean) => {
+      calls.push([id, rule, enabled])
+      settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, enabled: { ...state.preferences.enabled, [rule]: enabled } } } } })
+    },
+  }, { sessionId: 'session', onManage: () => {}, onAddFiles: () => calls.push('files') })
+  await click(button('composer.actions', view))
+  const main = document.querySelector('.composer-options-menu')!
+  assert.doesNotMatch(main.textContent!, /composer.permissions/)
+  await click(button('composer.addAttachment', main))
+  assert.deepEqual(calls, ['files'])
+  await openCapabilities(view, 'rules')
+  const menu = activeSubmenu()!
+  assert.match(menu.textContent!, /Team language/)
+  assert.match(menu.textContent!, /capabilities.rules.automatic/)
+  assert.doesNotMatch(menu.textContent!, /capabilities.rules.whenApplied/)
+  const choices = menu.querySelectorAll('[role="menuitemcheckbox"]')
+  assert.equal(choices.length, 1, 'team rules have no off switch')
+  assert.equal(choices[0].getAttribute('aria-checked'), 'false')
+  await click(choices[0] as HTMLElement)
+  assert.deepEqual(calls, ['files', ['session', 'rule/server/personal', true]])
+  assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+})
+
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 async function mount(t: TestContext, Component: React.ComponentType<any>, state: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
   settings = create(() => ({ config: config(), loading: false, error: null, ...state }))
@@ -123,7 +295,7 @@ async function mount(t: TestContext, Component: React.ComponentType<any>, state:
   return container
 }
 function button(label: string, parent: ParentNode = document): HTMLButtonElement {
-  const result = [...parent.querySelectorAll('button')].find((node) => node.textContent === label || node.getAttribute('aria-label') === label)
+  const result = [...parent.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find((node) => node.textContent === label || node.getAttribute('aria-label') === label)
   assert.ok(result, `Missing button: ${label}`)
   return result as HTMLButtonElement
 }
@@ -234,7 +406,7 @@ test('folder selection only parses sources and cancelling the preview uploads no
 test('import preview excludes invalid and existing personal skills, and only confirmed checkboxes are imported', async (t) => {
   const data = config()
   data.server.skills = [
-    { id: 'mine', name: 'domain-modeling', ownership_type: 'user', owner_user_id: 'me' },
+    { id: 'mine', name: 'domain-modeling', ownership_type: 'user', user: { id: 'me', name: 'Owner' } },
     { id: 'team', name: 'team-name', ownership_type: 'system' },
   ]
   const sources = [
@@ -288,9 +460,9 @@ test('same-name packages require selecting only one before confirming import', a
 test('connector sharing supports adding and revoking users while received connectors only expose their own authentication', async (t) => {
   const data = config()
   data.server.connectors = [
-    { id: 'mine-connector', name: 'My connector', ownership_type: 'user', owner_user_id: 'me' },
-    { id: 'received-connector', name: 'Received connector', ownership_type: 'user', owner_user_id: 'other' },
-  ].map((item) => ({ ...item, provider_id: 'provider', authorization_mode: 'independent', authorization_method: 'http_header', authorization_status: 'authorized', tools: [] }))
+    { id: 'mine-connector', name: 'My connector', ownership_type: 'user', user: { id: 'me', name: 'Owner' } },
+    { id: 'received-connector', name: 'Received connector', ownership_type: 'user', user: { id: 'other', name: 'Owner' } },
+  ].map((item) => ({ ...item, runtimeName: item.id, authorization_mode: 'independent', authorization_method: 'http_header', capabilities: ['catalog', 'invoke'], credentials: [] }))
   const alice = { id: 'alice', name: 'Alice', email: 'alice@example.test' }
   const bob = { id: 'bob', name: 'Bob', email: 'bob@example.test' }
   const reads: unknown[] = [], writes: unknown[] = [], credentials: unknown[] = []
@@ -299,7 +471,8 @@ test('connector sharing supports adding and revoking users while received connec
     getRecipients: async (...args: unknown[]) => { reads.push(args); return [alice] },
     searchUsers: async () => [bob],
     shareResource: async (kind: string, id: string, ids: string[], remove = false) => { writes.push([kind, id, ids, remove]) },
-    setConnectorCredential: async (...args: unknown[]) => { credentials.push(args) },
+    listCredentials: async () => [],
+    createCredential: async (...args: unknown[]) => { credentials.push(args) },
   })
   await click(button('settings.resources.actions: My connector'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
@@ -320,19 +493,21 @@ test('connector sharing supports adding and revoking users while received connec
   const menu = document.querySelector('[role="menu"]')!
   assert.ok(menu)
   assert.doesNotMatch(menu.textContent!, /settings.resources.sharing.action|settings.common.edit|settings.common.remove/)
-  await click([...menu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.tools.authentication') as HTMLElement)
+  await click([...menu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.credentials.manage') as HTMLElement)
   dialog = document.querySelector('[role="dialog"]')!
-  assert.equal((document.getElementById('auth-value-0') as HTMLInputElement).value, '')
-  await type('auth-value-0', 'recipient-credential')
+  await click(button('settings.credentials.add', dialog))
+  await type('credential-name', 'Work')
+  assert.equal((document.getElementById('credential-value-0') as HTMLInputElement).value, '')
+  await type('credential-value-0', 'recipient-credential')
   await submit()
-  assert.deepEqual(credentials, [['received-connector', { Authorization: 'recipient-credential' }]])
+  assert.deepEqual(credentials, [['received-connector', { name: 'Work', http_headers: { Authorization: 'recipient-credential' } }]])
 })
 
 test('server experts expose sharing only to their owner and explain unavailable dependencies to recipients', async (t) => {
   const data = config()
   data.server.experts = [
-    { id: 'mine-expert', name: 'My server expert', ownership_type: 'user', owner_user_id: 'me', available: true, issues: [] },
-    { id: 'received-expert', name: 'Received expert', ownership_type: 'user', owner_user_id: 'other', available: false, issues: [{ code: 'skill_disabled', blocking: true }] },
+    { id: 'mine-expert', name: 'My server expert', ownership_type: 'user', user: { id: 'me', name: 'Owner' }, available: true, issues: [] },
+    { id: 'received-expert', name: 'Received expert', ownership_type: 'user', user: { id: 'other', name: 'Owner' }, available: false, issues: [{ code: 'skill_disabled', blocking: true }] },
     { id: 'team-expert', name: 'Team expert', ownership_type: 'system', available: true, issues: [] },
   ].map((item) => ({ ...item, description: 'Expert description', prompt: 'Expert instructions', skills: [], default_model_id: '' }))
   const reads: unknown[] = [], writes: unknown[] = []
@@ -360,15 +535,15 @@ test('server experts expose sharing only to their owner and explain unavailable 
 
 test('creating a server expert saves selected dependencies by ID and uses the server creation endpoint', async (t) => {
   const data = config()
-  data.server.rules = [{ id: 'rule-id', name: 'Rule', ownership_type: 'user', owner_user_id: 'me' }]
+  data.server.rules = [{ id: 'rule-id', name: 'Rule', ownership_type: 'user', user: { id: 'me', name: 'Owner' } }]
   data.server.skills = [{ id: 'skill-id', name: 'Skill', ownership_type: 'system' }]
-  data.server.connectors = [{ id: 'connector-id', name: 'Connection', provider_id: 'provider-id', authorization_status: 'authorized' }]
+  data.server.connectors = [{ id: 'connector-id', name: 'Connection', authorization_mode: 'none', authorization_status: 'not_required' }]
   const saved: unknown[] = []
   await mount(t, ExpertsSection, { config: data, saveResource: async (...args: unknown[]) => { saved.push(args); return {} } })
   await click(button('settings.experts.addTitle'))
   await type('server-expert-name', 'Reviewer')
   await type('server-expert-prompt', 'Review the project')
-  for (const id of ['expert-rule-rule-id', 'expert-skill-skill-id', 'expert-provider-provider-id']) {
+  for (const id of ['expert-rule-rule-id', 'expert-skill-skill-id', 'expert-connector-connector-id']) {
     const checkbox = document.getElementById(id)
     assert.ok(checkbox, id)
     await click(checkbox)
@@ -376,15 +551,15 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   await submit()
   assert.deepEqual(saved, [['expert', {
     name: 'Reviewer', description: '', prompt: 'Review the project', default_model_id: null,
-    rule_ids: ['rule-id'], skill_ids: ['skill-id'], providers: [{ provider_id: 'provider-id', required: true }],
+    rule_ids: ['rule-id'], skill_ids: ['skill-id'], connectors: [{ connector_id: 'connector-id', required: true }],
   }, undefined, undefined]])
 })
 
-test('editing a server expert preserves unchanged unavailable dependencies and provider filters', async (t) => {
+test('editing a server expert preserves unchanged unavailable dependencies and connector filters', async (t) => {
   const resource = {
     id: 'expert-id', name: 'Original', description: 'Description', prompt: 'Instructions', default_model_id: 'unavailable-model',
     rule_ids: ['unavailable-rule'], skill_ids: ['unavailable-skill'],
-    providers: [{ provider_id: 'unavailable-provider', required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
+    connectors: [{ connector_id: 'unavailable-connector', required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
   }
   const saved: unknown[] = []
   await mount(t, ServerExpertDialog, {
@@ -518,11 +693,12 @@ test('local expert edits preserve skill and tool bindings and report local persi
     name: 'Reviewer',
     description: 'Review code',
     prompt: 'Check changes',
-    model: '',
-    skills: ['review'],
-    tools: ['Read'],
-    mcp_tools: ['repo/search'],
-    source: 'user',
+    default_model: '',
+    skill_ids: ['skill/local/review'],
+    rule_ids: [],
+    builtin_tools: { whitelist: ['Read'] },
+    connectors: [{ connector_id: 'repo', required: false, tool_allowlist: ['search'] }],
+    source: 'user', origin: 'local', scope: 'mine',
   }
   data.experts = [expert]
   const writes: unknown[] = []
@@ -536,9 +712,10 @@ test('local expert edits preserve skill and tool bindings and report local persi
   assert.equal((document.getElementById('e-id') as HTMLInputElement).disabled, true)
   await type('e-name', 'Code reviewer')
   await type('e-prompt', 'Check all changes')
+  await type('e-whitelist', 'Read, Glob')
   await submit()
-  const { source: _source, ...expected } = expert
-  assert.deepEqual(writes, [[{ ...expected, name: 'Code reviewer', prompt: 'Check all changes' }]])
+  const { source: _source, origin: _origin, scope: _scope, ...expected } = expert
+  assert.deepEqual(writes, [[{ ...expected, name: 'Code reviewer', prompt: 'Check all changes', builtin_tools: { whitelist: ['Read', 'Glob'] } }]])
   assert.deepEqual(messages, ['settings.common.savedNextSession'])
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
@@ -619,9 +796,13 @@ test('local MCP edits retain transport configuration and preserve other servers'
   })
   await click(button('Filesystem', view))
   await type('s-name', 'Project files')
+  assert.equal(document.getElementById('s-name')!.getAttribute('aria-invalid'), 'true')
   await submit()
-  assert.deepEqual(writes, [[{ ...data.mcp[0], name: 'Project files' }, data.mcp[1]]])
-  assert.deepEqual(messages, ['settings.common.savedNextSession'])
+  assert.deepEqual(writes, [])
+  await type('s-name', 'project-files')
+  await submit()
+  assert.deepEqual(writes, [[{ ...data.mcp[0], name: 'project-files' }, data.mcp[1]]])
+  assert.deepEqual(messages, ['settings.liveResources.saved'])
 })
 
 test('team and shared model names open public details without requesting owner-only data', async (t) => {
@@ -666,7 +847,7 @@ test('team and shared skill names load read-only instructions by resource ID', a
   data.server.skills = ['system', 'user'].map((ownership_type, i) => ({
     id: `skill-${i}`,
     ownership_type,
-    owner_user_id: 'other',
+    user: { id: 'other', name: 'Owner' },
     name: 'same-skill',
     description: 'Shared instructions',
     ready: true,
@@ -729,4 +910,29 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
     await tick()
   })
   assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('draft skill commands use package names and omit disabled, internal, and ambiguous skills', () => {
+  const { draftSkillCommands } = load(resolve(source, 'features/sessions/capability-choices.ts'))
+  const catalog = { ...config(), resourceSkills: [
+    { id: 'skill/notes', name: 'Friendly notes title', commandName: 'notes', description: 'Write notes', invokable: true },
+    { id: 'skill/hidden', name: 'hidden', commandName: 'hidden', description: '', invokable: false },
+    { id: 'skill/duplicate-a', name: 'Duplicate A', commandName: 'duplicate', description: '', invokable: true },
+    { id: 'skill/duplicate-b', name: 'Duplicate B', commandName: 'duplicate', description: '', invokable: true },
+  ] }
+  assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes' }])
+  assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [])
+})
+
+test('skills menu offers a use path without static draft saving text', async t => {
+  const { catalog } = capabilityFixture()
+  let used = 0
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {} }, {
+    draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {}, onUseSkill: () => { used++ },
+  })
+  await openCapabilities(view, 'skills')
+  const menu = activeSubmenu()!
+  assert.doesNotMatch(menu.textContent!, /capabilities.draftSave|capabilities.sessionSave/)
+  await click([...menu.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.startsWith('capabilities.skills.use'))! as HTMLElement)
+  assert.equal(used, 1)
 })

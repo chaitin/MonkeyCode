@@ -1,4 +1,5 @@
 import type { ModelThinking } from './models'
+import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
 
 export interface NewSessionOptions {
   projectId?: string
@@ -6,6 +7,8 @@ export interface NewSessionOptions {
   model?: string
   thinking?: ModelThinking | null
   mode?: SessionPermissionMode
+  /** Choices made before the first message, applied to this session's defaults. */
+  resourceChanges?: ResourcePreferenceChange[]
 }
 
 export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermissions'
@@ -77,6 +80,11 @@ export interface SessionInfo {
   model?: string
   /** 当前会话的思考设置；null 表示使用模型默认值。 */
   thinking?: ModelThinking | null
+  expertId?: string
+  resourceRevision?: number
+  resourceIds?: string[]
+  resourcePreferences?: ResourcePreferences
+  resourcePreferencesRevision?: number
   mode: string
   status: SessionStatus
   createdAt: string

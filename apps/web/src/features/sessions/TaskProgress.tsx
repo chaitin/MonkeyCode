@@ -23,7 +23,7 @@ export function TaskProgress({ plan, running, activity }: { plan: { content: str
         : t('taskProgress.title')
   if (!plan.length) return null
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="task-progress">
+    <Collapsible open={open} onOpenChange={setOpen} className="task-progress" data-completed={!running && !waiting && done === plan.length || undefined}>
       <CollapsibleTrigger className="task-progress-trigger">
         {running && !waiting ? (
           <Spinner className="size-3 shrink-0" />

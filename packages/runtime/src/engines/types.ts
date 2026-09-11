@@ -1,6 +1,6 @@
 // 引擎接口：运行时对外讲 ACP，对内通过这个接口驱动具体引擎。第一个引擎是 ohmyagent。
 // 原始 JSON-RPC 经 message 事件交给日志；语义事件供 runtime 在客户端出口适配 ACP。
-import type { EngineMessage, ModelThinking } from '@monkeyai/protocol'
+import type { ConnectorProviderRef, EngineMessage, ModelThinking, ResourceSnapshot, SkillCommand, ToolFilter } from '@monkeyai/protocol'
 
 export interface EngineExchange {
   sessionId: string
@@ -23,6 +23,8 @@ export interface EngineSession {
   model: string
   contextWindow?: number
   resumed?: boolean
+  expertId?: string
+  resources?: ResourceSnapshot
 }
 
 /** 内联给引擎的模型配置（ohmyagent 的 RuntimeModelConfig）：资源 ID + 协议 + 端点 + 凭证 + 能力 */
@@ -49,6 +51,26 @@ export interface EngineMcpServer {
   url?: string
   env?: Record<string, string>
   headers?: Record<string, string>
+  connector?: { id?: string; provider: string }
+  tool_filter?: ToolFilter
+  enabled?: boolean
+  tool_states?: Record<string, boolean>
+}
+
+export interface EngineResourceRef {
+  id: string
+  path: string
+  version: string
+  enabled: boolean
+}
+
+export interface EngineResourceConfig {
+  revision: number
+  rules: EngineResourceRef[]
+  skills: EngineResourceRef[]
+  experts: EngineResourceRef[]
+  builtin_tools: ToolFilter
+  mcp_config: { servers: EngineMcpServer[] }
 }
 
 export interface EngineExpertCard {
@@ -57,9 +79,9 @@ export interface EngineExpertCard {
   description: string
   category?: string
   tags?: string[]
-  skills?: string[]
-  tools?: string[]
-  mcp_tools?: string[]
+  skills?: { path: string }[]
+  builtin_tools: ToolFilter
+  connector_providers?: ConnectorProviderRef[]
   source: string
 }
 
@@ -69,11 +91,10 @@ export interface EngineCreateSessionParams {
   model?: string
   /** 内联模型配置；给了就不查引擎自己的 settings.json */
   modelConfig?: EngineModelConfig
-  /** 内联 MCP 配置；给了空数组表示这个会话不用 MCP */
-  mcpConfig?: { servers: EngineMcpServer[] }
+  resourceConfig: EngineResourceConfig
   permissionMode?: PermissionMode
   resume?: string
-  /** 专家画像 id；只在新建时生效 */
+  /** ID must belong to resourceConfig.experts. */
   expertId?: string
 }
 
@@ -136,6 +157,7 @@ export interface EngineEvent {
 }
 
 export interface EngineEvents {
+  resourcesChanged: (sessionId: string, snapshot: ResourceSnapshot) => void
   /** 必须在语义事件和请求发送之前发出，供持久化原始消息。 */
   message: (exchange: EngineExchange) => void
   event: (event: EngineEvent) => void
@@ -154,13 +176,16 @@ export interface Engine {
   start(): Promise<EngineInfo>
   stop(): Promise<void>
   createSession(params: EngineCreateSessionParams): Promise<EngineSession>
-  sendMessage(sessionId: string, message: string, mentions?: { type: 'file'; path: string }[]): Promise<void>
+  updateResources(sessionId: string, config: EngineResourceConfig): Promise<void>
+  listResources(sessionId: string): Promise<ResourceSnapshot>
+  sendMessage(sessionId: string, message: string): Promise<void>
   cancel(sessionId: string): Promise<{ stopped: boolean }>
   destroySession(sessionId: string): Promise<void>
   switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode>
   switchModel(sessionId: string, model: string, modelConfig?: EngineModelConfig): Promise<{ model: string; contextWindow?: number }>
   setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking>
   listExperts(cwd?: string): Promise<EngineExpertCard[]>
+  listSkills(sessionId: string): Promise<SkillCommand[]>
   listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]>
   respondPermission(requestId: string, approved: boolean, remember?: boolean): Promise<void>
   respondQuestion(requestId: string, answers: EngineAnswer[], cancelled?: boolean): Promise<void>

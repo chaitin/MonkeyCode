@@ -1,0 +1,146 @@
+import { importSkill, setExperts } from '../../../packages/runtime/src/engines/ohmyagent/config.ts'
+// Real Electron utilityProcess → built runtime → bundled engine. All data is temporary.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+
+const require = createRequire(import.meta.url)
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
+const desktop = join(root, 'apps/desktop')
+const entry = readFileSync(join(desktop, 'out/main/index.js'), 'utf8').match(/const runtimeEntry = .*?"(\.\/[^"\n]+\.js)"/)
+assert.ok(entry, 'Build desktop before running its resource smoke test')
+const worker = resolve(desktop, 'out/main', entry[1])
+const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]
+const engine = join(desktop, 'resources/bin', `${platform}-${process.arch}`, process.platform === 'win32' ? 'ohmyagent.exe' : 'ohmyagent')
+const directory = mkdtempSync(join(tmpdir(), 'monkeyai-desktop-resources-'))
+const profile = join(directory, 'profile')
+const skillSource = join(directory, 'skill-source')
+mkdirSync(skillSource, { recursive: true })
+writeFileSync(join(skillSource, 'SKILL.md'), '---\nname: desktop-check\ndescription: Desktop verification\n---\nCheck the desktop runtime.')
+importSkill(profile, skillSource)
+rmSync(skillSource, { recursive: true })
+setExperts(profile, [{ id: 'desktop-check', name: 'Desktop check', description: '', prompt: 'DESKTOP_EXPERT_MARKER', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }])
+const requests = []
+let url
+const server = createServer(async (request, response) => {
+  response.setHeader('Content-Type', 'application/json')
+  if (request.url === '/v1/chat/completions') {
+    let text = ''
+    for await (const chunk of request) text += chunk
+    const body = JSON.parse(text)
+    requests.push(body)
+    if (!body.stream) { response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Desktop check' } }] })); return }
+    response.setHeader('Content-Type', 'text/event-stream')
+    for (const delta of [{ role: 'assistant', content: 'Desktop verified.' }, {}]) response.write('data: ' + JSON.stringify({ id: 'desktop', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: delta.content ? null : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }) + '\n\n')
+    response.end('data: [DONE]\n\n')
+    return
+  }
+  const kind = request.url.split('/').at(-1)
+  if (kind === 'models') {
+    response.end(JSON.stringify({ version: '1', model_gateway: { base_url: url + '/v1', authentication: 'api_key' }, models: [{ id: 'desktop-model', model: 'desktop-model', display_name: 'Desktop model', protocol: 'openai_chat_completions', ownership_type: 'system', user: { id: '', name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }] }))
+  } else if (kind === 'rules') response.end(JSON.stringify({ version: '1', rules: [
+    { id: '11111111-1111-4111-8111-111111111111', name: 'Team rule', content: 'DESKTOP_TEAM_RULE_MARKER', sha256: 'team-rule', ownership_type: 'system', required: false },
+    { id: '22222222-2222-4222-8222-222222222222', name: 'My rule', content: 'DESKTOP_PERSONAL_RULE_MARKER', sha256: 'personal-rule', ownership_type: 'user', user: { id: 'fixture', name: 'Fixture' }, required: false },
+  ] }))
+  else if (['skills', 'experts', 'connectors'].includes(kind)) response.end(JSON.stringify({ version: '1', [kind]: [] }))
+  else response.writeHead(404).end('{}')
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+url = 'http://127.0.0.1:' + server.address().port
+const options = { profile, worker, engine, serverUrl: url }
+writeFileSync(join(directory, 'main.cjs'), `
+const { app, utilityProcess, MessageChannelMain } = require('electron');
+const assert = require('node:assert/strict');
+const options = ${JSON.stringify(options)};
+app.setName('MonkeyAI Resource Test');
+app.setPath('userData', require('node:path').join(__dirname, 'data'));
+app.whenReady().then(async () => {
+  app.dock?.hide();
+  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe' });
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => process.stderr.write(chunk));
+  let code = 1, port;
+  const timer = setTimeout(() => { child.kill(); app.exit(2); }, 20000);
+  child.on('exit', () => { clearTimeout(timer); app.exit(code); });
+  child.on('message', async message => {
+    if (message.type === 'token/request') child.postMessage({ type: 'token', id: message.id, accessToken: 'fixture-access' });
+    if (message.type !== 'ready') return;
+    try {
+      const channel = new MessageChannelMain();
+      port = channel.port1;
+      const pending = new Map(); let next = 0;
+      port.on('message', ({ data }) => { if (data.id !== undefined && !data.method) { const p = pending.get(data.id); if (p) { pending.delete(data.id); data.error ? p.reject(new Error(data.error.message)) : p.resolve(data.result); } } });
+      port.start();
+      const call = (method, params) => new Promise((resolve, reject) => { const id = ++next; pending.set(id, { resolve, reject }); port.postMessage({ jsonrpc: '2.0', id, method, params }); });
+      child.postMessage({ type: 'acp' }, [channel.port2]);
+      await call('initialize', { protocolVersion: 1, clientCapabilities: {} });
+      await call('_monkeyai/config/sync', {});
+      assert.equal(require('node:fs').readFileSync(require('node:path').join(options.profile, 'runtime/ohmyagent/rules/team/11111111-1111-4111-8111-111111111111.md'), 'utf8'), 'DESKTOP_TEAM_RULE_MARKER');
+      const created = await call('session/new', { cwd: options.profile, mcpServers: [], _meta: { model: 'desktop-model', profile: 'desktop-check' } });
+      assert.equal(created._meta.expertId, 'desktop-check');
+      const other = await call('session/new', { cwd: options.profile, mcpServers: [], _meta: { model: 'desktop-model' } });
+      const rules = (await call('_monkeyai/session/resources', { sessionId: created.sessionId })).snapshot.items.filter(i => i.kind === 'rule');
+      assert.ok(rules.some(i => i.id === 'rule/server/11111111-1111-4111-8111-111111111111' && i.enabled && i.available));
+      assert.ok(rules.some(i => i.id === 'rule/server/22222222-2222-4222-8222-222222222222' && !i.enabled));
+      const prompt = await call('session/prompt', { sessionId: created.sessionId, prompt: [{ type: 'text', text: 'Verify desktop integration.' }] });
+      assert.equal(prompt.stopReason, 'end_turn');
+      const personalRule = { kind: 'resource', id: 'rule/server/22222222-2222-4222-8222-222222222222' };
+      await call('_monkeyai/session/resources/set', { sessionId: created.sessionId, change: { ...personalRule, enabled: true } });
+      await call('session/prompt', { sessionId: created.sessionId, prompt: [{ type: 'text', text: 'Verify enabled personal rule.' }] });
+      await call('_monkeyai/session/resources/set', { sessionId: created.sessionId, change: { ...personalRule, enabled: false } });
+      await call('session/prompt', { sessionId: created.sessionId, prompt: [{ type: 'text', text: 'Verify disabled personal rule.' }] });
+      assert.equal(require('node:fs').existsSync(require('node:path').join(options.profile, 'runtime/ohmyagent/cache/rule-contexts')), false);
+      await call('_monkeyai/session/resources/set', { sessionId: created.sessionId, change: { kind: 'resource', id: 'skill/local/desktop-check', enabled: false } });
+      const state = await call('_monkeyai/session/resources', { sessionId: created.sessionId });
+      assert.equal(state.expert.id, 'desktop-check');
+      assert.ok(state.snapshot.items.some(i => i.id === 'skill/local/desktop-check' && !i.enabled));
+      const otherState = await call('_monkeyai/session/resources', { sessionId: other.sessionId });
+      assert.ok(otherState.snapshot.items.some(i => i.id === 'skill/local/desktop-check' && i.enabled));
+      await call('_monkeyai/resources/preferences/set', { connector_bindings: {}, enabled: { 'skill/local/desktop-check': false }, tool_states: {}, builtin_tools: {} });
+      assert.ok((await call('_monkeyai/session/resources', { sessionId: other.sessionId })).snapshot.items.some(i => i.id === 'skill/local/desktop-check' && i.enabled));
+      await call('session/close', { sessionId: created.sessionId });
+      await call('session/load', { sessionId: created.sessionId, cwd: options.profile, mcpServers: [] });
+      const history = await call('_monkeyai/session/messages', { sessionId: created.sessionId });
+      assert.equal(history.session.expertId, 'desktop-check');
+      assert.equal(history.session.resourcePreferences.enabled['skill/local/desktop-check'], false);
+      assert.equal(history.session.resourcePreferences.enabled[personalRule.id], false);
+      assert.ok(history.messages.some(m => m.parts.some(p => p.type === 'text' && p.text.includes('Desktop verified'))));
+      const status = await call('_monkeyai/runtime/status', {});
+      console.log(JSON.stringify({ ok: true, engine: status.engine.version, revision: history.session.resourceRevision, messages: history.messages.length }));
+      code = 0;
+    } catch (error) { console.error(error.stack); }
+    finally { port?.close(); child.kill(); }
+  });
+  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null } });
+});
+`)
+const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+let stdout = '', stderr = ''
+child.stdout.on('data', chunk => { stdout += chunk })
+child.stderr.on('data', chunk => { stderr += chunk })
+const timer = setTimeout(() => child.kill('SIGKILL'), 25000)
+try {
+  const code = await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject) })
+  assert.equal(code, 0, stderr)
+  const result = JSON.parse(stdout.trim().split('\n').at(-1))
+  assert.equal(result.ok, true)
+  assert.ok(requests.some(request => JSON.stringify(request.messages).includes('DESKTOP_EXPERT_MARKER')))
+  const rules = request => JSON.stringify(request.messages.filter(message => ['system', 'developer'].includes(message.role)))
+  const requestFor = text => requests.find(request => request.stream && Array.isArray(request.tools) && JSON.stringify(request.messages.filter(message => message.role === 'user').at(-1)?.content).includes(text))
+  assert.match(rules(requestFor('Verify desktop integration.')), /DESKTOP_TEAM_RULE_MARKER/)
+  assert.match(rules(requestFor('Verify enabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
+  assert.doesNotMatch(rules(requestFor('Verify disabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
+  assert.ok(requests.every(request => !JSON.stringify(request.messages.filter(message => message.role === 'user')).includes('DESKTOP_TEAM_RULE_MARKER')))
+  assert.ok(!stderr.includes('fixture-gateway-secret'))
+  console.log('Electron resource integration verified: ' + JSON.stringify(result))
+} finally {
+  clearTimeout(timer)
+  server.closeAllConnections()
+  await new Promise(resolve => server.close(resolve))
+  rmSync(directory, { recursive: true, force: true })
+}

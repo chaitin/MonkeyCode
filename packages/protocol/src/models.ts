@@ -1,5 +1,6 @@
 // https://github.com/chaitin/MonkeyCode/blob/main/monkeyai/backend/api/agent.yaml
 // 模型目录用于调用，UserModel 用于编辑；model 和 model_id 的语义不同。
+import type { ResourceOwnership } from './resources'
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
 
 export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -31,8 +32,7 @@ export interface AgentModel extends ModelCapabilities {
   display_name: string
   protocol: ModelProtocol
   ownership_type: 'system' | 'user'
-  owner_user_id: string
-  creator?: UserSummary
+  user: UserSummary
   shared_users?: UserSummary[]
   credit_multiplier: number
 }
@@ -61,7 +61,7 @@ export interface CreateUserModelInput extends UserModelInput {
 export interface UserModel extends Omit<UserModelInput, 'api_key'> {
   id: string
   ownership_type: 'user'
-  owner_user_id: string
+  user: UserSummary
   api_key_configured: boolean
   credit_multiplier: number
   authorization: { user_ids: string[]; group_ids: string[] }
@@ -70,7 +70,7 @@ export interface UserModel extends Omit<UserModelInput, 'api_key'> {
   updated_at: string
 }
 
-export interface ModelListing extends AgentModel {
+export interface ModelListing extends AgentModel, Pick<ResourceOwnership, 'scope' | 'origin'> {
   source: 'system' | 'mine' | 'shared'
   ready: boolean
 }

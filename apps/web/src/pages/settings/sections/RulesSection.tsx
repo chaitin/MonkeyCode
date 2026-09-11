@@ -26,6 +26,7 @@ export function RulesSection() {
   const groups = groupResources(config.server.rules, userId)
   return (
     <ResourcePage>
+      <SectionHint>{t('settings.liveResources.rulesHint')}</SectionHint>
       {RESOURCE_CATEGORIES.filter((category) => category !== 'shared' || groups.shared.length > 0).map((category) => (
         <ResourceGroup
           key={category}

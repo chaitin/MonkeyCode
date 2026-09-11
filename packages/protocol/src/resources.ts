@@ -2,6 +2,7 @@ import type { UserSummary } from './models'
 
 /** 设置中的资源归属；共享给别人不会改变资源本身的归属。 */
 export type ResourceCategory = 'team' | 'mine' | 'shared'
+export type ResourceOrigin = 'server' | 'local' | 'builtin'
 
 export type ShareableResourceType = 'model' | 'skill' | 'connector' | 'expert'
 
@@ -11,13 +12,14 @@ export interface ShareResourcesInput {
   user_ids: string[]
 }
 
-/** 老版本资源目录不包含归属信息，按团队提供的资源兼容。 */
+/** 资源归属与来源；服务端保留原始所有者字段，本机资源标记为 local。 */
 export interface ResourceOwnership {
+  /** Client presentation metadata; independent of the engine's resource source field. */
+  scope?: ResourceCategory
+  origin?: ResourceOrigin
   ownership_type?: 'system' | 'user'
-  owner_user_id?: string
-  owner_name?: string
-  creator?: UserSummary
-  /** 所有者可见的共享用户摘要；旧服务端可能省略。 */
+  user?: UserSummary | null
+  /** 仅所有者可见的共享用户摘要。 */
   shared_users?: UserSummary[]
   revision?: number
 }
@@ -32,7 +34,7 @@ export interface UserResource extends ResourceOwnership {
   name: string
   revision: number
   ownership_type: 'system' | 'user'
-  owner_user_id: string
+  user: UserSummary
   enabled?: boolean
   grants: ResourceGrant[]
   created_at?: string
@@ -78,8 +80,8 @@ export interface UserSkill extends UserResource {
   file_count: number
   tags: { id: string; name: string }[]
 }
-export interface ExpertProviderBinding {
-  provider_id: string
+export interface ConnectorDependency {
+  connector_id: string
   required?: boolean
   tool_allowlist?: string[]
   tool_denylist?: string[]
@@ -91,7 +93,7 @@ export interface UserExpertInput {
   default_model_id?: string | null
   rule_ids?: string[]
   skill_ids?: string[]
-  providers?: ExpertProviderBinding[]
+  connectors?: ConnectorDependency[]
 }
 export interface UserExpert extends UserResource {
   description: string
@@ -99,12 +101,7 @@ export interface UserExpert extends UserResource {
   default_model_id: string | null
   rule_ids: string[]
   skill_ids: string[]
-  providers: ExpertProviderBinding[]
-}
-export interface UserConnectorInput {
-  name: string
-  description?: string
-  provider_id?: string
+  connectors: ConnectorDependency[]
 }
 export interface OAuthConnectionConfig {
   authorization_url?: string
@@ -112,28 +109,17 @@ export interface OAuthConnectionConfig {
   client_id?: string
   scopes?: string
 }
-export interface UserConnectorProviderInput {
+export interface UserConnectorInput {
   name: string
   description?: string
   url?: string
   authorization_mode?: 'none' | 'independent'
   authorization_method?: 'http_header' | 'oauth' | null
   oauth_config?: OAuthConnectionConfig
-  header_schema?: Record<string, unknown>
   oauth_client_secret?: string
-}
-export interface UserConnectorProvider extends UserResource {
-  description: string
-  url: string
-  authorization_mode: 'none' | 'centralized' | 'independent'
-  authorization_method?: 'http_header' | 'oauth' | null
-  oauth_config?: OAuthConnectionConfig
-  header_schema?: Record<string, unknown>
-  icon_path?: string
 }
 export interface UserConnector extends UserResource {
   description: string
-  provider_id: string
   url: string
   authorization_mode: 'none' | 'centralized' | 'independent'
   authorization_method?: 'http_header' | 'oauth' | null
@@ -143,19 +129,19 @@ export interface UserConnector extends UserResource {
   credential_configured: boolean
   connection_status: string
   tool_count: number
+  credentials?: ConnectorCredential[]
+  icon_path?: string
 }
 export interface ManagedResources {
   rule: UserRule
   skill: UserSkill
   connector: UserConnector
-  provider: UserConnectorProvider
   expert: UserExpert
 }
 export interface ResourceInputs {
   rule: UserRuleInput
   skill: UserSkillInput
   connector: UserConnectorInput
-  provider: UserConnectorProviderInput
   expert: UserExpertInput
 }
 export type ManagedResourceType = keyof ManagedResources
@@ -166,10 +152,13 @@ export interface ResourceDetail<T extends UserResource = UserResource> {
 export interface ConnectorAuthorization {
   id: string
   authorization_url: string
+  expires_at: string | null
 }
 export interface ConnectorAuthorizationStatus {
   id: string
-  status: 'pending' | 'processing' | 'authorized' | 'error' | 'expired'
+  status: 'pending' | 'processing' | 'succeeded' | 'failed' | 'expired'
+  credential_id?: string | null
+  expires_at?: string | null
 }
 export interface ConnectorTestResult {
   connection_status: string
@@ -180,6 +169,59 @@ export interface MCPTool {
   name: string
   description?: string
   input_schema?: Record<string, unknown>
+  enabled?: boolean
+  credits_per_call?: number
+}
+export interface CredentialInput { name: string; http_headers: Record<string, string> }
+export interface CredentialPatch { name?: string; http_headers?: Record<string, string> }
+export interface ConnectorCredential {
+  id: string
+  connector_id: string
+  user: UserSummary | null
+  name: string
+  revision: number
+  config_revision?: number
+  authorization_status: 'authorized' | 'authorization_required' | 'revoked'
+  connection_status: 'unknown' | 'connected' | 'error'
+  header_names?: string[]
+  last_checked_at?: string | null
+  last_error?: string | null
+  oauth_expires_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  revoked_at?: string | null
+}
+export interface CredentialDetail { credential: ConnectorCredential; etag: string }
+export interface AgentCredential extends ConnectorCredential {
+  tools: MCPTool[]
+  tools_version?: string
+  mcp_gateway?: MCPGateway
+}
+export interface AgentConnector extends ResourceOwnership {
+  id: string
+  name: string
+  icon_path?: string
+  authorization_mode: 'none' | 'centralized' | 'independent'
+  authorization_method?: 'http_header' | 'oauth' | null
+  authorization_status?: 'authorized' | 'not_required' | 'authorization_required'
+  connection_status?: string
+  capabilities: ('catalog' | 'invoke')[]
+  mcp_gateway?: MCPGateway
+  tools?: MCPTool[]
+  tools_version?: string
+  credentials?: AgentCredential[]
+  credential_id?: string
+  required?: boolean
+  tool_allowlist?: string[]
+  tool_denylist?: string[]
+}
+export interface ResourceIssue { code: string; blocking: boolean; connector_id?: string }
+export interface ResolveResourcesInput {
+  expert_id?: string
+  rule_ids?: string[]
+  skill_ids?: string[]
+  connector_ids?: string[]
+  connector_bindings?: Record<string, string>
 }
 export interface MCPGateway {
   url: string

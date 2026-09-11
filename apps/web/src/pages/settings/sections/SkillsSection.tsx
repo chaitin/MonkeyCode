@@ -11,6 +11,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { hostErrorMessage, useAuth } from '@/features/auth/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
+import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
@@ -67,11 +68,12 @@ export function SkillsSection() {
   const viewing = config.server.skills.find((skill) => skill.id === viewingId)
   return (
     <ResourcePage>
+      <SectionHint>{t('settings.liveResources.defaultsHint')}</SectionHint>
       {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
           key={category}
           category={category}
-          empty={!groups[category].length}
+          empty={!groups[category].length && (category !== 'mine' || !config.skills.length)}
           actions={
             category === 'mine' && (
               <>
@@ -91,13 +93,15 @@ export function SkillsSection() {
           }
         >
           <ResourceList>
+            {category === 'mine' && config.skills.map(skill => <ResourceRow key={skill.id} icon={BookOpen01Icon} name={skill.name} description={skill.description}
+              badges={<><Badge variant="outline">{t('settings.liveResources.local')}</Badge><ResourceToggle id={skill.id} name={skill.name} /></>} />)}
             {groups[category].map((skill) => (
               <ResourceRow
                 key={skill.id}
                 icon={BookOpen01Icon}
                 name={skill.name}
                 description={skill.description}
-                badges={!skill.ready && <Badge variant="outline">{t('settings.skills.notDownloaded')}</Badge>}
+                badges={<><ResourceToggle id={skill.resourceId} name={skill.name} />{!skill.ready && <Badge variant="outline">{t('settings.skills.notDownloaded')}</Badge>}</>}
                 metadata={
                   skill.tags.length > 0
                     ? skill.tags.map((tag) => (

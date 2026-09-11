@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect } from '@/services/acp'
 
-import type { ConfigStatus, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, SkillCommand, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -16,14 +16,18 @@ import type {
   SkillManifest,
   SkillContent,
   SkillImportSource,
-  UserConnectorProvider,
+  AgentConnector,
+  ConnectorCredential,
+  CredentialDetail,
+  CredentialInput,
+  CredentialPatch,
   UserSkill,
 } from '@monkeyai/protocol'
 export type { ModelListing, UserModel, UserModelInput } from '@monkeyai/protocol'
 export type ModelType = ModelProtocol
 
 // 模型目录是运行时内存中的服务端视图；个人编辑操作直接请求服务端。
-export interface McpServer {
+export interface McpServer extends ResourceOwnership {
   name: string
   transport: 'stdio' | 'streamable-http'
   command?: string
@@ -31,23 +35,17 @@ export interface McpServer {
   env?: Record<string, string>
   url?: string
   headers?: Record<string, string>
+  enabled?: boolean
+  tool_states?: Record<string, boolean>
+  tool_filter?: ToolFilter
 }
 
-export interface Expert extends ResourceOwnership {
+export interface Expert extends LocalExpertDefinition, ResourceOwnership {
+  source: 'user' | 'server'
+}
+
+export interface SkillInfo extends ResourceOwnership {
   id: string
-  name: string
-  description: string
-  category?: string
-  tags?: string[]
-  prompt: string
-  skills: string[]
-  tools: string[]
-  mcp_tools: string[]
-  model: string
-  source: 'builtin' | 'user' | 'server'
-}
-
-export interface SkillInfo {
   name: string
   description: string
   path: string
@@ -65,6 +63,7 @@ export interface ServerRule extends ServerResource {
   content: string
 }
 export interface ServerSkill extends ServerResource {
+  resourceId: string
   ready: boolean
   tags: { id: string; name: string }[]
 }
@@ -75,21 +74,16 @@ export interface ServerExpert extends ServerResource {
   default_model_id: string
   skills: string[]
 }
-export interface ServerConnector extends ResourceOwnership {
-  id: string
-  name: string
-  provider_id: string
-  provider_identifier?: string
-  authorization_mode?: string
-  authorization_method?: string | null
-  authorization_status: string
-  connection_status?: string
-  capabilities?: string[]
-  mcp_gateway?: MCPGateway
-  tools: { name: string; description?: string }[]
-}
+export interface ServerConnector extends AgentConnector { runtimeName: string }
 
 export interface ConfigView {
+  viewRevision: number
+  resourcePreferences: ResourcePreferences
+  resourceSkills: (ResourceOwnership & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]
+  resourceRules: ConversationRule[]
+  rulesReady: boolean
+  expertIssues: Record<string, string>
+  expertSummaries: ExpertSummary[]
   models: { default_model_id: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; status: ConfigStatus | null }
   mcp: McpServer[]
   /** 我的规则正文 */
@@ -126,6 +120,16 @@ export interface SkillImportResult {
 }
 
 interface SettingsState {
+  getSkillCommands(sessionId: string): Promise<SkillCommand[]>
+  setSessionResourceEnabled(sessionId: string, id: string, enabled: boolean): Promise<void>
+  setSessionToolEnabled(sessionId: string, server: string, name: string, enabled: boolean): Promise<void>
+  setSessionBuiltinToolEnabled(sessionId: string, name: string, enabled: boolean): Promise<void>
+  sessionResources: Record<string, SessionResourceState>
+  receiveResources(state: SessionResourceState): void
+  loadResources(sessionId: string): Promise<void>
+  setResourceEnabled(id: string, enabled: boolean): Promise<void>
+  setToolEnabled(server: string, name: string, enabled: boolean): Promise<void>
+  setBuiltinToolEnabled(name: string, enabled: boolean): Promise<void>
   config: ConfigView | null
   status: RuntimeStatus | null
   loading: boolean
@@ -147,7 +151,6 @@ interface SettingsState {
   getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
   saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
-  listProviders(): Promise<UserConnectorProvider[]>
   getSkillManifest(id: string): Promise<SkillManifest>
   getSkillContent(id: string): Promise<SkillContent>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
@@ -156,15 +159,22 @@ interface SettingsState {
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill>>
   getRecipients(kind: ShareableResourceType, id: string): Promise<UserSummary[]>
   shareResource(kind: ShareableResourceType, id: string, userIds: string[], remove?: boolean): Promise<void>
-  setConnectorCredential(id: string, headers: Record<string, string> | null): Promise<void>
-  testConnector(id: string): Promise<ConnectorTestResult>
-  getConnectorTools(id: string): Promise<MCPTool[]>
-  authorizeConnector(id: string): Promise<ConnectorAuthorization>
+  listCredentials(id: string): Promise<ConnectorCredential[]>
+  getCredential(id: string, credentialId: string): Promise<CredentialDetail>
+  createCredential(id: string, input: CredentialInput): Promise<CredentialDetail>
+  updateCredential(id: string, credentialId: string, input: CredentialPatch, etag: string): Promise<CredentialDetail>
+  revokeCredential(id: string, credentialId: string, etag: string): Promise<void>
+  setSessionCredential(sessionId: string, connectorId: string, credentialId: string): Promise<void>
+  testConnector(id: string, credentialId?: string): Promise<ConnectorTestResult>
+  getConnectorTools(id: string, credentialId?: string): Promise<MCPTool[]>
+  authorizeConnector(id: string, name: string, credentialId?: string, etag?: string): Promise<ConnectorAuthorization>
   getConnectorAuthorization(id: string): Promise<ConnectorAuthorizationStatus>
 }
 
 export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
+  let resourceSave: Promise<void> = Promise.resolve()
+  const sessionSaves = new Map<string, Promise<void>>()
   const query = async <T>(method: string, params: unknown): Promise<T> => {
     const current = generation
     const agent = await connect()
@@ -184,7 +194,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     const current = generation
     const response = await query<{ result: T; config: ConfigView }>(method, params)
     if (current !== generation) throw new Error('Account changed')
-    set({ config: response.config, error: null, needsRestart: get().needsRestart || restart })
+    if (!(get().config && get().config!.viewRevision > response.config.viewRevision)) set({ config: response.config, error: null, needsRestart: get().needsRestart || restart })
     return response.result
   }
   const apply = async (method: string, params: unknown, restart = false) => {
@@ -193,18 +203,75 @@ export const useSettings = create<SettingsState>((set, get) => {
     if (current !== generation) throw new Error('Account changed')
     const config = await agent.request<ConfigView>(method, params)
     if (current !== generation) throw new Error('Account changed')
-    set({ config, error: null, needsRestart: get().needsRestart || restart })
+    if (!(get().config && get().config!.viewRevision > config.viewRevision)) set({ config, error: null, needsRestart: get().needsRestart || restart })
+  }
+  const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) => {
+    const current = generation
+    const task = resourceSave.catch(() => {}).then(async () => {
+      if (current !== generation) throw new Error('Account changed')
+      const prefs = get().config?.resourcePreferences
+      if (!prefs) throw new Error('Resource configuration is not loaded')
+      await apply('_monkeyai/resources/preferences/set', change(prefs))
+    })
+    resourceSave = task
+    return task
+  }
+  const changeSessionResource = (sessionId: string, change: ResourcePreferenceChange): Promise<void> => {
+    const current = generation
+    const task = (sessionSaves.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      if (current !== generation) throw new Error('Account changed')
+      const agent = await connect()
+      if (current !== generation) throw new Error('Account changed')
+      const state = await agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change })
+      if (current !== generation) throw new Error('Account changed')
+      get().receiveResources(state)
+    }).finally(() => { if (sessionSaves.get(sessionId) === task) sessionSaves.delete(sessionId) })
+    sessionSaves.set(sessionId, task)
+    return task
   }
   return {
+    getSkillCommands: async sessionId => {
+      const current = generation
+      const agent = await connect()
+      if (current !== generation) throw new Error('Account changed')
+      const commands = await agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId })
+      if (current !== generation) throw new Error('Account changed')
+      return commands
+    },
+    setSessionResourceEnabled: (sessionId, id, enabled) => changeSessionResource(sessionId, { kind: 'resource', id, enabled }),
+    setSessionToolEnabled: (sessionId, server, name, enabled) => changeSessionResource(sessionId, { kind: 'mcp_tool', server, name, enabled }),
+    setSessionBuiltinToolEnabled: (sessionId, name, enabled) => changeSessionResource(sessionId, { kind: 'builtin_tool', name, enabled }),
+    sessionResources: {},
+    receiveResources: (value) => set(state => {
+      const previous = state.sessionResources[value.sessionId]
+      if (previous && previous.instance > value.instance) return {}
+      const snapshot = previous?.instance === value.instance && previous.snapshot && value.snapshot && previous.snapshot.state_version > value.snapshot.state_version ? previous.snapshot : value.snapshot
+      const newerPreferences = previous && previous.preferencesRevision > value.preferencesRevision
+      return { sessionResources: { ...state.sessionResources, [value.sessionId]: { ...value, snapshot,
+        preferences: newerPreferences ? previous.preferences : value.preferences,
+        preferencesRevision: newerPreferences ? previous.preferencesRevision : value.preferencesRevision } } }
+    }),
+    loadResources: async sessionId => {
+      const current = generation
+      const agent = await connect()
+      if (current !== generation) return
+      const value = await agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId })
+      if (current === generation) get().receiveResources(value)
+    },
+    setResourceEnabled: (id, enabled) => changeResources(p => ({ ...p, enabled: { ...p.enabled, [id]: enabled } })),
+    setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
+    setBuiltinToolEnabled: (name, enabled) => changeResources(p => ({ ...p, builtin_tools: {
+      whitelist: enabled && p.builtin_tools.whitelist?.length ? [...new Set([...p.builtin_tools.whitelist, name])] : p.builtin_tools.whitelist,
+      blacklist: enabled ? (p.builtin_tools.blacklist ?? []).filter(n => n !== name) : [...new Set([...(p.builtin_tools.blacklist ?? []), name])],
+    } })),
     config: null,
     status: null,
     loading: false,
     error: null,
     needsRestart: false,
     getResource: (kind, id) => query('get', { kind, id }),
-    saveResource: (kind, input, id, etag) => mutate('save', { kind, input, id, etag }, kind === 'connector' || kind === 'provider'),
-    deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }, kind === 'connector' || kind === 'provider'),
-    listProviders: () => query('providers', {}),
+    saveResource: (kind, input, id, etag) => mutate('save', { kind, input, id, etag }),
+    deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }),
     getSkillManifest: (id) => query('skills/manifest', { id }),
     getSkillContent: (id) => query('skills/content', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
@@ -233,21 +300,28 @@ export const useSettings = create<SettingsState>((set, get) => {
     createSkill: (input) => mutate('skills/create', input),
     getRecipients: (kind, id) => query('recipients', { kind, id }),
     shareResource: (kind, id, userIds, remove = false) => mutate('share', { kind, id, user_ids: userIds, remove }),
-    setConnectorCredential: (id, headers) => mutate('connectors/credential', { id, headers }, true),
-    testConnector: (id) => mutate('connectors/test', { id }, true),
-    getConnectorTools: (id) => query('connectors/tools', { id }),
-    authorizeConnector: (id) => query('connectors/authorize', { id }),
+    listCredentials: id => query('connectors/credentials', { id }),
+    getCredential: (id, credentialId) => query('connectors/credentials/get', { id, credentialId }),
+    createCredential: (id, input) => mutate('connectors/credentials/create', { id, input }),
+    updateCredential: (id, credentialId, input, etag) => mutate('connectors/credentials/update', { id, credentialId, input, etag }),
+    revokeCredential: (id, credentialId, etag) => mutate('connectors/credentials/revoke', { id, credentialId, etag }),
+    setSessionCredential: (sessionId, connectorId, credentialId) => changeSessionResource(sessionId, { kind: 'connector_credential', connectorId, credentialId }),
+    testConnector: (id, credentialId) => mutate('connectors/test', { id, credentialId }),
+    getConnectorTools: (id, credentialId) => query('connectors/tools', { id, credentialId }),
+    authorizeConnector: (id, name, credentialId, etag) => query('connectors/authorize', { id, name, credentialId, etag }),
     getConnectorAuthorization: async (id) => {
       const current = generation
       const result = await query<ConnectorAuthorizationStatus>('connectors/authorization', { id })
       if (current !== generation) throw new Error('Account changed')
-      if (result.status === 'authorized') set({ needsRestart: true })
+      if (result.status === 'succeeded') await get().syncNow()
       return result
     },
 
     reset: () => {
       generation++
-      set({ config: null, status: null, loading: false, error: null, needsRestart: false })
+      resourceSave = Promise.resolve()
+      sessionSaves.clear()
+      set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {} })
     },
     load: async () => {
       const current = generation
@@ -255,7 +329,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       try {
         const agent = await connect()
         const [config, status] = await Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})])
-        if (current === generation) set({ config, status, loading: false, error: null })
+        if (current === generation) set({ config: get().config && get().config!.viewRevision > config.viewRevision ? get().config : config, status, loading: false, error: null })
       } catch (err) {
         if (current === generation) set({ loading: false, error: (err as Error).message })
       }
@@ -285,7 +359,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         state.config ? { config: { ...state.config, models: { ...state.config.models, thinking: { ...state.config.models.thinking, [saved.model]: saved.thinking } } } } : {},
       )
     },
-    saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }, true),
+    saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }),
     saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
     syncNow: async () => {
       await apply('_monkeyai/config/sync', {}, false)

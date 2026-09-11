@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { syncEngineThinking } from './engine-thinking.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values } = parseArgs({
@@ -30,7 +31,10 @@ mkdirSync(outDir, { recursive: true })
 
 // 用实际源码 commit 标识引擎；工作区有未提交改动时追加 -dirty，避免和纯提交构建混淆。
 const commit = execFileSync('git', ['-C', values.src, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim()
+const revision = execFileSync('git', ['-C', values.src, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+if (process.env.MONKEYAI_OHMYAGENT_REV && process.env.MONKEYAI_OHMYAGENT_REV !== revision) throw new Error('OhMyAgent source does not match the requested build revision')
 const dirty = execFileSync('git', ['-C', values.src, 'status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''
+if (process.env.MONKEYAI_OHMYAGENT_REV && dirty) throw new Error('A revision-locked engine build requires a clean source tree')
 const version = `${commit}${dirty ? '-dirty' : ''}`
 console.log(`building ohmyagent ${version} for ${GOOS}/${GOARCH} → ${out}`)
 execFileSync('go', ['build', '-trimpath', '-ldflags', `-s -w -X github.com/chaitin/ohmyagent/internal/buildinfo.Version=${version}`, '-o', out, './cmd/ohmyagent'], {
@@ -39,3 +43,4 @@ execFileSync('go', ['build', '-trimpath', '-ldflags', `-s -w -X github.com/chait
   env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
 })
 console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
+syncEngineThinking(values.src, root, dirty ? revision + '-dirty' : revision)

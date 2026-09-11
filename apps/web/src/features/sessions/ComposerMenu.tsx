@@ -1,0 +1,58 @@
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon, ArrowLeft01Icon, Attachment01Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
+
+export function ComposerMenu({ children, onAddFiles, filesDisabled, picking }: {
+  children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
+  onAddFiles(): void
+  filesDisabled?: boolean
+  picking?: boolean
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const focusAfterClose = useRef<HTMLElement | null>(null)
+  const close = (target?: HTMLElement | null) => { focusAfterClose.current = target ?? null; setOpen(false) }
+  return <DropdownMenu open={open} onOpenChange={value => { if (value) focusAfterClose.current = null; setOpen(value) }} modal={false}>
+    <DropdownMenuTrigger aria-label={t('composer.actions')} title={t('composer.actions')} render={<Button type="button" size="xs" variant="ghost" className="composer-tool composer-options" />}>
+      <span>{t('composer.actions')}</span>
+      {picking ? <Spinner className="size-3" /> : <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.6} className="composer-model-chevron" data-open={open || undefined} />}
+    </DropdownMenuTrigger>
+    <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
+      <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
+        <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {children?.(close)}
+    </DropdownMenuContent>
+  </DropdownMenu>
+}
+
+export function ComposerSubmenu({ label, icon, children, disabled, onOpen }: {
+  label: string
+  icon: ComponentProps<typeof HugeiconsIcon>['icon']
+  children: ReactNode
+  disabled?: boolean
+  onOpen?(): void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLDivElement>(null)
+  const compact = useIsMobile()
+  return <DropdownMenuSub open={open} onOpenChange={value => { setOpen(value); if (value) onOpen?.() }}>
+    <DropdownMenuSubTrigger ref={trigger} disabled={disabled} label={label} openOnHover delay={140} closeDelay={120}
+      onClick={() => { if (!disabled && !open) { setOpen(true); onOpen?.() } }}>
+      <HugeiconsIcon icon={icon} size={16} /><span>{label}</span>
+    </DropdownMenuSubTrigger>
+    <DropdownMenuSubContent side={compact ? 'top' : 'right'} align="start" sideOffset={6} alignOffset={-6} className="composer-menu capability-submenu" aria-label={label}>
+      {compact && <DropdownMenuItem closeOnClick={false} className="capability-back" onClick={() => { setOpen(false); trigger.current?.focus() }}>
+        <HugeiconsIcon icon={ArrowLeft01Icon} size={14} /><span>{t('composer.backToActions')}</span>
+      </DropdownMenuItem>}
+      {children}
+    </DropdownMenuSubContent>
+  </DropdownMenuSub>
+}

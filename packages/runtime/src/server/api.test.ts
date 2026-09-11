@@ -36,7 +36,7 @@ test('404s stay visible and never probe or fall back to the old config endpoint'
     return new Response(null, { status: 404 })
   })
   const api = new AgentApi('https://server.invalid', async () => 'token')
-  const resources = new ResourceSync({ profileDir: '/unused', api })
+  const resources = new ResourceSync({ userId: 'owner', profileDir: '/unused', api })
   const config = new ConfigSync({ api, userId: 'owner', deviceName: 'test', resources, keys: { get: () => null, set: async () => {} } })
   await config.refresh()
   assert.deepEqual(paths.sort(), ['/api/v1/connectors', '/api/v1/experts', '/api/v1/models', '/api/v1/rules', '/api/v1/skills'])

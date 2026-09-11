@@ -1,24 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@monkeyai/ui/components/dropdown-menu'
 import { useSessions } from '@/features/sessions/store'
-import { useSettings, type Expert } from '@/features/settings/store'
+import { useSettings } from '@/features/settings/store'
+import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { ConversationCapabilities } from '@/features/sessions/ConversationCapabilities'
+import { draftSkillCommands, replaceDraftChange } from '@/features/sessions/capability-choices'
 import { useAuth } from '@/features/auth/store'
 import { host } from '@/services/host'
-import type { ModelThinking, SessionPermissionMode } from '@monkeyai/protocol'
+import type { ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/features/sessions/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
@@ -34,6 +26,10 @@ export function HomePage() {
   const accountId = useAuth((s) => s.account?.id)
   const { open: sidebarOpen, isMobile } = useSidebar()
   const navigate = useNavigate()
+  const location = useLocation()
+  const settingsDialog = useSettingsDialog()
+  const requestedExpert = new URLSearchParams(location.search).get('expert') ?? ''
+  const requestedCwd = typeof location.state?.cwd === 'string' ? location.state.cwd : ''
   const { projectId } = useParams()
   const projects = useProjects((state) => state.projects)
   const projectsLoaded = useProjects((state) => state.loaded)
@@ -45,18 +41,20 @@ export function HomePage() {
   const init = useSessions((s) => s.init)
   const config = useSettings((s) => s.config)
   const loadConfig = useSettings((s) => s.load)
-  const experts = config?.experts ?? []
-  const [expert, setExpert] = useState('')
+  const experts = config?.experts.filter(expert => !config.expertIssues[expert.id]) ?? []
+  const [expert, setExpert] = useState(requestedExpert)
+  const [resourceChanges, setResourceChanges] = useState<ResourcePreferenceChange[]>([])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]) }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   const models = config?.models.all ?? []
-  const expertModel = experts.find((item) => item.id === expert)?.model
+  const expertModel = experts.find((item) => item.id === expert)?.default_model
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
   const selectedModel = models.find((model) => model.id === (modelChoice ?? defaultModel))
   const selectedThinking = selectedModel
-    ? thinkingForModel(thinkingChoice?.model === selectedModel.id ? thinkingChoice.value : config?.models.thinking?.[selectedModel.id], selectedModel.protocol)
+    ? thinkingForModel(thinkingChoice?.model === selectedModel.id ? thinkingChoice.value : config?.models.thinking?.[selectedModel.id], selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined)
     : null
   const configError = useSettings((s) => s.error)
 
@@ -66,8 +64,8 @@ export function HomePage() {
   }, [ready, config, loadConfig])
   const [cwd, setCwd] = useState('')
   useEffect(() => {
-    setCwd(requestedProject?.cwd ?? '')
-  }, [projectId, requestedProject?.id, requestedProject?.cwd])
+    setCwd(requestedProject?.cwd ?? requestedCwd)
+  }, [projectId, requestedProject?.id, requestedProject?.cwd, requestedCwd])
   const composer = useRef<ComposerHandle>(null)
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
@@ -95,7 +93,7 @@ export function HomePage() {
       const id = await createSession(
         dir,
         text,
-        { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode },
+        { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges },
         attachments,
       )
       navigate(`/sessions/${id}`)
@@ -136,7 +134,10 @@ export function HomePage() {
                 onPickFolder={host.kind === 'electron' ? () => void pick() : undefined}
               />
             }
-            profileControl={experts.length > 0 ? <ExpertSelect experts={experts} value={expert} onChange={setExpert} disabled={!ready || busy} /> : undefined}
+            skillCommands={draftSkillCommands(config, expert, resourceChanges)}
+            skillsLoading={!config}
+            capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={expert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
+              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: setExpert }} />}
             mode={mode}
             onModeChange={setMode}
             context={{ used: 0, size: selectedModel?.context_window_tokens }}
@@ -178,63 +179,6 @@ export function HomePage() {
           ))}
         </div>
       </div>
-    </div>
-  )
-}
-
-function ExpertSelect({ experts, value, onChange, disabled }: { experts: Expert[]; value: string; onChange(value: string): void; disabled: boolean }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (disabled) setOpen(false)
-  }, [disabled])
-  const current = experts.find((expert) => expert.id === value)
-  return (
-    <div className="new-session-expert">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger
-          disabled={disabled}
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="composer-tool home-expert-trigger"
-              disabled={disabled}
-              aria-label={t('home.expert')}
-              title={current?.description || t('home.generalExpertHint')}
-            />
-          }
-        >
-          <HugeiconsIcon icon={SparklesIcon} size={13} strokeWidth={1.6} />
-          <span>{current?.name || t('home.generalExpert')}</span>
-          <HugeiconsIcon icon={ArrowDown01Icon} size={10} strokeWidth={1.6} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={7} className="composer-menu home-expert-menu">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{t('home.expert')}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={value}
-              onValueChange={(next) => {
-                setOpen(false)
-                onChange(next)
-              }}
-            >
-              <DropdownMenuRadioItem value="" closeOnClick>
-                {t('home.generalExpert')}
-              </DropdownMenuRadioItem>
-              {experts.map((expert) => (
-                <DropdownMenuRadioItem key={expert.id} value={expert.id} closeOnClick label={expert.name} title={expert.description}>
-                  <span className="composer-menu-option">
-                    <span>{expert.name}</span>
-                    {expert.description && <span className="composer-menu-help line-clamp-2">{expert.description}</span>}
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   )
 }

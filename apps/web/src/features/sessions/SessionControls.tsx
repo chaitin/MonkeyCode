@@ -43,6 +43,7 @@ export function SessionControls({
   const userId = useAuth((s) => s.account?.user.id)
   const accountId = useAuth((s) => s.account?.id)
   const remembered = useSettings((s) => s.config?.models.thinking)
+  const gatewayBaseUrl = useSettings(s => s.config?.models.status?.gatewayBaseUrl ?? undefined)
   const remember = useSettings((s) => s.rememberThinking)
   const [open, setOpen] = useState(false)
   const [selecting, setSelecting] = useState(false)
@@ -106,8 +107,8 @@ export function SessionControls({
               <DropdownMenuLabel>{t('session.modelGroups.' + category)}</DropdownMenuLabel>
               {groups[category].map((model) => {
                 const selected = model.id === modelId
-                const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model.protocol))
-                const detail = [category === 'shared' ? model.creator?.name : null, duplicate(model) ? model.id.slice(0, 8) : null].filter(Boolean).join(' · ')
+                const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model, gatewayBaseUrl))
+                const detail = [category === 'shared' ? model.user?.name : null, duplicate(model) ? model.id.slice(0, 8) : null].filter(Boolean).join(' · ')
                 return (
                   <div className="composer-menu-model-row" key={model.id}>
                     <DropdownMenuItem
@@ -136,7 +137,7 @@ export function SessionControls({
                         <DropdownMenuGroup>
                           <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
                           <DropdownMenuRadioGroup value={selected ? value : ''} onValueChange={(choice) => select(model, choice as ThinkingChoice)}>
-                            {thinkingChoices(model.protocol).map((choice, choiceIndex) => (
+                            {thinkingChoices(model, gatewayBaseUrl).map((choice, choiceIndex) => (
                               <Fragment key={choice}>
                                 {choiceIndex === 1 && <DropdownMenuSeparator className="mx-1 my-1" />}
                                 <DropdownMenuRadioItem value={choice} closeOnClick>

@@ -19,7 +19,7 @@ test('ACP selections and persisted sessions use ids while every engine configura
     model: `wire-${id}`,
     display_name: 'Duplicate',
     ownership_type: 'user',
-    owner_user_id: 'owner',
+    user: { id: 'owner', name: 'Owner' },
     protocol: 'openai_responses',
     context_window_tokens: 32000,
     max_output_tokens: 2000,

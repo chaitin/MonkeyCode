@@ -1,3 +1,4 @@
+import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
@@ -7,6 +8,7 @@ import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/fie
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
+import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
 import { useAuth } from '@/features/auth/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
@@ -30,7 +32,7 @@ export function ExpertsSection() {
   const [serverEditing, setServerEditing] = useState<{ id: string | null } | null>(null)
   const [serverDeleting, setServerDeleting] = useState<ServerExpert | null>(null)
   const [sharingId, setSharingId] = useState<string | null>(null)
-  const sharing = config?.server.experts.find((expert) => expert.id === sharingId && expert.ownership_type === 'user' && expert.owner_user_id === userId)
+  const sharing = config?.server.experts.find((expert) => expert.id === sharingId && expert.ownership_type === 'user' && expert.user?.id === userId)
   useEffect(() => {
     if (sharingId && config && !sharing) setSharingId(null)
   }, [sharingId, config, sharing])
@@ -40,9 +42,10 @@ export function ExpertsSection() {
   const users = experts.filter((expert) => expert.source === 'user')
   const localGroups = groupResources(experts, userId),
     serverGroups = groupResources(config.server.experts, userId)
-  const persist = (list: Expert[]) => save(list.map(({ source: _source, ...expert }) => expert))
+  const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
+      <SectionHint>{t('capabilities.experts.libraryHint')}</SectionHint>
       {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
           key={category}
@@ -59,14 +62,12 @@ export function ExpertsSection() {
             <ExpertItems
               items={serverGroups[category]}
               onOpen={category === 'mine' ? (expert) => setServerEditing({ id: expert.id }) : undefined}
-              actions={category === 'mine' ? (expert) => (
-                <ResourceActions
+              actions={(expert) => category === 'mine' && <ResourceActions
                   name={expert.name}
                   onEdit={() => setServerEditing({ id: expert.id })}
                   onShare={() => setSharingId(expert.id)}
                   onDelete={() => setServerDeleting(expert)}
-                />
-              ) : undefined}
+                />}
             />
             {localGroups[category].map((expert) => {
               const editable = category === 'mine' && expert.source === 'user'
@@ -76,7 +77,8 @@ export function ExpertsSection() {
                   icon={SparklesIcon}
                   name={expert.name}
                   description={expert.description || expert.prompt.slice(0, 120)}
-                  badges={<Badge variant="outline">{t(expert.source === 'builtin' ? 'settings.experts.builtin' : 'settings.experts.local')}</Badge>}
+                  badges={<Badge variant="outline">{t('settings.experts.local')}</Badge>}
+                  metadata={config.expertIssues[expert.id] ? t('settings.experts.dependenciesUnavailable') : undefined}
                   onOpen={editable ? () => setEditing({ expert }) : undefined}
                   actions={editable && <ResourceActions name={expert.name} onEdit={() => setEditing({ expert })} onDelete={() => setDeleting(expert)} />}
                 />
@@ -125,7 +127,8 @@ function ExpertDialog({
   onSave: (expert: Omit<Expert, 'source'>) => Promise<void>
 }) {
   const { t } = useTranslation()
-  const [form, setForm] = useState<Omit<Expert, 'source'>>(expert ?? { id: '', name: '', description: '', prompt: '', skills: [], tools: [], mcp_tools: [], model: '' })
+  const catalog = useSettings(s => s.config)
+  const [form, setForm] = useState<Omit<Expert, 'source'>>(expert ?? { id: '', name: '', description: '', prompt: '', skill_ids: [], rule_ids: [], builtin_tools: {}, connectors: [], default_model: '' })
   const isNew = expert === null
   const id = form.id.trim().toLowerCase()
   const idOk = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) && (!isNew || !existing.includes(id))
@@ -173,7 +176,7 @@ function ExpertDialog({
       </Field>
       <Field>
         <FieldLabel htmlFor="e-model">{t('settings.experts.defaultModel')}</FieldLabel>
-        <Select items={modelItems} value={form.model || FOLLOW} onValueChange={(v) => setForm({ ...form, model: v && v !== FOLLOW ? String(v) : '' })}>
+        <Select items={modelItems} value={form.default_model || FOLLOW} onValueChange={(v) => setForm({ ...form, default_model: v && v !== FOLLOW ? String(v) : '' })}>
           <SelectTrigger id="e-model">
             <SelectValue />
           </SelectTrigger>
@@ -197,6 +200,28 @@ function ExpertDialog({
         />
         <FieldDescription>{t('settings.experts.systemPromptHint')}</FieldDescription>
       </Field>
+      {(['whitelist', 'blacklist'] as const).map(key => <Field key={key}>
+        <FieldLabel htmlFor={'e-' + key}>{t('settings.liveResources.' + key)}</FieldLabel>
+        <ToolNamesInput id={'e-' + key} names={form.builtin_tools[key] ?? []} change={names => setForm({ ...form, builtin_tools: { ...form.builtin_tools, [key]: names } })} />
+        {key === 'whitelist' && <FieldDescription>{t('settings.liveResources.filterHint')}</FieldDescription>}
+      </Field>)}
+      <ExpertChoices title={t('settings.liveResources.kinds.skill')} items={(catalog?.resourceSkills ?? []).map(s => ({ id: s.id, name: s.name }))} selected={form.skill_ids} change={skill_ids => setForm({ ...form, skill_ids })} />
+      <ExpertChoices title={t('settings.liveResources.rules')} items={[...(catalog?.server.rules ?? []), ...(catalog?.rules ? [{ id: 'local/my-rules', name: t('settings.liveResources.myRule') }] : [])]} selected={form.rule_ids} change={rule_ids => setForm({ ...form, rule_ids })} />
+      <ConnectorDependencies items={catalog?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
     </ResourceDialog>
   )
+}
+
+function ToolNamesInput({ id, names, change }: { id: string; names: string[]; change: (names: string[]) => void }) {
+  const [text, setText] = useState(names.join(', '))
+  return <Input id={id} value={text} onChange={event => { setText(event.target.value); change(event.target.value.split(',').map(n => n.trim()).filter(Boolean)) }} />
+}
+
+function ExpertChoices({ title, items, selected, change }: { title: string; items: { id: string; name: string }[]; selected: string[]; change: (ids: string[]) => void }) {
+  const choices = [...items, ...selected.filter(id => !items.some(item => item.id === id)).map(id => ({ id, name: id }))]
+  return <fieldset className="space-y-2"><legend className="mb-2 text-sm font-medium">{title}</legend>
+    <div className="max-h-36 overflow-y-auto space-y-2">{choices.map(item => <label key={item.id} className="flex items-center gap-2 text-sm">
+      <Checkbox checked={selected.includes(item.id)} onCheckedChange={checked => change(checked ? [...selected, item.id] : selected.filter(id => id !== item.id))} />{item.name}
+    </label>)}</div>
+  </fieldset>
 }

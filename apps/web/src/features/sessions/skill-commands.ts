@@ -1,0 +1,31 @@
+import type { SkillCommand } from '@monkeyai/protocol'
+
+export interface SlashQuery { start: number; end: number; query: string }
+export const validSkillCommand = (name: string) => Boolean(name) && !/[\s/\\]/u.test(name)
+
+/** Only the leading command token is completed. Paths and text later in a message remain ordinary input. */
+export function slashQuery(text: string, caret: number, selectionEnd = caret): SlashQuery | null {
+  const match = /^(\s*)\/([^\s]*)/u.exec(text)
+  if (!match || /[/\\]/u.test(match[2]) || caret !== selectionEnd || caret !== match[0].length) return null
+  return { start: match[1].length, end: match[0].length, query: match[2] }
+}
+
+export function beginSkillCommand(text: string): { text: string; caret: number } {
+  const token = /^(\s*)\/([^\s]*)/u.exec(text)
+  if (token && !/[/\\]/u.test(token[2])) return { text, caret: token[0].length }
+  return { text: text ? '/ ' + text : '/', caret: 1 }
+}
+
+export function completeSkillCommand(text: string, query: SlashQuery, name: string): { text: string; caret: number } {
+  if (!validSkillCommand(name)) throw new Error('Invalid skill command')
+  const head = text.slice(0, query.start) + '/' + name
+  const tail = text.slice(query.end) || ' '
+  return { text: head + tail, caret: head.length + 1 }
+}
+
+export function matchSkillCommands(commands: SkillCommand[], query: string): SkillCommand[] {
+  const needle = query.toLocaleLowerCase()
+  const rank = (s: SkillCommand) => s.name.toLocaleLowerCase() === needle ? 0 : s.name.toLocaleLowerCase().startsWith(needle) ? 1 : 2
+  return commands.filter(s => validSkillCommand(s.name) && (s.name + ' ' + s.description).toLocaleLowerCase().includes(needle))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}

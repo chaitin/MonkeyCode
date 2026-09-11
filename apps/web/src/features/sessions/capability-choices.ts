@@ -1,0 +1,146 @@
+import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
+import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
+import type { ConfigView } from '@/features/settings/store'
+import { validSkillCommand } from './skill-commands'
+
+export interface CapabilityChoice extends ResourceOwnership {
+  id: string
+  name: string
+  description: string
+  selected: boolean
+  locked?: boolean
+  issue?: string
+  change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' }>
+}
+
+export interface ToolConnection extends CapabilityChoice {
+  tools: CapabilityChoice[]
+  credential?: { connectorId: string; selectedId: string; name?: string; choices: { id: string; name: string }[] }
+}
+
+const sourceOf = (resource?: ResourceOwnership): ResourceOwnership => ({ scope: resource?.scope, origin: resource?.origin, user: resource?.user, ownership_type: resource?.ownership_type })
+
+/** Draft choices remain local until session/new; opening a picker never changes defaults. */
+export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {
+  let prefs = structuredClone(config.resourcePreferences)
+  for (const skill of config.resourceSkills) prefs.enabled[skill.id] ??= true
+  for (const rule of config.resourceRules ?? []) if (rule.source === 'personal') prefs.enabled[rule.id] ??= Boolean(expert?.ruleIds?.includes(rule.referenceId))
+  for (const server of config.mcp) {
+    prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
+    prefs.tool_states[server.name] = { ...server.tool_states, ...prefs.tool_states[server.name] }
+  }
+  for (const server of config.server.connectors) prefs.enabled['mcp/' + server.runtimeName] ??= connectionDefaultEnabled(server)
+  for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + server.runtimeName] = true }
+  for (const change of changes) {
+    if (change.kind === 'connector_credential') {
+      const server = config.server.connectors.find(c => c.id === change.connectorId)
+      if (server) {
+        if (prefs.connector_bindings[server.id] !== change.credentialId) delete prefs.tool_states[server.runtimeName]
+        prefs.connector_bindings[server.id] = change.credentialId
+        prefs.enabled['mcp/' + server.runtimeName] = true
+      }
+    }
+    if (change.kind === 'resource') prefs.enabled[change.id] = change.enabled
+    if (change.kind === 'mcp_tool') prefs.tool_states[change.server] = { ...prefs.tool_states[change.server], [change.name]: change.enabled }
+    if (change.kind === 'builtin_tool') prefs = { ...prefs, builtin_tools: {
+      whitelist: change.enabled && prefs.builtin_tools.whitelist?.length ? [...new Set([...prefs.builtin_tools.whitelist, change.name])] : prefs.builtin_tools.whitelist,
+      blacklist: change.enabled ? (prefs.builtin_tools.blacklist ?? []).filter(n => n !== change.name) : [...new Set([...(prefs.builtin_tools.blacklist ?? []), change.name])],
+    } }
+  }
+  return prefs
+}
+
+export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expert?: ExpertSummary, state?: SessionResourceState): CapabilityChoice[] {
+  return (config.resourceRules ?? []).map(rule => ({ id: rule.id, name: rule.name, description: rule.content,
+    ...sourceOf(rule), selected: rule.source === 'team' || (prefs.enabled[rule.id] ?? Boolean(expert?.ruleIds?.includes(rule.referenceId))),
+    locked: rule.source === 'team', issue: problem(state?.snapshot?.items.find(item => item.kind === 'rule' && item.id === rule.id)), change: { kind: 'resource', id: rule.id, enabled: true } }))
+}
+
+export function replaceDraftChange(changes: ResourcePreferenceChange[], change: ResourcePreferenceChange): ResourcePreferenceChange[] {
+  const key = (c: ResourcePreferenceChange) => c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
+  return [...changes.filter(c => JSON.stringify(key(c)) !== JSON.stringify(key(change))), change]
+}
+
+function problem(item?: RuntimeResourceItem): string | undefined {
+  if (!item) return undefined
+  if (item.reason === 'session_policy' || item.reason === 'filtered') return 'restricted'
+  if (item.status === 'preparing' || item.status === 'connecting') return 'connecting'
+  if (item.status === 'draining') return 'finishing'
+  if (item.reason === 'duplicate_skill_name') return 'duplicateSkill'
+  if (item.reason === 'not_discovered') return 'notDiscovered'
+  if (item.enabled && !item.available && !['resource_disabled', 'tool_disabled', 'workflow_internal'].includes(item.reason ?? '')) return 'unavailable'
+  return undefined
+}
+
+export function skillChoices(config: ConfigView, prefs: ResourcePreferences, expert?: ExpertSummary, state?: SessionResourceState): CapabilityChoice[] {
+  const items = state?.snapshot?.items.filter(i => i.kind === 'skill') ?? []
+  const requiredIds = new Set(expert?.skills.map(s => s.id))
+  const fixed = items.filter(i => i.source === 'active_expert')
+  const required: CapabilityChoice[] = (expert?.skills ?? []).map(skill => ({ ...skill, selected: true, locked: true }))
+  for (const item of fixed) if (!required.some(s => s.name === item.name)) required.push({ id: item.id, name: item.name, description: '', selected: true, locked: true })
+  const choices = config.resourceSkills.filter(s => !requiredIds.has(s.id)).map(skill => {
+    const item = items.find(i => i.id === skill.id)
+    return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
+      issue: skill.error ? 'skillUnavailable' : problem(item), change: { kind: 'resource', id: skill.id, enabled: true } as NonNullable<CapabilityChoice['change']> }
+  })
+  for (const item of items) {
+    if (item.source === 'active_expert' || item.reason === 'workflow_internal' || requiredIds.has(item.id) || choices.some(c => c.id === item.id)) continue
+    choices.push({ id: item.id, name: item.name, description: '', selected: prefs.enabled[item.id] ?? item.enabled, issue: problem(item),
+      change: { kind: 'resource', id: item.id, enabled: true } })
+  }
+  return [...required, ...choices.filter(c => !items.some(i => i.id === c.id && i.reason === 'workflow_internal'))]
+}
+
+const infrastructure = new Set(['Skill', 'SkillSearch', 'Workflow', 'StructuredOutput'])
+const decodeName = (value: string) => { try { return decodeURIComponent(value) } catch { return value } }
+
+export function toolChoices(config: ConfigView, prefs: ResourcePreferences, state?: SessionResourceState, expert = state?.expert): { builtin: CapabilityChoice[]; connections: ToolConnection[] } {
+  const items = state?.snapshot?.items ?? []
+  const builtin = items.filter(i => i.kind === 'tool' && i.id.startsWith('builtin-tool/') && !infrastructure.has(i.name)).map(item => {
+    const selected = !(prefs.builtin_tools.blacklist ?? []).includes(item.name) && (!prefs.builtin_tools.whitelist?.length || prefs.builtin_tools.whitelist.includes(item.name))
+    return { id: item.id, name: item.name, description: '', selected, locked: item.reason === 'session_policy', issue: problem(item),
+      change: { kind: 'builtin_tool', name: item.name, enabled: true } as NonNullable<CapabilityChoice['change']> }
+  }).sort((a, b) => a.name.localeCompare(b.name))
+  const names = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(s => s.runtimeName)])
+  for (const item of items) {
+    if (item.kind === 'mcp_server') names.add(item.name)
+    if (item.parent_id?.startsWith('mcp-server/')) names.add(decodeName(item.parent_id.slice('mcp-server/'.length)))
+  }
+  const connections = [...names].map(name => {
+    const catalog = config.server.connectors.find(c => c.runtimeName === name)
+    const local = config.mcp.find(c => c.name === name)
+    const item = items.find(i => i.kind === 'mcp_server' && i.name === name)
+    const selected = prefs.enabled['mcp/' + name] ?? item?.enabled ?? false
+    const credential = catalog?.authorization_mode === 'independent' ? selectedCredential(catalog, prefs.connector_bindings) : undefined
+    const resolved = state?.connectors?.find(c => c.id === catalog?.id)
+    const sameCredential = !catalog || catalog.authorization_mode !== 'independent' || resolved?.credential_id === credential?.id && Boolean(credential)
+    const effectiveTools = resolved && sameCredential ? resolved.tools ?? [] : catalog?.authorization_mode === 'independent' ? credential?.tools ?? [] : catalog?.tools ?? []
+    const children = (sameCredential ? items : []).filter(i => i.kind === 'tool' && i.parent_id?.startsWith('mcp-server/') && decodeName(i.parent_id.slice('mcp-server/'.length)) === name)
+    const toolNames = new Set([...effectiveTools.filter(t => t.enabled !== false).map(t => t.name), ...children.map(t => t.name)])
+    const tools = [...toolNames].map(tool => {
+      const item = children.find(t => t.name === tool)
+      return { id: name + '/' + tool, name: tool, description: effectiveTools.find(t => t.name === tool)?.description ?? '',
+        selected: prefs.tool_states[name]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: selected ? problem(item) : undefined,
+        change: { kind: 'mcp_tool', server: name, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
+    })
+    return { ...sourceOf(catalog ?? local), id: name, name: catalog?.name ?? name, description: local ? 'localConnection' : '', selected,
+      locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
+      ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
+      issue: catalog?.authorization_mode === 'independent' ? !credential ? availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item) : catalog && !['authorized', 'not_required'].includes(catalog.authorization_status ?? '') ? 'authorizationRequired' : problem(item),
+      change: { kind: 'resource', id: 'mcp/' + name, enabled: true } as NonNullable<CapabilityChoice['change']>, tools }
+  })
+  return { builtin, connections }
+}
+
+export function draftSkillCommands(config: ConfigView | null, expertId: string, changes: ResourcePreferenceChange[]): SkillCommand[] {
+  if (!config) return []
+  const expert: ExpertSummary | undefined = config.expertSummaries.find(e => e.id === expertId)
+  const preferences = draftPreferences(config, changes, expert)
+  const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name))
+  const fixedIds = new Set(expert?.skills.map(s => s.id))
+  const fixedNames = new Set(fixed.map(s => s.name))
+  const optional = config.resourceSkills.filter(s => !fixedIds.has(s.id) && preferences.enabled[s.id] && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
+    .map(s => ({ name: s.commandName!, description: s.description }))
+  // Ambiguous optional names need to be resolved in configuration before a new session starts.
+  return [...fixed.map(({ name, description }) => ({ name, description })), ...optional.filter(s => !fixedNames.has(s.name) && optional.filter(other => other.name === s.name).length === 1)]
+}

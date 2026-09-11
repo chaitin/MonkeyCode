@@ -12,10 +12,14 @@ export function readJson<T>(path: string): T | null {
 }
 
 export function writeJson(path: string, value: unknown): void {
+  writeText(path, JSON.stringify(value, null, 2) + '\n')
+}
+
+export function writeText(path: string, value: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.${randomUUID()}.tmp`
   try {
-    writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
+    writeFileSync(tmp, value, { mode: 0o600 })
     renameSync(tmp, path)
   } finally {
     rmSync(tmp, { force: true })

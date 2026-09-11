@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionStateNotification } from '@monkeyai/protocol'
+import type { SessionStateNotification, SessionResourceState } from '@monkeyai/protocol'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { portStream } from './port-stream'
@@ -47,6 +47,7 @@ export type RequestCancelledHandler = (info: RequestCancelled) => void
 let handlers: {
   onUpdate: SessionUpdateHandler
   onSessionState: (state: SessionStateNotification) => void
+  onResourcesChanged?: (state: SessionResourceState) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
   onRequestCancelled: RequestCancelledHandler
@@ -148,6 +149,11 @@ export function connect(): Promise<acp.ClientContext> {
           ({ params }) => {
             if (active()) handlers.onRequestCancelled(params)
           },
+        )
+        .onNotification(
+          '_monkeyai/session/resources/changed',
+          (p) => p as SessionResourceState,
+          ({ params }) => { if (active()) handlers.onResourcesChanged?.(params) },
         )
         .onNotification(
           '_monkeyai/config/changed',

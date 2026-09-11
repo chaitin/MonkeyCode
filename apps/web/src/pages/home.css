@@ -38,9 +38,6 @@
   line-height: 1.7;
   color: var(--muted-foreground);
 }
-.new-session-page .conversation-composer[data-new-session] .composer-input {
-  min-height: 120px;
-}
 .new-session-suggestions {
   display: flex;
   flex-wrap: wrap;
@@ -49,21 +46,6 @@
   margin-top: 24px;
 }
 
-.new-session-expert {
-  margin-left: auto;
-  min-width: 0;
-  max-width: 55%;
-}
-.home-expert-trigger {
-  max-width: 100%;
-}
-.home-expert-trigger > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.home-expert-menu {
-  width: 256px;
-}
 @media (max-width: 640px) {
   .new-session-main {
     padding-inline: 18px;

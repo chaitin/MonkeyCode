@@ -1,25 +1,22 @@
-import type { ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import type { ModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 
-export type ThinkingChoice = 'off' | ThinkingEffort
+export type ThinkingChoice = 'off' | 'on' | ThinkingEffort
+type Model = Pick<ModelListing, 'protocol' | 'model'>
 
-function effortsFor(protocol: ModelProtocol): ThinkingEffort[] {
-  return protocol === 'anthropic' ? ['low', 'medium', 'high', 'max'] : ['minimal', 'low', 'medium', 'high', 'xhigh']
+export function thinkingForModel(thinking: ModelThinking | null | undefined, model: Model, baseUrl?: string): ModelThinking {
+  return thinkingPreference(thinking, thinkingCapabilities(model.protocol, model.model, baseUrl))
 }
 
-export function thinkingForModel(thinking: ModelThinking | null | undefined, protocol: ModelProtocol): ModelThinking {
-  if (thinking?.enabled === false) return { enabled: false }
-  const effort = thinking?.effort
-  return { enabled: true, effort: effort && effortsFor(protocol).includes(effort) ? effort : 'medium' }
-}
-
-export function thinkingChoices(protocol: ModelProtocol): ThinkingChoice[] {
-  return ['off', ...effortsFor(protocol)]
+export function thinkingChoices(model: Model, baseUrl?: string): ThinkingChoice[] {
+  const capabilities = thinkingCapabilities(model.protocol, model.model, baseUrl)
+  return [...(capabilities.canDisable ? ['off' as const] : []), ...(capabilities.efforts.length ? capabilities.efforts : ['on' as const])]
 }
 
 export function thinkingValue(thinking: ModelThinking | null): ThinkingChoice {
-  return thinking?.enabled === false ? 'off' : (thinking?.effort ?? 'medium')
+  return thinking?.enabled === false ? 'off' : thinking?.enabled ? thinking.effort ?? 'on' : 'medium'
 }
 
 export function thinkingFromValue(value: ThinkingChoice): ModelThinking {
-  return value === 'off' ? { enabled: false } : { enabled: true, effort: value }
+  return value === 'off' ? { enabled: false } : value === 'on' ? { enabled: true } : { enabled: true, effort: value }
 }

@@ -63,6 +63,7 @@ export interface SessionView {
   isDefaultWorkspace?: boolean
   title: string
   model?: string
+  expertId?: string
   thinking: ModelThinking | null
   configuring: boolean
   mode: string
@@ -379,6 +380,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       ...(state.status ? { status: state.status } : {}),
       ...(state.title === undefined ? {} : { title: state.title }),
       ...(state.model ? { model: state.model } : {}),
+      ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId } : {}),
       ...(Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
       ...(state.mode ? { mode: state.mode } : {}),
       ...(state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
@@ -406,7 +408,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     }
   }
 
-  setHandlers({ onUpdate, onSessionState, onPermission, onQuestion, onRequestCancelled, onDisconnect, onConfigChanged })
+  setHandlers({ onUpdate, onSessionState, onPermission, onQuestion, onRequestCancelled, onDisconnect, onConfigChanged, onResourcesChanged: value => useSettings.getState().receiveResources(value) })
 
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
@@ -455,6 +457,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           isDefaultWorkspace: info.isDefaultWorkspace,
           projectId: info.projectId,
           model: info.model,
+          expertId: info.expertId,
           thinking: info.thinking ?? null,
           mode: info.mode,
           status: info.status,
@@ -571,7 +574,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
       if (current !== generation) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; thinking?: ModelThinking | null; projectId?: string }
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string }
       const workspace = meta.cwd ?? cwd
       set((st) => ({
         views: {
@@ -581,6 +584,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             isDefaultWorkspace: meta.isDefaultWorkspace,
             projectId: meta.projectId,
             model: meta.model,
+            expertId: meta.expertId,
             thinking: meta.thinking ?? null,
             mode: r.modes?.currentModeId ?? 'auto',
           },

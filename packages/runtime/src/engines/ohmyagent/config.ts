@@ -1,169 +1,115 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { load } from 'js-yaml'
+import type { LocalExpertDefinition, ResourceOwnership, ToolFilter } from '@monkeyai/protocol'
+import { readJson, writeJson } from '../../store/files.ts'
+import { localExpertsFile, localSkillsDir, resourceRoot } from '../../store/resource-paths.ts'
+import { publishPackage } from '../../store/resource-package.ts'
+import { readSkillPackage } from '../../store/skill-package.ts'
+import { readZip } from '../../store/zip.ts'
 
-// 还留在引擎目录里的用户内容：我的专家（experts/custom/*.json）和我的技能（skills/<name>/）。
-// 模型在服务端；MCP、额外目录、我的规则在 profile 配置文件中。引擎目录 <profile>/runtime/ohmyagent 由运行时独占。
+export const engineDirOf = resourceRoot
+export const skillsDirOf = localSkillsDir
+const expertsFile = localExpertsFile
 
-export const engineDirOf = (profileDir: string) => join(profileDir, 'runtime', 'ohmyagent')
-
-function readJson<T>(path: string): T | null {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T
-  } catch {
-    return null
-  }
-}
-function writeJson(path: string, value: unknown): void {
-  mkdirSync(join(path, '..'), { recursive: true })
-  writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
+export interface Expert extends LocalExpertDefinition, ResourceOwnership {
+  source: 'user' | 'server'
 }
 
-// ---------- 规则 ----------
-
-export function getRules(profileDir: string): string {
-  try {
-    return readFileSync(join(engineDirOf(profileDir), 'AGENTS.md'), 'utf8')
-  } catch {
-    return ''
-  }
-}
-
-export function setRules(profileDir: string, content: string): void {
-  const dir = engineDirOf(profileDir)
-  mkdirSync(dir, { recursive: true })
-  const path = join(dir, 'AGENTS.md')
-  if (!content.trim()) rmSync(path, { force: true })
-  else writeFileSync(path, content.endsWith('\n') ? content : content + '\n', { mode: 0o600 })
-}
-
-// ---------- 专家画像（引擎的 expert） ----------
-// 用户自建的放 <engineDir>/experts/custom/<id>.json，引擎按会话加载；内置专家由运行时经 expert/list 拿。
-
-export interface Expert {
-  id: string
-  name: string
-  description: string
-  category?: string
-  tags?: string[]
-  prompt: string
-  skills: string[]
-  tools: string[]
-  mcp_tools: string[]
-  model: string
-  source: 'builtin' | 'user' | 'server'
-}
-
-const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
-export const expertsDirOf = (profileDir: string) => join(engineDirOf(profileDir), 'experts', 'custom')
-
-export function getExperts(profileDir: string): Expert[] {
-  const dir = expertsDirOf(profileDir)
-  const out: Expert[] = []
-  if (existsSync(dir)) {
-    for (const f of readdirSync(dir)) {
-      if (!f.endsWith('.json')) continue
-      const p = readJson<Partial<Expert>>(join(dir, f))
-      if (!p) continue
-      const id = p.id || f.slice(0, -5)
-      out.push({
-        id,
-        name: p.name || id,
-        description: p.description ?? '',
-        category: p.category,
-        tags: Array.isArray(p.tags) ? p.tags : undefined,
-        prompt: typeof p.prompt === 'string' && !p.prompt.startsWith('@file:') ? p.prompt : '',
-        skills: Array.isArray(p.skills) ? p.skills : [],
-        tools: Array.isArray(p.tools) ? p.tools : [],
-        mcp_tools: Array.isArray(p.mcp_tools) ? p.mcp_tools : [],
-        model: p.model ?? '',
-        source: 'user',
-      })
-    }
-  }
-  return out.sort((a, b) => a.id.localeCompare(b.id))
-}
-
-export function setExperts(profileDir: string, experts: Omit<Expert, 'source'>[], reservedIds: Set<string> = new Set()): Expert[] {
-  const dir = expertsDirOf(profileDir)
-  mkdirSync(dir, { recursive: true })
-  const keep = new Set<string>()
-  for (const e of experts) {
-    const id = e.id.trim().toLowerCase()
-    if (!ID_RE.test(id) || reservedIds.has(id)) continue
-    keep.add(id)
-    writeJson(join(dir, `${id}.json`), {
-      id,
-      name: e.name?.trim() || id,
-      description: e.description?.trim() ?? '',
-      ...(e.category ? { category: e.category } : {}),
-      ...(e.tags?.length ? { tags: e.tags } : {}),
-      prompt: e.prompt ?? '',
-      ...(e.skills?.length ? { skills: e.skills } : {}),
-      ...(e.tools?.length ? { tools: e.tools } : {}),
-      ...(e.mcp_tools?.length ? { mcp_tools: e.mcp_tools } : {}),
-      ...(e.model ? { model: e.model } : {}),
-    })
-  }
-  for (const f of readdirSync(dir)) {
-    if (f.endsWith('.json') && !reservedIds.has(f.slice(0, -5)) && !keep.has(f.slice(0, -5))) rmSync(join(dir, f), { force: true })
-  }
-  return getExperts(profileDir)
-}
-
-// ---------- 技能 ----------
-
-export interface SkillInfo {
-  name: string
-  description: string
-  path: string
-}
-
-function parseSkillMeta(md: string): { name?: string; description?: string } {
-  const m = md.match(/^---\n([\s\S]*?)\n---/)
-  if (!m) return {}
-  const out: { name?: string; description?: string } = {}
-  for (const line of m[1].split('\n')) {
-    const kv = line.match(/^(name|description):\s*(.*)$/)
-    if (kv) out[kv[1] as 'name' | 'description'] = kv[2].trim().replace(/^["']|["']$/g, '')
+export function toolFilter(input: ToolFilter): ToolFilter {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['whitelist', 'blacklist'].includes(k))) throw new Error('Invalid tool filter')
+  const out: ToolFilter = {}
+  for (const key of ['whitelist', 'blacklist'] as const) {
+    const names = input[key] ?? []
+    if (!Array.isArray(names) || names.some(n => typeof n !== 'string' || !n || n !== n.trim() || n.startsWith('mcp__') || ['Skill', 'SkillSearch', 'Workflow', 'StructuredOutput'].includes(n))) throw new Error('Invalid builtin tool name')
+    out[key] = [...new Set(names)].sort()
   }
   return out
 }
 
-export const skillsDirOf = (profileDir: string) => join(engineDirOf(profileDir), 'skills')
+function strings(value: unknown): string[] {
+  if (!Array.isArray(value) || value.some(v => typeof v !== 'string' || !v.trim())) throw new Error('Expected resource IDs')
+  return [...new Set(value as string[])]
+}
 
-export function getSkills(profileDir: string): SkillInfo[] {
+export function getExperts(profileDir: string): Expert[] {
+  const path = expertsFile(profileDir)
+  if (!existsSync(path)) return []
+  const value = JSON.parse(readFileSync(path, 'utf8')) as LocalExpertDefinition[]
+  if (!Array.isArray(value)) throw new Error('Invalid local expert catalog')
+  return value.map(e => ({ ...e, source: 'user' as const, origin: 'local' as const, scope: 'mine' as const })).sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export function setExperts(profileDir: string, experts: LocalExpertDefinition[], reservedIds = new Set<string>()): Expert[] {
+  if (!Array.isArray(experts)) throw new Error('Invalid expert catalog')
+  const ids = new Set<string>()
+  const clean = experts.map(e => {
+    const id = e.id?.trim()
+    if (!id || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || reservedIds.has(id) || ids.has(id)) throw new Error('Invalid or duplicate expert ID')
+    if (!e.name?.trim() || typeof e.prompt !== 'string' || !e.prompt.trim() || typeof e.default_model !== 'string') throw new Error('Expert needs a name and prompt')
+    if (!Array.isArray(e.connectors)) throw new Error('Invalid connector dependencies')
+    ids.add(id)
+    const connectors = e.connectors.map(p => {
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(p.connector_id) || p.required !== undefined && typeof p.required !== 'boolean') throw new Error('Invalid connector dependency')
+      return { connector_id: p.connector_id.toLowerCase(), required: p.required ?? false, tool_allowlist: strings(p.tool_allowlist ?? []), tool_denylist: strings(p.tool_denylist ?? []) }
+    })
+    if (new Set(connectors.map(p => p.connector_id)).size !== connectors.length) throw new Error('Duplicate connector dependency')
+    return {
+      id, name: e.name.trim(), description: e.description?.trim() ?? '', prompt: e.prompt,
+      ...(e.category ? { category: e.category } : {}), ...(e.tags ? { tags: strings(e.tags) } : {}),
+      default_model: e.default_model, builtin_tools: toolFilter(e.builtin_tools),
+      skill_ids: strings(e.skill_ids), rule_ids: strings(e.rule_ids), connectors,
+    }
+  })
+  writeJson(expertsFile(profileDir), clean)
+  return getExperts(profileDir)
+}
+
+export interface SkillInfo {
+  id: string
+  name: string
+  description: string
+  path: string
+  version: string
+  origin: 'local'
+  scope: 'mine'
+  error?: string
+}
+
+export function skillMeta(markdown: string): { name: string; description: string; invokable: boolean } {
+  const match = markdown.replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)/)
+  const meta = match ? load(match[1]) as { name?: unknown; description?: unknown; visibility?: unknown } : null
+  if (!meta || typeof meta.name !== 'string' || !meta.name.trim() || typeof meta.description !== 'string') throw new Error('Invalid SKILL.md metadata')
+  return { name: meta.name, description: meta.description, invokable: meta.visibility !== 'internal' && !/[\s/\\]/u.test(meta.name) }
+}
+
+export function getMySkills(profileDir: string): SkillInfo[] {
   const dir = skillsDirOf(profileDir)
   if (!existsSync(dir)) return []
-  const out: SkillInfo[] = []
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
-    const md = join(p, 'SKILL.md')
-    if (!statSync(p).isDirectory() || !existsSync(md)) continue
-    const meta = parseSkillMeta(readFileSync(md, 'utf8'))
-    out.push({ name: meta.name || name, description: meta.description ?? '', path: p })
-  }
-  return out.sort((a, b) => a.name.localeCompare(b.name))
+  return readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).flatMap(e => {
+    const folder = join(dir, e.name)
+    const metadata = readJson<{ version: string; name: string; description: string }>(join(folder, 'resource.json'))
+    if (!metadata) return []
+    const version = metadata.version
+    if (!/^[a-f0-9]{64}$/.test(version)) throw new Error('Invalid local skill version')
+    return [{ id: 'skill/local/' + e.name, name: metadata.name, description: metadata.description, path: join(folder, version), version, origin: 'local' as const, scope: 'mine' as const }]
+  }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** 以实际物化清单区分来源，团队资源同名时仍保留本机原有技能。 */
-export function getMySkills(profileDir: string): SkillInfo[] {
-  const names = readJson<string[]>(join(engineDirOf(profileDir), '.server-skills.json')) ?? []
-  const managed = new Set(names)
-  return getSkills(profileDir).filter((skill) => !managed.has(basename(skill.path)))
-}
-
-/** 把一个含 SKILL.md 的目录复制进技能目录（同名覆盖） */
 export function importSkill(profileDir: string, sourceDir: string): SkillInfo[] {
-  if (!existsSync(join(sourceDir, 'SKILL.md'))) throw new Error('目录里没有 SKILL.md')
-  const target = join(skillsDirOf(profileDir), basename(sourceDir))
-  rmSync(target, { recursive: true, force: true })
-  mkdirSync(skillsDirOf(profileDir), { recursive: true })
-  cpSync(sourceDir, target, { recursive: true })
-  return getSkills(profileDir)
+  const entries = readZip(readSkillPackage(sourceDir), { maxFiles: 500, maxBytes: 50 * 1024 * 1024 })
+  const manifest = entries.find(e => e.name === 'SKILL.md')
+  if (!manifest) throw new Error('目录里没有 SKILL.md')
+  const meta = skillMeta(manifest.data.toString('utf8'))
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(meta.name)) throw new Error('Invalid skill name')
+  const target = join(skillsDirOf(profileDir), meta.name)
+  const published = publishPackage(target, entries)
+  writeJson(join(target, 'resource.json'), { id: 'skill/local/' + meta.name, ...meta, version: published.version, origin: 'local', scope: 'mine' })
+  return getMySkills(profileDir)
 }
 
-export function removeSkill(profileDir: string, name: string): SkillInfo[] {
-  const target = getSkills(profileDir).find((s) => s.name === name || basename(s.path) === name)
-  if (target) rmSync(target.path, { recursive: true, force: true })
-  return getSkills(profileDir)
+export function removeSkill(profileDir: string, id: string): SkillInfo[] {
+  const target = getMySkills(profileDir).find(s => s.id === id || s.name === id)
+  if (target) rmSync(join(dirname(target.path), 'resource.json'), { force: true })
+  return getMySkills(profileDir)
 }

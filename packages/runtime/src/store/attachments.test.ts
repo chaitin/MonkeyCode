@@ -103,12 +103,13 @@ test('attachment-only prompts round-trip original names; lookalike user text sta
   }
 })
 
-test('old mentions journals still restore text and attachment cards', () => {
-  const workspace = join(tmpdir(), 'legacy-workspace')
-  const state: ProjectionState = { info: { id: 'legacy', cwd: workspace, mode: 'auto', status: 'created', createdAt: '', updatedAt: '' }, pending: null }
+test('native path attachments restore text and original names in the conversation projection', () => {
+  const workspace = join(tmpdir(), 'attachment-workspace')
+  const state: ProjectionState = { info: { id: 'attachment', cwd: workspace, mode: 'auto', status: 'created', createdAt: '', updatedAt: '' }, pending: null }
   const name = '会议 notes #100%.md'
+  const path = '.monkeyai/uploads/attachment-ABC123/1-notes.md'
   projectEvent(state, { version: 1, seq: 1, at: '2026-09-09T00:00:00Z', direction: 'out', message: {
-    jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'legacy', message: 'Read these notes', mentions: [{ type: 'file', path: name }] },
+    jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'attachment', message: attachmentMessage('Read these notes', [{ path, name, isImage: false }]) },
   } })
-  assert.deepEqual(state.pending!.messages[0]!.parts, [{ type: 'text', text: 'Read these notes' }, { type: 'file', name, uri: pathToFileURL(join(workspace, name)).href }])
+  assert.deepEqual(state.pending!.messages[0]!.parts, [{ type: 'text', text: 'Read these notes' }, { type: 'file', name, uri: pathToFileURL(join(workspace, path)).href }])
 })

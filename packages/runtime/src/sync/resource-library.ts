@@ -1,0 +1,323 @@
+import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
+import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
+import { packageVersion, publishPackage } from '../store/resource-package.ts'
+import { createHash } from 'node:crypto'
+import { readFileSync, rmSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import type { AgentConnector, ResourceCategory, ResourceOrigin, ResourceOwnership, ResourceIssue, ConversationRule, ExpertSummary, LocalExpertDefinition, ResourcePreferenceChange, ResourcePreferences, ResourceSnapshot } from '@monkeyai/protocol'
+import type { EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
+import { getExperts, getMySkills, skillMeta } from '../engines/ohmyagent/config.ts'
+import { validateResourcePreferences, type LocalConfig } from '../store/local-config.ts'
+import { readSkillPackage } from '../store/skill-package.ts'
+import { readZip, type ZipEntry } from '../store/zip.ts'
+import { readJson, writeJson } from '../store/files.ts'
+import { ruleFilePath, syncRuleFiles } from '../store/rule-files.ts'
+import { connectorName, connectorDefaultEnabled, isCallableConnector, type AgentRule, type ResourceSync } from './resources.ts'
+
+export interface CompiledSkill extends EngineResourceRef, ResourceOwnership { name: string; description: string; commandName?: string; invokable?: boolean; error?: string }
+export interface CompiledExpert extends EngineResourceRef, ResourceOwnership {
+  definition: LocalExpertDefinition
+  skills: ExpertSummary['skills']
+  server: boolean
+  error?: string
+}
+const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
+export const serverSkillId = (id: string) => 'skill/server/' + id
+export const serverChoiceId = (name: string) => 'mcp/' + name
+
+function packageFiles(path: string): ZipEntry[] {
+  return readZip(readSkillPackage(path), { maxFiles: 500, maxBytes: 50 * 1024 * 1024 })
+}
+
+/** Account resource packages, passed directly to the engine. Leases protect versions during preparation. */
+export class ResourceLibrary {
+  revision = 0
+  skills: CompiledSkill[] = []
+  rules: ConversationRule[] = []
+  experts: CompiledExpert[] = []
+  private known = new Set<string>()
+  private current = new Set<string>()
+  private leases = new Map<string, { paths: Set<string>; config?: EngineResourceConfig }>()
+  private readonly root: string
+  private readonly ledger: string
+  private readonly profileDir: string
+  private readonly local: LocalConfig
+  private readonly source: ResourceSync | null
+
+  constructor(profileDir: string, local: LocalConfig, source: ResourceSync | null) {
+    this.profileDir = profileDir
+    this.local = local
+    this.source = source
+    this.root = resourceRoot(profileDir)
+    this.ledger = join(this.root, '.resource-versions.json')
+    for (const path of readJson<string[]>(this.ledger) ?? []) {
+      if (typeof path === 'string' && this.owned(join(this.root, path))) this.known.add(join(this.root, path))
+    }
+  }
+
+  private owned(path: string): boolean {
+    const rel = relative(resolve(this.root), resolve(path)).split('\\').join('/')
+    return /^(?:skills|experts)\/(?:team|user|shared)\/(?:local\/)?[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel)
+  }
+
+  private publish(kind: 'skills' | 'experts', id: string, files: ZipEntry[], category: ResourceCategory, origin: ResourceOrigin): { path: string; version: string } {
+    const published = publishPackage(resourceFolder(this.profileDir, kind, category, id, origin), files)
+    this.known.add(published.path)
+    this.current.add(published.path)
+    return published
+  }
+
+  refresh(): void {
+    this.revision++
+    const nextPaths = new Set<string>(this.source?.packagePaths() ?? [])
+    this.current = nextPaths
+    for (const path of nextPaths) if (this.owned(path)) this.known.add(path)
+    this.rules = (this.source?.serverRules() ?? []).map(rule => ({ id: 'rule/server/' + rule.id, referenceId: rule.id,
+      name: rule.name, content: rule.content, ownership_type: rule.ownership_type, user: rule.user, revision: rule.revision, ...resourcePresentation(rule, this.source?.userId), source: rule.ownership_type === 'user' ? 'personal' : 'team' }))
+    if (this.local.myRules().trim()) this.rules.push({ id: 'rule/local/my-rules', referenceId: 'local/my-rules', name: '我的规则', content: this.local.myRules(), source: 'personal', origin: 'local', scope: 'mine' })
+    syncRuleFiles(this.profileDir, this.rules, !this.source || this.source.rulesReady())
+    this.skills = (this.source?.serverSkills() ?? []).map(s => {
+      let meta: ReturnType<typeof skillMeta> | undefined
+      try { if (s.package_dir) meta = skillMeta(readFileSync(join(s.package_dir, 'SKILL.md'), 'utf8')) } catch {}
+      return { id: serverSkillId(s.id), path: s.package_dir ?? join(this.root, '.unavailable', hash(s.id + '/' + s.version)),
+        ...resourcePresentation(s, this.source?.userId), ownership_type: s.ownership_type, user: s.user, shared_users: s.shared_users, revision: s.revision, version: s.version ?? 'unavailable', name: s.name, description: s.description, commandName: meta?.name, invokable: meta?.invokable ?? false,
+        enabled: true, ...(!meta ? { error: 'skill_package_unavailable' } : {}) }
+    })
+    for (const skill of getMySkills(this.profileDir)) {
+      try {
+        const files = packageFiles(skill.path)
+        const meta = skillMeta(files.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
+        if (packageVersion(files) !== skill.version) throw new Error('Local skill version was modified')
+        this.current.add(skill.path)
+        this.known.add(skill.path)
+        this.skills.push({ ...skill, ...meta, commandName: meta.name, enabled: true })
+      } catch {
+        this.skills.push({ ...skill, path: join(this.root, '.unavailable', hash(skill.id)), version: 'unavailable', enabled: true, error: 'skill_package_unavailable' })
+      }
+    }
+    const skillPackages = new Map(this.skills.filter(s => !s.error).map(s => [s.id, s.path]))
+    const rules = new Map<string, Pick<AgentRule, 'id' | 'content'>>((this.source?.serverRules() ?? []).map(r => [r.id, r]))
+    if (this.local.myRules().trim()) rules.set('local/my-rules', { id: 'local/my-rules', content: this.local.myRules() })
+
+    const definitions: { definition: LocalExpertDefinition; available: boolean; server: boolean; ownership: ResourceOwnership; rules: Map<string, Pick<AgentRule, 'id' | 'content'>> }[] = []
+    for (const expert of this.source?.serverExperts() ?? []) {
+      const m = expert.manifest
+      definitions.push({ definition: {
+        id: expert.id, name: expert.name, description: expert.description, prompt: m?.prompt ?? '', default_model: m?.default_model_id ?? '',
+        builtin_tools: {}, skill_ids: (m?.skills ?? []).map(s => serverSkillId(s.id)), rule_ids: (m?.rules ?? []).map(r => r.id),
+        connectors: (m?.connectors ?? []).map(c => ({ connector_id: c.id, required: c.required ?? false, tool_allowlist: c.tool_allowlist ?? [], tool_denylist: c.tool_denylist ?? [] })),
+      }, available: expert.available, server: true, ownership: { ...resourcePresentation(expert, this.source?.userId), ownership_type: expert.ownership_type, user: expert.user, shared_users: expert.shared_users }, rules: new Map((m?.rules ?? []).map(r => [r.id, r])) })
+    }
+    const ids = new Set(definitions.map(e => e.definition.id))
+    for (const definition of getExperts(this.profileDir)) {
+      if (ids.has(definition.id)) throw new Error('Duplicate expert ID: ' + definition.id)
+      definitions.push({ definition, available: true, server: false, ownership: { scope: 'mine', origin: 'local' }, rules })
+    }
+    this.experts = definitions.map(({ definition: d, available, server, ownership, rules }) => {
+      const enabled = available
+      const skills: ExpertSummary['skills'] = []
+      try {
+        if (!available) throw new Error('expert_unavailable')
+        const files: ZipEntry[] = [{ name: 'agents/expert.md', data: Buffer.from(d.prompt) }]
+        // Visible rules use resource_config.rules so personal rules remain selectable.
+        // Private, expert-only rules remain part of the expert's own instructions.
+        const conversationRuleIds = new Set([...this.rules.map(r => r.referenceId), 'local/my-rules'])
+        const ruleRefs = d.rule_ids.filter(id => !conversationRuleIds.has(id)).map((id, index) => {
+          const rule = rules.get(id)
+          if (!rule) throw new Error('expert_rule_unavailable')
+          const path = 'rules/' + index + '.md'
+          files.push({ name: path, data: Buffer.from(rule.content) })
+          return { name: 'rule/' + id, path }
+        })
+        const skillRefs = d.skill_ids.map((id, index) => {
+          const source = server ? this.source?.expertSkillPackages().find(s => s.expert_id === d.id && serverSkillId(s.id) === id)?.package_dir : skillPackages.get(id)
+          if (!source) throw new Error('expert_skill_unavailable')
+          const path = 'skills/' + index
+          const contents = packageFiles(source)
+          const meta = skillMeta(contents.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
+          skills.push({ id, name: meta.name, description: meta.description, invokable: meta.invokable })
+          files.push(...contents.map(f => ({ ...f, name: path + '/' + f.name })))
+          return { path }
+        })
+        const manifest = { schema_version: 1, id: d.id, name: d.name, description: d.description, category: d.category, tags: d.tags,
+          prompt_file: 'agents/expert.md', default_model: d.default_model, builtin_tools: d.builtin_tools,
+          rules: ruleRefs, skills: skillRefs, connector_providers: d.connectors.map(c => ({ identifier: c.connector_id, required: c.required ?? false, tool_filter: { whitelist: c.tool_allowlist ?? [], blacklist: c.tool_denylist ?? [] } })) }
+        files.push({ name: 'expert.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') })
+        return { id: d.id, ...this.publish('experts', d.id, files, ownership.scope!, ownership.origin!), ...ownership, definition: d, skills, server, enabled }
+      } catch (error) {
+        return { id: d.id, ...ownership, path: join(this.root, '.unavailable', hash(d.id)), version: 'unavailable', definition: d, skills, server, enabled: false, error: (error as Error).message }
+      }
+    })
+    this.collect()
+  }
+
+  expert(id?: string): CompiledExpert | undefined {
+    if (!id) return undefined
+    const expert = this.experts.find(e => e.id === id)
+    if (!expert || !expert.enabled || expert.error) throw new Error('expert_unavailable: ' + id)
+    return expert
+  }
+
+  /** A new session takes its own copy of defaults, including currently visible resources. */
+  capturePreferences(expert?: CompiledExpert): ResourcePreferences {
+    const defaults = this.local.resourcePreferences()
+    const result = structuredClone(defaults)
+    for (const skill of this.skills) result.enabled[skill.id] ??= true
+    for (const rule of this.rules) if (rule.source === 'personal') result.enabled[rule.id] ??= Boolean(expert?.definition.rule_ids.includes(rule.referenceId))
+    for (const server of this.local.mcpConfig()) {
+      result.enabled[serverChoiceId(server.name)] ??= server.enabled ?? true
+      result.tool_states[server.name] = { ...server.tool_states, ...result.tool_states[server.name] }
+    }
+    for (const connector of this.source?.connectors() ?? []) result.enabled[serverChoiceId(connectorName(connector.id))] ??= connectorDefaultEnabled(connector)
+    for (const dependency of expert?.definition.connectors ?? []) {
+      const key = serverChoiceId(connectorName(dependency.connector_id))
+      if (dependency.required) result.enabled[key] = true
+      else result.enabled[key] ??= true
+    }
+    return validateResourcePreferences(result)
+  }
+
+  selectedRules(preferences: ResourcePreferences, expert?: CompiledExpert): ConversationRule[] {
+    return this.rules.filter(rule => rule.source === 'team' || (preferences.enabled[rule.id] ?? Boolean(expert?.definition.rule_ids.includes(rule.referenceId))))
+  }
+
+  ruleReferences(preferences: ResourcePreferences, expert?: CompiledExpert): EngineResourceRef[] {
+    const selected = new Set(this.selectedRules(preferences, expert).map(rule => rule.id))
+    // Preserve the source order within each group. All sessions share the Markdown originals;
+    // the engine reads rules synchronously before accepting a resource update.
+    return [...this.rules.filter(r => r.source === 'team'), ...this.rules.filter(r => r.source === 'personal')].map(rule => ({
+      id: rule.id, path: ruleFilePath(this.profileDir, rule), version: hash(rule.content), enabled: selected.has(rule.id),
+    }))
+  }
+
+  unavailableRules(snapshot: ResourceSnapshot, preferences: ResourcePreferences, expert?: CompiledExpert): ConversationRule[] {
+    const failed = new Set(this.ruleReferences(preferences, expert).filter(ref => {
+      if (!ref.enabled) return false
+      const item = snapshot.items.find(item => item.kind === 'rule' && item.id === ref.id)
+      return !item?.enabled || !item.available || item.version !== ref.version || item.digest !== ref.version
+    }).map(ref => ref.id))
+    return this.rules.filter(rule => failed.has(rule.id))
+  }
+
+  validateRuleChange(change: ResourcePreferenceChange): void {
+    if (change.kind !== 'resource' || !change.id.startsWith('rule/')) return
+    const rule = this.rules.find(rule => rule.id === change.id)
+    if (!rule) throw new Error('规则不存在或已不可用')
+    if (rule.source === 'team') throw new Error('团队规则自动生效，不能在会话中修改')
+  }
+
+  async resolveConnectors(preferences: ResourcePreferences, expert?: CompiledExpert): Promise<{ connectors: AgentConnector[]; issues: ResourceIssue[]; bindings: Record<string, string> }> {
+    const dependencies = expert?.definition.connectors ?? []
+    const selected = new Set((this.source?.connectors() ?? []).filter(c => preferences.enabled[serverChoiceId(connectorName(c.id))]).map(c => c.id))
+    for (const id of Object.keys(preferences.connector_bindings)) if (preferences.enabled[serverChoiceId(connectorName(id))]) selected.add(id)
+    for (const c of dependencies) if (c.required || preferences.enabled[serverChoiceId(connectorName(c.connector_id))]) selected.add(c.connector_id)
+    const bindings = Object.fromEntries(Object.entries(preferences.connector_bindings).filter(([id]) => selected.has(id)))
+    if (!this.source) return { connectors: [], issues: dependencies.filter(c => c.required).map(c => ({ connector_id: c.connector_id, code: 'missing_connector', blocking: true })), bindings }
+    if (!selected.size && !expert?.server) return { connectors: [], issues: [], bindings }
+    const result = await this.source.resolve({
+      ...(expert?.server ? { expert_id: expert.id } : {}),
+      rule_ids: this.selectedRules(preferences, expert).filter(r => r.id.startsWith('rule/server/')).map(r => r.referenceId),
+      skill_ids: this.skills.filter(skill => skill.id.startsWith('skill/server/') && preferences.enabled[skill.id]).map(skill => skill.id.slice('skill/server/'.length)),
+      connector_ids: [...selected].filter(id => !expert?.server || !dependencies.some(c => c.connector_id === id)),
+      connector_bindings: bindings,
+    })
+    const issues = result.issues.filter(issue => !issue.connector_id || selected.has(issue.connector_id))
+    const connectors = result.connectors.filter(c => selected.has(c.id))
+    for (const c of connectors) {
+      const dependency = dependencies.find(d => d.connector_id === c.id)
+      if (dependency) c.tools = (c.tools ?? []).filter(t => (!dependency.tool_allowlist?.length || dependency.tool_allowlist.includes(t.name)) && !dependency.tool_denylist?.includes(t.name))
+      if (c.authorization_mode === 'independent') {
+        if (!c.credential_id || bindings[c.id] && bindings[c.id] !== c.credential_id) throw new Error('Invalid credential resolution')
+        bindings[c.id] = c.credential_id
+      }
+      if (dependency?.required && !c.tools?.some(t => t.enabled !== false)) issues.push({ connector_id: c.id, code: 'tools_unavailable', blocking: true })
+    }
+    for (const d of dependencies) if (d.required && !connectors.some(c => c.id === d.connector_id) && !issues.some(i => i.connector_id === d.connector_id && i.blocking)) issues.push({ connector_id: d.connector_id, code: 'missing_connector', blocking: true })
+    if (!result.available && !issues.some(i => i.blocking) && result.issues.some(i => !i.connector_id)) issues.push({ code: 'expert_unavailable', blocking: true })
+    return { connectors, issues, bindings: { ...preferences.connector_bindings, ...bindings } }
+  }
+
+  validateChange(change: ResourcePreferenceChange, expert?: CompiledExpert): void {
+    this.validateRuleChange(change)
+    if (change.kind === 'resource' && !change.enabled && expert?.definition.connectors.some(c => c.required && serverChoiceId(connectorName(c.connector_id)) === change.id)) throw new Error('专家必需的工具不能关闭')
+    if (change.kind === 'connector_credential') {
+      const connector = this.source?.connectors().find(c => c.id === change.connectorId)
+      if (!connector || connector.authorization_mode !== 'independent' || !connector.credentials?.some(c => c.id === change.credentialId && c.authorization_status === 'authorized' && c.mcp_gateway)) throw new Error('凭证不存在或需要重新认证')
+    }
+  }
+
+  configuration(revision: number, gatewayKey: string | undefined, expert?: CompiledExpert, preferences?: ResourcePreferences, resolved: AgentConnector[] = []): EngineResourceConfig {
+    const prefs = preferences ?? this.local.resourcePreferences()
+    const defaultEnabled = preferences === undefined
+    const servers: EngineMcpServer[] = this.local.mcpConfig()
+    for (const connector of resolved) {
+      if (!gatewayKey || !isCallableConnector(connector)) continue
+      const names = (connector.tools ?? []).filter(t => t.enabled !== false).map(t => t.name)
+      const credential = this.source?.connectors().find(c => c.id === connector.id)?.credentials?.find(c => c.id === connector.credential_id)
+      // OMA reuses connections when only tool filters change. A public catalog fingerprint
+      // makes reauthorization/schema changes reconnect and discover the current tools.
+      const catalogVersion = hash(JSON.stringify([connector.credential_id, credential?.revision, credential?.config_revision, connector.tools_version, connector.tools]))
+      servers.push({ name: connectorName(connector.id), transport: 'streamable-http', url: connector.mcp_gateway.url, headers: { Authorization: 'Bearer ' + gatewayKey, 'X-MonkeyAI-Resource-Version': catalogVersion },
+        enabled: names.length > 0, tool_filter: { whitelist: names }, connector: { id: connector.id, provider: connector.id } })
+    }
+    const unique = new Set<string>()
+    for (const server of servers) {
+      let policyDisabled = resolved.some(c => connectorName(c.id) === server.name && !c.tools?.some(t => t.enabled !== false))
+      if (unique.has(server.name)) throw new Error('Duplicate MCP server: ' + server.name)
+      unique.add(server.name)
+      const provider = expert?.definition.connectors.find(p => p.connector_id === server.connector?.id)
+      // Explicit filters would override the Expert default inside OMA; intersect here.
+      if (provider) {
+        const inherited = { whitelist: provider.tool_allowlist, blacklist: provider.tool_denylist }
+        const explicit = server.tool_filter
+        const a = inherited.whitelist ?? [], b = explicit?.whitelist ?? []
+        const whitelist = a.length && b.length ? a.filter(n => b.includes(n)) : a.length ? a : b
+        if (a.length && b.length && !whitelist.length) policyDisabled = true
+        server.tool_filter = { whitelist, blacklist: [...new Set([...(inherited.blacklist ?? []), ...(explicit?.blacklist ?? [])])] }
+      }
+      server.enabled = !policyDisabled && (prefs.enabled[serverChoiceId(server.name)] ?? (defaultEnabled && server.enabled !== false))
+      server.tool_states = { ...(defaultEnabled ? server.tool_states : {}), ...prefs.tool_states[server.name] }
+    }
+    const ref = ({ id, path, version, enabled }: EngineResourceRef, key: string): EngineResourceRef => ({ id, path, version, enabled: enabled && (prefs.enabled[key] ?? defaultEnabled) })
+    const requiredSkills = new Set(expert?.definition.skill_ids ?? [])
+    return { revision, rules: this.ruleReferences(prefs, expert), skills: this.skills.filter(skill => !requiredSkills.has(skill.id)).map(s => ref(s, s.id)),
+      experts: [...this.experts.filter(e => e.id !== expert?.id), ...(expert ? [expert] : [])].map(({ id, path, version, enabled }) => ({ id, path, version, enabled })),
+      builtin_tools: prefs.builtin_tools, mcp_config: { servers } }
+  }
+
+  retain(sessionId: string, config: EngineResourceConfig, expert?: CompiledExpert): void {
+    const paths = new Set([...config.skills, ...config.experts].filter(r => r.enabled && this.owned(r.path)).map(r => r.path))
+    this.leases.set(sessionId + '/' + config.revision, { paths, config })
+    if (expert) this.leases.set(sessionId + '/expert', { paths: new Set([expert.path]) })
+  }
+
+  settled(sessionId: string, snapshot: ResourceSnapshot): void {
+    for (const [key, lease] of this.leases) {
+      if (!key.startsWith(sessionId + '/') || !lease.config || lease.config.revision > snapshot.revision) continue
+      const pending = snapshot.items.some(i => (i.kind === 'skill' || i.kind === 'expert') && i.status === 'preparing')
+      if (!pending) this.leases.delete(key)
+    }
+    this.collect()
+  }
+
+  release(sessionId: string): void {
+    for (const key of this.leases.keys()) if (key.startsWith(sessionId + '/')) this.leases.delete(key)
+    this.collect()
+  }
+
+  discard(sessionId: string, revision: number): void {
+    this.leases.delete(sessionId + '/' + revision)
+    this.collect()
+  }
+
+  private collect(): void {
+    const keep = new Set([...this.current, ...[...this.leases.values()].flatMap(l => [...l.paths])])
+    for (const path of this.known) {
+      if (this.source && !this.source.canPrunePackages()) break
+      if (keep.has(path)) continue
+      if (this.owned(path)) rmSync(path, { recursive: true, force: true })
+      this.known.delete(path)
+    }
+    writeJson(this.ledger, [...this.known].map(path => relative(this.root, path)))
+  }
+}

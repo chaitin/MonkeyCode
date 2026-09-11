@@ -4,17 +4,15 @@
   font-family: var(--font-sans);
   letter-spacing: normal;
 }
-.task-progress {
-  border-bottom: 1px solid var(--border);
-}
 .task-progress-trigger {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 10px 15px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -24,6 +22,15 @@
 }
 .task-progress-trigger:hover {
   background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+.task-progress[data-completed] .task-progress-trigger {
+  width: auto;
+  max-width: 100%;
+  color: var(--muted-foreground);
+}
+.task-progress[data-completed] .task-progress-label {
+  flex: initial;
+  font-weight: 400;
 }
 .task-progress-label {
   flex: 1;
@@ -60,7 +67,7 @@
 .task-progress-steps {
   list-style: none;
   margin: 0;
-  padding: 0 15px 10px;
+  padding: 4px 6px 8px;
   max-height: 180px;
   overflow: auto;
   scrollbar-width: thin;

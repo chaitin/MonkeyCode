@@ -2,11 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import * as skillCommands from '../src/features/sessions/skill-commands.ts'
 import * as errors from '../src/shared/errors.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const jsx = require('react/jsx-runtime')
+const skillModule = { exports: {} }
+const skillCode = ts.transpileModule(readFileSync(new URL('../src/features/sessions/skill-commands.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+new Function('require', 'exports', 'module', skillCode)((name: string) => name === './capability-choices' ? require('../src/features/sessions/capability-choices.ts') : require(name), skillModule.exports, skillModule)
 const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -39,7 +43,7 @@ function fixture() {
     ]
   }
   const dependencies: Record<string, unknown> = {
-    react: { useState, useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: () => {} },
+    react: { useState, useId: () => 'skill-menu', useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: () => {} },
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
@@ -52,6 +56,11 @@ function fixture() {
     '@/shared/errors': errors,
     '@/shared/notify-error': { notifyError: (error: unknown) => { if (!errors.isReportedError(error)) notifications.push(errors.errorMessage(error)) } },
     './composer.css': {},
+    './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
+    './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
+    './skill-commands': skillCommands,
+    './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
+    './skill-commands': skillModule.exports,
   }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
@@ -89,6 +98,11 @@ function fixture() {
       const nodes = () => elements(render())
       return {
         props,
+        useSkill: () => {
+          nodes().find(node => node.type === 'ComposerMenu').props.children(() => {})
+        },
+        suggestions: () => nodes().find(node => node.type === 'SkillCommandMenu'),
+        focus: () => nodes().find(node => node.type === 'textarea').props.onFocus(),
         dragging: () => nodes().find((node) => node.props.className === 'conversation-composer').props['data-dragging-files'],
         drag: (kind: string, values: unknown[] = [], types = ['Files']) => {
           const event = { dataTransfer: { types, files: values, dropEffect: '' }, prevented: false, stopped: false,
@@ -114,8 +128,14 @@ function fixture() {
         text: (text: string) =>
           nodes()
             .find((node) => node.type === 'textarea')
-            .props.onChange({ target: { value: text } }),
-        button: (label: string) => nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label),
+            .props.onChange({ target: { value: text, selectionStart: text.length, selectionEnd: text.length } }),
+        button: (label: string) => {
+          if (label === 'composer.addAttachment') {
+            const menu = nodes().find(node => node.type === 'ComposerMenu')
+            return { props: { onClick: menu.props.onAddFiles, disabled: menu.props.filesDisabled } }
+          }
+          return nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label)
+        },
         filenames: () =>
           nodes()
             .filter((node) => node.props.className === 'composer-file-name')
@@ -492,4 +512,51 @@ test('reported turn failures restore the draft without another toast; unsent req
     assert.equal(composer.inlineError(), undefined)
     assert.deepEqual(f.notifications, reported ? [] : ['Connection failed'])
   }
+})
+
+test('slash suggestions select a skill before Enter can send, preserving task text and attachments', async () => {
+  const sent: unknown[] = []
+  const composer = fixture().mount('slash', {
+    skillCommands: [{ name: 'review', description: 'Review code' }, { name: 'report', description: 'Write reports' }],
+    onSubmit: async (...args: unknown[]) => { sent.push(args) },
+  })
+  composer.focus()
+  composer.text('/rev')
+  assert.deepEqual(composer.suggestions().props.commands.map((s: any) => s.name), ['review'])
+  assert.equal(composer.key(), true)
+  assert.equal(composer.input().props.value, '/review ')
+  assert.equal(sent.length, 0, 'the first Enter completes the command')
+  composer.text('/review Check the login page')
+  assert.equal(composer.suggestions(), undefined)
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [['/review Check the login page', []]])
+})
+
+test('skill suggestions respect keyboard selection, Escape and IME composition', () => {
+  const composer = fixture().mount('slash-keys', { skillCommands: [{ name: 'alpha', description: '' }, { name: 'beta', description: '' }] })
+  composer.focus()
+  composer.text('/')
+  composer.key({ key: 'ArrowDown' })
+  assert.equal(composer.suggestions().props.activeIndex, 1)
+  assert.equal(composer.key({ nativeEvent: { isComposing: true } }), false)
+  assert.equal(composer.input().props.value, '/')
+  composer.key({ key: 'Tab' })
+  assert.equal(composer.input().props.value, '/beta ')
+  composer.text('/a')
+  composer.key({ key: 'Escape' })
+  assert.equal(composer.suggestions(), undefined)
+  assert.equal(composer.input().props.value, '/a')
+})
+
+test('the skills menu can open slash selection without losing the existing draft', () => {
+  let useSkill!: () => void
+  const composer = fixture().mount('slash-from-menu', { skillCommands: [{ name: 'review', description: '' }], capabilityControl: (_close: unknown, use: () => void) => { useSkill = use; return null } })
+  composer.text('Keep my existing request')
+  composer.useSkill()
+  useSkill()
+  assert.equal(composer.input().props.value, '/ Keep my existing request')
+  assert.ok(composer.suggestions())
+  composer.key()
+  assert.equal(composer.input().props.value, '/review Keep my existing request')
 })

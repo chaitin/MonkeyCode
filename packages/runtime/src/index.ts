@@ -1,3 +1,4 @@
+import { localMcpFile } from './store/resource-paths.ts'
 // MonkeyAI Agent 运行时入口。两种宿主模式：
 //   --stdio                      ACP over stdio（CLI 调试、以后的容器宿主）
 //   （Electron utilityProcess）   从 parentPort 收一个 MessagePort，ACP 跑在上面
@@ -72,7 +73,7 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
   local = l
   if (init.serverUrl && init.userId) {
     const api = new AgentApi(init.serverUrl, token)
-    resourceSync = new ResourceSync({ profileDir, api, log })
+    resourceSync = new ResourceSync({ profileDir, api, log, userId: init.userId })
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
@@ -91,7 +92,7 @@ process.on('SIGINT', () => void shutdown())
 if (args.stdio) {
   void (async () => {
     const keyFile = join(profileDir, 'gateway.enc.json')
-    if (!process.env.MONKEYAI_DATA_KEY && (existsSync(keyFile) || existsSync(join(profileDir, 'mcp.enc.json'))))
+    if (!process.env.MONKEYAI_DATA_KEY && (existsSync(keyFile) || existsSync(localMcpFile(profileDir))))
       throw new Error('MONKEYAI_DATA_KEY is required to unlock this profile')
     const dataKey = Buffer.from(process.env.MONKEYAI_DATA_KEY ?? randomBytes(32).toString('base64'), 'base64')
     const stored = readJson<{ ciphertext: string; nonce: string }>(keyFile)

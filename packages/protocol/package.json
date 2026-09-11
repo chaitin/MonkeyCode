@@ -5,7 +5,9 @@
   "description": "ACP extensions, event types and IPC contracts",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./thinking": "./src/thinking.ts",
+    "./resource-ownership": "./src/resource-ownership.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

@@ -63,7 +63,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
       display_name: 'Same model',
       protocol: id === 'shared' ? 'anthropic' : 'openai_responses',
       ownership_type: id === 'team' ? 'system' : 'user',
-      owner_user_id: id === 'mine' ? 'me' : 'other',
+      user: { id: id === 'mine' ? 'me' : 'other', name: 'Owner' },
       source: id === 'team' ? 'system' : id === 'mine' ? 'mine' : 'shared',
       ready: true,
       context_window_tokens: 128000,
@@ -176,7 +176,7 @@ test('reselecting a model restores its remembered level or off choice by resourc
     assert.deepEqual(f.calls[0].args, ['shared', preference])
     assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
   }
-  assert.deepEqual(thinking.thinkingChoices('openai_responses'), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(thinking.thinkingChoices({ protocol: 'openai_responses', model: 'gpt' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
 test('failed changes and account switches cannot save a choice for the new account', async () => {
@@ -195,17 +195,18 @@ test('failed changes and account switches cannot save a choice for the new accou
   }
 })
 
-test('DeepSeek keeps the original protocol choices and reports an engine rejection without changing the selection', async () => {
-  const f = fixture('shared', { enabled: true, effort: 'high' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
-  const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
-  f.onApply(async () => { throw Object.assign(new Error('Internal error'), { data: { details: reason } }) })
+test('DeepSeek exposes its model efforts through Anthropic and remembers xhigh after it is applied', async () => {
+  const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
   const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'low', 'medium', 'high', 'max'])
-  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
-  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'max' }] }])
-  assert.deepEqual(f.errors, [reason])
-  assert.deepEqual(f.saved, {})
-  assert.equal(elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.value, 'high')
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'xhigh' }] }])
+  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })
+  assert.deepEqual(f.errors, [])
+  const remembered = fixture('team', null, { shared: { enabled: true, effort: 'xhigh' } }, { model: 'deepseek-v4-flash', protocol: 'anthropic' })
+  const row = elements(remembered.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+  await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
+  assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: 'xhigh' }])
 })
 
 test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {

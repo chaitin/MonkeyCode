@@ -12,7 +12,7 @@ import { createSkillPackage, readSkillPackage } from '../store/skill-package.ts'
 const owner = '11111111-1111-4111-8111-111111111111',
   other = '22222222-2222-4222-8222-222222222222',
   id = '33333333-3333-4333-8333-333333333333'
-const detail = (extra: Record<string, unknown> = {}) => ({ id, name: 'Example', revision: 1, ownership_type: 'user', owner_user_id: owner, grants: [], ...extra })
+const detail = (extra: Record<string, unknown> = {}) => ({ id, name: 'Example', revision: 1, ownership_type: 'user', user: { id: owner, name: 'Owner' }, grants: [], ...extra })
 const response = (value = detail()) => Response.json(value, { headers: { etag: `"${value.revision}"` } })
 const client = () => new ResourceClient(new AgentApi('https://server.invalid', async () => 'oauth-token'), owner)
 
@@ -20,7 +20,6 @@ for (const [kind, path, input] of [
   ['rule', 'rules', { name: 'Rule', content: 'Be concise' }],
   ['skill', 'skills', { name: 'new-skill', content: 'Updated instructions' }],
   ['connector', 'connectors', { name: 'Connection', description: 'Test' }],
-  ['provider', 'connector-providers', { name: 'Service', description: 'Test' }],
   ['expert', 'experts', { name: 'Expert', prompt: 'Review the project' }],
 ] as const) {
   test(`${kind} editing uses its resource ID, whitelists fields, and keeps the editor revision`, async (t) => {
@@ -79,7 +78,7 @@ test('personal experts use UUID dependencies, preserve tool filters and omit unc
   const input = {
     name: 'Review', prompt: 'Review the project', default_model_id: null,
     rule_ids: [rule], skill_ids: [skill],
-    providers: [{ provider_id: provider, required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
+    connectors: [{ connector_id: provider, required: false, tool_allowlist: ['read'], tool_denylist: ['delete'] }],
   }
   let item = { ...detail(), ...input }
   const writes: unknown[] = []
@@ -98,13 +97,13 @@ test('personal experts use UUID dependencies, preserve tool filters and omit unc
   const api = client()
   await api.save('expert', {
     ...input, rule_ids: [rule.toUpperCase(), rule],
-    providers: [{ ...input.providers[0], provider_id: provider.toUpperCase(), credential: 'must-not-be-sent' }],
+    connectors: [{ ...input.connectors[0], connector_id: provider.toUpperCase(), credential: 'must-not-be-sent' }],
     ownership_type: 'system', grants: [{ user_id: other }],
   } as any)
   assert.deepEqual(writes[0], input)
   await api.save('expert', { name: 'Renamed' }, id, '"1"')
   assert.deepEqual(writes[1], { name: 'Renamed' })
-  assert.deepEqual(item.providers, input.providers)
+  assert.deepEqual(item.connectors, input.connectors)
   assert.deepEqual(item.rule_ids, input.rule_ids)
   assert.deepEqual(item.skill_ids, input.skill_ids)
 })
@@ -115,26 +114,25 @@ test('invalid expert inputs and local expert IDs cannot reach the server', async
   const api = client()
   for (const extra of [
     { prompt: '' }, { default_model_id: 'local-model' }, { rule_ids: ['local-rule'] }, { skill_ids: 'not-an-array' },
-    { providers: [{ provider_id: other, required: 'yes' }] },
-    { providers: [{ provider_id: other, tool_allowlist: [false] }] },
-    { providers: [{ provider_id: other }, { provider_id: other }] },
+    { connectors: [{ connector_id: other, required: 'yes' }] },
+    { connectors: [{ connector_id: other, tool_allowlist: [false] }] },
+    { connectors: [{ connector_id: other }, { connector_id: other }] },
   ]) await assert.rejects(api.save('expert', { name: 'Example', prompt: 'Instructions', ...extra } as any))
   await assert.rejects(api.save('expert', { name: 'Missing prompt' }))
   await assert.rejects(api.share('expert', 'local-expert', [other]))
   assert.equal(calls, 0)
 })
 
-test('a visible system provider can be read but another user’s resources cannot be edited, deleted or reshared', async (t) => {
+test('system resources are read-only and removed resource types are rejected', async (t) => {
   const writes: string[] = []
   let requests = 0
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     requests++
     if (options.method && options.method !== 'GET') writes.push(options.method)
-    return response(detail({ ownership_type: 'system', owner_user_id: other }))
+    return response(detail({ ownership_type: 'system', user: { id: other, name: 'Owner' } }))
   })
   const api = client()
-  assert.equal((await api.get('provider', id)).resource.ownership_type, 'system')
-  await assert.rejects(api.save('provider', { name: 'changed' }, id, '"1"'), /not owned/)
+  await assert.rejects(api.get('provider' as ManagedResourceType, id), /Invalid resource type/)
   for (const kind of ['rule', 'skill', 'connector', 'expert'] as ManagedResourceType[]) await assert.rejects(api.get(kind, id), /not owned/)
   await assert.rejects(api.delete('rule', id, '"1"'), /not owned/)
   await assert.rejects(api.share('skill', id, [other]), /not owned/)
@@ -203,7 +201,7 @@ for (const kind of ['skill', 'connector', 'expert'] as const) {
     })
     const api = client()
     for (const invalid of [
-      detail({ owner_user_id: other }),
+      detail({ user: { id: other, name: 'Owner' } }),
       detail({ ownership_type: 'system' }),
       detail({ id: other }),
       detail({ grants: null }),
@@ -306,42 +304,56 @@ test('skill folders preserve attachments and imports enforce the server limits',
   assert.throws(() => readSkillPackage(join(root, 'bad.zip')), /20 MiB/)
 })
 
-test('connector credentials, discovery and OAuth stay in the current user authentication context', async (t) => {
-  const writes: unknown[] = []
+test('credential IDs scope editing, discovery and OAuth, with independent revision locks', async t => {
+  const writes: { method: string; path: string; body: any; etag: string | null }[] = []
+  const metadata = { id: other, connector_id: id, user: { id: owner, name: 'Owner' }, name: 'Work', revision: 1, authorization_status: 'authorized', connection_status: 'unknown' }
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    const path = new URL(url).pathname
-    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer oauth-token')
-    if (path.endsWith('/credential')) {
-      writes.push({ method: options.method, body: options.body && JSON.parse(options.body as string) })
-      return new Response(null, { status: 204 })
-    }
+    const path = new URL(url).pathname, method = options.method ?? 'GET', headers = new Headers(options.headers)
+    assert.equal(headers.get('authorization'), 'Bearer oauth-token')
+    if (method !== 'GET') writes.push({ method, path, body: options.body && JSON.parse(options.body as string), etag: headers.get('if-match') })
     if (path.endsWith('/test')) return Response.json({ connection_status: 'connected', tool_count: 2 })
     if (path.endsWith('/tools')) return Response.json({ items: [{ name: 'read', description: 'Read data' }] })
-    if (path.endsWith('/oauth/authorizations')) return Response.json({ id, authorization_url: 'https://auth.invalid/authorize?state=fixture' })
-    if (path.includes('/connector-authorizations/')) return Response.json({ id, status: 'authorized' })
-    return Response.json({ items: [detail({ url: 'https://mcp.invalid', authorization_mode: 'none' })] })
+    if (path.endsWith('/oauth/authorizations')) return Response.json({ id, authorization_url: 'https://auth.invalid/authorize?state=fixture', expires_at: null })
+    if (path.includes('/connector-authorizations/')) return Response.json({ id, status: 'succeeded', credential_id: other, expires_at: null })
+    if (method === 'DELETE') return new Response(null, { status: 204 })
+    if (method === 'GET' && path.endsWith('/credentials')) return Response.json({ items: [metadata] })
+    return Response.json(metadata, { headers: { etag: '"1"' } })
   })
   const api = client()
-  assert.equal((await api.providers()).length, 1)
-  await api.setCredential(id, { Authorization: 'Bearer upstream-secret' })
-  await api.setCredential(id, null)
-  assert.deepEqual(writes, [
-    { method: 'PUT', body: { http_headers: { Authorization: 'Bearer upstream-secret' } } },
-    { method: 'DELETE', body: undefined },
-  ])
-  const invalidHeaders: Record<string, string>[] = [
-    {},
-    { Host: 'another.invalid' },
-    { Authorization: 'secret\nInjected: true' },
-    { 'mcp-session-id': 'forged' },
-    { Token: 'a', token: 'b' },
-  ]
-  for (const headers of invalidHeaders) {
-    await assert.rejects(api.setCredential(id, headers), /Invalid authentication headers/)
-  }
-  assert.equal(writes.length, 2)
-  assert.equal((await api.testConnector(id)).tool_count, 2)
-  assert.equal((await api.tools(id))[0].name, 'read')
-  assert.equal((await api.authorizeConnector(id)).id, id)
-  assert.equal((await api.authorization(id)).status, 'authorized')
+  assert.equal((await api.credentials(id)).length, 1)
+  const created = await api.createCredential(id, { name: 'Work', http_headers: { Authorization: 'Bearer upstream-secret' } })
+  assert.equal(created.credential.id, other)
+  const fetched = await api.credential(id, other)
+  await api.updateCredential(id, other, { name: 'Personal' }, fetched.etag)
+  assert.deepEqual(writes[1].body, { name: 'Personal' }, 'renaming keeps the existing secrets')
+  await api.revokeCredential(id, other, fetched.etag)
+  assert.equal(writes[0].path, `/api/v1/connectors/${id}/credentials`)
+  assert.equal(writes[0].method, 'POST')
+  assert.equal(writes[1].path, `/api/v1/connectors/${id}/credentials/${other}`)
+  assert.equal(writes[1].method, 'PATCH')
+  assert.equal(writes[1].etag, '"1"')
+  assert.equal(writes[2].method, 'DELETE')
+  assert.equal(writes[2].etag, '"1"')
+  for (const http_headers of [{}, { Host: 'another.invalid' }, { Authorization: 'secret\nInjected: true' }, { 'mcp-session-id': 'forged' }, { Token: 'a', token: 'b' }, { Accept: 'json' }, { 'Content-Type': 'json' }] as Record<string, string>[]) await assert.rejects(api.createCredential(id, { name: 'Test', http_headers }), /Invalid authentication headers/)
+  await assert.rejects(api.updateCredential(id, other, { name: 'Changed' }, ''), /resource_revision_required/)
+  await assert.rejects(api.createCredential(id, { name: '', http_headers: { Token: 'secret' } }), /name is required/)
+  assert.equal(writes.length, 3)
+  assert.equal((await api.testConnector(id, other)).tool_count, 2)
+  assert.equal(writes.at(-1)!.path, `/api/v1/connectors/${id}/credentials/${other}/test`)
+  assert.equal((await api.tools(id, other))[0].name, 'read')
+  await api.authorizeConnector(id, 'Work')
+  assert.deepEqual(writes.at(-1)!.body, { name: 'Work' })
+  await api.authorizeConnector(id, 'Work', other, '"1"')
+  assert.equal(writes.at(-1)!.path, `/api/v1/connectors/${id}/credentials/${other}/oauth/authorizations`)
+  assert.equal(writes.at(-1)!.etag, '"1"')
+  assert.equal((await api.authorization(id)).status, 'succeeded')
+})
+
+test('connections directly submit URL and authentication configuration', async t => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(new URL(url).pathname, '/api/v1/connectors')
+    assert.deepEqual(JSON.parse(options.body as string), { name: 'Direct', url: 'https://mcp.invalid', authorization_mode: 'independent', authorization_method: 'http_header' })
+    return response(detail())
+  })
+  await client().save('connector', { name: 'Direct', url: 'https://mcp.invalid', authorization_mode: 'independent', authorization_method: 'http_header' })
 })

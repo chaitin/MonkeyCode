@@ -1,3 +1,5 @@
+import { installSkill } from '../test-helpers/skills.ts'
+import { resourceFolder } from '../store/resource-paths.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
@@ -5,7 +7,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentApi } from '../server/api.ts'
 import { ResourceSync } from './resources.ts'
-import { engineDirOf, getMySkills } from '../engines/ohmyagent/config.ts'
+import { getMySkills } from '../engines/ohmyagent/config.ts'
+import { ResourceLibrary } from './resource-library.ts'
+import { LocalConfig } from '../store/local-config.ts'
+
+function prepare(root: string, source: ResourceSync) {
+  const execution = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), source)
+  execution.refresh()
+  return execution
+}
 
 test('read-only skill instructions use visible resource IDs and reject missing, revoked or unsafe cached files', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-skill-content-'))
@@ -17,12 +27,12 @@ test('read-only skill instructions use visible resource IDs and reject missing, 
     name: 'same-name',
     description: 'Instructions',
     ownership_type: id === 'team' ? 'system' : 'user',
-    owner_user_id: 'another-user',
+    user: { id: 'another-user', name: 'Owner' },
     package_sha256: hash,
     download_path: '/unused.zip',
   }))
   for (const row of rows) {
-    const directory = join(root, 'packages', row.id, hash)
+    const directory = join(resourceFolder(root, 'skills', row.id === 'team' ? 'team' : 'shared', row.id), hash)
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'SKILL.md'), `---\r\nname: same-name\r\ndescription: Instructions\r\n---\r\n\r\n# ${row.id} instructions\r\n`)
   }
@@ -31,13 +41,13 @@ test('read-only skill instructions use visible resource IDs and reject missing, 
     assert.ok(['rules', 'skills', 'experts', 'connectors'].includes(kind), 'Reading instructions must not call owner-only endpoints')
     return Response.json({ version: visible ? 'v1' : 'v2', [kind]: kind === 'skills' && visible ? rows : [] })
   })
-  const resource = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const resource = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   await resource.refresh()
   assert.deepEqual(resource.skillContent('team'), { content: '# team instructions' })
   assert.deepEqual(resource.skillContent('shared'), { content: '# shared instructions' })
   assert.throws(() => resource.skillContent('same-name'), /skill_not_found/)
   assert.throws(() => resource.skillContent('../team'), /skill_not_found/)
-  const path = join(root, 'packages', 'team', hash, 'SKILL.md')
+  const path = join(resourceFolder(root, 'skills', 'team', 'team'), hash, 'SKILL.md')
   rmSync(path)
   assert.throws(() => resource.skillContent('team'), /skill_content_unavailable/)
   if (process.platform !== 'win32') {
@@ -71,7 +81,7 @@ test('resource catalogs are independent, retry assets after 304, and never overw
     if (path === '/expert.json')
       return expertFails
         ? new Response(null, { status: 503 })
-        : Response.json({ expert_id: 'expert', version: 'v1', prompt: 'server prompt', available: true, rules: [], skills: [], providers: [], issues: [] })
+        : Response.json({ expert_id: 'expert', version: 'v1', prompt: 'server prompt', available: true, rules: [], skills: [], connectors: [], issues: [] })
     if (new Headers(options.headers).has('if-none-match')) return new Response(null, { status: 304 })
     const kind = path.split('/').at(-1)!
     const data = {
@@ -83,7 +93,7 @@ test('resource catalogs are independent, retry assets after 304, and never overw
     assert.ok(kind in data)
     return Response.json({ version: 'v1', [kind]: data[kind as keyof typeof data] }, { headers: { etag: 'v1' } })
   })
-  const resource = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const resource = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   await resource.refresh()
   assert.equal(resource.serverSkills()[0].package_dir, null)
   assert.equal(resource.serverExperts()[0].available, false)
@@ -91,7 +101,7 @@ test('resource catalogs are independent, retry assets after 304, and never overw
   assert.equal(attempts, 2)
   assert.equal(seen.get('/expert.json'), 2)
   // 修复下载缓存后，目录仍然 304，下一轮应恢复使用。
-  const packageDir = join(root, 'packages', 'skill', hash)
+  const packageDir = join(resourceFolder(root, 'skills', 'team', 'skill'), hash)
   mkdirSync(packageDir, { recursive: true })
   writeFileSync(join(packageDir, 'SKILL.md'), 'team skill')
   expertFails = false
@@ -99,12 +109,11 @@ test('resource catalogs are independent, retry assets after 304, and never overw
   assert.equal(resource.serverSkills()[0].package_dir, packageDir)
   assert.equal(resource.serverExperts()[0].available, true)
   assert.equal(resource.lastError, null)
-  const engine = engineDirOf(root)
-  mkdirSync(join(engine, 'skills', 'same'), { recursive: true })
-  writeFileSync(join(engine, 'skills', 'same', 'SKILL.md'), 'local original')
-  resource.materialize(engine, 'my rule', () => undefined)
-  assert.equal(readFileSync(join(engine, 'skills', 'same', 'SKILL.md'), 'utf8'), 'local original')
-  assert.equal(existsSync(join(engine, 'experts', 'custom', 'expert.json')), true)
+  const original = join(installSkill(root, '---\nname: same\ndescription: Local skill\n---\nlocal original').path, 'SKILL.md')
+  const execution = prepare(root, resource)
+  assert.match(readFileSync(original, 'utf8'), /local original/)
+  assert.equal(existsSync(join(execution.experts[0].path, 'expert.json')), true)
+  assert.equal(execution.skills.length, 2, 'same-name sources remain separate resources')
   assert.equal(existsSync(join(root, 'monkeyai.db')), false)
   assert.deepEqual(
     getMySkills(root).map((skill) => skill.name),
@@ -117,13 +126,13 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const hash = 'b'.repeat(64)
   const owners = [
-    { id: 'team', ownership_type: 'system', owner_user_id: 'admin', owner_name: 'Team' },
-    { id: 'mine', ownership_type: 'user', owner_user_id: 'self', owner_name: 'Me' },
-    { id: 'shared', ownership_type: 'user', owner_user_id: 'other', owner_name: 'Colleague' },
+    { id: 'team', ownership_type: 'system', user: { id: 'admin', name: 'Team' } },
+    { id: 'mine', ownership_type: 'user', user: { id: 'self', name: 'Me' } },
+    { id: 'shared', ownership_type: 'user', user: { id: 'other', name: 'Colleague' } },
   ]
   const sharedUsers = [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }]
   for (const owner of owners) {
-    const dir = join(root, 'packages', owner.id, hash)
+    const dir = join(resourceFolder(root, 'skills', owner.id as 'team' | 'mine' | 'shared', owner.id), hash)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'SKILL.md'), 'skill')
   }
@@ -131,7 +140,7 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
     const path = new URL(value).pathname
     if (path.startsWith('/manifest/')) {
       const id = path.split('/').at(-1)!
-      return Response.json({ expert_id: id, version: 'v1', prompt: 'role', available: true, rules: [], skills: [], providers: [], issues: [] })
+      return Response.json({ expert_id: id, version: 'v1', prompt: 'role', available: true, rules: [], skills: [], connectors: [], issues: [] })
     }
     if (new Headers(options.headers).has('if-none-match')) return new Response(null, { status: 304 })
     const kind = path.split('/').at(-1)!
@@ -140,24 +149,26 @@ test('ownership survives catalogs, asset hydration and 304 responses for every r
       rules: entries.map((owner) => ({ ...owner, name: owner.id, content: 'rule', sha256: hash, required: false })),
       skills: entries.map((owner) => ({ ...owner, name: owner.id, description: '', package_sha256: hash, download_path: '/unused.zip' })),
       experts: entries.map((owner) => ({ ...owner, name: owner.id, version: 'v1', manifest_path: '/manifest/' + owner.id, available: true, issues: [] })),
-      connectors: entries.map((owner) => ({ ...owner, name: owner.id, provider_id: 'provider', authorization_status: 'authorized', tools: [] })),
+      connectors: entries.map((owner) => ({ ...owner, name: owner.id, authorization_mode: 'none', capabilities: ['catalog', 'invoke'], authorization_status: 'not_required', tools: [] })),
     }
     assert.ok(kind in data)
     return Response.json({ version: 'v1', [kind]: data[kind as keyof typeof data] }, { headers: { etag: 'v1' } })
   })
-  const resource = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const resource = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   for (let pass = 0; pass < 2; pass++) {
     await resource.refresh()
     for (const list of [resource.serverRules(), resource.serverSkills(), resource.serverExperts(), resource.connectors()]) {
       assert.deepEqual(
-        list.map(({ id, ownership_type, owner_user_id, owner_name }) => ({ id, ownership_type, owner_user_id, owner_name })),
-        owners,
+        list.map(({ id, ownership_type, user }) => ({ id, ownership_type, user })),
+        owners.map(({ id, ownership_type, user }) => ({ id, ownership_type, user })),
       )
+      assert.deepEqual(list.map(item => item.scope), ['team', 'mine', 'shared'])
+      assert.ok(list.every(item => item.origin === 'server'))
       assert.deepEqual(list.find((item) => item.id === 'mine')?.shared_users, sharedUsers)
       assert.equal(list.find((item) => item.id === 'shared')?.shared_users, undefined)
     }
   }
-  resource.materialize(engineDirOf(root), '', () => undefined)
+  prepare(root, resource)
   assert.deepEqual(getMySkills(root), [])
 })
 
@@ -188,7 +199,7 @@ test('expert-only skill packages are downloaded, retried after 304, materialized
         skills: [
           { id: 'private', name: 'expert-skill', description: 'Private to an expert', package_sha256: hash, download_path: '/api/v1/experts/expert/skills/private/package' },
         ],
-        providers: [],
+        connectors: [],
         issues: [],
       })
     if (!removed && new Headers(options.headers).has('if-none-match')) return new Response(null, { status: 304 })
@@ -202,7 +213,7 @@ test('expert-only skill packages are downloaded, retried after 304, materialized
       { headers: { etag: removed ? 'v2' : 'v1' } },
     )
   })
-  const sync = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const sync = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   await sync.refresh()
   assert.equal(sync.serverExperts()[0].available, false)
   fail = false
@@ -210,16 +221,17 @@ test('expert-only skill packages are downloaded, retried after 304, materialized
   assert.equal(attempts, 2)
   assert.equal(sync.serverExperts()[0].available, true)
   assert.deepEqual(sync.serverSkills(), [], 'an expert grant does not become a standalone personal skill')
-  const engine = engineDirOf(root)
-  sync.materialize(engine, '', () => undefined)
-  assert.match(readFileSync(join(engine, 'skills', 'expert-skill', 'SKILL.md'), 'utf8'), /Expert-only instructions/)
-  assert.deepEqual(JSON.parse(readFileSync(join(engine, 'experts', 'custom', 'expert.json'), 'utf8')).skills, ['expert-skill'])
+  const execution = prepare(root, sync)
+  const expertPath = execution.experts[0].path
+  const privateSkillPath = sync.expertSkillPackages()[0].package_dir
+  assert.match(readFileSync(join(expertPath, 'skills', '0', 'SKILL.md'), 'utf8'), /Expert-only instructions/)
+  assert.deepEqual(JSON.parse(readFileSync(join(expertPath, 'expert.json'), 'utf8')).skills, [{ path: 'skills/0' }])
   removed = true
   await sync.refresh()
-  sync.materialize(engine, '', () => undefined)
-  assert.equal(existsSync(join(engine, 'skills', 'expert-skill')), false)
-  assert.equal(existsSync(join(engine, 'experts', 'custom', 'expert.json')), false)
-  assert.equal(existsSync(join(root, 'packages', 'private', hash)), false)
+  execution.refresh()
+  assert.equal(execution.experts.length, 0)
+  assert.equal(existsSync(expertPath), false)
+  assert.equal(existsSync(privateSkillPath), false)
 })
 
 test('oversized downloads stop reading before an archive is materialized', async (t) => {
@@ -245,56 +257,77 @@ test('oversized downloads stop reading before an archive is materialized', async
       [kind]: kind === 'skills' ? [{ id: 'large', name: 'large', description: 'Large', package_sha256: 'a'.repeat(64), download_path: '/large.zip' }] : [],
     })
   })
-  const sync = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const sync = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   await sync.refresh()
   assert.equal(cancelled, true)
   assert.equal(sync.serverSkills()[0].package_dir, null)
   assert.match(sync.lastError!, /20 MiB/)
 })
 
-test('expert MCP allowlists use the same short, distinct connector identities as session configuration', async (t) => {
-  const { connectorName } = await import('./resources.ts')
-  const root = mkdtempSync(join(tmpdir(), 'monkeyai-expert-mcp-'))
+test('experts sharing a dependency ID keep their separately granted skill versions', async t => {
+  const { createHash } = await import('node:crypto')
+  const { createSkillPackage } = await import('../store/skill-package.ts')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-expert-private-versions-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const first = '11111111-1111-4111-8111-111111111111',
-    second = '11111111-1111-4111-8111-111111111112'
-  const connector = (id: string, authorization_status = 'authorized') => ({
-    id,
-    name: 'Same display name',
-    provider_id: 'provider',
-    authorization_status,
-    capabilities: ['invoke'],
-    mcp_gateway: { url: `https://server.invalid/mcp/connectors/${id}`, transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' },
-    tools: [{ name: 'read' }, { name: 'write' }, { name: 'delete' }],
+  const packages = ['team-expert', 'shared-expert'].map(id => {
+    const bytes = createSkillPackage({ name: 'private-skill', description: 'Private instructions', content: id + ' instructions' })
+    return { id, bytes, version: createHash('sha256').update(bytes).digest('hex') }
   })
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const path = new URL(url).pathname
-    if (path === '/manifest')
-      return Response.json({
-        expert_id: 'expert',
-        name: 'Expert',
-        version: 'v1',
-        prompt: 'Use allowed tools.',
-        available: true,
-        rules: [],
-        skills: [],
-        issues: [],
-        providers: [
-          { provider_id: 'provider', tool_allowlist: ['read', 'write'], tool_denylist: ['write'], connectors: [connector(first), connector(second, 'authorization_required')] },
-        ],
-      })
+    const asset = packages.find(p => path === '/package/' + p.id)
+    if (asset) return new Response(new Uint8Array(asset.bytes))
+    const expert = packages.find(p => path === '/manifest/' + p.id)
+    if (expert) return Response.json({ expert_id: expert.id, version: 'v1', prompt: 'Use your private instructions', available: true, rules: [], connectors: [], issues: [], skills: [
+      { id: 'same-private-id', name: 'private-skill', description: 'Private instructions', package_sha256: expert.version, download_path: '/package/' + expert.id },
+    ] })
     const kind = path.split('/').at(-1)!
-    return Response.json({
-      version: 'v1',
-      [kind]: kind === 'experts' ? [{ id: 'expert', name: 'Expert', version: 'v1', manifest_path: '/manifest', available: true, issues: [] }] : [],
-    })
+    return Response.json({ version: 'v1', [kind]: kind === 'experts' ? packages.map((p, index) => ({ id: p.id, name: p.id, ownership_type: index ? 'user' : 'system', user: { id: 'other', name: 'Colleague' }, version: 'v1', manifest_path: '/manifest/' + p.id, available: true, issues: [] })) : [] })
   })
-  const sync = new ResourceSync({ profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  const sync = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
   await sync.refresh()
-  sync.materialize(engineDirOf(root), '', () => undefined)
-  const expert = JSON.parse(readFileSync(join(engineDirOf(root), 'experts', 'custom', 'expert.json'), 'utf8'))
-  assert.deepEqual(expert.mcp_tools, [`${connectorName(first)}/read`])
-  assert.notEqual(connectorName(first), connectorName(second), 'common UUID prefixes must never merge two connectors')
-  assert.match(connectorName(first), /^[a-z0-9]{1,26}$/)
-  assert.ok(`mcp__${connectorName(first)}__docparse_get_parse_result`.length <= 64)
+  const library = prepare(root, sync)
+  assert.deepEqual(library.experts.map(e => e.scope), ['team', 'shared'])
+  assert.deepEqual(library.skills, [], 'expert-only grants never become standalone skills')
+  for (const expert of library.experts) {
+    const markdown = readFileSync(join(expert.path, 'skills/0/SKILL.md'), 'utf8')
+    assert.ok(markdown.includes(expert.id + ' instructions'))
+    assert.ok(!markdown.includes(packages.find(p => p.id !== expert.id)!.id + ' instructions'))
+  }
+})
+
+test('direct expert connector filters constrain the credential gateway and empty scopes never become unrestricted', async t => {
+  const { connectorName } = await import('./resources.ts')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-expert-mcp-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const id = '11111111-1111-4111-8111-111111111111'
+  let revoked = false, empty = false
+  const connector = () => ({ id, name: 'Tool', authorization_mode: 'centralized', authorization_status: revoked ? 'authorization_required' : 'authorized', capabilities: ['catalog', 'invoke'],
+    credential_id: '22222222-2222-4222-8222-222222222222',
+    mcp_gateway: { url: `https://server.invalid/mcp/connectors/${id}/credentials/22222222-2222-4222-8222-222222222222`, transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' }, tools: [{ name: 'read' }, { name: 'write' }, { name: 'delete' }] })
+  const manifest = () => ({ expert_id: 'expert', name: 'Expert', version: 'v1', prompt: 'Use allowed tools.', available: true, rules: [], skills: [], issues: [], connectors: [{ ...connector(), required: false, tool_allowlist: ['read', 'write'], tool_denylist: ['write'], tools: empty ? [] : [{ name: 'read' }] }] })
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const path = new URL(url).pathname
+    if (path === '/manifest') return Response.json(manifest())
+    if (path === '/api/v1/resources/resolve') return Response.json({ ...manifest(), connectors: revoked ? [] : manifest().connectors })
+    const kind = path.split('/').at(-1)!
+    return Response.json({ version: 'v1', [kind]: kind === 'experts' ? [{ id: 'expert', name: 'Expert', version: 'v1', manifest_path: '/manifest', available: true, issues: [] }] : kind === 'connectors' ? [connector()] : [] })
+  })
+  const sync = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token') })
+  await sync.refresh()
+  const execution = prepare(root, sync), activeExpert = execution.experts[0], prefs = execution.capturePreferences(activeExpert)
+  const expert = JSON.parse(readFileSync(join(activeExpert.path, 'expert.json'), 'utf8'))
+  assert.deepEqual(expert.connector_providers, [{ identifier: id, required: false, tool_filter: { whitelist: ['read', 'write'], blacklist: ['write'] } }])
+  const resolved = await execution.resolveConnectors(prefs, activeExpert)
+  const servers = execution.configuration(1, 'key', activeExpert, prefs, resolved.connectors).mcp_config.servers
+  assert.equal(servers.length, 1)
+  assert.equal(servers[0].name, connectorName(id))
+  assert.deepEqual(servers[0].tool_filter, { whitelist: ['read'], blacklist: ['write'] })
+  empty = true
+  const noTools = await execution.resolveConnectors(prefs, activeExpert)
+  assert.equal(execution.configuration(2, 'key', activeExpert, prefs, noTools.connectors).mcp_config.servers[0].enabled, false)
+  revoked = true
+  await sync.refresh(); execution.refresh()
+  const removed = await execution.resolveConnectors(prefs, activeExpert)
+  assert.deepEqual(execution.configuration(3, 'key', activeExpert, prefs, removed.connectors).mcp_config.servers, [], 'live authorization overrides the active expert snapshot')
 })

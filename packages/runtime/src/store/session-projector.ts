@@ -1,6 +1,4 @@
 import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@monkeyai/protocol'
-import { basename, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
 import { splitAttachmentMessage } from './attachments.ts'
@@ -85,14 +83,7 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
     const turn = pending(state, event)
     const input = splitAttachmentMessage(String(params.message ?? ''), state.info.cwd)
     const text = input.text
-    const legacyFiles = Array.isArray(params.mentions)
-      ? params.mentions.flatMap((mention) => {
-          if (mention?.type !== 'file' || typeof mention.path !== 'string') return []
-          const path = resolve(state.info.cwd, mention.path)
-          return [{ type: 'file' as const, name: basename(path), uri: pathToFileURL(path).href }]
-        })
-      : []
-    const files = [...input.files, ...legacyFiles]
+    const files = input.files
     turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files] })
     if (!state.info.title) {
       state.info.title = (text || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60)

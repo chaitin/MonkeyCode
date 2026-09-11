@@ -88,7 +88,7 @@ export function attachmentMessage(text: string, files: AttachmentReference[]): s
   return [text, ...lines].filter(Boolean).join('\n')
 }
 
-/** 只识别消息末尾由本应用生成的附件行，用户正文及旧 mentions 保持兼容。 */
+/** 只识别消息末尾由本应用生成的附件行，其余文本保持原样。 */
 export function splitAttachmentMessage(message: string, workspace: string) {
   const lines = message.split('\n')
   const files: { type: 'file'; name: string; uri: string }[] = []

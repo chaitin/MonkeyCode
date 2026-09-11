@@ -1,5 +1,6 @@
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export const PROTOCOL_VERSION = '0.1.0'
+export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export type {
   SessionStatus,
   SessionPermissionMode,
@@ -23,6 +24,7 @@ export type {
 } from './sessions'
 export type {
   ResourceCategory,
+  ResourceOrigin,
   ResourceOwnership,
   ShareResourcesInput,
   ShareableResourceType,
@@ -35,13 +37,19 @@ export type {
   SkillContent,
   SkillImportSource,
   UserSkill,
-  ExpertProviderBinding,
+  ConnectorDependency,
   UserExpertInput,
   UserExpert,
   UserConnectorInput,
   OAuthConnectionConfig,
-  UserConnectorProviderInput,
-  UserConnectorProvider,
+  CredentialInput,
+  CredentialPatch,
+  ConnectorCredential,
+  CredentialDetail,
+  AgentCredential,
+  AgentConnector,
+  ResourceIssue,
+  ResolveResourcesInput,
   UserConnector,
   ManagedResources,
   ResourceInputs,

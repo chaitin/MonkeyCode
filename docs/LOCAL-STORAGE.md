@@ -1,7 +1,7 @@
 # 客户端配置与本地存储
 
 服务端是模型配置的唯一持久化来源。系统模型、自己的模型、他人分享的模型全部经服务端网关调用。
-客户端不支持离线模型编辑，不保存模型定义、别名或待上传队列。运行时持有服务端目录的内存视图，UI 经 ACP 访问运行时。
+客户端不支持离线模型编辑，不保存上游模型配置或待上传队列。运行时持有服务端目录的内存视图，磁盘仅保存不含凭据的资源清单；UI 经 ACP 访问运行时。
 
 ## 模型接口与身份
 
@@ -13,7 +13,7 @@
 - `AgentModel.model` 是网关调用标识，原样送入 engine 的 `model_config.model`。当前服务端令它等于 id，客户端不依赖二者永远相等。
 - `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。
 - `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
-- 归属按 `ownership_type=system|user` 与 `owner_user_id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
+- 归属按 `ownership_type=system|user` 与 `user.id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
 - 编辑需要先获取 `UserModel`，不能把模型目录转换成上游编辑配置。创建时密钥必填，更新时省略或空字符串保留旧密钥；密钥不在响应中返回。
 - 创建或修改成功后刷新模型目录。提交失败直接显示错误，不产生本地待提交模型。
 
@@ -22,7 +22,7 @@
 引擎的内部配置 `name` 使用资源 ID，无需 alias 字段。
 
 模型和思考深度是会话选项。新建对话与已有对话共用输入区的一个选择框：一级菜单按团队、我的、共享分组，点击模型名称立即切换，并恢复该模型上次选择的深度；没有记忆时统一使用“中”。模型行右侧的思考入口可选配深度，点击已选模型保留当前会话深度。选择框和模型行显示等级，上下文紧邻模型，以圆环呈现，悬停查看精确用量。
-思考菜单只保留“关闭”和分级选项，不再提供“默认”或“自动强度”。关闭传 `thinking.enabled=false`，其它选择明确传入 effort。OpenAI 通用接口提供 minimal/low/medium/high/xhigh 五档，Anthropic 通用接口提供 low/medium/high/max 四档，具体型号的进一步限制由引擎和上游验证。未指定 thinking 或启用后未指定 effort 时使用 medium。
+思考菜单按内置引擎的型号能力生成，不用接入协议直接推断档位。DeepSeek 通过 Anthropic 接口时也提供 minimal/low/medium/high/xhigh，不显示不支持的 max；未知型号沿用对应引擎 Provider 的通用范围。仅支持开关的型号显示“开启/关闭”，不支持关闭的型号不提供关闭选项。默认优先使用 medium，不支持 medium 时使用该型号的首个可用档位；没有档位的型号只传 enabled。菜单、选择记忆及运行时校验共用 `@monkeyai/protocol/thinking`，能力数据由 `scripts/engine.mjs` 从同次编译的 OhMyAgent `internal/provider/models.json` 提取到 `packages/protocol/src/engine-thinking.json`，并记录源码版本。
 历史选择按账号、模型资源 ID 保存在本机 `prefs.json.model_thinking`，由 `_monkeyai/preferences/model-thinking/set` 更新；它只用于下次选择模型的初始值，不修改其它会话。新建、恢复、切换模型及配置刷新都携带该会话自己的 `model_config.thinking`。已有活动会话修改深度通过引擎原生 `session/setThinking`，成功后更新记录和选择记忆；失败保留原值。执行中的会话暂时禁止修改模型与深度，后续输入等待配置操作结束。设置页只管理模型资源。
 
 Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限按钮在“部分信任”和“完全信任”之间点击切换，分别使用引擎的 `auto` 与 `bypassPermissions`；部分信任自动执行常规操作，受保护操作需确认，完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，仅在用户点击时切换。
@@ -35,17 +35,38 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   prefs.json                            main：主题、语言、面板状态、更新偏好
   profiles/<accountId>/
     auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
-    prefs.json                          runtime：default_model_id、model_thinking、additional_directories、last_workspace、my_rules
-    projects.json                       runtime：本机项目 ID、名称、项目文件夹、创建时间
-    workspaces/chat-<随机目录>/          runtime：普通对话各自的默认工作区及产物
-    mcp.enc.json                        runtime：本机 MCP 配置，AES-256-GCM 加密
-    packages/<资源id>/<sha256>/          runtime：已下载的服务端技能包
+    prefs.json                          runtime：模型/目录偏好、新会话资源默认值
+    projects.json                       runtime：本机项目
+    workspaces/chat-<随机目录>/          runtime：普通对话的工作区及产物
     runtime/sessions/<id>/
-      meta.json                         runtime：会话摘要与投影检查点
-      events.jsonl                      runtime：原始引擎 JSON-RPC 会话消息
-      replay.jsonl                      runtime：按消息聚合的可重建 UI 历史
-    runtime/ohmyagent/                   引擎数据、生成配置、个人专家和技能
+      meta.json                         会话摘要、资源选择与投影检查点
+      events.jsonl                      原始引擎会话消息
+      replay.jsonl                      可重建的 UI 历史
+    runtime/ohmyagent/                   账号资源与引擎运行数据
+      <类型>/.catalog.json              资源清单：ID、名称、归属、所有者、版本、相对路径
+      skills/<归属>/<资源ID>/<版本>/     服务端技能包，直接传给 agent
+      skills/user/local/<名称>/
+        resource.json                   本机技能当前版本
+        <版本>/                         本机技能包，直接传给 agent
+      experts/<归属>/<资源ID>/<版本>/    可供 agent 加载的 expert.json、Prompt 与依赖
+      experts/user/local.json           本机专家编辑定义
+      experts/user/local/<ID>/<版本>/   本机专家的 agent 包
+      connectors/user/local.enc.json    本机 MCP 配置，AES-256-GCM 加密
+      rules/team/<规则UUID>.md          团队规则原文
+      rules/user/<规则UUID>.md          个人规则原文
+      rules/user/local/my-rules.md      本机规则原文
+      rules/.monkeyai-managed.json      客户端管理的规则路径
+      .resource-versions.json           资源版本登记，用于安全回收旧版本
+      sessions/<id>/runtime-skills-*/   OhMyAgent 接收资源后自行复制的会话技能快照
+      …                                引擎自行管理的历史、权限与运行快照
 ```
+
+类型统一为 `models / rules / skills / experts / connectors`，归属统一为 `team / user / shared`，对应界面的“团队／我的／共享”。模型、规则、技能、专家和连接器使用同一套 `scope`、`origin`、`user` 元信息：服务端归属由 `ownership_type` 与当前账号判断，本机资源属于“我的”并标记 `origin=local`。`shared_users` 是我分享给的用户，不改变资源归属。个人规则目前不支持共享，因此规则目录只有团队与个人。
+
+`ResourceLibrary` 直接引用这些技能和专家版本，不再建立 `packages/` 或单独的 `execution/` 目录。每种资源的 `.catalog.json` 仅用于检查本机保存了什么，不包含正文、模型密钥、MCP headers/env 或授权配置，也不作为离线授权来源；冷启动仍必须从服务端刷新。版本目录是资源自身，当前版本指针和仍在使用的版本可并存，完成异步准备后才回收失去引用的旧版本。专家要求依赖文件位于自己的包内，这是当前 agent 包格式的要求。
+
+这里的“直接引用”仅指客户端把账号资源路径传入 `resource_config`，不代表 agent 原地读取。当前 OhMyAgent 的资源管理器调用 `NewExplicitCatalog`，仍会把技能复制到自己的 `sessions/<id>/runtime-skills-*/`，用来固定执行内容；资源接口没有关闭复制或指定共享快照目录的选项。取消客户端执行目录并未取消引擎快照。本次不修改 agent；若后续要让会话只持有资源 ID／版本并共享同一份不可变文件，需要调整 agent 的资源加载方式。
+
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
@@ -115,18 +136,34 @@ replay 缺失、被截短或投影检查点无效时，从原始消息顺序重�
 每个目录的正文和 ETag 一起保存在内存，冷启动重新拉完整目录。当前客户端不再请求旧的 `/api/v1/config`。
 默认每五分钟刷新，也支持设置页手动刷新；资源目录故障不会阻止模型目录独立更新。
 
-技能包下载到临时目录后 rename，缓存以资源 ID 和包摘要定位。即使目录返回 304，也重试缺失的包或专家清单。
-技能与专家目录、专家清单尚未加载完成时，不清理技能包缓存；确认完整引用集合后才删除无引用版本。重启沿用相同账号、资源 ID 和摘要的缓存，目录尚未加载不能被当成“没有技能”。
-专家清单中专属的技能包同样按授权路径下载，依赖未就绪时不提供给新会话选择；依赖消失后清理物化文件及未引用的缓存版本。专家的 MCP 工具范围按清单的允许、排除列表写入引擎，连接名称由完整 UUID 压缩生成，与会话配置一致。
-规则生成到 AGENTS.md，技能和专家生成到引擎目录。只清理由服务端生成清单登记的文件，不覆盖同名的本地原件。
+技能包下载到临时目录后 rename，资源版本以归属、ID 和包摘要定位。即使目录返回 304，也重试缺失的包或专家清单。
+技能与专家目录、专家清单尚未加载完成时，不清理资源版本；确认完整引用集合后才删除无引用版本。重启复用相同账号、归属、资源 ID 和摘要的包，目录尚未加载不能被当成“没有技能”。
+专家清单中专属的技能包同样按授权路径下载，依赖未就绪时不提供给新会话选择；依赖消失后清理未引用的资源版本。专家的 MCP 工具范围按清单的允许、排除列表写入引擎，连接名称由完整 UUID 压缩生成，与会话配置一致。
+执行资源统一经 `session/create.resource_config` 传入，不再生成旧专家 JSON 或通过全局目录扫描提供技能。专家包包含新版 `expert.json`、Prompt、专家专属规则和完整技能依赖，先写临时目录再整体发布。包内容变化产生新版本；引擎异步准备期间和当前专家使用中的源版本由 runtime 保留，准备完成后才回收无引用的登记版本。本机导入时生成资源包，不再复制出另一套执行文件；删除技能只先撤下当前版本指针，已被会话使用的版本按引用保留。
 
-设置页新建、导入和编辑的规则、技能保存到服务端，目录和编辑详情仅在客户端内存驻留。技能 ZIP 通过 multipart 上传，限制为 20 MiB ZIP、50 MiB 展开内容、500 个文件，SKILL.md 最多 512 KiB；编辑正文保留包内附属文件，替换 ZIP 保留已有分享。现有本机内容不做自动上传。
+团队规则自动用于普通和专家会话，个人规则可在“更多操作 → 规则”中按会话选择。专家引用的可见个人规则作为该角色的新会话默认选择，用户仍可关闭；这些规则不再固定写入专家包，避免绕过会话选择。仅由专家清单提供、未出现在可见规则目录中的专属规则继续属于专家。全局或项目 AGENTS.md 不自动加载。
 
-规则、技能、连接器、服务模板与个人专家的管理详情返回 revision ETag；客户端在用户开始编辑时读取，PUT/DELETE 原样带入 `If-Match`，不会在冲突后自动改用新版本覆盖。写入失败保持原目录和草稿，成功后重新拉取资源并生成引擎配置。共享支持 model、skill、connector、expert 的追加和按用户撤销，规则与服务模板不支持直接共享。服务器专家按资源 UUID 保存和共享，本机专家仍是本机文件；接收个人专家不自动获得依赖资源权限，接收连接器不复制所有者凭证。
+本机规则直接保存到 `rules/user/local/my-rules.md`。服务端规则目录同步后，正文按条目写入账号引擎配置目录的 `rules/team/<规则UUID>.md` 和 `rules/user/<规则UUID>.md`，保留 Markdown 原文与 frontmatter。所有可见个人规则都会落盘，不以会话勾选状态决定文件是否存在。内容变化原子替换原文件，未变化时不重写；完整规则目录确认后，仅清理 `.monkeyai-managed.json` 登记的失效文件，保留手工添加的文件。初次目录未就绪时不清理之前的文件；删除会话不会删除共享规则库，不同账号各自隔离。
 
-服务器连接的模板、认证凭据均保存在服务器。客户端仅持有配置摘要、认证状态和 MCP gateway 地址；新会话给引擎传入已认证且允许 invoke 的连接，使用账号的调用 API key，不使用 OAuth access token 或上游凭据。已存在的会话通过重启引擎应用连接变更，本机 MCP 作为单独的设备配置保留。
+Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `resource_config.rules`。创建、恢复和更新都显式传入规则数组，每项包含资源 ID、上述 Markdown 文件的绝对路径、正文 SHA-256 版本与 enabled；无规则时传 `[]`。团队规则在所有会话中启用，个人规则按各会话的选择计算，正文变化会产生新版本并更新活动会话。
 
-整个引擎目录仍不能当作可随意删除的缓存；其中还有本机专家、技能原件与引擎会话记录。
+引擎在接受配置前把启用的规则读入内存快照，每次模型请求从当前规则集合生成动态系统提示。规则不通过用户消息或附件注入，不再生成 JSON 上下文缓存，也不按会话复制 Markdown。开关或更新会影响下一次模型请求，包括同一轮工具调用后的继续请求；已发出的请求继续完成。
+
+资源状态增加 `kind=rule`，前端展示加载失败，runtime 在发送新消息前校验所有已选规则的版本、摘要和可用性；缺失或未生效时阻止发送，刷新后可重试。规则采用显式文件选择，不扫描全局或项目 Rules；当前接口把启用文件的全文加入提示，不按 frontmatter 的 paths 字段进行条件触发。客户端只接入此新版协议，不保留旧规则注入或历史 mentions 读取分支。
+
+设置页新建、导入和编辑的规则、技能保存到服务端，目录与编辑详情在客户端内存驻留，规则正文另同步到上述 Markdown 目录。技能 ZIP 通过 multipart 上传，限制为 20 MiB ZIP、50 MiB 展开内容、500 个文件，SKILL.md 最多 512 KiB；编辑正文保留包内附属文件，替换 ZIP 保留已有分享。现有本机内容不做自动上传。
+
+规则、技能、连接器与个人专家的管理详情返回 revision ETag；客户端在用户开始编辑时读取，PUT/DELETE 原样带入 `If-Match`，不会在冲突后自动改用新版本覆盖。写入失败保持原目录和草稿，成功后重新拉取资源并生成引擎配置。共享支持 model、skill、connector、expert 的追加和按用户撤销，规则不支持直接共享。服务器专家按资源 UUID 保存和共享，本机专家仍是本机文件；接收个人专家不自动获得依赖资源权限，接收连接器不复制所有者凭证。
+
+服务器连接直接保存 URL 和认证配置，支持按用户保存多份命名凭证。认证凭据保存在服务器。客户端仅持有配置摘要、认证状态和 MCP gateway 地址；给引擎传入已认证且允许 invoke 的连接，使用账号的调用 API key，不使用 OAuth access token 或上游凭据。本机 MCP 作为单独的设备配置保留。保存、授权变化与密钥轮换向每个活动顶层会话发送完整资源配置，不等待当前任务结束；revision 递增，同一请求重试保持版本与内容不变。
+
+新版会话 meta 保存 `expertId/resourceRevision/resourceIds` 和独立的 `resourcePreferences/resourcePreferencesRevision`。新建会话复制当时的默认值，之后通过 `_monkeyai/session/resources/set` 按字段修改；设置页的默认值变化不会覆盖已有会话，两个会话的技能、MCP 和内置工具选择互不影响。新增资源默认不加入已有会话，可在该会话中启用。恢复时使用保存的选择重新组合当前仍可用的资源与凭证，资源撤销和授权变化仍会生效。
+
+新建前的技能/连接选择保存在页面草稿中，通过 `session/new._meta.resourceChanges` 合并到本会话的默认值，首次调用前完成配置。专家作为独立的 `expertId` 单选角色，不使用技能/工具启停标记。
+
+资源配置 RPC 不进入对话日志；可用状态通过独立的 `session/resources/changed` 接收，以 `state_version` 合并，并用 list 补查。输入框底栏的“更多操作”菜单分别展开规则、技能、工具和专家子菜单，技能、连接器与专家均按团队、我的、共享分组；技能多选并标明专家自带内容，工具按连接展开。专家只在新对话中选择，已有对话不显示专家选项。开关只修改当前会话；保存成功不等于每个包或连接已可用。
+
+引擎目录内仍包含会话记录，不能当作可随意删除的缓存。旧用户资源和历史不做自动转换或清除。
 
 ## 验证与 stdio
 
@@ -165,3 +202,11 @@ MONKEYAI_RUNTIME_INSPECT_PORT=9230 corepack pnpm dev
 `node apps/desktop/scripts/runtime-inspector-smoke.mjs` 使用临时 profile 和本机 HTTP 服务验证真实 Electron utilityProcess 的 Inspector、Network 事件和响应正文。
 
 账号身份测试：`node --test apps/desktop/scripts/accounts.test.mjs`，覆盖地址变化、旧 profile 复用、不同用户隔离、旧刷新请求失效及 runtime 连接重建。
+
+服务端资源公开归属统一为 `user: {id, name, email}`，客户端不读取旧归属字段或 Provider 模板接口。专家编辑数据使用 `connectors: [{connector_id, required, tool_allowlist, tool_denylist}]`；编译为引擎包时，以 Connector ID 映射 OhMyAgent 的内部依赖标识。
+
+每个会话在 `resourcePreferences.connector_bindings` 保存独立连接 ID 到凭证 ID 的映射。只有一份有效凭证时自动选定并持久化，多份时由用户选择；失效后不回退到另一份。切换凭证会清除该连接原先的工具开关，避免把另一认证上下文的选择带入。新建、恢复及资源更新通过 `/api/v1/resources/resolve` 确认连接、凭证和专家工具范围，使用返回的专属网关及全局调用 Key。失败的连接从挂载配置移除，并阻止依赖它的新输入；历史仍可查看和重新配置。可选连接默认只启用可直接使用或恰有一份有效凭证的项目。
+
+目录工具集合与专家限制共同收窄引擎工具，空集合不会被解释为无限制。非秘密的目录摘要通过 `X-MonkeyAI-Resource-Version` 下发给 MCP 客户端，使同地址的凭证重新授权或工具 schema 更新触发重新连接和发现。摘要包括凭证元数据修订号与公开工具版本，不包含 Header/Token 原文。
+
+凭证新增使用集合 POST；改名、替换 Header、撤销和重新授权使用具体凭证 ID。修改、撤销和重新授权携带打开编辑界面时读取的凭证 ETag。Header 不回填，改名不提交 Header；保存与测试分别执行，测试失败保留已保存凭证。OAuth 状态使用 succeeded/failed，成功后刷新目录。

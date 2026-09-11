@@ -30,8 +30,8 @@ function fixture(t: TestContext) {
     [BOB, { id: BOB, name: 'Bob', email: 'bob@example.test' }],
   ])
   const requests: { method: string; path: string; query: string | null; limit: string | null; body?: any }[] = []
-  const entry = (id: string, ownership_type: 'system' | 'user', owner_user_id: string): AgentModel => ({
-    id, model: 'wire-' + id, display_name: 'Model', ownership_type, owner_user_id,
+  const entry = (id: string, ownership_type: 'system' | 'user', ownerId: string): AgentModel => ({
+    id, model: 'wire-' + id, display_name: 'Model', ownership_type, user: { id: ownerId, name: users.get(ownerId)?.name ?? 'Owner' },
     protocol: 'openai_responses', context_window_tokens: 1000, max_output_tokens: 100,
     supports_vision: false, credit_multiplier: 1,
     ...(id === MODEL ? { shared_users: [...grants].flatMap(id => users.has(id) ? [users.get(id)!] : []) } : {}),
@@ -58,7 +58,7 @@ function fixture(t: TestContext) {
       const id = url.pathname.split('/').at(-1)!
       if (![MODEL, TEAM, INCOMING].includes(id)) return new Response(null, { status: 404 })
       return Response.json({
-        id, ownership_type: id === TEAM ? 'system' : 'user', owner_user_id: id === INCOMING ? BOB : OWNER,
+        id, ownership_type: id === TEAM ? 'system' : 'user', user: { id: id === INCOMING ? BOB : OWNER, name: 'Owner' },
         display_name: 'Model', model_id: 'upstream-name', protocol: 'openai_responses',
         base_url: 'https://private-upstream.invalid/v1', api_key_configured: true,
         advanced_config: { context_window_tokens: 1000, max_output_tokens: 100, supports_vision: false },
@@ -121,7 +121,7 @@ test('sharing appends users and revocation removes only specified grants, includ
     resources: [{ type: 'model', id: MODEL }], user_ids: [BOB],
   })
   assert.deepEqual(f.sync.models().find(model => model.id === MODEL)?.shared_users?.map(user => user.id), [ALICE, BOB])
-  assert.equal(f.sync.models().find(model => model.id === MODEL)?.owner_user_id, OWNER)
+  assert.equal(f.sync.models().find(model => model.id === MODEL)?.user?.id, OWNER)
   await f.sync.revokeModelShare(MODEL, [ALICE])
   assert.deepEqual([...f.grants], [DELETED, BOB])
   await f.sync.revokeModelShare(MODEL, [DELETED])

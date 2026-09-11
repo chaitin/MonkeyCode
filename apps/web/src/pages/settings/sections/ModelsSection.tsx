@@ -57,7 +57,7 @@ export function ModelsSection() {
               const metadata = [
                 TYPES[model.protocol],
                 t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }),
-                model.creator?.name,
+                model.user?.name,
                 model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
                 (nameCounts.get(model.display_name) ?? 0) > 1 ? model.id.slice(0, 8) : '',
               ]
@@ -122,10 +122,10 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
             <dd>{value}</dd>
           </div>
         ))}
-        {model.creator?.name && (
+        {model.user?.name && (
           <div className="col-span-2 space-y-1">
             <dt className="text-xs text-muted-foreground">{t('settings.resources.creator')}</dt>
-            <dd>{model.creator.name}</dd>
+            <dd>{model.user.name}</dd>
           </div>
         )}
         <div className="col-span-2 space-y-1">

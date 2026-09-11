@@ -1,25 +1,67 @@
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { open, seal } from '../crypto.ts'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { readJson, writeJson } from './files.ts'
-import type { ModelThinking } from '@monkeyai/protocol'
+import type { ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
+import { toolFilter } from '../engines/ohmyagent/config.ts'
+import { resourceId } from '../server/resource-client.ts'
+import { localMcpFile, localRulesFile } from './resource-paths.ts'
+import { writeText } from './files.ts'
+import { connectorName } from '../sync/resources.ts'
 
-export interface McpServer {
-  name: string
-  transport: 'stdio' | 'streamable-http'
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  url?: string
-  headers?: Record<string, string>
-}
+export interface McpServer extends EngineMcpServer {}
 
 export interface ProfilePreferences {
   default_model_id?: string | null
   additional_directories?: string[]
   last_workspace?: string
-  my_rules?: string
   model_thinking?: Record<string, ModelThinking>
+  resources?: ResourcePreferences
+}
+
+export function validateResourcePreferences(value: ResourcePreferences): ResourcePreferences {
+  const flags = (input: Record<string, boolean>): Record<string, boolean> => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid resource choices')
+    for (const [key, enabled] of Object.entries(input)) if (!key || key.length > 256 || typeof enabled !== 'boolean') throw new Error('Invalid resource choice')
+    return { ...input }
+  }
+  if (!value?.tool_states || typeof value.tool_states !== 'object' || Array.isArray(value.tool_states)) throw new Error('Invalid tool choices')
+  if (!value.connector_bindings || typeof value.connector_bindings !== 'object' || Array.isArray(value.connector_bindings)) throw new Error('Invalid credential choices')
+  const connector_bindings = Object.fromEntries(Object.entries(value.connector_bindings).map(([id, credential]) => [resourceId(id), resourceId(credential)]))
+  return { enabled: flags(value.enabled), tool_states: Object.fromEntries(Object.entries(value.tool_states).map(([id, tools]) => [id, flags(tools)])), builtin_tools: toolFilter(value.builtin_tools), connector_bindings }
+}
+
+export function changeResourcePreferences(previous: ResourcePreferences, change: ResourcePreferenceChange): ResourcePreferences {
+  if (!change || change.kind !== 'connector_credential' && typeof change.enabled !== 'boolean') throw new Error('Invalid resource choice')
+  const key = (value: string) => {
+    if (typeof value !== 'string' || !value || value.length > 256 || value !== value.trim()) throw new Error('Invalid resource identity')
+    return value
+  }
+  const next = validateResourcePreferences(previous)
+  switch (change.kind) {
+    case 'connector_credential': {
+      const id = resourceId(change.connectorId), credential = resourceId(change.credentialId), name = connectorName(id)
+      if (next.connector_bindings[id] !== credential) delete next.tool_states[name]
+      next.connector_bindings[id] = credential
+      next.enabled['mcp/' + name] = true
+      break
+    }
+    case 'resource': next.enabled = { ...next.enabled, [key(change.id)]: change.enabled }; break
+    case 'mcp_tool': {
+      const server = key(change.server)
+      next.tool_states = { ...next.tool_states, [server]: { ...next.tool_states[server], [key(change.name)]: change.enabled } }
+      break
+    }
+    case 'builtin_tool': {
+      const name = key(change.name)
+      if (change.enabled && next.builtin_tools.whitelist?.length) next.builtin_tools.whitelist.push(name)
+      next.builtin_tools.blacklist = change.enabled ? (next.builtin_tools.blacklist ?? []).filter(n => n !== name) : [...(next.builtin_tools.blacklist ?? []), name]
+      break
+    }
+    default: throw new Error('Invalid resource choice kind')
+  }
+  return validateResourcePreferences(next)
 }
 
 /** 本机偏好和本地 MCP。模型定义由服务端管理，不在这里保存。 */
@@ -32,7 +74,7 @@ export class LocalConfig {
   constructor(profileDir: string, dataKey: Buffer) {
     this.profileDir = profileDir
     this.prefsFile = join(profileDir, 'prefs.json')
-    this.mcpFile = join(profileDir, 'mcp.enc.json')
+    this.mcpFile = localMcpFile(profileDir)
     this.key = dataKey
   }
 
@@ -64,10 +106,21 @@ export class LocalConfig {
     return clean
   }
   myRules(): string {
-    return this.preferences().my_rules ?? ''
+    const path = localRulesFile(this.profileDir)
+    return existsSync(path) ? readFileSync(path, 'utf8') : ''
   }
   setMyRules(content: string): void {
-    this.patchPreferences({ my_rules: content })
+    if (content.trim()) writeText(localRulesFile(this.profileDir), content)
+    else rmSync(localRulesFile(this.profileDir), { force: true })
+  }
+  resourcePreferences(): ResourcePreferences {
+    const value = this.preferences().resources
+    return { enabled: value?.enabled ?? {}, tool_states: value?.tool_states ?? {}, builtin_tools: value?.builtin_tools ?? {}, connector_bindings: value?.connector_bindings ?? {} }
+  }
+  setResourcePreferences(value: ResourcePreferences): ResourcePreferences {
+    const clean = validateResourcePreferences(value)
+    this.patchPreferences({ resources: clean })
+    return clean
   }
   lastWorkspace(): string {
     return this.preferences().last_workspace ?? ''
@@ -90,10 +143,11 @@ export class LocalConfig {
     const names = new Set<string>()
     const clean = servers.map((s) => {
       const name = s.name?.trim()
-      if (!name || names.has(name)) throw new Error('MCP names must be nonempty and unique')
+      if (!name || /[\s/]/.test(name) || name.includes('__') || names.has(name)) throw new Error('MCP names must be nonempty and unique without spaces, slashes or double underscores')
       names.add(name)
       if (s.transport !== 'stdio' && s.transport !== 'streamable-http') throw new Error('Invalid MCP transport')
-      return { ...s, name }
+      const { scope: _scope, origin: _origin, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown }
+      return { ...definition, name }
     })
     const value = seal(this.key, JSON.stringify(clean))
     writeJson(this.mcpFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })

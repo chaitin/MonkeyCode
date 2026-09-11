@@ -39,7 +39,7 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
               display_name: 'Model',
               protocol: 'anthropic',
               ownership_type: 'user',
-              owner_user_id: 'owner',
+              user: { id: 'owner', name: 'Owner' },
               context_window_tokens: 200000,
               max_output_tokens: 8192,
               supports_vision: true,
@@ -66,6 +66,7 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
       MONKEYAI_USER_ID: 'owner',
       MONKEYAI_ACCESS_TOKEN: 'test-access',
       MONKEYAI_DATA_KEY: Buffer.alloc(32, 9).toString('base64'),
+      MONKEYAI_OHMYAGENT_BIN: bundledEngine,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
@@ -107,6 +108,7 @@ const platform = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<stri
 const bundledEngine = fileURLToPath(
   new URL(`../../../../apps/desktop/resources/bin/${platform}-${process.arch}/ohmyagent${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
 )
+if (process.env.MONKEYAI_REQUIRE_ENGINE === '1' && !existsSync(bundledEngine)) throw new Error('Bundled engine is required for integration tests')
 
 test('picked files reach the bundled engine as paths, and images use its native image processing', { timeout: 30000, skip: !existsSync(bundledEngine) }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-file-integration-'))
@@ -155,7 +157,7 @@ test('picked files reach the bundled engine as paths, and images use its native 
             display_name: 'Attachment test',
             protocol: 'openai_chat_completions',
             ownership_type: 'system',
-            owner_user_id: '',
+            user: { id: '', name: 'Owner' },
             context_window_tokens: 32000,
             max_output_tokens: 1000,
             supports_vision: true,

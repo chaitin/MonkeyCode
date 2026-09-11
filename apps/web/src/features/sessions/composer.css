@@ -17,13 +17,251 @@
   color: var(--foreground);
 }
 
+.composer-options {
+  gap: 6px;
+}
+.composer-menu.composer-options-menu {
+  width: 188px;
+}
+.capability-back {
+  flex-shrink: 0;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.composer-menu.capability-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 360px;
+  max-height: min(460px, var(--available-height));
+  padding: 10px;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color-scheme: light;
+}
+.dark .capability-submenu {
+  color-scheme: dark;
+}
+.capability-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.capability-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  height: 100%;
+}
+.capability-list {
+  min-width: 0;
+  min-height: 0;
+  max-height: 280px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
+}
+.capability-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 28px 8px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.capability-initial {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.capability-choice:hover {
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+}
+.capability-choice:has([aria-disabled='true']) {
+  cursor: default;
+}
+.capability-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.capability-description {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.capability-count {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.capability-section-label,
+.capability-note,
+.capability-issue {
+  display: block;
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.capability-issue {
+  padding: 2px 0 0;
+  white-space: normal;
+}
+.capability-supplied {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.capability-included {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.capability-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.capability-group-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 7px 8px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 400;
+}
+.capability-connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+.capability-connection .capability-group-trigger {
+  flex: 1;
+}
+.capability-tool-children {
+  margin-left: 16px;
+  border-left: 1px solid var(--border);
+}
+.capability-panel-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.capability-panel-footer [role='menuitem'] {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.capability-use-skill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.composer-menu.composer-skill-menu {
+  position: absolute;
+  z-index: 50;
+  left: 10px;
+  width: min(380px, calc(100% - 20px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+.composer-skill-menu-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 9px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.composer-skill-menu-heading > span:last-child {
+  font-size: 10px;
+}
+.composer-skill-options {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.composer-skill-option {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-skill-option[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.capability-save-state {
+  padding: 0 8px;
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.composer-status {
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
 .composer-activity {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 11px 16px;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  padding: 4px 6px;
   font-size: 11px;
   color: var(--muted-foreground);
 }
@@ -51,19 +289,16 @@
 .conversation-composer[data-activity='interrupted'] .composer-activity-dot {
   background: var(--muted-foreground);
 }
-.conversation-composer[data-activity] .composer-input {
-  min-height: 78px;
-}
-
 .composer-input {
-  min-height: 100px;
+  min-height: 64px;
   max-height: 240px;
+  padding-top: 12px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
 .conversation-composer[data-new-session] .composer-input {
-  min-height: 142px;
+  min-height: 88px;
 }
 
 .composer-toolbar {
@@ -81,7 +316,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px;
   margin-left: auto;
   min-width: 0;
   flex: 1;
@@ -93,6 +328,10 @@
   flex: 0 1 auto;
   min-width: 0;
   padding: 0 4px 0 1px;
+}
+.composer-permission,
+.composer-send {
+  flex-shrink: 0;
 }
 .composer-model-context .composer-context {
   position: relative;
@@ -393,8 +632,14 @@
 }
 
 @container composer (max-width: 580px) {
+  .composer-permission-label {
+    display: none;
+  }
+  .composer-permission {
+    padding-inline: 6px;
+  }
   .composer-actions {
-    gap: 6px;
+    gap: 4px;
   }
 }
 @container composer (max-width: 440px) {
@@ -422,8 +667,7 @@
   .composer-model {
     padding-inline: 6px;
   }
-  .composer-model-depth,
-  .composer-permission-icon {
+  .composer-model-depth {
     display: none;
   }
 }

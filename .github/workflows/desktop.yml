@@ -12,20 +12,40 @@ permissions:
   contents: read
 
 jobs:
+  engine:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: chaitin/OhMyAgent
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          ref: main
+      - id: revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   build:
+    needs: engine
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: --mac
-            artifact: macos
+          - os: macos-15
+            target: --mac --arm64
+            platform: mac
+            artifact: mac-arm64
+          - os: macos-15-intel
+            target: --mac --x64
+            platform: mac
+            artifact: mac-x64
           - os: windows-latest
-            target: --win
-            artifact: windows
+            target: --win --x64
+            platform: win
+            artifact: win-x64
           - os: ubuntu-latest
-            target: --linux
-            artifact: linux
+            target: --linux --x64
+            platform: linux
+            artifact: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +67,7 @@ jobs:
         with:
           repository: chaitin/OhMyAgent
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          ref: ${{ needs.engine.outputs.sha }}
           path: .ohmyagent
 
       - uses: actions/setup-go@v5
@@ -56,6 +77,17 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Build and test engine integration
+        shell: bash
+        env:
+          MONKEYAI_OHMYAGENT_SRC: ${{ github.workspace }}/.ohmyagent
+          MONKEYAI_OHMYAGENT_REV: ${{ needs.engine.outputs.sha }}
+          MONKEYAI_REQUIRE_ENGINE: '1'
+        run: |
+          pnpm engine
+          pnpm --filter @monkeyai/runtime test
+          pnpm --filter @monkeyai/web test
 
       - name: Test packaging entry
         run: pnpm test:package
@@ -73,15 +105,25 @@ jobs:
 
       - name: Build and package
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.artifact == 'macos' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
-          CSC_LINK: ${{ matrix.artifact == 'macos' && secrets.MAC_CSC_LINK || matrix.artifact == 'windows' && secrets.WIN_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.artifact == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || matrix.artifact == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ matrix.artifact == 'macos' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.artifact == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.artifact == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
           MONKEYAI_OHMYAGENT_SRC: ${{ github.workspace }}/.ohmyagent
           MONKEYAI_UPDATE_BASE_URL: ${{ vars.MONKEYAI_UPDATE_BASE_URL }}
+          MONKEYAI_OHMYAGENT_REV: ${{ needs.engine.outputs.sha }}
         run: pnpm package ${{ matrix.target }}
+
+      - name: Verify Electron resource runtime
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            xvfb-run -a pnpm --filter @monkeyai/desktop smoke:resources
+          else
+            pnpm --filter @monkeyai/desktop smoke:resources
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

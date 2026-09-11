@@ -37,7 +37,7 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
   const [retry, setRetry] = useState(0)
   const active = useRef(true)
   const sending = useRef(false)
-  const existingNames = new Set((skills ?? []).filter((skill) => skill.ownership_type === 'user' && skill.owner_user_id === userId).map((skill) => nameKey(skill.name)))
+  const existingNames = new Set((skills ?? []).filter((skill) => skill.ownership_type === 'user' && skill.user?.id === userId).map((skill) => nameKey(skill.name)))
   const existingNamesRef = useRef(existingNames)
   existingNamesRef.current = existingNames
   const eligible = sources.filter((source) => !source.error && !existingNames.has(nameKey(skillName(source))))

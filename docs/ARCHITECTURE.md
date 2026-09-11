@@ -100,7 +100,17 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 | runtime → client | `_monkeyai/auth/token` | 向宿主取短时效 access token |
 | runtime → client | `_monkeyai/notify` | 系统通知 |
 
-专家画像在 `session/new` 的 `_meta.profile_id` 里传；浏览器与 Hub 在 `session/new.mcpServers` 里传。
+专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
+
+资源保存使用 `session/resources/update`，可在任务运行中执行。MCP、技能、候选专家和宿主工具共用一套配置与状态通知；模型切换仍为独立接口。`_monkeyai/resources/preferences/set` 仅保存新会话默认值；新建会话复制一份自己的资源选择，随后通过 `_monkeyai/session/resources/set` 按字段修改，只更新目标会话。资源选择保存在会话 meta，关闭、恢复与默认值变化均不会覆盖它。资源删除、连接参数和授权变化仍按实际可用范围同步，每个会话使用自己的开关。
+
+输入框底栏通过“更多操作”打开两级操作菜单：主菜单提供添加附件、规则、专家、技能和工具，子菜单中分别选择具体项目。技能多选，工具按连接归组，专家单选角色。新建前的技能/工具改动通过 `session/new._meta.resourceChanges` 在首次调用前应用；会话内的选择只修改目标会话。专家身份独立于技能/工具开关，更换角色明确新建对话。
+
+技能命令补全通过 `_monkeyai/session/skills` 查询当前会话，引擎 `skill/list` 提供过滤后的公开名称和描述；查询不进入对话日志。发送的 `/技能名 任务描述` 由引擎确定性展开，应用仍保留原始用户输入。新对话使用已下载包的命令名与可见性元数据，避免用展示名称猜测命令。
+
+团队规则在运行时自动选择，个人规则使用会话 `resourcePreferences.enabled[rule/…]` 保存；团队规则不能通过会话开关关闭。规则正文集中同步到账号引擎目录的 `rules/team/`、`rules/user/`，不随会话复制或删除。创建、恢复和资源更新通过原生 `resource_config.rules` 传入文件路径、正文摘要版本与开关。引擎接受更新前读取规则，每次模型请求动态生成系统提示；不通过消息附件注入，不生成规则上下文缓存。加载失败进入资源状态，所选规则未就绪时阻止新消息。引擎采用上游新版实现，客户端不添加旧版兼容通路。
+
+客户端以 `_monkeyai/session/resources` 补查状态，并接收 `_monkeyai/session/resources/changed`。安全的专家摘要包含当前角色名称、说明及其自带技能，避免用候选目录猜测当前身份。资源通知独立于对话事件日志；当前专家与已开始的 Workflow 继续使用其激活快照。
 
 ### 3.3 策略引擎
 
@@ -122,10 +132,14 @@ userData/
   accounts.json           账号索引：登录过的账号、当前账号、上次服务器
   profiles/<accountId>/   按账号隔离的一切
     auth.json               主进程保存的登录凭证、网关调用凭证密文
-    prefs.json              默认模型 ID、额外目录、上次工作区、我的规则
-    mcp.enc.json             本机 MCP 加密配置
-    runtime/                三文件会话目录、引擎数据、个人专家和技能
-    packages/               服务端技能包缓存
+    prefs.json              模型/目录偏好、新会话资源默认值
+    runtime/sessions/       每个会话的元数据、选择与消息
+    runtime/ohmyagent/      统一资源目录与引擎运行数据
+      models/               不含上游配置的资源清单
+      rules/                按 team/user 保存 Markdown
+      skills/               按 team/user/shared 保存版本化技能包
+      experts/              按 team/user/shared 保存 agent 专家包
+      connectors/           资源清单及 user/local.enc.json 本机配置
 ```
 
 accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。运行时按当前账号的 profile 目录启动，切换账号或更新服务器地址时重建连接；内嵌浏览器使用 `persist:<accountId>` 的 session partition。
@@ -136,11 +150,11 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 |---|---|---|
 | 会话、消息、工具调用投影 | 运行时 | 每会话 meta.json + events.jsonl + replay.jsonl；UI 只保留一页内存投影 |
 | 登录与网关调用凭证 | 主进程 | auth.json 加密保存，经消息交给运行时 |
-| 服务端模型与资源目录 | 运行时 | 内存缓存正文及对应 ETag，冷启动重新获取 |
+| 服务端模型与资源目录 | 运行时 | 内存正文与 ETag；磁盘仅保存不含正文和凭据的统一清单，冷启动重新获取 |
 | 默认模型 ID、本机工作目录 | 运行时 | profile 的 prefs.json |
 | 会话的模型与 thinking/effort | 运行时 | 各会话的 meta.json；创建、恢复、换模时应用 |
 | 生效配置的计算 | 服务端 | 分组与成员授权在服务端算完，客户端只拿本人生效集 |
-| 技能包 | 运行时下载到版本化缓存目录 | 会话只引用技能 ID，SKILL.md 渐进加载 |
+| 技能与专家包 | 运行时保存在统一资源目录 | 版本目录直接传给 agent，无单独执行缓存；会话只保存身份和选择 |
 | 窗口状态、主题、更新状态 | 壳 | JSON，原子替换 |
 | 浏览器 profile / cookie | Electron session | persist 分区，与 UI 自身分开 |
 
@@ -162,7 +176,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。
 `models[].id` 用于客户端引用，`models[].model` 用于网关调用，`display_name` 可重复。
-归属使用服务端的 `ownership_type` 和 `owner_user_id`。个人模型创建和编辑通过服务端 API，
+归属使用服务端的 `ownership_type` 和 `user.id`。个人模型创建和编辑通过服务端 API，
 `UserModelInput.model_id` 表示上游型号，不能用于替换调用目录中的 `model`。
 字段与本地文件归属详见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。
 

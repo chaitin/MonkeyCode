@@ -1,4 +1,6 @@
+import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import type { ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 import type { EngineModelConfig } from './engines/types.ts'
 import type { LocalConfig } from './store/local-config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
@@ -9,13 +11,15 @@ const ENGINE_PROTOCOL: Record<ModelProtocol, EngineModelConfig['type']> = {
   anthropic: 'anthropic',
 }
 
-/** 对齐引擎各协议的通用 effort 范围；实际模型的限制仍由引擎/上游验证。 */
-export function validateThinking(protocol: ModelProtocol, value: ModelThinking | null): ModelThinking {
-  if (value === null) return { enabled: true, effort: 'medium' }
+/** Model declarations override the protocol range, just as they do inside the engine. */
+export function validateThinking(protocol: ModelProtocol, value: ModelThinking | null, model = '', baseUrl?: string): ModelThinking {
+  const capabilities = thinkingCapabilities(protocol, model, baseUrl)
+  if (value === null) return thinkingPreference(null, capabilities)
   if (!value || typeof value.enabled !== 'boolean') throw new Error('Invalid thinking configuration')
-  const efforts: ThinkingEffort[] = protocol === 'anthropic' ? ['low', 'medium', 'high', 'max'] : ['minimal', 'low', 'medium', 'high', 'xhigh']
-  if (value.effort !== undefined && !efforts.includes(value.effort)) throw new Error('Unsupported thinking effort for this protocol')
-  return value.enabled ? { enabled: true, effort: value.effort ?? 'medium' } : { enabled: false }
+  const efforts: ThinkingEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  if (value.effort !== undefined && !efforts.includes(value.effort)) throw new Error('Invalid thinking effort')
+  if (value.enabled && value.effort && capabilities.efforts.length && !capabilities.efforts.includes(value.effort)) throw new Error(`thinking effort "${value.effort}" is not supported by this model (supported: ${capabilities.efforts.join(', ')})`)
+  return thinkingPreference(value, capabilities)
 }
 
 /** 身份和默认选择都用资源 id；只有协议边界使用服务端下发的 model。 */
@@ -29,7 +33,8 @@ export class ModelRegistry {
   list(): ModelListing[] {
     return (this.catalog?.models() ?? []).map((m) => ({
       ...m,
-      source: m.ownership_type === 'system' ? 'system' : m.owner_user_id === this.catalog?.userId ? 'mine' : 'shared',
+      ...resourcePresentation(m, this.catalog?.userId),
+      source: m.ownership_type === 'system' ? 'system' : m.user?.id === this.catalog?.userId ? 'mine' : 'shared',
       ready: Boolean(this.catalog?.key()),
     }))
   }
@@ -43,7 +48,7 @@ export class ModelRegistry {
     const gateway = this.catalog?.gateway()
     const key = this.catalog?.key()
     if (!m || !gateway || !key) return null
-    const preference = validateThinking(m.protocol, thinking)
+    const preference = validateThinking(m.protocol, thinking, m.model, gateway.base_url)
     return {
       name: m.id,
       model: m.model,

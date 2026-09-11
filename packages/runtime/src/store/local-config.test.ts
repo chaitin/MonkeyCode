@@ -1,3 +1,4 @@
+import { localMcpFile, localRulesFile } from './resource-paths.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
@@ -16,9 +17,13 @@ test('profile preferences are isolated and MCP secrets survive restart without p
   a.setAdditionalDirectories(['/example/extra', '/example/extra'])
   a.setMyRules('user instructions')
   a.setMcp([{ name: 'local', transport: 'stdio', command: 'test-command', env: { TOKEN: 'secret-env' } }])
-  assert.equal(readFileSync(join(root, 'a', 'mcp.enc.json'), 'utf8').includes('secret-env'), false)
+  assert.equal(readFileSync(localMcpFile(join(root, 'a')), 'utf8').includes('secret-env'), false)
   const restarted = new LocalConfig(join(root, 'a'), key)
   assert.equal(restarted.defaultModel(), 'server-model-id')
+  assert.equal(restarted.myRules(), 'user instructions')
+  assert.equal(readFileSync(localRulesFile(join(root, 'a')), 'utf8'), 'user instructions')
+  assert.equal(readFileSync(join(root, 'a', 'prefs.json'), 'utf8').includes('user instructions'), false)
+  assert.equal(b.myRules(), '')
   assert.equal(restarted.listMcp()[0].env?.TOKEN, 'secret-env')
   assert.deepEqual(restarted.additionalDirectories(), ['/example/extra'])
   assert.equal(b.defaultModel(), null)

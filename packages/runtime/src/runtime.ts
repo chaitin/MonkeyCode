@@ -1,3 +1,7 @@
+import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
+import { writeResourceCatalog } from './store/resource-catalog.ts'
+import { localMcpFile } from './store/resource-paths.ts'
+import { ruleFilePath } from './store/rule-files.ts'
 import {
   PROTOCOL_VERSION,
   RequestError,
@@ -19,14 +23,17 @@ import {
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Engine, EngineEvent, EnginePermissionRequest, EngineTurnStopped, PermissionMode, EngineAnswer, EngineQuestionRequest, EngineExchange } from './engines/types.ts'
+import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { Engine, EngineEvent, EnginePermissionRequest, EngineTurnStopped, PermissionMode, EngineAnswer, EngineQuestionRequest, EngineExchange, EngineResourceConfig, EngineModelConfig, EngineSession } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import { EngineRpcError } from './engines/ohmyagent/rpc.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
-import { connectorName, isCallableConnector, type ResourceSync } from './sync/resources.ts'
-import type { ManagedResourceType, ResourceInputs, ShareableResourceType, UserModelInput, ModelThinking, ProjectInput } from '@monkeyai/protocol'
+import { connectorName, type ResourceSync } from './sync/resources.ts'
+import { ResourceLibrary, serverSkillId, type CompiledExpert } from './sync/resource-library.ts'
+import type { AgentConnector, ResourceIssue, CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, UserModelInput, ModelThinking, ProjectInput, ResourceSnapshot, ResourcePreferences, ResourcePreferenceChange, SessionResourceState } from '@monkeyai/protocol'
 import type { ResourceClient } from './server/resource-client.ts'
-import type { LocalConfig, McpServer } from './store/local-config.ts'
+import { changeResourcePreferences, type LocalConfig, type McpServer } from './store/local-config.ts'
 import { ModelRegistry, validateThinking } from './models.ts'
 import { toolTitle, toolKind, toolLocations } from './engines/ohmyagent/tool-display.ts'
 import { SessionStore, type StoredSession, type StoredToolCall, type RecordedEvent } from './store/sessions.ts'
@@ -70,6 +77,18 @@ interface LiveSession {
   /** 调用偏好待应用；切换失败时保留，下一次 prompt 前重试。 */
   modelConfigStale?: boolean
   configuring?: Promise<void> | null
+  resourceExpert?: CompiledExpert
+  connectors?: AgentConnector[]
+  connectorIssues?: ResourceIssue[]
+  connectorError?: string
+  resourceSignature?: string
+  resourceSnapshot?: ResourceSnapshot
+  resourceError?: string
+  resourceTask?: Promise<void>
+  resourcePending?: EngineResourceConfig
+  resourceWanted?: boolean
+  resourceInstance?: number
+  activating?: Promise<EngineSession>
   turn: ActiveTurn | null
   /** 没有活动 prompt 时（后台通知轮）用来推通知的连接 */
   lastCx: AgentContext | null
@@ -95,6 +114,8 @@ export class Runtime {
   private readonly resources: ResourceSync | null
   private readonly local: LocalConfig
   private readonly models: ModelRegistry
+  private readonly library: ResourceLibrary
+  private closing = false
   private restartPending = false
   private store: SessionStore
   private projects: ProjectStore
@@ -104,6 +125,8 @@ export class Runtime {
   private log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
   private engineStarted: Promise<void> | null = null
+  private configViewRevision = 0
+  private resourceInstanceSeq = 0
 
   constructor(opts: RuntimeOptions) {
     this.engine = opts.engine
@@ -114,14 +137,14 @@ export class Runtime {
     this.configSync?.on('changed', () => void this.applyConfigChange().catch((error) => this.log((error as Error).message)))
     this.configSync?.on('status', () => this.broadcast('_monkeyai/config/changed', {}))
     this.models = new ModelRegistry(opts.local, this.configSync)
+    this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources)
     this.store = new SessionStore(opts.profileDir)
     this.projects = new ProjectStore(opts.profileDir)
     this.log = opts.log ?? (() => {})
     this.onSessionDeleted = opts.onSessionDeleted
     this.app = this.buildApp()
     this.bindEngine()
-    // 本机规则启动时物化，服务端资源在目录拉取完成后再生成。
-    this.materializeResources()
+    this.refreshResources()
   }
 
   // ---------- 引擎生命周期 ----------
@@ -139,6 +162,10 @@ export class Runtime {
   }
 
   private bindEngine(): void {
+    this.engine.on('resourcesChanged', (id, snapshot) => {
+      const session = this.sessions.get(id)
+      if (session?.engineActive) this.acceptResourceState(session, snapshot)
+    })
     this.engine.on('message', (exchange) => this.onEngineMessage(exchange))
     this.engine.on('event', (ev) => this.onEngineEvent(ev))
     this.engine.on('permission', (req) => void this.onPermission(req))
@@ -162,6 +189,12 @@ export class Runtime {
       // 本地和解：运行中的会话标为中断，挂起的 prompt 结束
       for (const s of this.sessions.values()) {
         s.engineActive = false
+        s.resourceInstance = ++this.resourceInstanceSeq
+        s.resourceSnapshot = undefined
+        s.resourceSignature = undefined
+        s.resourcePending = undefined
+        this.library.release(s.stored.id)
+        this.notifyResources(s)
         if (s.turn || this.store.hasPending(s.stored.id) || s.stored.status === 'running') {
           this.finishTurn(s, { sessionId: s.stored.id, stopReason: 'interrupted' })
         }
@@ -225,12 +258,7 @@ export class Runtime {
             if (!MODES.some((mode) => mode.id === params.modeId)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
             await this.ensureEngine()
             if (!s.engineActive) {
-              await this.engine.createSession({
-                cwd: s.stored.cwd,
-                resume: s.stored.id,
-                permissionMode: s.stored.mode as PermissionMode,
-                ...this.sessionConfig(s.stored.model, s.stored.thinking ?? null),
-              })
+              await this.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
               s.engineActive = true
             }
             const mode = await this.engine.switchMode(s.stored.id, params.modeId as PermissionMode)
@@ -301,6 +329,48 @@ export class Runtime {
           },
         )
         .onRequest(
+          '_monkeyai/session/resources',
+          (p) => p as { sessionId: string },
+          async ({ params }) => {
+            const session = this.mustSession(params.sessionId)
+            if (session.engineActive) this.acceptResourceState(session, await this.engine.listResources(params.sessionId))
+            return this.resourceState(session)
+          },
+        )
+        .onRequest(
+          '_monkeyai/session/skills',
+          (p) => p as { sessionId: string },
+          async ({ params }) => {
+            const session = this.mustSession(params.sessionId)
+            await this.ensureActive(session)
+            return this.engine.listSkills(params.sessionId)
+          },
+        )
+        .onRequest(
+          '_monkeyai/session/resources/set',
+          (p) => p as { sessionId: string; change: ResourcePreferenceChange },
+          async ({ params }) => {
+            const session = this.mustSession(params.sessionId)
+            const preferences = changeResourcePreferences(this.sessionPreferences(session), params.change)
+            this.library.validateChange(params.change, session.resourceExpert)
+            this.writeState(session, { resourcePreferences: preferences, resourcePreferencesRevision: (session.stored.resourcePreferencesRevision ?? 1) + 1 })
+            session.connectorError = undefined
+            const updating = this.queueResources(session)
+            this.notifyResources(session)
+            await updating
+            return this.resourceState(session)
+          },
+        )
+        .onRequest(
+          '_monkeyai/resources/preferences/set',
+          (p) => p as ResourcePreferences,
+          async ({ params }) => {
+            this.local.setResourcePreferences(params)
+            this.broadcast('_monkeyai/config/changed', {})
+            return this.configView()
+          },
+        )
+        .onRequest(
           '_monkeyai/runtime/status',
           (p) => p as Record<string, never>,
           () => ({
@@ -325,7 +395,7 @@ export class Runtime {
           ({ params }) => {
             const model = this.models.list().find((model) => model.id === params.model)
             if (!model) throw RequestError.resourceNotFound(params.model)
-            const thinking = validateThinking(model.protocol, params.thinking)
+            const thinking = validateThinking(model.protocol, params.thinking, model.model, this.configSync?.gateway()?.base_url)
             this.local.rememberThinking(model.id, thinking)
             return { model: model.id, thinking }
           },
@@ -342,7 +412,7 @@ export class Runtime {
               await this.ensureEngine()
               const r = s.engineActive
                 ? await this.engine.switchModel(s.stored.id, params.model, configuration.modelConfig)
-                : await this.engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration })
+                : await this.activate(s, configuration)
               s.engineActive = true
               s.lastCx = client
               this.writeState(s, { model: params.model, thinking, ...(r.contextWindow ? { context: { used: s.stored.context?.used ?? 0, window: r.contextWindow } } : {}) })
@@ -362,7 +432,7 @@ export class Runtime {
               let thinking = configuration.modelConfig.thinking
               await this.ensureEngine()
               if (!s.engineActive) {
-                await this.engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration })
+                await this.activate(s, configuration)
                 s.engineActive = true
                 s.modelConfigStale = JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(s.stored.model!, thinking))
               } else {
@@ -437,6 +507,7 @@ export class Runtime {
           (p) => p as Record<string, never>,
           async () => {
             await this.requireCatalog().refresh()
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
@@ -454,11 +525,6 @@ export class Runtime {
           '_monkeyai/resources/delete',
           (p) => p as { kind: ManagedResourceType; id: string; etag: string },
           ({ params }) => this.resourceMutation((client) => client.delete(params.kind, params.id, params.etag)),
-        )
-        .onRequest(
-          '_monkeyai/resources/providers',
-          (p) => p as Record<string, never>,
-          () => this.requireCatalog().resourceClient.providers(),
         )
         .onRequest(
           '_monkeyai/resources/skills/content',
@@ -506,26 +572,22 @@ export class Runtime {
             return this.resourceMutation((client) => client.share(kind, params.id, params.user_ids, params.remove))
           },
         )
-        .onRequest(
-          '_monkeyai/resources/connectors/credential',
-          (p) => p as { id: string; headers: Record<string, string> | null },
-          ({ params }) => this.resourceMutation((client) => client.setCredential(params.id, params.headers)),
-        )
-        .onRequest(
-          '_monkeyai/resources/connectors/test',
-          (p) => p as { id: string },
-          ({ params }) => this.resourceMutation((client) => client.testConnector(params.id)),
-        )
-        .onRequest(
-          '_monkeyai/resources/connectors/tools',
-          (p) => p as { id: string },
-          ({ params }) => this.requireCatalog().resourceClient.tools(params.id),
-        )
-        .onRequest(
-          '_monkeyai/resources/connectors/authorize',
-          (p) => p as { id: string },
-          ({ params }) => this.requireCatalog().resourceClient.authorizeConnector(params.id),
-        )
+        .onRequest('_monkeyai/resources/connectors/credentials', (p) => p as { id: string },
+          ({ params }) => this.requireCatalog().resourceClient.credentials(params.id))
+        .onRequest('_monkeyai/resources/connectors/credentials/get', (p) => p as { id: string; credentialId: string },
+          ({ params }) => this.requireCatalog().resourceClient.credential(params.id, params.credentialId))
+        .onRequest('_monkeyai/resources/connectors/credentials/create', (p) => p as { id: string; input: CredentialInput },
+          ({ params }) => this.resourceMutation(client => client.createCredential(params.id, params.input)))
+        .onRequest('_monkeyai/resources/connectors/credentials/update', (p) => p as { id: string; credentialId: string; input: CredentialPatch; etag: string },
+          ({ params }) => this.resourceMutation(client => client.updateCredential(params.id, params.credentialId, params.input, params.etag)))
+        .onRequest('_monkeyai/resources/connectors/credentials/revoke', (p) => p as { id: string; credentialId: string; etag: string },
+          ({ params }) => this.resourceMutation(client => client.revokeCredential(params.id, params.credentialId, params.etag)))
+        .onRequest('_monkeyai/resources/connectors/test', (p) => p as { id: string; credentialId?: string },
+          ({ params }) => this.resourceMutation(client => client.testConnector(params.id, params.credentialId)))
+        .onRequest('_monkeyai/resources/connectors/tools', (p) => p as { id: string; credentialId?: string },
+          ({ params }) => this.requireCatalog().resourceClient.tools(params.id, params.credentialId))
+        .onRequest('_monkeyai/resources/connectors/authorize', (p) => p as { id: string; name: string; credentialId?: string; etag?: string },
+          ({ params }) => this.requireCatalog().resourceClient.authorizeConnector(params.id, params.name, params.credentialId, params.etag))
         .onRequest(
           '_monkeyai/resources/connectors/authorization',
           (p) => p as { id: string },
@@ -534,17 +596,18 @@ export class Runtime {
         .onRequest(
           '_monkeyai/config/mcp/set',
           (p) => p as { servers: McpServer[] },
-          ({ params }) => {
+          async ({ params }) => {
             this.local.setMcp(params.servers ?? [])
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
         .onRequest(
           '_monkeyai/config/rules/set',
           (p) => p as { content: string },
-          ({ params }) => {
+          async ({ params }) => {
             this.local.setMyRules(String(params.content ?? ''))
-            this.materializeResources()
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
@@ -563,24 +626,27 @@ export class Runtime {
             config.setExperts(
               this.profileDir,
               params.experts ?? [],
-              new Set([...(await this.builtinExperts()).map((e) => e.id), ...(this.resources?.serverExperts() ?? []).map((e) => e.id)]),
+              new Set((this.resources?.serverExperts() ?? []).map(e => e.id)),
             )
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
         .onRequest(
           '_monkeyai/config/skills/import',
           (p) => p as { path: string },
-          ({ params }) => {
+          async ({ params }) => {
             config.importSkill(this.profileDir, params.path)
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
         .onRequest(
           '_monkeyai/config/skills/remove',
           (p) => p as { name: string },
-          ({ params }) => {
+          async ({ params }) => {
             config.removeSkill(this.profileDir, params.name)
+            await this.applyResourceChanges()
             return this.configView()
           },
         )
@@ -620,27 +686,20 @@ export class Runtime {
     const catalog = this.requireCatalog()
     const result = await operation(catalog.resourceClient)
     await catalog.refreshAfterMutation()
+    await this.applyResourceChanges()
     return { result, config: await this.configView() }
   }
 
   private expertModel(expertId: string): string | undefined {
     const server = this.resources?.serverExperts().find((e) => e.id === expertId)
-    const id = server ? server.manifest?.default_model_id : config.getExperts(this.profileDir).find((e) => e.id === expertId)?.model
+    const id = server ? server.manifest?.default_model_id : config.getExperts(this.profileDir).find((e) => e.id === expertId)?.default_model
     return id && this.models.runtimeConfig(id) ? id : undefined
   }
 
   private sessionConfig(id: string | undefined, thinking: ModelThinking | null = null) {
     const modelConfig = id ? this.models.runtimeConfig(id, thinking) : null
     if (!id || !modelConfig) throw RequestError.invalidParams({ reason: 'model_unavailable' })
-    const key = this.configSync?.key()
-    const connectors = key
-      ? (this.resources?.connectors() ?? []).flatMap((connector) => {
-          if (!isCallableConnector(connector)) return []
-          const gateway = connector.mcp_gateway
-          return [{ name: connectorName(connector.id), transport: 'streamable-http' as const, url: gateway.url, headers: { Authorization: `Bearer ${key.api_key}` } }]
-        })
-      : []
-    return { model: id, modelConfig, mcpConfig: { servers: [...this.local.mcpConfig(), ...connectors] } }
+    return { model: id, modelConfig }
   }
 
   private async ensureActive(s: LiveSession): Promise<void> {
@@ -648,21 +707,222 @@ export class Runtime {
     await this.ensureEngine()
     await s.configuring
     if (s.engineActive) {
+      await this.queueResources(s)
+      if (s.resourceError) throw new Error(s.resourceError)
       if (s.modelConfigStale && !s.turn && s.stored.status !== 'running') {
         await this.applySessionConfig(s)
       }
       return
     }
-    await this.engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration })
-    s.engineActive = true
+    await this.activate(s, configuration)
     s.modelConfigStale = JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(s.stored.model!, s.stored.thinking ?? null))
     if (s.modelConfigStale) await this.applySessionConfig(s)
+  }
+
+  private connectorProblem(issues: ResourceIssue[]): string | undefined {
+    const issue = issues.find(item => item.blocking)
+    if (!issue) return
+    const name = this.resources?.connectors().find(c => c.id === issue.connector_id)?.name ?? ''
+    const messages: Record<string, string> = { credential_selection_required: '请选择本会话使用的凭证', authorization_required: '需要配置或重新授权凭证', missing_connector: '所需工具已不可用', tools_unavailable: '没有可用操作，请在设置中测试此凭证', expert_unavailable: '专家依赖暂不可用' }
+    return (name ? name + '：' : '') + (messages[issue.code] ?? '所选资源暂不可用')
+  }
+
+  private rememberConnections(s: LiveSession, result: Awaited<ReturnType<ResourceLibrary['resolveConnectors']>>): void {
+    s.connectors = result.connectors
+    s.connectorIssues = result.issues
+    s.connectorError = this.connectorProblem(result.issues)
+    const previous = this.sessionPreferences(s)
+    if (JSON.stringify(previous.connector_bindings) !== JSON.stringify(result.bindings)) this.writeState(s, {
+      resourcePreferences: { ...previous, connector_bindings: result.bindings }, resourcePreferencesRevision: (s.stored.resourcePreferencesRevision ?? 1) + 1,
+    })
+  }
+
+  private resourceFingerprint(config: EngineResourceConfig): string {
+    return createHash('sha256').update(JSON.stringify({ ...config, revision: 0 })).digest('hex')
+  }
+
+  private ruleProblem(s: LiveSession): string | undefined {
+    if (!s.engineActive) return
+    const preferences = this.sessionPreferences(s)
+    const failed = s.resourceSnapshot ? this.library.unavailableRules(s.resourceSnapshot, preferences, s.resourceExpert) : this.library.selectedRules(preferences, s.resourceExpert)
+    if (failed.length) return '规则尚未生效：' + failed.map(rule => rule.name).join('、') + '。请刷新配置后重试'
+  }
+
+  private resourceState(s: LiveSession): SessionResourceState {
+    const preferences = this.sessionPreferences(s)
+    const expert = s.resourceExpert
+    return { sessionId: s.stored.id, instance: s.resourceInstance ?? 0, snapshot: s.resourceSnapshot ?? null, updating: Boolean(s.resourceTask), error: s.resourceError ?? s.connectorError ?? (s.resourceTask ? undefined : this.ruleProblem(s)) ?? null, connectors: s.connectors, connectorIssues: s.connectorIssues,
+      ...(expert ? { expert: { id: expert.id, name: expert.definition.name, description: expert.definition.description, skills: expert.skills, ruleIds: expert.definition.rule_ids, connectors: expert.definition.connectors, scope: expert.scope, origin: expert.origin, user: expert.user, ownership_type: expert.ownership_type } } : {}),
+      preferences, preferencesRevision: s.stored.resourcePreferencesRevision ?? 1 }
+  }
+
+  private sessionPreferences(s: LiveSession): ResourcePreferences {
+    if (!s.stored.resourcePreferences) this.writeState(s, { resourcePreferences: this.library.capturePreferences(), resourcePreferencesRevision: 1 })
+    return s.stored.resourcePreferences!
+  }
+
+  private notifyResources(s: LiveSession): void {
+    if (!this.closing && this.sessions.get(s.stored.id) === s) this.broadcast('_monkeyai/session/resources/changed', this.resourceState(s))
+  }
+
+  private acceptResourceState(s: LiveSession, snapshot: ResourceSnapshot): void {
+    if (s.resourceSnapshot && s.resourceSnapshot.state_version >= snapshot.state_version) return
+    s.resourceSnapshot = snapshot
+    this.library.settled(s.stored.id, snapshot)
+    this.notifyResources(s)
+  }
+
+  private resourceIds(config: EngineResourceConfig): string[] {
+    return [...config.rules, ...config.skills, ...config.experts].filter(r => r.enabled).map(r => r.id)
+  }
+
+  private activate(s: LiveSession, configuration: { model: string; modelConfig: EngineModelConfig }): Promise<EngineSession> {
+    if (s.activating) return s.activating
+    const task = this.activateSession(s, configuration).finally(() => { if (s.activating === task) s.activating = undefined })
+    s.activating = task
+    return task
+  }
+
+  private async activateSession(s: LiveSession, configuration: { model: string; modelConfig: EngineModelConfig }) {
+    if (this.closing) throw new Error('Runtime is shutting down')
+    this.refreshResources()
+    const preferences = this.sessionPreferences(s)
+    const expert = this.library.expert(s.stored.expertId)
+    s.resourceExpert = expert
+    this.library.retain(s.stored.id, this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.configSync?.key()?.api_key, expert, preferences), expert)
+    let resolved: Awaited<ReturnType<ResourceLibrary['resolveConnectors']>>
+    try { resolved = await this.library.resolveConnectors(preferences, expert) }
+    catch {
+      this.library.release(s.stored.id)
+      s.connectorError = '连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置'
+      s.connectorIssues = [{ code: 'resolution_failed', blocking: true }]
+      this.notifyResources(s)
+      throw new Error(s.connectorError)
+    }
+    if (this.closing || this.sessions.get(s.stored.id) !== s) { this.library.release(s.stored.id); throw new Error('Session closed during activation') }
+    this.rememberConnections(s, resolved)
+    if (s.connectorError) { this.library.release(s.stored.id); throw new Error(s.connectorError) }
+    const resourceConfig = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.configSync?.key()?.api_key, expert, preferences, resolved.connectors)
+    const instance = s.resourceInstance = ++this.resourceInstanceSeq
+    s.resourceSnapshot = undefined
+    s.resourcePending = undefined
+    this.library.retain(s.stored.id, resourceConfig, expert)
+    try {
+      const r = await this.engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig })
+      if (this.closing || this.sessions.get(s.stored.id) !== s || s.resourceInstance !== instance) {
+        await this.engine.destroySession(r.sessionId).catch(() => {})
+        throw new Error('Session closed during activation')
+      }
+      s.engineActive = true
+      s.resourceExpert = expert
+      s.resourceError = undefined
+      s.resourceSignature = this.resourceFingerprint(resourceConfig)
+      this.writeState(s, { expertId: r.expertId, resourceRevision: resourceConfig.revision, resourceIds: this.resourceIds(resourceConfig) })
+      if (r.resources) this.acceptResourceState(s, r.resources)
+      await this.queueResources(s)
+      if (this.closing || this.sessions.get(s.stored.id) !== s || s.resourceInstance !== instance) throw new Error('Session closed during activation')
+      return r
+    } catch (error) {
+      this.library.release(s.stored.id)
+      throw error
+    }
+  }
+
+  private refreshResources(): void {
+    this.library.refresh()
+    const owner = this.configSync?.userId
+    writeResourceCatalog(this.profileDir, 'models', this.models.list().map(model => ({ ...model, name: model.display_name, ...resourcePresentation(model, owner) })), Boolean(this.configSync && this.configSync.status().version !== null))
+    writeResourceCatalog(this.profileDir, 'skills', this.library.skills.map(skill => ({ ...skill, scope: skill.scope!, origin: skill.origin!, available: !skill.error })), !this.resources || this.resources.ready('skills'))
+    writeResourceCatalog(this.profileDir, 'experts', this.library.experts.map(expert => ({ ...expert, name: expert.definition.name, description: expert.definition.description, scope: expert.scope!, origin: expert.origin!, available: !expert.error })), !this.resources || this.resources.ready('experts'))
+    writeResourceCatalog(this.profileDir, 'rules', this.library.rules.map(rule => ({ ...rule, scope: rule.scope!, origin: rule.origin!, path: ruleFilePath(this.profileDir, rule) })), !this.resources || this.resources.rulesReady())
+    writeResourceCatalog(this.profileDir, 'connectors', [
+      ...(this.resources?.connectors() ?? []).map(connector => ({ ...connector, ...resourcePresentation(connector, owner) })),
+      ...this.local.listMcp().map(server => ({ id: 'mcp/' + server.name, name: server.name, scope: 'mine' as const, origin: 'local' as const, path: localMcpFile(this.profileDir) })),
+    ], !this.resources || this.resources.ready('connectors'))
+  }
+
+  private async applyResourceChanges(): Promise<void> {
+    if (this.closing) return
+    this.refreshResources()
+    this.broadcast('_monkeyai/config/changed', {})
+    await Promise.all([...this.sessions.values()].filter(s => s.engineActive).map(s => this.queueResources(s)))
+  }
+
+  private resourceAccepted(s: LiveSession, config: EngineResourceConfig): void {
+    s.resourceSignature = this.resourceFingerprint(config)
+    s.resourcePending = undefined
+    s.resourceError = undefined
+    this.writeState(s, { resourceRevision: config.revision, resourceIds: this.resourceIds(config) })
+  }
+
+  private queueResources(s: LiveSession): Promise<void> {
+    if (!s.engineActive || this.closing) return Promise.resolve()
+    s.resourceWanted = true
+    if (s.resourceTask) return s.resourceTask
+    const instance = s.resourceInstance
+    const current = () => !this.closing && s.engineActive && s.resourceInstance === instance && this.sessions.get(s.stored.id) === s
+    let retryRules = Boolean(this.ruleProblem(s))
+    const task = Promise.resolve().then(async () => {
+      while (s.resourceWanted && current()) {
+        s.resourceWanted = false
+        try {
+          let config = s.resourcePending
+          if (!config) {
+            const preferences = structuredClone(this.sessionPreferences(s)), version = s.stored.resourcePreferencesRevision, catalogVersion = this.library.revision
+            let resolved: Awaited<ReturnType<ResourceLibrary['resolveConnectors']>>
+            try { resolved = await this.library.resolveConnectors(preferences, s.resourceExpert) }
+            catch (error) {
+              resolved = { connectors: [], issues: [{ code: 'resolution_failed', blocking: true }], bindings: preferences.connector_bindings }
+            }
+            if (!current()) return
+            if (version !== s.stored.resourcePreferencesRevision || catalogVersion !== this.library.revision) { s.resourceWanted = true; continue }
+            this.rememberConnections(s, resolved)
+            config = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.configSync?.key()?.api_key, s.resourceExpert, this.sessionPreferences(s), resolved.connectors)
+          }
+          const signature = this.resourceFingerprint(config)
+          if (signature === s.resourceSignature && !s.resourceError && !retryRules) continue
+          retryRules = false
+          s.resourcePending = config
+          this.library.retain(s.stored.id, config, s.resourceExpert)
+          await this.engine.updateResources(s.stored.id, config)
+          if (!current()) return
+          this.resourceAccepted(s, config)
+          s.resourceWanted = true // Recheck edits made while this request was in flight.
+          this.acceptResourceState(s, await this.engine.listResources(s.stored.id))
+        } catch (error) {
+          if (!current()) return
+          s.resourceError = (error as Error).message
+          const pending = s.resourcePending
+          if (pending) {
+            try {
+              const snapshot = await this.engine.listResources(s.stored.id)
+              if (!current()) return
+              if (snapshot.revision === pending.revision) {
+                this.resourceAccepted(s, pending)
+                s.resourceWanted = true
+              } else if ((error as { code?: number }).code === -32602) {
+                s.resourcePending = undefined
+                this.library.discard(s.stored.id, pending.revision)
+              }
+              this.acceptResourceState(s, snapshot)
+            } catch { /* Keep the exact request for an idempotent retry. */ }
+          }
+        }
+      }
+    }).finally(() => {
+      if (s.resourceTask === task) s.resourceTask = undefined
+      this.notifyResources(s)
+    })
+    s.resourceTask = task
+    this.notifyResources(s)
+    return task
   }
 
   /** 会话配置与新输入串行；引擎成功后才提交该会话的设置。 */
   private configureSession<T>(s: LiveSession, operation: () => Promise<T>): Promise<T> {
     const previous = s.configuring ?? Promise.resolve()
     const task = previous.then(async () => {
+      await s.activating
       if (this.sessions.get(s.stored.id) !== s) throw RequestError.resourceNotFound(s.stored.id)
       if (s.turn || s.stored.status === 'running' || this.store.hasPending(s.stored.id)) throw RequestError.invalidParams({ reason: 'session_running' })
       try {
@@ -704,6 +964,7 @@ export class Runtime {
   }
 
   private async newSession(cwd: string, meta: Record<string, unknown> | null, cx: AgentContext): Promise<NewSessionResponse> {
+    if (this.closing) throw new Error('Runtime is shutting down')
     const projectId = typeof meta?.projectId === 'string' && meta.projectId ? meta.projectId : undefined
     if (projectId) {
       const project = this.projects.get(projectId)
@@ -719,56 +980,102 @@ export class Runtime {
     const configuration = this.sessionConfig(modelId, (selectedThinking ?? null) as ModelThinking | null)
     const thinking = configuration.modelConfig.thinking
     await this.ensureEngine()
-    const isDefaultWorkspace = !cwd.trim()
-    if (isDefaultWorkspace) {
-      const workspaces = join(this.profileDir, 'workspaces')
-      mkdirSync(workspaces, { recursive: true, mode: 0o700 })
-      cwd = mkdtempSync(join(workspaces, 'chat-'))
+    this.refreshResources()
+    const resourceExpert = this.library.expert(expertId)
+    let resourcePreferences = this.library.capturePreferences(resourceExpert)
+    if (meta?.resourceChanges !== undefined) {
+      if (!Array.isArray(meta.resourceChanges) || meta.resourceChanges.length > 1000) throw RequestError.invalidParams({ reason: 'invalid_resource_choices' })
+      for (const change of meta.resourceChanges) {
+        resourcePreferences = changeResourcePreferences(resourcePreferences, change)
+        this.library.validateChange(change, resourceExpert)
+      }
     }
-    const r = await this.engine.createSession({ cwd, ...configuration, permissionMode: mode, expertId }).catch((error) => {
-      // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
+    const preparationId = 'create-' + randomUUID()
+    this.library.retain(preparationId, this.library.configuration(1, this.configSync?.key()?.api_key, resourceExpert, resourcePreferences), resourceExpert)
+    let activatedId: string | undefined
+    try {
+      const resolved = await this.library.resolveConnectors(resourcePreferences, resourceExpert)
+      const connectionError = this.connectorProblem(resolved.issues)
+      if (connectionError) throw new Error(connectionError)
+      resourcePreferences = { ...resourcePreferences, connector_bindings: resolved.bindings }
+      const resourceConfig = this.library.configuration(1, this.configSync?.key()?.api_key, resourceExpert, resourcePreferences, resolved.connectors)
+      this.library.retain(preparationId, resourceConfig, resourceExpert)
+      const isDefaultWorkspace = !cwd.trim()
       if (isDefaultWorkspace) {
-        try {
-          rmdirSync(cwd)
-        } catch {}
+        const workspaces = join(this.profileDir, 'workspaces')
+        mkdirSync(workspaces, { recursive: true, mode: 0o700 })
+        cwd = mkdtempSync(join(workspaces, 'chat-'))
+      }
+      const r = await this.engine.createSession({ cwd, ...configuration, permissionMode: mode, expertId, resourceConfig }).catch((error) => {
+        // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
+        if (isDefaultWorkspace) {
+          try {
+            rmdirSync(cwd)
+          } catch {}
+        }
+        throw error
+      })
+      activatedId = r.sessionId
+      if (this.closing) throw new Error('Runtime is shutting down')
+      if (!isDefaultWorkspace) this.local.setLastWorkspace(cwd)
+      const now = new Date().toISOString()
+      const stored = this.store.create({
+        id: r.sessionId,
+        projectId,
+        cwd,
+        isDefaultWorkspace: isDefaultWorkspace || undefined,
+        model: modelId,
+        expertId: r.expertId,
+        resourceRevision: resourceConfig.revision,
+        resourceIds: this.resourceIds(resourceConfig),
+        resourcePreferences,
+        resourcePreferencesRevision: 1,
+        thinking,
+        mode,
+        status: 'created',
+        createdAt: now,
+        updatedAt: now,
+        context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
+      })
+      this.sessions.set(stored.id, {
+        stored,
+        streamed: '',
+        lastEvent: null,
+        engineActive: true,
+        turn: null,
+        lastCx: cx,
+        modelConfigStale: JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(modelId!, thinking)),
+        resourceExpert,
+        connectors: resolved.connectors, connectorIssues: resolved.issues,
+        resourceSignature: this.resourceFingerprint(resourceConfig),
+        resourceInstance: ++this.resourceInstanceSeq,
+      })
+      const live = this.sessions.get(stored.id)!
+      this.library.retain(stored.id, resourceConfig, resourceExpert)
+      if (r.resources) this.acceptResourceState(live, r.resources)
+      await this.queueResources(live)
+      return {
+        sessionId: stored.id,
+        modes: this.modeState(mode),
+        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}) },
+      }
+    } catch (error) {
+      if (activatedId && !this.sessions.has(activatedId)) {
+        await this.engine.destroySession(activatedId).catch(() => {})
+        this.library.release(activatedId)
       }
       throw error
-    })
-    if (!isDefaultWorkspace) this.local.setLastWorkspace(cwd)
-    const now = new Date().toISOString()
-    const stored = this.store.create({
-      id: r.sessionId,
-      projectId,
-      cwd,
-      isDefaultWorkspace: isDefaultWorkspace || undefined,
-      model: modelId,
-      thinking,
-      mode,
-      status: 'created',
-      createdAt: now,
-      updatedAt: now,
-      context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
-    })
-    this.sessions.set(stored.id, {
-      stored,
-      streamed: '',
-      lastEvent: null,
-      engineActive: true,
-      turn: null,
-      lastCx: cx,
-      modelConfigStale: JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(modelId!, thinking)),
-    })
-    return {
-      sessionId: stored.id,
-      modes: this.modeState(mode),
-      _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}) },
+    } finally {
+      this.library.release(preparationId)
     }
   }
 
   private async loadSession(id: string, cx: AgentContext): Promise<LoadSessionResponse> {
     const s = this.mustSession(id)
     s.lastCx = cx
-    await this.ensureActive(s)
+    try { await this.ensureActive(s) }
+    catch (error) { if (!s.connectorError) throw error; this.notifyResources(s) }
+    // Unavailable credentials do not prevent reading history or choosing another credential.
     // 有界回放；完整历史通过扩展方法的 cursor 分页读取。这条路径不记新事件。
     const page = this.store.page(id, { limit: 100 })
     for (const m of page.messages) {
@@ -792,10 +1099,15 @@ export class Runtime {
   private async closeSession(id: string): Promise<void> {
     const s = this.sessions.get(id)
     if (!s) return
+    s.resourceInstance = ++this.resourceInstanceSeq
     if (s.turn?.preparing) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
     else if (s.turn) await this.engine.cancel(id).catch(() => {})
     if (s.engineActive) await this.engine.destroySession(id).catch(() => {})
     s.engineActive = false
+    s.resourceSnapshot = undefined
+    s.resourceError = undefined
+    this.notifyResources(s)
+    if (!s.activating) this.library.release(id)
     if (this.store.hasPending(id)) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
     this.store.release(id)
     this.sessions.delete(id)
@@ -804,10 +1116,49 @@ export class Runtime {
 
   // ---------- prompt / turn ----------
 
+  private requestedSkill(s: LiveSession, text: string): { name: string; ids: string[] } | undefined {
+    const match = /^\s*\/([^\s/\\]+)(?:\s|$)/u.exec(text)
+    if (!match) return
+    const name = match[1].toLowerCase()
+    const fixed = s.resourceExpert?.skills.find(skill => skill.name.toLowerCase() === name)
+    if (fixed) {
+      if (fixed.invokable === false) throw new Error('此技能不能直接使用：' + fixed.name)
+      return { name: fixed.name, ids: [] }
+    }
+    const candidates = this.library.skills.filter(skill => (skill.commandName ?? skill.name).toLowerCase() === name)
+    if (!candidates.length) return
+    const preferences = this.sessionPreferences(s)
+    const selected = candidates.filter(skill => preferences.enabled[skill.id] === true && !skill.error && skill.invokable !== false)
+    if (!selected.length) throw new Error('技能未启用或暂不可用：' + match[1])
+    return { name: selected[0].commandName ?? selected[0].name, ids: selected.map(skill => skill.id) }
+  }
+
+  /** Resource preparation is asynchronous; an explicit slash must not fall through as ordinary text. */
+  private async waitForRequestedSkill(s: LiveSession, text: string, signal: AbortSignal): Promise<void> {
+    const deadline = Date.now() + 20_000
+    while (true) {
+      signal.throwIfAborted()
+      const skill = this.requestedSkill(s, text)
+      if (!skill) throw new Error('技能已变化，请重新选择')
+      const available = await this.engine.listSkills(s.stored.id)
+      signal.throwIfAborted()
+      const current = this.requestedSkill(s, text)
+      if (!current || current.name !== skill.name || JSON.stringify(current.ids) !== JSON.stringify(skill.ids)) continue
+      if (available.some(item => item.name.toLowerCase() === skill.name.toLowerCase())) return
+      const snapshot = await this.engine.listResources(s.stored.id)
+      signal.throwIfAborted()
+      const records = snapshot.items.filter(item => item.kind === 'skill' && (skill.ids.includes(item.id) || item.source === 'active_expert' && item.name === skill.name))
+      if (records.length && records.every(item => item.status === 'failed' || item.status === 'disabled' || item.reason === 'workflow_internal')) throw new Error('技能暂不可用：' + skill.name)
+      if (Date.now() >= deadline) throw new Error('技能仍在准备，请稍后重试：' + skill.name)
+      await delay(30, undefined, { signal })
+    }
+  }
+
   private async prompt(id: string, blocks: ContentBlock[], cx: AgentContext): Promise<PromptResponse> {
     const s = this.mustSession(id)
     if (s.turn || this.store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
     await this.ensureActive(s)
+    if (s.connectorError) throw new Error(s.connectorError)
     s.lastCx = cx
 
     const text = blocks
@@ -818,23 +1169,35 @@ export class Runtime {
       .filter((b) => b.type === 'resource_link' && b.uri.startsWith('file:'))
       .map((b) => ({ path: fileURLToPath((b as { uri: string }).uri), name: (b as { name: string }).name }))
     if (!text.trim() && !attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
+    if (this.resources && !this.resources.rulesReady()) throw new Error('规则尚未加载，请刷新配置后重试')
+    const ruleError = this.ruleProblem(s)
+    if (ruleError) throw new Error(ruleError)
+    const invocation = this.requestedSkill(s, text)
 
     if (s.turn || this.store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
     s.streamed = ''
 
     return new Promise<PromptResponse>((resolve, reject) => {
-      const turn: ActiveTurn = { cx, resolve, reject, preparing: attachments.length ? new AbortController() : undefined }
+      const turn: ActiveTurn = { cx, resolve, reject, preparing: attachments.length || invocation ? new AbortController() : undefined }
       s.turn = turn
       void (async () => {
-        if (!attachments.length) return this.engine.sendMessage(id, text)
-        const signal = turn.preparing!.signal
-        const prepared = await stageAttachments(s.stored.cwd, attachments, signal)
-        if (s.turn !== turn || signal.aborted) {
-          await prepared.discard()
-          return
+        const signal = turn.preparing?.signal
+        let prepared: Awaited<ReturnType<typeof stageAttachments>> | undefined
+        let submitted = false
+        try {
+          if (attachments.length) prepared = await stageAttachments(s.stored.cwd, attachments, signal!)
+          if (s.turn !== turn || signal?.aborted) return
+          if (invocation) await this.waitForRequestedSkill(s, text, signal!)
+          if (s.resourceTask) await s.resourceTask
+          if (s.turn !== turn || signal?.aborted) return
+          const resourceError = s.resourceError ?? s.connectorError ?? this.ruleProblem(s)
+          if (resourceError) throw new Error(resourceError)
+          delete turn.preparing
+          submitted = true
+          await this.engine.sendMessage(id, prepared ? attachmentMessage(text, prepared.references) : text)
+        } finally {
+          if (!submitted) await prepared?.discard()
         }
-        delete turn.preparing
-        await this.engine.sendMessage(id, attachmentMessage(text, prepared.references))
       })().catch((err: Error) => {
         if (s.turn === turn) this.finishTurn(s, { sessionId: id, stopReason: 'error', error: err.message })
       })
@@ -1136,121 +1499,64 @@ export class Runtime {
     }
   }
 
-  /** 服务端资源 + 我的规则 → 引擎目录（AGENTS.md、skills/、experts/custom/） */
-  private materializeResources(): void {
-    if (!this.resources) {
-      config.setRules(this.profileDir, this.local.myRules())
-      return
-    }
-    try {
-      this.resources.materialize(config.engineDirOf(this.profileDir), this.local.myRules(), (id) => this.models.list().find((m) => m.id === id)?.id)
-    } catch (err) {
-      this.log(`materialize resources failed: ${(err as Error).message}`)
-    }
-  }
-
-  /** 引擎内置的专家（需要引擎在跑；没起就为空） */
-  private async builtinExperts(): Promise<config.Expert[]> {
-    if (!this.engineStarted) return []
-    try {
-      await this.engineStarted
-      const cards = await this.engine.listExperts()
-      return cards
-        .filter((c) => c.source !== 'user' && c.source !== 'project')
-        .map((c) => ({
-          id: c.id,
-          name: c.name,
-          description: c.description ?? '',
-          category: c.category,
-          tags: c.tags,
-          prompt: '',
-          skills: c.skills ?? [],
-          tools: c.tools ?? [],
-          mcp_tools: c.mcp_tools ?? [],
-          model: '',
-          source: 'builtin' as const,
-        }))
-    } catch {
-      return []
-    }
-  }
-
   private async configView() {
-    const serverExpertIds = new Set((this.resources?.serverExperts() ?? []).map((e) => e.id))
+    const prefs = this.local.resourcePreferences()
+    const serverExpertIds = new Set((this.resources?.serverExperts() ?? []).map(e => e.id))
     return {
+      viewRevision: ++this.configViewRevision,
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
-      mcp: this.local.listMcp(),
+      mcp: this.local.listMcp().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
       rules: this.local.myRules(),
+      resourcePreferences: prefs,
+      resourceSkills: this.library.skills.map(({ path, ...skill }) => skill),
+      resourceRules: this.library.rules,
+      rulesReady: !this.resources || this.resources.rulesReady(),
+      expertSummaries: this.library.experts.filter(e => e.enabled && !e.error).map(e => ({ id: e.id, name: e.definition.name, description: e.definition.description, skills: e.skills, ruleIds: e.definition.rule_ids, connectors: e.definition.connectors, scope: e.scope, origin: e.origin, user: e.user, ownership_type: e.ownership_type })),
       server: {
         rules: this.resources?.serverRules() ?? [],
-        skills: this.resources?.serverSkills().map(({ package_dir, ...r }) => ({ ...r, ready: Boolean(package_dir) })) ?? [],
-        experts:
-          this.resources?.serverExperts().map(({ manifest, ...r }) => ({
-            ...r,
-            prompt: manifest?.prompt ?? '',
-            default_model_id: manifest?.default_model_id ?? '',
-            skills: (manifest?.skills ?? []).map((s) => s.name),
-          })) ?? [],
-        connectors: this.resources?.connectors() ?? [],
+        skills: this.resources?.serverSkills().map(({ package_dir, ...r }) => ({ ...r, resourceId: serverSkillId(r.id), ready: Boolean(package_dir) })) ?? [],
+        experts: (this.resources?.serverExperts() ?? []).map(({ manifest, ...r }) => {
+          const compiled = this.library.experts.find(e => e.id === r.id)
+          return { ...r, available: Boolean(compiled?.enabled && !compiled.error), issues: compiled?.error ? [...r.issues, compiled.error] : r.issues,
+            prompt: manifest?.prompt ?? '', default_model_id: manifest?.default_model_id ?? '', skills: (manifest?.skills ?? []).map(s => s.name) }
+        }),
+        connectors: (this.resources?.connectors() ?? []).map(c => ({ ...c, runtimeName: connectorName(c.id) })),
       },
       workspace: { additional_directories: this.local.additionalDirectories(), last_workspace: this.local.lastWorkspace() },
       experts: [
-        ...(await this.builtinExperts()),
-        // 服务端专家也能在首页选：物化在同一个目录，引擎按 expert_id 加载
-        ...(this.resources?.serverExperts() ?? [])
-          .filter((e) => e.available)
-          .map((e) => ({
-            id: e.id,
-            name: e.name,
-            description: e.description,
-            ownership_type: e.ownership_type,
-            owner_user_id: e.owner_user_id,
-            owner_name: e.owner_name,
-            creator: e.creator,
-            shared_users: e.shared_users,
-            prompt: e.manifest?.prompt ?? '',
-            skills: (e.manifest?.skills ?? []).map((s) => s.name),
-            tools: [],
-            mcp_tools: [],
-            model: e.manifest?.default_model_id ?? '',
-            source: 'server' as const,
-          })),
-        ...config.getExperts(this.profileDir).filter((e) => !serverExpertIds.has(e.id)),
+        ...(this.resources?.serverExperts() ?? []).flatMap(e => {
+          const compiled = this.library.experts.find(c => c.id === e.id)
+          if (!compiled?.enabled || compiled.error) return []
+          return [{ ...compiled.definition, ownership_type: e.ownership_type, user: e.user, shared_users: e.shared_users, source: 'server' as const }]
+        }),
+        ...config.getExperts(this.profileDir).filter(e => !serverExpertIds.has(e.id)),
       ],
+      expertIssues: Object.fromEntries(this.library.experts.filter(e => e.error).map(e => [e.id, e.error])),
       skills: config.getMySkills(this.profileDir),
       skillsDir: config.skillsDirOf(this.profileDir),
       engineDir: config.engineDirOf(this.profileDir),
     }
   }
 
-  /** 团队配置或密钥变了：模型是按会话内联的，只需给活动的团队模型会话换上新配置；有会话在跑就等它结束 */
+  /** Resources update during a turn; model settings are applied when each session is idle. */
   private async applyConfigChange(): Promise<void> {
-    const running = [...this.sessions.values()].some((s) => s.turn || s.stored.status === 'running')
-    if (running) {
-      this.restartPending = true
-      this.log('team config changed; will re-apply to live sessions when idle')
-      return
-    }
+    if (this.closing) return
+    const resources = this.applyResourceChanges()
     this.restartPending = false
-    const modelIds = new Set(
-      this.models
-        .list()
-        .filter((m) => m.ready)
-        .map((m) => m.id),
-    )
+    const tasks: Promise<void>[] = []
     for (const s of this.sessions.values()) {
-      if (!s.engineActive || !s.stored.model || !modelIds.has(s.stored.model)) continue
-      if (!this.models.runtimeConfig(s.stored.model)) continue
+      if (!s.engineActive || !s.stored.model || !this.models.runtimeConfig(s.stored.model)) continue
       s.modelConfigStale = true
-      try {
-        await this.applySessionConfig(s)
-      } catch (err) {
-        s.modelConfigStale = true
-        this.log(`re-apply model to ${s.stored.id} failed: ${(err as Error).message}`)
+      if (s.turn || s.stored.status === 'running') {
+        this.restartPending = true
+        continue
       }
+      tasks.push(this.applySessionConfig(s).catch(error => {
+        s.modelConfigStale = true
+        this.log('Could not apply model settings: ' + (error as Error).message)
+      }))
     }
-    this.materializeResources()
-    this.log('team config applied')
+    await Promise.all([resources, ...tasks])
     this.broadcast('_monkeyai/config/changed', {})
   }
 
@@ -1270,6 +1576,7 @@ export class Runtime {
   }
 
   async shutdown(): Promise<void> {
+    this.closing = true
     this.configSync?.stop()
     for (const id of [...this.sessions.keys()]) await this.closeSession(id)
     this.store.flushAll()

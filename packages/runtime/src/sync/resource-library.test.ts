@@ -1,0 +1,141 @@
+import { installSkill } from '../test-helpers/skills.ts'
+import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
+import { localRulesFile } from '../store/resource-paths.ts'
+import { createHash } from 'node:crypto'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { ResourceLibrary } from './resource-library.ts'
+import { changeResourcePreferences, LocalConfig } from '../store/local-config.ts'
+import { setExperts } from '../engines/ohmyagent/config.ts'
+
+test('published packages stay immutable and preparation leases prevent premature collection', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-resource-lifetime-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const publish = (version: string) => installSkill(root, '---\nname: review\ndescription: Review ' + version + '\n---\n' + version)
+  const installed = publish('version-one')
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  const first = resources.skills[0]
+  assert.equal(first.path, installed.path, 'the imported resource package is used directly')
+  assert.equal(existsSync(join(root, 'packages')), false)
+  assert.equal(existsSync(join(resourceRoot(root), 'execution')), false)
+  resources.retain('session', resources.configuration(1, undefined))
+  publish('version-two')
+  resources.refresh()
+  const second = resources.skills[0]
+  assert.notEqual(first.path, second.path)
+  assert.match(readFileSync(join(first.path, 'SKILL.md'), 'utf8'), /version-one/)
+  resources.retain('session', resources.configuration(2, undefined))
+  resources.settled('session', { revision: 2, state_version: 2, items: [{ id: second.id, kind: 'skill', name: 'review', enabled: true, available: false, status: 'preparing' }] })
+  assert.equal(existsSync(first.path), true)
+  resources.settled('session', { revision: 2, state_version: 3, items: [{ id: second.id, kind: 'skill', name: 'review', enabled: true, available: true, status: 'ready' }] })
+  assert.equal(existsSync(first.path), false)
+  assert.equal(existsSync(second.path), true)
+  resources.refresh()
+  assert.equal(resources.skills[0].version, second.version, 'an unchanged package keeps its version')
+})
+
+test('active expert packages survive candidate changes and malformed optional skills do not block other resources', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-expert-lifetime-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const broken = installSkill(root, '---\nname: broken\ndescription: Broken\n---\nValid before tampering.').path
+  writeFileSync(join(broken, 'SKILL.md'), 'not a skill')
+  const definition = { id: 'reviewer', name: 'Reviewer', description: '', category: 'engineering', prompt: 'Version one', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }
+  setExperts(root, [definition])
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  assert.equal(resources.skills[0].error, 'skill_package_unavailable')
+  assert.notEqual(resources.configuration(1, undefined).skills[0].path, broken, 'failed compilation must not fall back to the unchecked source directory')
+  const expert = resources.expert('reviewer')!
+  assert.equal(expert.path, join(resourceFolder(root, 'experts', 'mine', 'reviewer', 'local'), expert.version))
+  assert.equal(expert.scope, 'mine')
+  assert.equal(JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')).category, 'engineering', 'ownership does not overwrite the expert specialization')
+  resources.retain('active', resources.configuration(1, undefined, expert), expert)
+  resources.settled('active', { revision: 1, state_version: 1, items: [] })
+  setExperts(root, [{ ...definition, prompt: 'Version two' }])
+  resources.refresh()
+  assert.notEqual(resources.expert('reviewer')!.path, expert.path)
+  assert.equal(resources.configuration(2, undefined, expert).experts.find(e => e.id === expert.id)?.path, expert.path, 'a prepared or active role keeps its selected package while the catalog changes')
+  assert.match(readFileSync(join(expert.path, 'agents', 'expert.md'), 'utf8'), /Version one/)
+  resources.release('active')
+  assert.equal(existsSync(expert.path), false)
+  assert.equal(existsSync(broken), true, 'invalid resource files are not deleted silently')
+})
+
+test('session choices isolate skills, builtin tools and MCP tools from each other and from defaults', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-session-resources-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  installSkill(root, '---\nname: review\ndescription: Review\n---\nReview code.')
+  const local = new LocalConfig(root, Buffer.alloc(32))
+  local.setMcp([{ name: 'workspace', transport: 'streamable-http', url: 'https://mcp.invalid', enabled: true, tool_states: { write: false } }])
+  local.setResourcePreferences({ connector_bindings: {}, enabled: {}, tool_states: { workspace: { echo: false } }, builtin_tools: { blacklist: ['Write'] } })
+  const resources = new ResourceLibrary(root, local, null)
+  resources.refresh()
+  let first = resources.capturePreferences()
+  const second = resources.capturePreferences()
+  setExperts(root, [{ id: 'reviewer', name: 'Reviewer', description: '', prompt: 'Review code.', default_model: '', builtin_tools: {}, skill_ids: ['skill/local/review'], rule_ids: [], connectors: [] }])
+  resources.refresh()
+  const expert = resources.expert('reviewer')!
+  assert.deepEqual(expert.skills, [{ id: 'skill/local/review', name: 'review', description: 'Review', invokable: true }])
+  assert.equal(resources.capturePreferences().enabled['expert/reviewer'], undefined, 'experts are roles, not independently enabled skills')
+  assert.equal(resources.configuration(1, undefined, expert, second).experts[0].enabled, true, 'selecting a role is independent of a saved skill/tool selection')
+  first = changeResourcePreferences(first, { kind: 'resource', id: 'skill/local/review', enabled: false })
+  first = changeResourcePreferences(first, { kind: 'mcp_tool', server: 'workspace', name: 'read', enabled: false })
+  first = changeResourcePreferences(first, { kind: 'builtin_tool', name: 'Read', enabled: false })
+  local.setResourcePreferences({ connector_bindings: {}, enabled: { 'skill/local/review': false }, tool_states: { workspace: { echo: true } }, builtin_tools: { blacklist: ['Bash'] } })
+  resources.refresh()
+  const a = resources.configuration(2, undefined, undefined, first)
+  const b = resources.configuration(2, undefined, undefined, second)
+  assert.equal(a.skills[0].enabled, false)
+  assert.equal(b.skills[0].enabled, true)
+  assert.deepEqual(a.builtin_tools.blacklist, ['Read', 'Write'])
+  assert.deepEqual(b.builtin_tools.blacklist, ['Write'])
+  assert.equal(a.mcp_config.servers[0].tool_states?.read, false)
+  assert.equal(b.mcp_config.servers[0].tool_states?.read, undefined)
+  assert.equal(b.mcp_config.servers[0].tool_states?.echo, false)
+  const newDefaults = resources.capturePreferences()
+  assert.equal(newDefaults.enabled['skill/local/review'], false)
+  assert.equal(newDefaults.tool_states.workspace.echo, true)
+  local.setMcp([{ name: 'workspace', transport: 'streamable-http', url: 'https://mcp.invalid/new', headers: { Authorization: 'new-key' }, enabled: false, tool_states: { write: true } }])
+  const refreshed = resources.configuration(3, undefined, undefined, second)
+  assert.equal(refreshed.mcp_config.servers[0].enabled, true)
+  assert.equal(refreshed.mcp_config.servers[0].tool_states?.write, false)
+  assert.equal(refreshed.mcp_config.servers[0].headers?.Authorization, 'new-key', 'connection definitions and credentials stay live')
+  installSkill(root, '---\nname: new-skill\ndescription: New\n---\nNew instructions.')
+  resources.refresh()
+  assert.equal(resources.configuration(4, undefined, undefined, second).skills.find(s => s.id === 'skill/local/new-skill')?.enabled, false)
+})
+
+test('native rule versions track the original Markdown and stale or mismatched snapshots cannot be treated as active', t => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-native-rule-ref-'))
+  t.after(() => rmSync(profile, { recursive: true, force: true }))
+  const local = new LocalConfig(profile, Buffer.alloc(32))
+  local.setMyRules('FIRST_RULE_BODY')
+  const library = new ResourceLibrary(profile, local, null)
+  library.refresh()
+  const defaults = library.capturePreferences()
+  const off = library.configuration(1, undefined, undefined, defaults).rules[0]
+  assert.equal(off.enabled, false, 'personal rules remain optional')
+  const enabled = changeResourcePreferences(defaults, { kind: 'resource', id: off.id, enabled: true })
+  const rule = library.configuration(2, undefined, undefined, enabled).rules[0]
+  assert.equal(rule.path, localRulesFile(profile), 'the original shared Markdown is passed directly to the engine')
+  assert.equal(rule.version, createHash('sha256').update(readFileSync(rule.path)).digest('hex'))
+  assert.equal(rule.enabled, true)
+  const ready = { revision: 2, state_version: 1, items: [{ ...rule, kind: 'rule' as const, name: rule.id, digest: rule.version, available: true, status: 'ready' }] }
+  assert.deepEqual(library.unavailableRules(ready, enabled), [])
+  assert.equal(library.unavailableRules({ ...ready, items: [] }, enabled)[0].id, rule.id)
+  assert.equal(library.unavailableRules({ ...ready, items: [{ ...ready.items[0], digest: 'different-content' }] }, enabled)[0].id, rule.id)
+  assert.deepEqual(library.unavailableRules({ ...ready, items: [] }, defaults), [], 'unselected rules never block a request')
+  local.setMyRules('SECOND_RULE_BODY')
+  library.refresh()
+  const replacement = library.configuration(3, undefined, undefined, enabled).rules[0]
+  assert.equal(replacement.path, rule.path)
+  assert.notEqual(replacement.version, rule.version)
+  assert.equal(library.unavailableRules(ready, enabled)[0].id, rule.id)
+  library.refresh()
+  assert.equal(library.configuration(4, undefined, undefined, enabled).rules[0].version, replacement.version)
+  assert.equal(existsSync(join(resourceRoot(profile), 'cache', 'rule-contexts')), false)
+})

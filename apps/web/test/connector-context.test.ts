@@ -1,0 +1,97 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as context from '../src/features/settings/connector-context.ts'
+import * as skills from '../src/features/sessions/skill-commands.ts'
+import { groupResources } from '../src/features/settings/resources.ts'
+const require = createRequire(import.meta.url), ts = require('typescript'), module = { exports: {} as any }
+const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/capability-choices.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+new Function('require', 'exports', 'module', code)((name: string) => {
+  if (name === '@/features/settings/connector-context') return context
+  if (name === './skill-commands') return skills
+  throw new Error('Unexpected dependency: ' + name)
+}, module.exports, module)
+const { draftPreferences, toolChoices, replaceDraftChange } = module.exports
+function fixture(): any {
+  const gateway = { url: 'https://example.invalid/mcp', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' }
+  const connector = { id: 'connector', runtimeName: 'workspace', name: 'Documents', authorization_mode: 'independent', capabilities: ['catalog', 'invoke'], credentials: ['a', 'b'].map(id => ({ id, name: id, authorization_status: 'authorized', tools: [{ name: id + '_read' }], mcp_gateway: gateway })) }
+  return { resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, resourceSkills: [], resourceRules: [], mcp: [], server: { connectors: [connector] } }
+}
+test('only one valid credential is automatic; explicit selections never fall back', () => {
+  const c = fixture().server.connectors[0]
+  assert.equal(context.connectionDefaultEnabled(c), false)
+  assert.equal(context.selectedCredential(c, {}), undefined)
+  c.credentials = c.credentials.slice(0, 1)
+  assert.equal(context.connectionDefaultEnabled(c), true)
+  assert.equal(context.selectedCredential(c, {})?.id, 'a')
+  assert.equal(context.selectedCredential(c, { connector: 'b' }), undefined)
+})
+test('changing a draft credential enables the connection and clears the preceding tool choices', () => {
+  const catalog = fixture()
+  const prefs = draftPreferences(catalog, [
+    { kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' },
+    { kind: 'mcp_tool', server: 'workspace', name: 'a_read', enabled: false },
+    { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' },
+  ])
+  assert.equal(prefs.enabled['mcp/workspace'], true)
+  assert.equal(prefs.connector_bindings.connector, 'b')
+  assert.equal(prefs.tool_states.workspace, undefined)
+  assert.deepEqual(toolChoices(catalog, prefs).connections[0].tools.map((t: any) => t.name), ['b_read'])
+  const changes = replaceDraftChange([{ kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' }], { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' })
+  assert.equal(changes.length, 1)
+})
+test('stale credential inventories cannot cross selections, and revoked bindings stay visible as unresolved', () => {
+  const catalog = fixture(), prefs = draftPreferences(catalog, [{ kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' }])
+  const stale = { connectors: [{ id: 'connector', credential_id: 'a', tools: [{ name: 'old_account_tool' }] }], snapshot: { items: [{ id: 'mcp-tool/workspace/old_account_tool', kind: 'tool', parent_id: 'mcp-server/workspace', name: 'old_account_tool' }] } }
+  assert.deepEqual(toolChoices(catalog, prefs, stale).connections[0].tools.map((t: any) => t.name), ['b_read'])
+  catalog.server.connectors[0].credentials = catalog.server.connectors[0].credentials.slice(0, 1)
+  const row = toolChoices(catalog, prefs, stale).connections[0]
+  assert.equal(row.credential.selectedId, 'b'); assert.equal(row.credential.name, undefined)
+  assert.equal(row.issue, 'credentialRequired'); assert.deepEqual(row.tools, [])
+})
+test('an active expert shows resolved tool scope and keeps required connections enabled', () => {
+  const catalog = fixture(), expert = { connectors: [{ connector_id: 'connector', required: true }] }
+  const prefs = draftPreferences(catalog, [], expert)
+  prefs.connector_bindings.connector = 'a'
+  const row = toolChoices(catalog, prefs, { expert, connectors: [{ id: 'connector', credential_id: 'a', tools: [] }], snapshot: { items: [] } }).connections[0]
+  assert.equal(row.selected, true); assert.equal(row.locked, true); assert.deepEqual(row.tools, [])
+})
+
+test('composer choices preserve the same ownership and local origins as settings', () => {
+  const catalog = fixture()
+  const owners = [
+    { scope: 'team', origin: 'server', ownership_type: 'system', user: { id: 'admin', name: 'Team' } },
+    { scope: 'mine', origin: 'server', ownership_type: 'user', user: { id: 'me', name: 'Me' } },
+    { scope: 'shared', origin: 'server', ownership_type: 'user', user: { id: 'other', name: 'Colleague' } },
+    { scope: 'mine', origin: 'local' },
+  ]
+  catalog.resourceSkills = owners.map((owner, id) => ({ ...owner, id: 'skill/' + id, name: 'Skill ' + id, description: '' }))
+  catalog.resourceRules = owners.slice(0, 2).map((owner, id) => ({ ...owner, id: 'rule/' + id, referenceId: String(id), name: 'Rule ' + id, content: '', source: id ? 'personal' : 'team' }))
+  catalog.server.connectors = owners.slice(0, 3).map((owner, id) => ({ ...catalog.server.connectors[0], ...owner, id: 'connector/' + id, runtimeName: 'connection-' + id }))
+  catalog.mcp = [{ ...owners[3], name: 'local', transport: 'stdio', command: 'fixture' }]
+  const prefs = draftPreferences(catalog, [])
+  for (const choices of [module.exports.skillChoices(catalog, prefs), toolChoices(catalog, prefs).connections]) {
+    const normalized = (items: any[]) => items.map(({ scope, origin, user, ownership_type }) => JSON.stringify({ scope, origin, user, ownership_type })).sort()
+    assert.deepEqual(normalized(choices), normalized(owners))
+    const groups = groupResources(choices, 'me')
+    assert.deepEqual([groups.team.length, groups.mine.length, groups.shared.length], [1, 2, 1])
+    assert.equal(groups.shared[0].user?.name, 'Colleague')
+  }
+  assert.deepEqual(module.exports.ruleChoices(catalog, prefs).map((rule: any) => [rule.scope, rule.locked]), [['team', true], ['mine', false]])
+})
+
+test('rules show native load failures while team policy and optional personal choices stay distinct', () => {
+  const catalog = fixture(), prefs = draftPreferences(catalog, [])
+  catalog.resourceRules = [
+    { id: 'rule/team', name: 'Team rule', referenceId: 'team', content: 'Team instructions', source: 'team' },
+    { id: 'rule/personal', name: 'My rule', referenceId: 'personal', content: 'Personal instructions', source: 'personal' },
+  ]
+  const state = { snapshot: { revision: 1, state_version: 1, items: [
+    { id: 'rule/team', kind: 'rule', enabled: true, available: false, status: 'failed', reason: 'resource_unavailable' },
+    { id: 'rule/personal', kind: 'rule', enabled: false, available: false, status: 'disabled' },
+  ] } }
+  const [team, personal] = module.exports.ruleChoices(catalog, prefs, undefined, state)
+  assert.equal(team.locked, true); assert.equal(team.selected, true); assert.equal(team.issue, 'unavailable')
+  assert.equal(personal.locked, false); assert.equal(personal.selected, false); assert.equal(personal.issue, undefined)
+})

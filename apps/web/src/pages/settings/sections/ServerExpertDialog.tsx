@@ -1,6 +1,7 @@
+import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExpertProviderBinding, ResourceOwnership, UserExpertInput } from '@monkeyai/protocol'
+import type { ConnectorDependency, ResourceOwnership, UserExpertInput } from '@monkeyai/protocol'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
@@ -19,7 +20,7 @@ interface ExpertForm {
   model: string
   rules: string[]
   skills: string[]
-  providers: ExpertProviderBinding[]
+  connectors: ConnectorDependency[]
 }
 type Choice = { id: string; label: string }
 
@@ -29,11 +30,11 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
   const config = useSettings((s) => s.config)
   const save = useSettings((s) => s.saveResource)
   const state = useResourceDetail('expert', id)
-  const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], providers: [] })
+  const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], connectors: [] })
   useEffect(() => {
     if (!state.detail) return
     const expert = state.detail.resource
-    setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], providers: expert.providers ?? [] })
+    setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], connectors: expert.connectors ?? [] })
   }, [state.detail])
 
   function choices(items: (ResourceOwnership & { id: string; name: string })[]): Choice[] {
@@ -47,12 +48,6 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
   const modelItems: Record<string, string> = { [FOLLOW]: t('settings.experts.followDefault') }
   for (const item of choices((config?.models.all ?? []).map((model) => ({ ...model, name: model.display_name })))) modelItems[item.id] = item.label
   if (form.model && !modelItems[form.model]) modelItems[form.model] = t('settings.experts.unavailableDependency', { id: form.model })
-  const providerChoices = new Map<string, Choice>()
-  for (const connector of config?.server.connectors ?? []) {
-    const previous = providerChoices.get(connector.provider_id)
-    const label = connector.name + ' · ' + t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status })
-    providerChoices.set(connector.provider_id, { id: connector.provider_id, label: previous ? previous.label + ' / ' + label : label })
-  }
 
   async function saveExpert() {
     const original = state.detail?.resource
@@ -62,7 +57,7 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
     if (!original || form.model !== (original.default_model_id ?? '')) input.default_model_id = form.model || null
     if (!original || JSON.stringify(form.rules) !== JSON.stringify(original.rule_ids ?? [])) input.rule_ids = form.rules
     if (!original || JSON.stringify(form.skills) !== JSON.stringify(original.skill_ids ?? [])) input.skill_ids = form.skills
-    if (!original || JSON.stringify(form.providers) !== JSON.stringify(original.providers ?? [])) input.providers = form.providers
+    if (!original || JSON.stringify(form.connectors) !== JSON.stringify(original.connectors ?? [])) input.connectors = form.connectors
     return save('expert', input, id ?? undefined, state.detail?.etag)
   }
 
@@ -99,13 +94,7 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
       </Field>
       <DependencyPicker label={t('settings.sections.rules')} prefix="expert-rule" items={choices(config?.server.rules ?? [])} selected={form.rules} onChange={(rules) => setForm({ ...form, rules })} />
       <DependencyPicker label={t('settings.sections.skills')} prefix="expert-skill" items={choices(config?.server.skills ?? [])} selected={form.skills} onChange={(skills) => setForm({ ...form, skills })} />
-      <DependencyPicker
-        label={t('settings.experts.toolServices')}
-        prefix="expert-provider"
-        items={[...providerChoices.values()]}
-        selected={form.providers.map((provider) => provider.provider_id)}
-        onChange={(ids) => setForm({ ...form, providers: ids.map((provider_id) => form.providers.find((provider) => provider.provider_id === provider_id) ?? { provider_id, required: true }) })}
-      />
+      <ConnectorDependencies items={config?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
       <FieldDescription>{t('settings.experts.dependenciesHint')}</FieldDescription>
     </ResourceDialog>
   )
