@@ -40,13 +40,13 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package
 
 ### 版本号与产物名
 
-版本号格式 `YY.MDD.N`：年（两位）、月日（月不补零、日补零）、当天第几个包。`26.904.2` 就是 2026 年 9 月 4 日的第 2 个包，`26.1004.1` 是 10 月 4 日，`26.101.1` 是 1 月 1 日。所有地方只有这一种写法：package.json、产物文件名、关于页、tag、各平台元数据。它是 semver 允许范围内唯一能直接带日期并且一天多发的形态：合法 semver、数值单调递增、Windows 四段文件版本每段不超过 65535、electron-updater 能正确比较。
+版本号格式 `YY.MDD.N`：年（两位）、月日（月不补零、日补零）、当天第几个包。`26.904.2` 就是 2026 年 9 月 4 日的第 2 个包，`26.1004.1` 是 10 月 4 日，`26.101.1` 是 1 月 1 日。所有地方只有这一种写法：package.json、产物文件名、关于页、tag、各平台元数据。这是本项目约定的日期版本格式，兼容 SemVer 和 Windows 文件版本。按日期及当天序号递增发版，electron-updater 可正确比较新旧版本。
 
 ```bash
 pnpm version:date                # 今天（UTC）；当前版本已是今天则序号加一，否则从 1 开始
 pnpm version:date --build 7      # 指定序号
 pnpm version:date 2026-09-04     # 指定日期
-pnpm version:date v26.904.2      # 直接指定，CI 从 tag 传入
+pnpm version:date v26.904.2      # 直接指定版本
 pnpm version:date --print
 ```
 
@@ -59,7 +59,7 @@ MonkeyAI-26.904.2-linux-x86_64.AppImage
 MonkeyAI-26.904.2-linux-amd64.deb
 ```
 
-发版打 tag `vYY.MDD.N`；手动触发 CI 时序号取 GitHub 的 run_number，同一天多次触发也唯一且递增。
+CI 只在推送 `vYY.MDD.N` tag 时构建。先用 `pnpm version:date` 生成新版本，填写对应的 `release-notes/<版本>.md` 并一起提交，再创建和推送同版本 tag。CI 会校验 tag、已提交版本和更新日志，任何不一致都会停止；不会修改版本号。已分发的版本使用新版本号发布修复。
 
 ### 升级包（自动更新）
 
@@ -139,7 +139,7 @@ Linux 终端模块若已存在，会校验架构并缓存到 `.cache/package-nat
 特殊网络环境可通过 `MONKEYAI_NATIVE_BUILD_IMAGE` 指定包含 Node 24、headers、node-gyp、Python 和 C++ 编译器的 Linux 镜像。
 macOS 安装包需在 macOS 上构建。平台参数和原生模块回归测试：`pnpm test:package`。
 
-正式出包走 `.github/workflows/desktop.yml`：三平台矩阵，在各自的原生系统上构建，产物作为 artifact 上传；手动触发或 push `v*` tag。
+正式出包走 `.github/workflows/desktop.yml`：推送版本 tag 后，在各自的原生系统构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，产物按平台与架构作为 artifact 上传。
 
 测试方式：Windows 用 UTM / Parallels 里的 Windows 11 跑 Setup.exe（未签名会弹 SmartScreen，点"仍要运行"）；Linux 把 AppImage `chmod +x` 后直接运行（需要 FUSE，Ubuntu 22.04+ 装 `libfuse2`），或 `sudo apt install ./MonkeyAI-<版本>-linux-amd64.deb`。
 
@@ -189,4 +189,4 @@ pnpm brand new-logo.png --radius 0.22            # 圆角自动测量不准时�
 
 应用图标要 `pnpm package` 重新打包才会更新；macOS 替换 app 后图标缓存可能要 `killall Dock` 才刷新。
 
-前端的 Vite 配置在 `apps/web/vite.config.ts`；shadcn CLI 和 Vitest 也用它。
+前端的 Vite 配置在 `apps/web/vite.config.ts`；测试使用 Node.js 内置的 test runner，入口见各 package 的 `test` 脚本。

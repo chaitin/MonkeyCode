@@ -1,30 +1,41 @@
-import { readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { safeStorage } from 'electron'
 import type { TokenSet } from './oauth'
 
-// 凭证落盘：<profile>/auth.json 里的 tokens 字段。
-// 能用系统密钥库时（macOS Keychain / Windows DPAPI / Linux libsecret）用 safeStorage 加密，
-// 拿不到时明文存但打标记，文件本身 0600。renderer 和运行时都拿不到这份数据。
+// 凭据只使用系统安全存储；旧格式在安全存储可用时原子迁移，保留原有数据密钥。
 
 export interface SealedTokens {
   cipher: 'safeStorage' | 'none'
   data: string
+  version?: 1
+}
+
+export function isSecureStorageAvailable(): boolean {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false
+    return process.platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend())
+  } catch {
+    return false
+  }
+}
+
+export function requireSecureStorage(): void {
+  if (isSecureStorageAvailable()) return
+  throw new Error(process.platform === 'linux'
+    ? '系统安全存储不可用，请启用并解锁 GNOME Keyring 或 KWallet 后重启 MonkeyAI。'
+    : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启 MonkeyAI。')
 }
 
 export function sealTokens(tokens: TokenSet): SealedTokens {
-  const json = JSON.stringify(tokens)
-  if (safeStorage.isEncryptionAvailable()) {
-    return { cipher: 'safeStorage', data: safeStorage.encryptString(json).toString('base64') }
-  }
-  console.warn('[credentials] safeStorage unavailable, storing tokens unencrypted')
-  return { cipher: 'none', data: Buffer.from(json, 'utf8').toString('base64') }
+  return sealString(JSON.stringify(tokens))
 }
 
 export function openTokens(sealed: SealedTokens | undefined): TokenSet | null {
   if (!sealed) return null
   try {
-    const raw = Buffer.from(sealed.data, 'base64')
-    const json = sealed.cipher === 'safeStorage' ? safeStorage.decryptString(raw) : raw.toString('utf8')
+    const json = openString(sealed)
+    if (json === null) return null
     const t = JSON.parse(json) as TokenSet
     return typeof t.accessToken === 'string' && typeof t.refreshToken === 'string' ? t : null
   } catch {
@@ -33,15 +44,18 @@ export function openTokens(sealed: SealedTokens | undefined): TokenSet | null {
 }
 
 export function sealString(value: string): SealedTokens {
-  if (safeStorage.isEncryptionAvailable()) return { cipher: 'safeStorage', data: safeStorage.encryptString(value).toString('base64') }
-  return { cipher: 'none', data: Buffer.from(value, 'utf8').toString('base64') }
+  requireSecureStorage()
+  return { cipher: 'safeStorage', version: 1, data: safeStorage.encryptString(value).toString('base64') }
 }
 
 export function openString(sealed: SealedTokens | undefined): string | null {
-  if (!sealed) return null
+  if (!sealed || !isSecureStorageAvailable()) return null
   try {
     const raw = Buffer.from(sealed.data, 'base64')
-    return sealed.cipher === 'safeStorage' ? safeStorage.decryptString(raw) : raw.toString('utf8')
+    if (sealed.cipher === 'safeStorage') return safeStorage.decryptString(raw)
+    if (sealed.cipher !== 'none' || raw.toString('base64') !== sealed.data) return null
+    const value = raw.toString('utf8')
+    return Buffer.from(value, 'utf8').equals(raw) ? value : null
   } catch {
     return null
   }
@@ -58,9 +72,30 @@ export interface AuthFile {
   gatewayKey?: SealedTokens
 }
 
-export function readAuthFile(path: string): AuthFile | null {
+export function readAuthFile(path: string, migrate = true): AuthFile | null {
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as AuthFile
+    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile
+    if (!migrate || !isSecureStorageAvailable()) return file
+    const upgraded = { ...file }
+    let changed = false
+    for (const key of ['tokens', 'dataKey', 'gatewayKey'] as const) {
+      const value = file[key]
+      if (!value || (value.cipher === 'safeStorage' && value.version === 1)) continue
+      const plaintext = openString(value)
+      if (plaintext === null) throw new Error('Cannot unlock existing profile credentials')
+      upgraded[key] = sealString(plaintext)
+      changed = true
+    }
+    if (changed) {
+      const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+      try {
+        writeFileSync(temporary, JSON.stringify(upgraded, null, 2), { mode: 0o600, flag: 'wx' })
+        renameSync(temporary, path)
+      } finally {
+        rmSync(temporary, { force: true })
+      }
+    }
+    return upgraded
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw new Error('Cannot read profile credentials', { cause: error })

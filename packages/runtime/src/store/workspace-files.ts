@@ -62,11 +62,31 @@ export async function readWorkspaceFile(store: SessionStore, id: string, input: 
   }
 }
 
-function git(cwd: string, args: string[], limit = 2 * 1024 * 1024): Promise<{ code: number; output: string; truncated: boolean }> {
+async function git(cwd: string, args: string[], limit = 2 * 1024 * 1024) {
+  const overrides: string[] = []
+  if (args[0] === 'status' || args[0] === 'diff') {
+    const config = await runGit(cwd, ['config', '--null', '--name-only', '--list'])
+    if (config.code !== 0 || config.truncated) throw new Error('Unable to inspect Git filter configuration')
+    const filters = new Set(config.output.split('\0').filter(key => key.startsWith('filter.')).map(key => key.slice(0, key.lastIndexOf('.'))))
+    for (const filter of filters) overrides.push('-c', `${filter}.clean=`, '-c', `${filter}.process=`, '-c', `${filter}.required=false`)
+    // 子模块内部有独立配置；只读查看不递归执行它们的工作区检查。
+    args = [args[0], '--ignore-submodules=all', ...args.slice(1)]
+  }
+  return runGit(cwd, args, limit, overrides)
+}
+
+function runGit(cwd: string, args: string[], limit = 2 * 1024 * 1024, overrides: string[] = []): Promise<{ code: number; output: string; truncated: boolean }> {
   return new Promise((resolveResult, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
-    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key]
-    const proc = spawn('git', ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', '-C', cwd, ...args], {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+    }
+    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS']) delete env[key]
+    for (const key of Object.keys(env)) if (/^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(key)) delete env[key]
+    const proc = spawn('git', ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', ...overrides, '-C', cwd, ...args], {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
       env,

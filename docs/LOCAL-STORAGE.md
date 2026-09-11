@@ -76,6 +76,9 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 旧地址正在进行的 OAuth 刷新结果不能覆盖新登录的凭证。
 
 登录凭证和网关调用密钥由 main 保存到 auth.json，通过 Electron safeStorage 加密。
+安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
+读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
+取消登录会中断端点发现、回调等待、token 交换及用户信息请求；账号保存前再次检查取消状态，旧请求不得写回登录信息。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
 main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime；密钥更新需要 main 确认保存成功。
 刷新 OAuth token 时合并最新凭证文件，避免覆盖同时更新的网关密钥。模型配置视图不会暴露网关密钥。
@@ -107,7 +110,7 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 浏览器由 main 管理 WebContentsView：支持 HTTP(S) 网页和 localhost 服务，没有应用 preload / Node 权限，使用 `userData/Partitions/` 下独立的账号分区保存网站状态；删除账号时清理该分区。切换页签或收起右栏隐藏页面，保持浏览状态。终端由 main 的 node-pty 管理，工作目录来自已验证的会话 meta；xterm.js 经宿主 IPC 收发输入输出。原生请求显式绑定账号、会话和主窗口，终端重连使用独立 attachmentId，迟到的 detach 不会断开新连接。终端缓存最多约 1 MiB，实时输出通过确认序号控制背压；隐藏显示后进程继续运行，删除会话、切换账号或退出时释放。
 
-“文件”通过 `_monkeyai/workspace/list` 分页浏览实际工作目录，`_monkeyai/workspace/read` 读取未修改过的文件也不受会话改动清单限制；路径限制在工作区内，不展开目录或文件符号链接。“文件变动”通过 `_monkeyai/workspace/changes` / `diff` 查看 Git 已暂存、未暂存、未跟踪及重命名变化，禁用外部 diff/textconv；没有 Git 仓库时展示会话记录。终端中产生的修改也会出现在 Git 工作区变动中。原有会话修改记录继续用于回看每轮的对应操作。
+“文件”通过 `_monkeyai/workspace/list` 分页浏览实际工作目录，`_monkeyai/workspace/read` 读取未修改过的文件也不受会话改动清单限制；路径限制在工作区内，不展开目录或文件符号链接。“文件变动”通过 `_monkeyai/workspace/changes` / `diff` 查看 Git 已暂存、未暂存、未跟踪及重命名变化，禁用外部 diff/textconv 和已配置的 clean/process 过滤器，不递归扫描子模块工作区，也不触发缺失对象的自动下载。过滤器配置检查失败时停止查看；Git LFS 等内容按原始文件比较，可能与使用过滤器的终端 Git 输出不同。没有 Git 仓库时展示会话记录。终端中产生的修改也会出现在 Git 工作区变动中。原有会话修改记录继续用于回看每轮的对应操作。
 
 成功的 Write、Edit、NotebookEdit 和 apply_patch 由原始事件投影成 `SessionInfo.files`，只在 meta 中保存路径、操作类型、工具 ID 和所属消息 ID；每条 replay 消息另保存本轮的去重文件摘要。失败和未完成的调用不计入，后续失败不覆盖已有的成功改动。预览通过 `_monkeyai/session/files/preview` 获取当前文件内容与对应工具的修改记录，路径必须已被本会话成功修改；修改正文按需从 replay 读取，不进入 meta。预览上限为 2 MiB，拒绝最终路径的符号链接和非普通文件；图片、Markdown 和独立 HTML 可直接预览，依赖项目脚本的 HTML 入口引导查看源码或运行项目。桌面 HTML 使用无应用 preload 的 WebContentsView 和独立 `monkeyai-preview://` 来源；预览 CSP 允许内联脚本，禁止网络资源及页面导航，主界面 CSP 保持不变。HTML 内容仅在宿主内存暂存，关闭预览即关闭视图并撤销地址。Web Storage 按会话和文件隔离，持久存入专用的 `persist:monkeyai-preview-<accountId>` 分区，删除账号时清空该分区。文件清单来自这些明确的文件操作，不把命令执行推断成文件修改，也不等同于 Git 的完整 diff。
 

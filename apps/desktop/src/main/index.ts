@@ -18,6 +18,7 @@ import {
 import { fileAttachments, PastedAttachments } from './attachments'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { preventPreviewNavigation } from './preview-navigation'
+import { isTrustedNavigation, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
@@ -26,13 +27,8 @@ import { setupPrefs } from './prefs'
 import { setupUpdater } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 
-// 骨架阶段：main 只做宿主的事——窗口、托盘、拉起运行时、暴露一个只读的 app:info。
-// 前端是独立应用 apps/web：开发时加载它的 dev server（MONKEYAI_WEB_URL），
-// 否则经 app:// 协议加载它的构建产物（打包后在 Resources/web，未打包时在 ../web/dist）。
-// 业务逻辑一律不进这里，见 docs/ARCHITECTURE.md。
+// 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
-const WEB_SCHEME = 'app'
-const WEB_HOST = 'monkeyai'
 protocol.registerSchemesAsPrivileged([
   { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
@@ -40,19 +36,17 @@ protocol.registerSchemesAsPrivileged([
 
 const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
 const webDevUrl = app.isPackaged ? undefined : process.env.MONKEYAI_WEB_URL
+if (webDevUrl && !isTrustedNavigation(webDevUrl, webDevUrl)) throw new Error('MONKEYAI_WEB_URL must be an HTTP(S) URL without credentials')
 
 // 开发期排查用：设置 MONKEYAI_DEBUG_PORT 后可以用 Chrome DevTools 协议连渲染进程（堆快照、DOM 计数）
 if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MONKEYAI_DEBUG_PORT)
 
 // app://monkeyai/<path> → webDir/<path>，找不到的路径回落到 index.html（SPA 路由）
 function registerWebProtocol(): void {
-  protocol.handle(WEB_SCHEME, (request) => {
-    const url = new URL(request.url)
-    let pathname = decodeURIComponent(url.pathname)
-    if (pathname === '/' || !/\.[a-z0-9]+$/i.test(pathname)) pathname = '/index.html'
-    const file = resolve(webDir, `.${pathname}`)
-    if (!file.startsWith(webDir)) return new Response('forbidden', { status: 403 })
-    return net.fetch(pathToFileURL(file).toString())
+  protocol.handle(WEB_SCHEME, async (request) => {
+    const resource = await resolveWebResource(webDir, request.url)
+    if ('status' in resource) return new Response(null, { status: resource.status })
+    return net.fetch(pathToFileURL(resource.path).toString())
   })
 }
 
@@ -109,15 +103,18 @@ function createWindow(): void {
     openExternalOnly(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (event, url) => {
-    const current = win.webContents.getURL()
-    if (current && new URL(url).origin === new URL(current).origin) return
+  const preventUntrustedNavigation = (event: { preventDefault(): void }, url: string) => {
+    if (isTrustedNavigation(url, webDevUrl)) return
     event.preventDefault()
     openExternalOnly(url)
+  }
+  win.webContents.on('will-navigate', preventUntrustedNavigation)
+  win.webContents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame) preventUntrustedNavigation(event, url)
   })
   // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
   win.webContents.on('will-frame-navigate', preventPreviewNavigation)
-  void win.loadURL(webDevUrl ?? `${WEB_SCHEME}://${WEB_HOST}/`)
+  void win.loadURL(webDevUrl ?? WEB_URL)
 }
 
 function createTray(): void {

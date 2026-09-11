@@ -5,7 +5,7 @@ import { app, ipcMain, shell } from 'electron'
 import type { Account, AccountList, AuthStatus, ServerConfig } from '@monkeyai/host-bridge'
 import { isAccountId, resolveAccountId } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
-import { openString, openTokens, readAuthFile, sealString, sealTokens } from './credentials'
+import { openString, openTokens, readAuthFile, requireSecureStorage, sealString, sealTokens } from './credentials'
 import { cancelLogin, discoverEndpoints, loginWithBrowser, refreshTokens, revokeToken, type TokenSet } from './oauth'
 
 // 账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）
@@ -108,15 +108,38 @@ function isValidServer(server: unknown): server is ServerConfig {
 
 const authFile = (accountId: string) => join(profileDir(accountId), 'auth.json')
 
+let pendingLogin: AbortController | null = null
+function cancelAccountLogin(): void {
+  pendingLogin?.abort(new Error('登录已取消'))
+  cancelLogin()
+}
+
 async function login(server: ServerConfig): Promise<AuthStatus> {
+  cancelAccountLogin()
+  requireSecureStorage()
+  const attempt = new AbortController()
+  pendingLogin = attempt
+  try {
+    return await completeLogin(server, attempt.signal)
+  } finally {
+    if (pendingLogin === attempt) pendingLogin = null
+  }
+}
+
+async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise<AuthStatus> {
   const normalized: ServerConfig = { kind: server.kind, url: server.url.replace(/\/+$/, '') }
-  const { user, tokens } = await loginWithBrowser(normalized.url)
+  const { user, tokens } = await loginWithBrowser(normalized.url, signal)
+  signal.throwIfAborted()
   const before = readAccounts()
   const id = resolveAccountId(before.accounts, user.id, before.currentId)
   const account: Account = { id, server: normalized, user, lastUsedAt: new Date().toISOString() }
 
   const existing = before.accounts.find(account => account.id === id)
-  if (existing && existing.server.url !== normalized.url) await beforeAccountUpdate(id)
+  if (existing && existing.server.url !== normalized.url) {
+    await beforeAccountUpdate(id)
+    if (signal.aborted) notifyAccountChanged()
+  }
+  signal.throwIfAborted()
   for (const sub of ['runtime', 'packages']) mkdirSync(join(profileDir(id), sub), { recursive: true })
   // dataKey 保护已有本机数据；网关凭据不能自动带到更换后的地址。
   const previous = readAuthFile(authFile(id))
@@ -133,11 +156,12 @@ async function login(server: ServerConfig): Promise<AuthStatus> {
 }
 
 async function logout(): Promise<AuthStatus> {
+  cancelAccountLogin()
   const f = readAccounts()
   const current = f.accounts.find((a) => a.id === f.currentId)
   if (current) {
     await beforeLogout().catch(() => {})
-    const file = readAuthFile(authFile(current.id))
+    const file = readAuthFile(authFile(current.id), false)
     const tokens = openTokens(file?.tokens)
     // 先把本地凭证删掉再去撤销，撤销失败也不能让用户留在登录态；dataKey 保留，数据还要能解
     writeJsonAtomic(authFile(current.id), { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: current.user, server: current.server })
@@ -152,6 +176,7 @@ async function logout(): Promise<AuthStatus> {
 
 /** 本 profile 的数据密钥：没有就生成，safeStorage 加密后存在 auth.json；只在启动运行时时解开一次交给它 */
 export function getDataKey(accountId: string): string {
+  requireSecureStorage()
   const file = readAuthFile(authFile(accountId)) ?? { loggedIn: false, user: null, server: null }
   const existing = openString(file.dataKey)
   if (existing) return existing
@@ -242,13 +267,13 @@ export function setupAccounts(): void {
     notifyAccountChanged()
     return r
   })
-  ipcMain.handle('auth:cancelLogin', () => cancelLogin())
+  ipcMain.handle('auth:cancelLogin', () => cancelAccountLogin())
   ipcMain.handle('auth:logout', async () => {
     const r = await logout()
     notifyAccountChanged()
     return r
   })
-  app.on('before-quit', () => cancelLogin())
+  app.on('before-quit', () => cancelAccountLogin())
   ipcMain.handle('accounts:list', () => {
     const f = readAccounts()
     return { accounts: f.accounts, currentId: f.currentId } satisfies AccountList

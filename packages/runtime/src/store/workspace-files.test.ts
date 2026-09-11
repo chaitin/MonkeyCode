@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile, symlink, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile, symlink, realpath, access, utimes } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -101,4 +101,67 @@ test('non-Git workspaces can use session changes and nested workspaces do not ex
     files.files.map((file) => file.path),
     [join(f.cwd, 'nested', 'inside.txt')],
   )
+})
+
+for (const driver of ['clean', 'process']) {
+  test(`reading status and diffs never invokes configured ${driver} filters`, async t => {
+    const f = await fixture(t)
+    f.git('init', '-q')
+    await writeFile(join(f.cwd, '.gitattributes'), '*.txt filter=Fixture.Driver\n')
+    const file = join(f.cwd, 'example.txt')
+    await writeFile(file, 'alpha\n')
+    f.git('add', '.')
+    f.git('commit', '-qm', 'fixture')
+    const marker = join(f.cwd, 'FILTER_EXECUTED')
+    f.git('config', `filter.Fixture.Driver.${driver}`, 'echo unexpected > FILTER_EXECUTED')
+    f.git('config', 'filter.Fixture.Driver.required', 'true')
+    await writeFile(file, 'bravo\n')
+    await utimes(file, new Date(), new Date(Date.now() + 2000))
+    const changes = await workspaceChanges(f.store, 's')
+    assert.equal(changes.files.find(change => change.path === file)?.operation, 'updated')
+    await assert.rejects(access(marker), { code: 'ENOENT' })
+    const diff = await workspaceDiff(f.store, 's', file)
+    assert.ok(diff.diff.includes('-alpha') && diff.diff.includes('+bravo'))
+    await assert.rejects(access(marker), { code: 'ENOENT' })
+  })
+}
+
+test('filters from included configuration are disabled without rewriting the repository config', async t => {
+  const f = await fixture(t)
+  f.git('init', '-q')
+  await writeFile(join(f.cwd, '.gitattributes'), '*.txt filter=Included\n')
+  const file = join(f.cwd, 'example.txt')
+  await writeFile(file, 'alpha\n')
+  f.git('add', '.')
+  f.git('commit', '-qm', 'fixture')
+  const included = join(f.root, 'filters.config')
+  f.git('config', '--file', included, 'filter.Included.clean', 'echo unexpected > FILTER_EXECUTED')
+  f.git('config', '--file', included, 'filter.Included.required', 'true')
+  f.git('config', 'include.path', included)
+  await writeFile(file, 'bravo\n')
+  await utimes(file, new Date(), new Date(Date.now() + 2000))
+  assert.ok((await workspaceDiff(f.store, 's', file)).diff.includes('+bravo'))
+  await assert.rejects(access(join(f.cwd, 'FILTER_EXECUTED')), { code: 'ENOENT' })
+  const original = spawnSync('git', ['-C', f.cwd, 'config', '--get', 'filter.Included.clean'], { encoding: 'utf8' })
+  assert.equal(original.stdout.trim(), 'echo unexpected > FILTER_EXECUTED')
+})
+
+test('viewing a parent repository does not execute filters from a nested submodule', async t => {
+  const f = await fixture(t)
+  f.git('init', '-q')
+  const sub = join(f.cwd, 'sub')
+  await mkdir(sub)
+  f.git('-C', sub, 'init', '-q')
+  await writeFile(join(sub, '.gitattributes'), '*.txt filter=Nested\n')
+  const file = join(sub, 'example.txt')
+  await writeFile(file, 'alpha\n')
+  f.git('-C', sub, 'add', '.')
+  f.git('-C', sub, 'commit', '-qm', 'fixture')
+  f.git('add', 'sub')
+  f.git('commit', '-qm', 'parent')
+  f.git('-C', sub, 'config', 'filter.Nested.clean', 'echo unexpected > FILTER_EXECUTED')
+  await writeFile(file, 'bravo\n')
+  await utimes(file, new Date(), new Date(Date.now() + 2000))
+  await workspaceChanges(f.store, 's')
+  await assert.rejects(access(join(sub, 'FILTER_EXECUTED')), { code: 'ENOENT' })
 })

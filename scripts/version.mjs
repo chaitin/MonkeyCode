@@ -2,12 +2,12 @@
 // 统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包。
 // 例：26.904.1（2026-09-04 第 1 个包）、26.904.2、26.1004.1、26.101.1（1 月 1 日）。
 // 唯一来源是 apps/desktop/package.json 的 version；文件名、关于页、tag、各平台元数据全部用它。
-// 合法 semver、数值单调递增、Windows 四段版本每段 ≤ 65535、electron-updater 可比较。
+// 格式兼容 SemVer 与 Windows 四段版本；发布时按日期和当天序号递增。
 //
 //   pnpm version:date                 # 今天（UTC）；当前版本已是今天则 N+1，否则 N=1
 //   pnpm version:date --build 7       # 指定 N
 //   pnpm version:date 2026-09-04      # 指定日期，N 同上规则
-//   pnpm version:date v26.904.2       # 直接指定版本（CI 从 tag 传入，v 前缀可选）
+//   pnpm version:date v26.904.2       # 直接指定版本，发布 tag 需与它一致（v 前缀可选）
 //   pnpm version:date --print         # 只打印当前版本
 
 import { readFileSync, writeFileSync } from 'node:fs'

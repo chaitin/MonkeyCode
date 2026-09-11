@@ -140,7 +140,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | 命令面板 | cmdk | |
 | i18n | i18next + react-i18next | 公共命名空间在 `@monkeyai/ui`，应用命名空间在 app 内；语言列表与管理端对齐 |
 | 主题 | shadcn token；ThemeProvider 支持 system / light / dark | 替换现在的 theme.ts 桩 |
-| 测试 | Vitest + Testing Library（store 与组件）、Playwright Electron（端到端） | M1 用假运行时（一个最小 ACP agent 脚本）驱动全部页面测试 |
+| 测试 | Node.js test runner、JSDOM（store 与组件）、原生 Electron 冒烟脚本 | 使用临时目录、模拟账号和本地服务验证交互与隔离 |
 
 ## 6. 前端目录（apps/web）
 

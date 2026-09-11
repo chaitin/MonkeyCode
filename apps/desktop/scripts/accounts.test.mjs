@@ -31,11 +31,12 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const handlers = new Map()
+  let storageAvailable = true
   const electron = {
     app: { getPath: () => dir, on: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     shell: {},
-    safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
+    safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
   const credentials = loadModule(join(desktop, 'credentials.ts'), { electron })
   let user = { id: userId, name: 'User' }
@@ -53,7 +54,7 @@ function fixture(t) {
     writeFileSync(join(dir, 'accounts.json'), JSON.stringify({ accounts: [account], currentId: id, lastServer: server }))
     writeFileSync(authPath(id), JSON.stringify({ loggedIn: true, server, user: account.user, tokens: credentials.sealTokens(oldTokens), dataKey: credentials.sealString('data-key'), gatewayKey: credentials.sealString(JSON.stringify({ id: 'gateway-id', api_key: 'old-gateway' })) }))
   }
-  return { dir, accounts, handlers, credentials, seed, readAuth, readIndex, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setRefresh: value => { refresh = value } }
+  return { dir, accounts, handlers, credentials, seed, readAuth, readIndex, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setRefresh: value => { refresh = value }, setStorageAvailable: value => { storageAvailable = value } }
 }
 
 test('new account IDs are exactly the stable user ID and remain unchanged across server address changes', async t => {
@@ -147,6 +148,43 @@ test('account removal stops its runtime before deleting the profile', async t =>
   await f.handlers.get('accounts:remove')({}, userId)
   assert.equal(stopped, true)
   assert.equal(existsSync(f.accounts.profileDir(userId)), false)
+})
+
+test('cancelling while stopping a previous runtime prevents late login credentials from being saved', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let resume, started
+  const stopped = new Promise(resolve => { started = resolve })
+  let reconciled = false
+  f.accounts.setAccountChangeListener(() => {
+    assert.equal(f.readIndex().accounts[0].server.url, oldServer.url)
+    reconciled = true
+  })
+  f.accounts.setBeforeAccountUpdate(() => { started(); return new Promise(resolve => { resume = resolve }) })
+  const pending = f.login(newServer)
+  const rejected = assert.rejects(pending, /取消/)
+  await stopped
+  f.handlers.get('auth:cancelLogin')({})
+  resume()
+  await rejected
+  assert.equal(reconciled, true)
+  assert.equal(f.readAuth(userId).server.url, oldServer.url)
+  assert.equal(f.readIndex().accounts[0].server.url, oldServer.url)
+  assert.equal(f.credentials.openTokens(f.readAuth(userId).tokens).accessToken, 'old-access')
+})
+
+test('unavailable secure storage prevents login and new data keys but still permits local logout', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  const original = f.readAuth(userId)
+  f.setStorageAvailable(false)
+  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
+  assert.throws(() => f.accounts.getDataKey(userId), /系统安全存储不可用/)
+  assert.deepEqual(f.readAuth(userId), original)
+  await f.handlers.get('auth:logout')({})
+  assert.equal(f.readIndex().currentId, null)
+  assert.equal(f.readAuth(userId).tokens, undefined)
+  assert.deepEqual(f.readAuth(userId).dataKey, original.dataKey)
 })
 
 test('multiple legacy profiles for the same user are preserved and the selected profile is reused', () => {

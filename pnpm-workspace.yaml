@@ -6,7 +6,7 @@ allowBuilds:
   electron: true
   esbuild: true
   electron-winstaller: false
-  sharp: set this to true or false
+  sharp: true
 minimumReleaseAgeExclude:
   - '@types/react-dom@19.2.7'
   - katex@0.18.7

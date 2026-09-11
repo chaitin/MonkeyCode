@@ -211,7 +211,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 | 契约 | Zod（IPC contracts、config schema、事件类型），OpenAPI 生成 api-client |
 | 控制面 | TS（Node）优先以共享 schema；后端团队为 Go 时用 Go，经 OpenAPI 生成类型。Postgres + pgvector，对象存储 |
 | 日志 | electron-log（壳），pino（运行时），按大小轮转 |
-| 测试 | Vitest；Playwright Electron 模式端到端；CI 三平台矩阵；运行时 CLI 跑评测集 |
+| 测试 | Node.js test runner；JSDOM 组件测试；原生 Electron 冒烟脚本；tag 触发四个平台与架构的构建 |
 
 ## 9. 仓库结构与依赖方向
 

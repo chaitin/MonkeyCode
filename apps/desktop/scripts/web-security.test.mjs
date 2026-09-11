@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { isTrustedNavigation, resolveWebResource } from '../src/main/web-security.ts'
+
+test('main-window navigation uses the configured app authority, including before the first page loads', () => {
+  for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s?view=files#latest']) assert.equal(isTrustedNavigation(url), true)
+  for (const url of ['file:///tmp/page.html', 'data:text/html,hello', 'about:blank', 'javascript:void(0)', 'app://attacker/', 'app://monkeyai:80/', 'app://user:secret@monkeyai/', 'https://monkeyai/', 'invalid']) {
+    assert.equal(isTrustedNavigation(url), false, url)
+  }
+})
+
+test('development navigation permits only its HTTP(S) origin', () => {
+  const dev = 'http://localhost:5180/'
+  assert.equal(isTrustedNavigation(dev + 'sessions/s', dev), true)
+  for (const url of ['http://localhost:5181/', 'https://localhost:5180/', 'http://127.0.0.1:5180/', 'app://monkeyai/', 'file:///tmp/page', 'http://user@localhost:5180/', 'blob:http://localhost:5180/fixture']) {
+    assert.equal(isTrustedNavigation(url, dev), false, url)
+  }
+  for (const invalid of ['app://monkeyai/', 'file:///tmp/page', 'data:text/html,test', 'invalid', 'http://user@localhost:5180/']) assert.equal(isTrustedNavigation(invalid, invalid), false)
+})
+
+test('static resources reject sibling-prefix traversal, bad authorities and malformed paths while retaining SPA routes', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'monkeyai-web-security-'))
+  t.after(() => rm(temp, { recursive: true, force: true }))
+  const root = join(await realpath(temp), 'web')
+  await mkdir(root)
+  await mkdir(root + '-backup')
+  await writeFile(join(root, 'index.html'), '<h1>app</h1>')
+  await writeFile(join(root, '资源 #1.js'), 'export default 1')
+  await writeFile(join(root + '-backup', 'secret.json'), 'private')
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/sessions/s?x=1'), { path: join(root, 'index.html') })
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/' + encodeURIComponent('资源 #1.js')), { path: join(root, '资源 #1.js') })
+  for (const url of ['app://monkeyai/%2e%2e%2fweb-backup/secret.json', 'app://monkeyai/%2e%2e%2fweb-backup/secret', 'app://other/index.html', 'app://monkeyai:80/index.html', 'app://user@monkeyai/index.html', 'file:///index.html']) {
+    assert.deepEqual(await resolveWebResource(root, url), { status: 403 }, url)
+  }
+  for (const path of ['%ZZ.js', '%00.js', '..%5cweb-backup%5csecret.json']) assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/' + path), { status: 400 })
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/missing.js'), { status: 404 })
+  if (process.platform !== 'win32') {
+    await symlink(root + '-backup', join(root, 'outside'))
+    assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/outside/secret.json'), { status: 403 })
+    await rm(join(root, 'index.html'))
+    await symlink(join(root + '-backup', 'secret.json'), join(root, 'index.html'))
+    assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/sessions/s'), { status: 403 })
+  }
+})
