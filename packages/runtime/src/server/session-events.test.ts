@@ -6,7 +6,7 @@ import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { splitAttachmentMessage } from '../store/attachments.ts'
 import * as acp from '@agentclientprotocol/sdk'
@@ -254,7 +254,7 @@ test('conversations without a project or folder receive isolated workspaces that
   assert.equal(first._meta?.isDefaultWorkspace, true)
   assert.equal(first._meta?.projectId, undefined)
   assert.equal(statSync(firstCwd).isDirectory(), true)
-  assert.ok(firstCwd.startsWith(join(f.root, 'workspaces') + '/'))
+  assert.equal(dirname(firstCwd), join(f.root, 'workspaces'))
   assert.notEqual(firstCwd, secondCwd)
   assert.equal(calls[0].cwd, firstCwd)
   assert.deepEqual(await agent.request('_monkeyai/projects/list', {}), [])

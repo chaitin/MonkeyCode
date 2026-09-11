@@ -326,11 +326,17 @@ test('a killed writer recovers events that were not yet checkpointed', (t) => {
   const code = `import { SessionStore } from ${JSON.stringify(new URL('./sessions.ts', import.meta.url).href)};
     const store = new SessionStore(${JSON.stringify(f.root)});
     store.create(${JSON.stringify(metadata())});
+    process.on('exit', () => store.flushAll());
     store.record('session', {direction:'out',message:{jsonrpc:'2.0',id:1,method:'session/sendMessage',params:{session_id:'session',message:'before crash'}}});
     store.record('session', {direction:'in',message:{jsonrpc:'2.0',method:'event/stream',params:{session_id:'session',type:'model_delta',data:{text:'survives process death'}}}});
     process.kill(process.pid, 'SIGKILL');`
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' })
-  assert.equal(child.signal, 'SIGKILL', child.stderr)
+  assert.ifError(child.error)
+  // Windows self-termination uses TerminateProcess(..., 1), without a POSIX signal.
+  assert.equal(child.signal, process.platform === 'win32' ? null : 'SIGKILL', child.stderr)
+  assert.equal(child.status, process.platform === 'win32' ? 1 : null, child.stderr)
+  const checkpoint = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
+  assert.ok(checkpoint.last_event_seq < lines(f.path('events.jsonl')).at(-1).seq, 'The writer must die before its exit handler checkpoints pending events')
   const recovered = new SessionStore(f.root)
   assert.equal(messageText(recovered.page('session').messages.at(-1)), 'survives process death')
   assert.equal(recovered.get('session')?.status, 'interrupted')

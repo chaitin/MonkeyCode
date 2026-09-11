@@ -72,6 +72,7 @@ test('file changes remain complete across pages, restart and replay rebuilding, 
 })
 
 test('patch operations report every changed path including moves; failed and non-writing tools stay out', () => {
+  const cwd = join(tmpdir(), 'patch project')
   const tool: StoredToolCall = {
     id: 'p',
     name: 'apply_patch',
@@ -81,18 +82,18 @@ test('patch operations report every changed path including moves; failed and non
     startedAt: 0,
     input: { patch: '*** Begin Patch\r\n*** Add File: a.ts\r\n+x\r\n*** Update File: old.ts\r\n*** Move to: new.ts\r\n*** Delete File: remove.ts\r\n*** End Patch' },
   }
-  const result = successfulFileChanges(tool, '/project', 'reply')
+  const result = successfulFileChanges(tool, cwd, 'reply')
   assert.deepEqual(
     result.map((file) => [file.path, file.operation]),
     [
-      ['/project/a.ts', 'created'],
-      ['/project/old.ts', 'deleted'],
-      ['/project/new.ts', 'created'],
-      ['/project/remove.ts', 'deleted'],
+      [join(cwd, 'a.ts'), 'created'],
+      [join(cwd, 'old.ts'), 'deleted'],
+      [join(cwd, 'new.ts'), 'created'],
+      [join(cwd, 'remove.ts'), 'deleted'],
     ],
   )
-  assert.deepEqual(successfulFileChanges({ ...tool, status: 'failed' }, '/project', 'reply'), [])
-  assert.deepEqual(successfulFileChanges({ ...tool, name: 'Read', input: { file_path: '/project/a.ts' } }, '/project', 'reply'), [])
+  assert.deepEqual(successfulFileChanges({ ...tool, status: 'failed' }, cwd, 'reply'), [])
+  assert.deepEqual(successfulFileChanges({ ...tool, name: 'Read', input: { file_path: join(cwd, 'a.ts') } }, cwd, 'reply'), [])
 })
 
 test('preview reads the current file and the requested historical change, rejecting unrelated paths', async (t) => {
