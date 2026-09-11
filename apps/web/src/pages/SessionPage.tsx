@@ -94,13 +94,13 @@ export function SessionPage() {
               : undefined
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="chat-page flex h-full flex-col">
       <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} />
 
       <DisconnectedBanner />
       <Transcript view={view} />
 
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pb-4 pt-2">
+      <div className="chat-column shrink-0 pb-4 pt-2">
         <ConversationComposer
           draftKey={accountId + ':' + view.id}
           running={running}
@@ -167,7 +167,7 @@ function Transcript({ view }: { view: SessionView }) {
 
   return (
     <StickToBottom className="min-h-0 flex-1" resize="smooth" initial="instant">
-      <StickToBottom.Content className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6">
+      <StickToBottom.Content className="chat-column flex flex-col gap-4 py-6">
         <div className="flex items-center justify-center gap-2">
           {view.hasMore && (
             <Button variant="outline" size="sm" disabled={view.loadingHistory} onClick={() => void loadOlder(view.id)}>

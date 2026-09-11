@@ -16,10 +16,11 @@
 }
 .new-session-main {
   flex: none;
-  width: 100%;
-  max-width: 760px;
   margin: auto;
-  padding: min(14vh, 120px) 28px 48px;
+  padding-block: min(14vh, 120px) 48px;
+}
+.new-session-main.chat-column {
+  max-width: clamp(40rem, calc(80cqw - 24rem), 60rem);
 }
 .new-session-intro {
   margin-bottom: 28px;
@@ -48,7 +49,6 @@
 
 @media (max-width: 640px) {
   .new-session-main {
-    padding-inline: 18px;
     padding-top: 72px;
   }
   .new-session-intro {

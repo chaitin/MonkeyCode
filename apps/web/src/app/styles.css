@@ -29,6 +29,19 @@
   --chat-inline-code-bg: color-mix(in oklab, var(--muted) 40%, transparent);
 }
 
+.chat-page {
+  container-type: inline-size;
+}
+
+.chat-column {
+  /* 按聊天面板计算，避免滚动条占位让消息区和输入框宽度不同。 */
+  width: calc(100cqw - clamp(32px, 5cqw, 64px));
+  min-width: 0;
+  max-width: clamp(48rem, 75cqw, 72rem);
+  margin-inline: auto;
+  padding-inline: clamp(8px, 1.25cqw, 16px);
+}
+
 .markstream-react,
 .dark .markstream-react,
 .markstream-react.dark {

@@ -104,9 +104,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="new-session-page">
+    <div className="chat-page new-session-page">
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
-      <div className="new-session-main">
+      <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1>{t('home.title')}</h1>
           <p>{t('home.subtitle')}</p>
