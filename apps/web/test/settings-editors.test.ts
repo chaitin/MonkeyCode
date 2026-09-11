@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
 import { create } from 'zustand'
+import type { ModelListing } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -635,13 +636,20 @@ test('resource editor handles synchronous save failures without getting stuck', 
 
 test('duplicate model names remain editable by ID, with loading guarded and blank API keys preserved', async (t) => {
   const data: any = config()
-  data.models.all = ['system', 'mine', 'shared'].map((source, index) => ({
+  data.models.all = (['system', 'mine', 'shared'] as const).map((source, index) => ({
     id: `model-${index}`,
+    model: `model-${index}`,
     source,
+    ownership_type: source === 'system' ? 'system' : 'user',
+    user: { id: source === 'mine' ? 'me' : 'other', name: 'Owner' },
     display_name: 'Same name',
     protocol: 'openai_responses',
     context_window_tokens: 320000,
-  }))
+    max_output_tokens: 16000,
+    supports_vision: true,
+    credit_multiplier: 1,
+    ready: true,
+  } satisfies ModelListing))
   const detail = {
     id: 'model-1',
     display_name: 'Same name',
@@ -756,7 +764,11 @@ test('new models require credentials and submit the configured upstream model se
 
 test('the model action menu confirms deletion and keeps failed deletions available to retry', async (t) => {
   const data: any = config()
-  data.models.all = [{ id: 'personal-model', source: 'mine', display_name: 'My model', protocol: 'anthropic', context_window_tokens: 200000 }]
+  data.models.all = [{
+    id: 'personal-model', model: 'personal-model', source: 'mine', display_name: 'My model', protocol: 'anthropic',
+    ownership_type: 'user', user: { id: 'me', name: 'Owner' }, context_window_tokens: 200000,
+    max_output_tokens: 16000, supports_vision: false, credit_multiplier: 1, ready: true,
+  } satisfies ModelListing]
   const removed: string[] = []
   const view = await mount(t, ModelsSection, {
     config: data,
@@ -807,16 +819,20 @@ test('local MCP edits retain transport configuration and preserve other servers'
 
 test('team and shared model names open public details without requesting owner-only data', async (t) => {
   const data: any = config()
-  data.models.all = ['system', 'shared'].map((source, i) => ({
+  data.models.all = (['system', 'shared'] as const).map((source, i) => ({
     id: `public-${i}`,
+    model: `public-${i}`,
     source,
+    ownership_type: source === 'system' ? 'system' : 'user',
     display_name: 'Same model',
     protocol: 'openai_responses',
     context_window_tokens: 320000,
     max_output_tokens: 16000,
     supports_vision: true,
-    creator: { id: 'author', name: 'Author' },
-  }))
+    user: { id: 'author', name: 'Author' },
+    credit_multiplier: 1,
+    ready: true,
+  } satisfies ModelListing))
   const view = await mount(t, ModelsSection, {
     config: data,
     getModel: () => {
