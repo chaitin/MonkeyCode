@@ -10,21 +10,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  engine:
-    runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.revision.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: chaitin/OhMyAgent
-          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
-          ref: main
-      - id: revision
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   build:
-    needs: engine
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -48,35 +40,37 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
 
       - name: Verify release tag and notes
         shell: bash
         run: node scripts/verify-release.mjs "$GITHUB_REF_NAME"
 
+      - name: Verify pinned engine source
+        id: engine
+        shell: bash
+        run: |
+          revision="$(node scripts/engine-source.mjs)"
+          printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # 引擎：从 OhMyAgent 源码编静态二进制（纯 Go，CGO 关闭）。私有仓库需要 OHMYAGENT_TOKEN 有读权限
-      - uses: actions/checkout@v4
-        with:
-          repository: chaitin/OhMyAgent
-          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
-          ref: ${{ needs.engine.outputs.sha }}
-          path: .ohmyagent
-
       - uses: actions/setup-go@v5
         with:
-          go-version-file: .ohmyagent/go.mod
-          cache-dependency-path: .ohmyagent/go.sum
+          go-version-file: vendor/ohmyagent/go.mod
+          cache-dependency-path: vendor/ohmyagent/go.sum
 
       - name: Typecheck
         run: pnpm typecheck
@@ -84,8 +78,7 @@ jobs:
       - name: Build and test engine integration
         shell: bash
         env:
-          MONKEYAI_OHMYAGENT_SRC: ${{ github.workspace }}/.ohmyagent
-          MONKEYAI_OHMYAGENT_REV: ${{ needs.engine.outputs.sha }}
+          MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
           MONKEYAI_REQUIRE_ENGINE: '1'
         run: |
           pnpm engine
@@ -109,9 +102,8 @@ jobs:
           APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          MONKEYAI_OHMYAGENT_SRC: ${{ github.workspace }}/.ohmyagent
           MONKEYAI_UPDATE_BASE_URL: ${{ vars.MONKEYAI_UPDATE_BASE_URL }}
-          MONKEYAI_OHMYAGENT_REV: ${{ needs.engine.outputs.sha }}
+          MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
         run: pnpm package ${{ matrix.target }}
 
       - name: Verify Electron resource runtime

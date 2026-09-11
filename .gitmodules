@@ -1,0 +1,3 @@
+[submodule "ohmyagent"]
+	path = vendor/ohmyagent
+	url = git@github.com:chaitin/OhMyAgent.git

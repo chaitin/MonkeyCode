@@ -129,9 +129,10 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --arm64 # 指定 Apple Silicon
 pnpm package -l --x64 --dir                       # 只生成未封装的安装目录
 ```
 
-一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go，并准备 OhMyAgent 源码；默认读取
-`../../chaitin/OhMyAgent`，可通过 `MONKEYAI_OHMYAGENT_SRC` 改路径。源码需包含原生 `resource_config.rules` 协议（本次验证提交 `c9aa7a067806`），不支持旧版引擎。每次都会重新编译目标平台的 agent，
-版本使用该源码当前 commit，工作区有改动时带 `-dirty`。
+一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go。OhMyAgent 已作为 `vendor/ohmyagent`
+子模块锁定到经过验证的 commit，首次使用先运行 `git submodule update --init --recursive`，或克隆时加 `--recurse-submodules`。
+默认构建要求子模块干净且与记录的版本一致；高级开发可通过 `MONKEYAI_OHMYAGENT_SRC` 使用独立源码，改动版本标记为 `-dirty`。
+本地准备、子模块升级和私有仓库 CI 权限配置见 [构建与发布](docs/BUILDING.md)。
 
 Linux 终端模块若已存在，会校验架构并缓存到 `.cache/package-native/`；重装 `node_modules` 后可自动恢复。
 首次缺少模块和缓存时，需要启动 Docker Desktop 或 OrbStack，脚本会自动用带编译器的 Node 镜像编译并运行终端测试。
