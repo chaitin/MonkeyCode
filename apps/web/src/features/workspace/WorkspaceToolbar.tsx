@@ -1,0 +1,74 @@
+import type { ComponentProps } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowLeft01Icon, ArrowRight01Icon, Folder01Icon, FolderOpenIcon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { host } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
+import { workspaceAbsolutePath, workspaceBreadcrumbs } from './workspace-path'
+
+function IconAction({ label, icon, onClick, disabled, busy }: { label: string; icon: ComponentProps<typeof HugeiconsIcon>['icon']; onClick(): void; disabled?: boolean; busy?: boolean }) {
+  return <Tooltip>
+    <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="workspace-toolbar-action" aria-label={label} aria-busy={busy || undefined} disabled={disabled} onClick={onClick} />}>
+      <HugeiconsIcon icon={icon} size={15} className={busy ? 'motion-safe:animate-spin' : undefined} />
+    </TooltipTrigger>
+    <TooltipContent side="bottom">{label}</TooltipContent>
+  </Tooltip>
+}
+
+export function WorkspaceToolbar({ cwd, path = '', current = true, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath }: {
+  cwd: string
+  path?: string
+  /** The last segment is the displayed file/folder, rather than a link to Files. */
+  current?: boolean
+  onNavigate(path: string): void
+  onBack?: () => void
+  backLabel?: string
+  backDisabled?: boolean
+  onRefresh(): void
+  loading?: boolean
+  revealPath?: string
+}) {
+  const { t } = useTranslation()
+  const parts = workspaceBreadcrumbs(path, cwd)
+  const hidden = parts && parts.length > 4 ? parts.slice(1, -2) : []
+  const visible = hidden.length ? [parts![0], ...parts!.slice(-2)] : parts
+  const folderLabel = (name: string) => t('workspace.files.openDirectory', { name: name || t('workspace.title') })
+  return <div className="workspace-toolbar">
+    {onBack && <IconAction icon={ArrowLeft01Icon} label={backLabel || t('workspace.files.up')} disabled={backDisabled} onClick={onBack} />}
+    <nav className="workspace-breadcrumb" aria-label={t('workspace.files.location')}>
+      {visible ? <ol>
+        {visible.map((part, index) => <li key={part.path}>
+          {index > 0 && <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />}
+          {current && part === parts!.at(-1)
+            ? <span className="workspace-breadcrumb-current" aria-current="page" title={workspaceAbsolutePath(part.path, cwd)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{part.label || t('workspace.title')}</span></span>
+            : <Button variant="ghost" size="xs" className="workspace-breadcrumb-link" title={workspaceAbsolutePath(part.path, cwd)} aria-label={folderLabel(part.label)} onClick={() => onNavigate(part.path)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{part.label || t('workspace.title')}</span></Button>}
+          {index === 0 && hidden.length > 0 && <>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.files.ancestors')} />}><HugeiconsIcon icon={MoreHorizontalIcon} size={14} /></DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-w-80">
+                {hidden.map(ancestor => <DropdownMenuItem key={ancestor.path} onClick={() => onNavigate(ancestor.path)}><HugeiconsIcon icon={Folder01Icon} size={14} /><span className="truncate">{ancestor.path}</span></DropdownMenuItem>)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>}
+        </li>)}
+      </ol> : <span className="workspace-breadcrumb-current" title={path}><span>{path}</span></span>}
+    </nav>
+    <div className="workspace-toolbar-actions">
+      {host.kind === 'electron' && revealPath !== undefined && <IconAction icon={FolderOpenIcon} label={t('files.reveal')} onClick={() => void host.revealInFolder(workspaceAbsolutePath(revealPath, cwd)).catch(error => notifyError(error))} />}
+      <IconAction icon={RefreshIcon} label={t('files.refresh')} busy={loading} disabled={loading} onClick={onRefresh} />
+    </div>
+  </div>
+}
+
+export function WorkspaceViewModes({ value, options, label, onChange }: { value: string; options: { value: string; label: string; count?: number }[]; label: string; onChange(value: string): void }) {
+  if (options.length === 1) return <div className="workspace-view-caption">{options[0].label}{options[0].count !== undefined && <span className="workspace-mode-count">{options[0].count}</span>}</div>
+  return <div className="workspace-view-modes" role="group" aria-label={label}>
+    {options.map(option => <Button key={option.value} variant="ghost" size="xs" aria-pressed={value === option.value} onClick={() => onChange(option.value)}>
+      {option.label}{option.count !== undefined && <span className="workspace-mode-count">{option.count}</span>}
+    </Button>)}
+  </div>
+}

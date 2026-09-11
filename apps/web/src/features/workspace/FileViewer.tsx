@@ -1,19 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowLeft01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
 import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown } from '@/shared/markdown/Markdown'
-import { host } from '@/services/host'
 import { connect } from '@/services/acp'
 import { ToolDetails } from '@/features/sessions/ToolDetails'
-import { displayPath } from '@/features/sessions/tool-presentation'
 import { htmlRequiresServer } from '@/features/sessions/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
+import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
+import { parentDirectory, workspaceRelativePath } from './workspace-path'
 import '../sessions/file-panel.css'
 
 export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean }) {
@@ -22,12 +20,14 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
   const [error, setError] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const loaded = useRef('')
+  const requestKey = JSON.stringify([scope.accountId, scope.sessionId, file.path, file.source, file.toolCallId, file.messageId, revision])
   const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode)
   useEffect(() => {
-    if (!active) return
+    if (!active || loaded.current === requestKey) return
     let current = true
-    setData(null)
-    setDiff(null)
+    setLoading(true)
     setError(false)
     void connect()
       .then(async (agent) => {
@@ -39,6 +39,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
             agent.request<SessionFilePreview>('_monkeyai/workspace/read', request).catch(() => ({ path: file.path, kind: 'unavailable' as const, reason: 'not_file' as const })),
           ])
           if (current) {
+            loaded.current = requestKey
             setDiff(result)
             setData(contents)
           }
@@ -47,53 +48,38 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
             ...request,
             ...(file.source === 'session' ? { toolCallId: file.toolCallId, messageId: file.messageId } : {}),
           })
-          if (current) setData(result)
+          if (current) { loaded.current = requestKey; setData(result) }
         }
       })
       .catch(() => {
         if (current) setError(true)
       })
+      .finally(() => { if (current) setLoading(false) })
     return () => {
       current = false
     }
   }, [scope.accountId, scope.sessionId, file.path, file.source, file.toolCallId, file.messageId, active, revision])
   const hasPreview = data && ['html', 'markdown', 'image'].includes(data.kind)
+  const hasChanges = Boolean(data?.tool || diff)
   const modes: FileMode[] = [
+    ...(hasChanges && file.source !== 'workspace' ? ['changes' as const] : []),
     ...(hasPreview ? ['preview' as const] : []),
     ...(data?.content !== undefined ? ['content' as const] : []),
-    ...(data?.tool || diff ? ['changes' as const] : []),
+    ...(hasChanges && file.source === 'workspace' ? ['changes' as const] : []),
   ]
   const mode = modes.includes(file.mode) ? file.mode : modes[0]
+  const relative = workspaceRelativePath(file.path, cwd)
+  const back = () => file.source === 'workspace' && relative !== null
+    ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative))
+    : useWorkspacePanel.getState().fileList(scope)
   return (
     <div className="workspace-file-view">
-      <div className="file-panel-location">
-        <Button variant="ghost" size="icon-xs" aria-label={t('files.back')} onClick={() => useWorkspacePanel.getState().fileList(scope)}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={14} />
-        </Button>
-        <span title={file.path}>{displayPath(file.path, cwd)}</span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t('files.reveal')}
-          title={t('files.reveal')}
-          onClick={() => void host.revealInFolder(file.path).catch(() => setError(true))}
-        >
-          <HugeiconsIcon icon={FolderOpenIcon} size={14} />
-        </Button>
-      </div>
-      {data && (
-        <div className="file-panel-modes" role="group" aria-label={t('files.viewMode')}>
-          {modes.map((item) => (
-            <Button key={item} variant="ghost" size="xs" aria-pressed={mode === item} onClick={() => changeMode(item)}>
-              {t('files.' + item)}
-            </Button>
-          ))}
-          <Button variant="ghost" size="xs" className="file-panel-refresh" onClick={() => setRevision((value) => value + 1)}>
-            {t('files.refresh')}
-          </Button>
-        </div>
-      )}
-      {error ? (
+      <WorkspaceToolbar cwd={cwd} path={file.path} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
+        onBack={back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
+        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={data?.path ?? file.path} />
+      {modes.length > 1 && <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t('files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} />}
+      {error && data && <p className="file-panel-notice" role="alert">{t('workspace.files.refreshError')}</p>}
+      {error && !data ? (
         <div className="file-panel-empty" role="alert">
           <p>{t('files.loadError')}</p>
           <Button variant="outline" size="sm" onClick={() => setRevision((value) => value + 1)}>
@@ -106,7 +92,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           {t('session.loading')}
         </div>
       ) : (
-        <div className={'file-panel-body' + (mode === 'preview' && data.kind === 'html' ? ' file-panel-page' : '')}>
+        <div className={'file-panel-body' + (mode === 'preview' && data.kind === 'html' ? ' file-panel-page' : '')} aria-busy={loading}>
           {data.kind === 'unavailable' && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />

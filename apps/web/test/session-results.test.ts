@@ -6,6 +6,7 @@ import { createInstance } from 'i18next'
 import * as presentation from '../src/features/sessions/tool-presentation.ts'
 import * as preview from '../src/features/sessions/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
+import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -96,6 +97,8 @@ async function fixture(language = 'zh-CN') {
     },
     '@/features/sessions/ToolDetails': { ToolDetails: 'ToolDetails' },
     './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
+    './WorkspaceToolbar': { WorkspaceToolbar: 'WorkspaceToolbar', WorkspaceViewModes: 'WorkspaceViewModes' },
+    './workspace-path': workspacePath,
     './HtmlPreviewViewport': { HtmlPreviewViewport: 'HtmlPreviewViewport' },
     './NativeViewport': { NativeViewport: 'NativeViewport' },
     './native-viewport': nativeViewport,

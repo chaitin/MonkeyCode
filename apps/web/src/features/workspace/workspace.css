@@ -112,40 +112,32 @@
 .workspace-file-entry {
   display: flex;
   width: 100%;
-  height: 28px;
+  height: 34px;
   justify-content: flex-start;
-  gap: 5px;
-  padding-block: 3px;
-  padding-right: 8px;
-  font-size: 11px;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 13px;
   font-weight: 400;
 }
-.workspace-file-entry > span:last-child {
+.workspace-file-entry > span {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 .workspace-file-entry > svg {
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
-.workspace-tree-arrow {
-  transition: transform 100ms;
-}
-.workspace-tree-arrow[data-open] {
-  transform: rotate(90deg);
-}
-.workspace-tree-spacer {
-  width: 10px;
-  flex-shrink: 0;
-}
-.workspace-tree-notice {
+.workspace-pane-notice {
   display: flex;
+  align-items: center;
   gap: 6px;
   padding: 6px 12px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
 }
 .workspace-staged {
   font-size: 8px;
@@ -155,8 +147,8 @@
   margin: 0;
   white-space: pre;
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: var(--chat-text-detail, 13px);
+  line-height: 1.6;
   tab-size: 2;
 }
 .workspace-diff pre > span {
@@ -257,8 +249,146 @@
 @container workspace (max-width: 230px) {
   .workspace-tab-label { display: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .workspace-tree-arrow {
-    transition: none;
-  }
+/* Files and changes share location, actions and view selectors. */
+.workspace-pane-page {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace-pane-page[hidden] {
+  display: none;
+}
+.workspace-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 5px 8px;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+}
+.workspace-toolbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.workspace-toolbar-action {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.workspace-breadcrumb {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.workspace-breadcrumb ol {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-breadcrumb li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.workspace-breadcrumb li:last-child {
+  flex: 1 1 120px;
+}
+.workspace-breadcrumb-link {
+  flex: 0 1 auto;
+  height: 26px;
+  min-width: 0;
+  max-width: 144px;
+  padding: 3px 5px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.workspace-breadcrumb-link:hover {
+  color: var(--foreground);
+}
+.workspace-breadcrumb-link > span,
+.workspace-breadcrumb-current > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.workspace-breadcrumb-current {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 5px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.workspace-breadcrumb-current > svg,
+.workspace-breadcrumb-link > svg,
+.workspace-breadcrumb-separator {
+  flex-shrink: 0;
+}
+.workspace-breadcrumb-separator {
+  opacity: 0.5;
+}
+.workspace-view-modes,
+.workspace-view-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 37px;
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.workspace-view-modes > button {
+  height: 28px;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.workspace-view-modes > button[aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.workspace-mode-count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-directory-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-directory-chevron {
+  margin-left: auto;
+  opacity: 0.5;
+}
+.workspace-load-more {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+.workspace-file-view .file-panel-notice {
+  margin: 8px 12px;
+}
+@container workspace (max-width: 360px) {
+  .workspace-toolbar { padding-inline: 4px; }
+  .workspace-breadcrumb li:first-child:not(:last-child) .workspace-breadcrumb-link > span { display: none; }
+  .workspace-breadcrumb-link { max-width: 90px; }
 }

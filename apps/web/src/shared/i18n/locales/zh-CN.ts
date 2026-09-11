@@ -206,8 +206,9 @@ export default {
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
     },
     terminal: { starting: '正在启动终端…', restart: '结束当前终端并重新启动', new: '新建终端', exited: '终端已退出（{{code}}）', error: '终端连接失败，请重试；若刚更新应用，请完整重启桌面端。' },
-    files: { empty: '空文件夹', retry: '读取失败，点击重试', more: '加载更多', symlink: '符号链接不在文件树中展开', needsServer: '这个页面依赖项目服务。在终端启动项目后，点击服务地址即可在内置浏览器中预览。' },
+    files: { empty: '空文件夹', retry: '读取失败，点击重试', more: '加载更多', symlink: '符号链接不在文件列表中展开', needsServer: '这个页面依赖项目服务。在终端启动项目后，点击服务地址即可在内置浏览器中预览。', location: '文件路径', openDirectory: '打开目录 {{name}}', ancestors: '查看上级目录', up: '上一级目录', backToDirectory: '返回所在目录', loadError: '无法读取这个目录。', refreshError: '刷新失败，当前显示上次读取的内容。' },
     changes: {
+      backToList: '返回变更列表', noGit: '当前目录不是 Git 仓库，显示此会话产生的改动。',
       workingTree: '工作区变动', session: '本会话', source: '变动来源', clean: '工作区没有未提交的变动', error: '无法读取 Git 变动，请刷新重试。',
       staged: '已暂存', newFile: '新增文件', noText: '没有可显示的文本差异', truncated: '差异较大，已显示前面一部分。可切换到内容查看文件。',
       operation: { created: '新增', updated: '修改', deleted: '删除', renamed: '重命名', conflict: '冲突' },

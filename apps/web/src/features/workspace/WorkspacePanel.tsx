@@ -33,7 +33,8 @@ function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useCont
   const { t } = useTranslation()
   const { scope, view } = panel
   const [changeCount, setChangeCount] = useState<number | null>(null)
-  const count = view.changes?.source === 'session' ? files.length : changeCount
+  const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
+  const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: import('./store').FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
@@ -61,17 +62,19 @@ function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useCont
           <TerminalPane scope={scope} active={view.tab === 'terminal'} />
         </TabsContent>
         <TabsContent value="files" keepMounted className="workspace-tab-body">
-          {view.files ? (
+          <div className="workspace-pane-page" hidden={Boolean(view.files)}>
+            <FilesPane scope={scope} cwd={cwd} directory={view.directory ?? ''} active={view.tab === 'files' && !view.files} />
+          </div>
+          {view.files && (
             <FileViewer key={selectionKey(view.files)} scope={scope} file={view.files} cwd={cwd} active={view.tab === 'files'} />
-          ) : (
-            <FilesPane scope={scope} cwd={cwd} active={view.tab === 'files'} />
           )}
         </TabsContent>
         <TabsContent value="changes" keepMounted className="workspace-tab-body">
-          {view.changes ? (
+          <div className="workspace-pane-page" hidden={Boolean(view.changes)}>
+            <ChangesPane scope={scope} cwd={cwd} files={files} source={changesSource} active={view.tab === 'changes' && !view.changes} onCountChange={setChangeCount} />
+          </div>
+          {view.changes && (
             <FileViewer key={selectionKey(view.changes)} scope={scope} file={view.changes} cwd={cwd} active={view.tab === 'changes'} />
-          ) : (
-            <ChangesPane scope={scope} cwd={cwd} files={files} active={view.tab === 'changes'} onCountChange={setChangeCount} />
           )}
         </TabsContent>
       </Tabs>

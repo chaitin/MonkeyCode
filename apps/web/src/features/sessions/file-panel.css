@@ -36,50 +36,6 @@
   color: var(--muted-foreground);
   font-size: 10px;
 }
-.file-panel-location {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  color: var(--muted-foreground);
-  font-size: 10px;
-}
-.file-panel-location > span {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.file-panel-modes {
-  display: flex;
-  flex-shrink: 0;
-  gap: 3px;
-  padding: 0 10px 8px;
-  border-bottom: 1px solid var(--border);
-}
-.file-panel-modes > button {
-  border: 0;
-  border-radius: 5px;
-  padding: 4px 8px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 11px;
-  cursor: pointer;
-}
-.file-panel-modes > button:hover,
-.file-panel-modes > button[aria-pressed='true'] {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.file-panel-modes > .file-panel-refresh {
-  margin-left: auto;
-  font-size: 10px;
-}
-.file-panel-modes > button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
 .file-panel-body {
   flex: 1;
   min-height: 0;
@@ -106,8 +62,8 @@
   margin: 0;
   white-space: pre;
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: var(--chat-text-detail, 13px);
+  line-height: 1.6;
   tab-size: 2;
 }
 .file-panel-image {

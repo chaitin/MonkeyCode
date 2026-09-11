@@ -3,6 +3,7 @@ import type { WorkspaceScope } from '@monkeyai/host-bridge'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
 export type FileMode = 'preview' | 'content' | 'changes'
+export type ChangesSource = 'git' | 'session'
 export interface FileSelection {
   source: 'workspace' | 'session' | 'git'
   path: string
@@ -14,9 +15,11 @@ export interface WorkspaceView {
   tab: WorkspaceTab
   files: FileSelection | null
   changes: FileSelection | null
+  directory: string
+  changesSource: ChangesSource
   navigation: { id: number; url: string } | null
 }
-export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, navigation: null }
+export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
 
 /** 每个会话分别记住入口、文件选择；关闭面板不清除会话中的原生浏览器和 shell。 */
@@ -29,10 +32,12 @@ export const useWorkspacePanel = create<{
   selectFile(scope: WorkspaceScope, file: FileSelection): void
   fileMode(scope: WorkspaceScope, mode: FileMode): void
   fileList(scope: WorkspaceScope): void
+  openDirectory(scope: WorkspaceScope, path: string): void
+  changeSource(scope: WorkspaceScope, source: ChangesSource): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
   const update = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
-    set((state) => ({ visible: true, scope, views: { ...state.views, [key(scope)]: { ...(state.views[key(scope)] ?? EMPTY_WORKSPACE), ...change } } }))
+    set((state) => ({ visible: true, scope, views: { ...state.views, [key(scope)]: { ...EMPTY_WORKSPACE, ...state.views[key(scope)], ...change } } }))
   return {
     visible: false,
     scope: null,
@@ -41,7 +46,7 @@ export const useWorkspacePanel = create<{
     close: () => set({ visible: false }),
     selectFile: (scope, file) => {
       const tab = file.source === 'workspace' ? 'files' : 'changes'
-      update(scope, { tab, [tab]: file })
+      update(scope, { tab, [tab]: file, ...(file.source === 'workspace' ? {} : { changesSource: file.source }) })
     },
     fileMode: (scope, mode) => {
       const view = get().views[key(scope)]
@@ -54,6 +59,8 @@ export const useWorkspacePanel = create<{
       const tab = get().views[key(scope)]?.tab
       if (tab === 'files' || tab === 'changes') update(scope, { [tab]: null })
     },
+    openDirectory: (scope, path) => update(scope, { tab: 'files', directory: path, files: null }),
+    changeSource: (scope, source) => update(scope, { tab: 'changes', changesSource: source, changes: null }),
     browse: (scope, url) => update(scope, { tab: 'browser', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
   }
 })

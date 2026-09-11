@@ -11,7 +11,7 @@ import './session-results.css'
 
 export const isPreviewable = (file: SessionFileChange) => file.operation !== 'deleted' && /\.(html?|md|markdown|png|jpe?g|gif|webp|svg)$/i.test(file.path)
 
-export function ChangedFileList({ files, cwd, selected }: { files: SessionFileChange[]; cwd: string; selected?: string }) {
+export function ChangedFileList({ files, cwd, selected, onSelect }: { files: SessionFileChange[]; cwd: string; selected?: string; onSelect?: (file: SessionFileChange) => void }) {
   const { t } = useTranslation()
   const panel = useContextPanel()
   return (
@@ -27,7 +27,7 @@ export function ChangedFileList({ files, cwd, selected }: { files: SessionFileCh
               className="changed-file-row h-auto justify-start"
               data-selected={selected === file.path || undefined}
               title={file.path}
-              onClick={() => panel.openFile(file, isPreviewable(file) ? 'preview' : file.operation === 'deleted' ? 'changes' : 'content')}
+              onClick={() => onSelect ? onSelect(file) : panel.openFile(file, isPreviewable(file) ? 'preview' : file.operation === 'deleted' ? 'changes' : 'content')}
             >
               <HugeiconsIcon icon={File01Icon} size={15} className="changed-file-icon" aria-hidden="true" />
               <span className="changed-file-name">

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { File01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { File01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
@@ -9,64 +9,65 @@ import type { SessionFileChange, WorkspaceChanges } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { ChangedFileList } from '@/features/sessions/ChangedFiles'
 import { displayPath } from '@/features/sessions/tool-presentation'
-import { useWorkspacePanel } from './store'
+import { useWorkspacePanel, type ChangesSource } from './store'
+import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 
-export function ChangesPane({ scope, cwd, files, active, onCountChange }: { scope: WorkspaceScope; cwd: string; files: SessionFileChange[]; active: boolean; onCountChange?: (count: number | null) => void }) {
+export function ChangesPane({ scope, cwd, files, active, source = 'git', onCountChange }: { scope: WorkspaceScope; cwd: string; files: SessionFileChange[]; active: boolean; source?: ChangesSource; onCountChange?: (count: number | null) => void }) {
   const { t } = useTranslation()
   const [data, setData] = useState<WorkspaceChanges | null>(null)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState(false)
-  const [source, setSource] = useState<'git' | 'session'>('git')
+  const [loading, setLoading] = useState(false)
+  const loaded = useRef('')
+  const scroll = useRef<HTMLDivElement>(null)
+  const positions = useRef<Partial<Record<ChangesSource, number>>>({})
+  const requestKey = JSON.stringify([scope.accountId, scope.sessionId, revision])
   useEffect(() => {
-    if (!active) return
+    if (!active || loaded.current === requestKey) return
     let current = true
+    setLoading(true)
     setError(false)
     void connect()
       .then(async (agent) => {
         if (!current) return
         const next = await agent.request<WorkspaceChanges>('_monkeyai/workspace/changes', { sessionId: scope.sessionId })
-        if (current) setData(next)
+        if (current) { loaded.current = requestKey; setData(next) }
       })
       .catch(() => {
         if (current) setError(true)
       })
+      .finally(() => { if (current) setLoading(false) })
     return () => {
       current = false
     }
   }, [scope.accountId, scope.sessionId, active, revision])
   const useGit = data?.git && source === 'git'
+  const effectiveSource = data?.git === false ? 'session' : source
+  useLayoutEffect(() => {
+    if (active && scroll.current) scroll.current.scrollTop = positions.current[effectiveSource] ?? 0
+  }, [active, effectiveSource, Boolean(data)])
   useEffect(() => {
-    onCountChange?.(data && !error ? (useGit ? data.files.length : files.length) : null)
-  }, [data, error, useGit, files.length, onCountChange])
+    onCountChange?.(effectiveSource === 'session' ? files.length : data && !error ? data.files.length : null)
+  }, [data, error, effectiveSource, files.length, onCountChange])
   return (
     <div className="workspace-files">
-      <div className="workspace-pane-toolbar">
-        <span>{t(useGit ? 'workspace.changes.workingTree' : 'files.sessionChanges')}</span>
-        <Button variant="ghost" size="icon-xs" aria-label={t('files.refresh')} title={t('files.refresh')} onClick={() => setRevision((value) => value + 1)}>
-          <HugeiconsIcon icon={RefreshIcon} size={14} />
-        </Button>
-      </div>
-      {data?.git && (
-        <div className="file-panel-modes" role="group" aria-label={t('workspace.changes.source')}>
-          <Button variant="ghost" size="xs" aria-pressed={source === 'git'} onClick={() => setSource('git')}>
-            {t('workspace.changes.workingTree')}
-          </Button>
-          <Button variant="ghost" size="xs" aria-pressed={source === 'session'} onClick={() => setSource('session')}>
-            {t('workspace.changes.session')}
-          </Button>
-        </div>
-      )}
-      <div className="workspace-pane-scroll">
+      <WorkspaceToolbar cwd={cwd} current={false} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
+        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath="" />
+      <WorkspaceViewModes value={effectiveSource} label={t('workspace.changes.source')}
+        options={[...(data?.git !== false ? [{ value: 'git', label: t('workspace.changes.workingTree'), count: data?.files.length }] : []), { value: 'session', label: t('workspace.changes.session'), count: files.length }]}
+        onChange={value => useWorkspacePanel.getState().changeSource(scope, value as ChangesSource)} />
+      <div ref={scroll} className="workspace-pane-scroll" aria-busy={loading} onScroll={event => { if (active) positions.current[effectiveSource] = event.currentTarget.scrollTop }}>
         {error && (
-          <p role="alert" className="workspace-tree-notice">
+          <p role="alert" className="workspace-pane-notice">
             {t('workspace.changes.error')}
           </p>
         )}
-        {!data && !error ? (
+        {data?.git === false && <p className="workspace-pane-notice">{t('workspace.changes.noGit')}</p>}
+        {!data && !error && effectiveSource === 'git' ? (
           <div className="file-panel-empty">
             <Spinner className="size-4" />
           </div>
-        ) : useGit ? (
+        ) : effectiveSource === 'git' && !data ? null : useGit ? (
           data.files.length ? (
             <ul className="changed-file-list">
               {data.files.map((file) => {
@@ -102,7 +103,7 @@ export function ChangesPane({ scope, cwd, files, active, onCountChange }: { scop
             <p className="file-panel-empty">{t('workspace.changes.clean')}</p>
           )
         ) : files.length ? (
-          <ChangedFileList files={files} cwd={cwd} />
+          <ChangedFileList files={files} cwd={cwd} onSelect={file => useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, toolCallId: file.toolCallId, messageId: file.messageId, mode: 'changes' })} />
         ) : (
           <p className="file-panel-empty">{t('files.empty')}</p>
         )}
