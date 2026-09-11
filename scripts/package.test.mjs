@@ -3,10 +3,22 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parsePackageArgs, packageCommands } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment } from './package.mjs'
 import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
+
+test('missing CI certificate secrets stay absent while configured signing inputs and empty passwords are preserved', () => {
+  const input = { CSC_LINK: '  ', WIN_CSC_LINK: '', CSC_INSTALLER_LINK: '', CSC_KEY_PASSWORD: '', CSC_IDENTITY_AUTO_DISCOVERY: 'false', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.com/desktop' }
+  assert.deepEqual(packageEnvironment(input), { WIN_CSC_LINK: '', CSC_KEY_PASSWORD: '', CSC_IDENTITY_AUTO_DISCOVERY: 'false', MONKEYAI_UPDATE_BASE_URL: input.MONKEYAI_UPDATE_BASE_URL })
+  assert.equal(input.CSC_LINK, '  ', 'preparing child processes must not mutate the caller environment')
+  for (const value of ['/certificates/signing.p12', 'https://certificates.example.com/signing.p12', 'data:application/x-pkcs12;base64,Zml4dHVyZQ==']) {
+    const configured = { ...input, CSC_LINK: value, WIN_CSC_LINK: value, CSC_INSTALLER_LINK: value, CSC_KEY_PASSWORD: ' password ' }
+    assert.deepEqual(packageEnvironment(configured), configured)
+  }
+  const windowsDisabled = { CSC_LINK: '/certificates/signing.p12', WIN_CSC_LINK: '' }
+  assert.deepEqual(packageEnvironment(windowsDisabled), windowsDisabled, 'empty WIN_CSC_LINK explicitly disables the shared certificate on Windows')
+})
 
 test('package defaults to the host and applies Linux aliases and explicit architecture to the whole build', () => {
   assert.deepEqual(parsePackageArgs([], mac), { os: 'mac', arch: 'arm64', dir: false, help: false })

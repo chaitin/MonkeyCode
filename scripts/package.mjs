@@ -9,6 +9,15 @@ import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
+export function packageEnvironment(environment = process.env) {
+  const env = { ...environment }
+  // Missing CI secrets become empty strings; electron-builder treats an empty CSC_LINK as a file path.
+  for (const key of ['CSC_LINK', 'CSC_INSTALLER_LINK']) {
+    if (env[key]?.trim() === '') delete env[key]
+  }
+  return env
+}
+
 export function parsePackageArgs(args, host = process) {
   const { values } = parseArgs({ args, options: {
     linux: { type: 'boolean', short: 'l' },
@@ -63,7 +72,7 @@ function main() {
   const commands = packageCommands(root, target, feed, notes)
   const run = ({ label, cwd, args }) => {
     console.log(`[package] ${label}`)
-    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: process.env })
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: packageEnvironment() })
   }
   run(commands[0])
   const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')

@@ -10,5 +10,8 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@types/react-dom@19.2.7'
   - katex@0.18.7
+overrides:
+  # 2.2.26–2.2.27 recurse through JSDOM's matches(): https://github.com/dperini/nwsapi/issues/177
+  jsdom@26.1.0>nwsapi: 2.2.25
 patchedDependencies:
   markstream-react@2.0.8: patches/markstream-react@2.0.8.patch
