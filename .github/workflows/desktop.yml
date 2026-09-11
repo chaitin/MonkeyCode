@@ -106,6 +106,19 @@ jobs:
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
         run: pnpm package ${{ matrix.target }}
 
+      - name: Prepare Linux Electron sandbox
+        if: matrix.platform == 'linux'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { dirname, join } = require('node:path')
+          const { execFileSync } = require('node:child_process')
+          const sandbox = join(dirname(require('electron')), 'chrome-sandbox')
+          execFileSync('sudo', ['-n', 'chown', 'root:root', sandbox], { stdio: 'inherit' })
+          execFileSync('sudo', ['-n', 'chmod', '4755', sandbox], { stdio: 'inherit' })
+          NODE
+
       - name: Verify Electron resource runtime
         shell: bash
         run: |

@@ -1,6 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { snapshotDiagram } from '../src/shared/markdown/diagram-viewport.ts'
@@ -31,7 +32,7 @@ window.HTMLElement.prototype.getBoundingClientRect = function () {
 const { createRoot } = await import('react-dom/client')
 const { MermaidBlockNode } = await import('markstream-react')
 const require = createRequire(import.meta.url)
-const { default: mermaid } = await import(require.resolve('mermaid'))
+const { default: mermaid } = await import(pathToFileURL(require.resolve('mermaid')).href)
 after(() => {
   dom.close()
   globals.forEach((key, index) => saved[index] ? Object.defineProperty(globalThis, key, saved[index]!) : Reflect.deleteProperty(globalThis, key))
