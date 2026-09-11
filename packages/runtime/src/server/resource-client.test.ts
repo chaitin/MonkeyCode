@@ -16,6 +16,28 @@ const detail = (extra: Record<string, unknown> = {}) => ({ id, name: 'Example', 
 const response = (value = detail()) => Response.json(value, { headers: { etag: `"${value.revision}"` } })
 const client = () => new ResourceClient(new AgentApi('https://server.invalid', async () => 'oauth-token'), owner)
 
+test('resource and credential details retain usable revisions behind a gzip proxy', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
+    const headers = new Headers(options.headers)
+    if (options.method === 'PUT' || options.method === 'PATCH') assert.equal(headers.get('if-match'), '"1"')
+    const value = url.includes('/credentials')
+      ? { id: other, connector_id: id, revision: 1, name: 'Work', user: { id: owner, name: 'Owner' } }
+      : detail()
+    // The deployed proxy weakens the revision ETag when compressing its response.
+    const etag = headers.get('accept-encoding') === 'identity' ? '"1"' : 'W/"1"'
+    return Response.json(value, { headers: { etag } })
+  })
+  const api = client()
+  assert.equal((await api.get('connector', id)).etag, '"1"')
+  await api.save('connector', { name: 'Connection', url: 'https://mcp.invalid', authorization_mode: 'none' })
+  await api.save('connector', { name: 'Renamed' }, id, '"1"')
+  await api.createSkill({ name: 'example', description: 'Example', content: 'Instructions' })
+  assert.equal((await api.credential(id, other)).etag, '"1"')
+  await api.createCredential(id, { name: 'Work', http_headers: { Authorization: 'Bearer fixture' } })
+  await api.updateCredential(id, other, { name: 'Renamed' }, '"1"')
+  await assert.rejects(api.updateCredential(id, other, { name: 'Renamed' }, 'W/"1"'), /resource_revision_required/)
+})
+
 for (const [kind, path, input] of [
   ['rule', 'rules', { name: 'Rule', content: 'Be concise' }],
   ['skill', 'skills', { name: 'new-skill', content: 'Updated instructions' }],
@@ -164,8 +186,8 @@ for (const kind of ['skill', 'connector', 'expert'] as const) {
       assert.deepEqual(await api.recipients(kind, id), [{ id: other, name: other }])
       await api.share(kind, id, [other])
       await api.share(kind, id, [other], true)
-      await assert.rejects(api.get(kind, id), /resource_revision_required/, 'editing still requires a valid revision ETag')
-      await assert.rejects(api.delete(kind, id, '"1"'), /resource_revision_required/)
+      await assert.rejects(api.get(kind, id), /resource_revision_unavailable/, 'editing still requires a valid revision ETag')
+      await assert.rejects(api.delete(kind, id, '"1"'), /resource_revision_unavailable/)
     }
     assert.deepEqual(writes, ['POST', 'DELETE', 'POST', 'DELETE', 'POST', 'DELETE'])
   })

@@ -306,6 +306,8 @@ export default {
       changed: 'This resource has changed. Reload before saving. Your draft has been kept.',
       conflict: 'This resource has a conflict or is still referenced by another configuration.',
       notFound: 'This resource was deleted, or you no longer have permission to manage it.',
+      versionUnavailable: 'Could not read the resource revision. Check the server or proxy configuration and try again.',
+      versionRequired: 'The resource revision needed to save is missing. Reload the details.',
       reload: 'Reload',
       deleteTitle: 'Delete “{{name}}”?',
       deleteHint: 'People using this resource, including recipients, will lose access.',

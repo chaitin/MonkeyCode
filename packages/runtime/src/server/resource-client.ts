@@ -35,8 +35,8 @@ function endpoint(kind: ManagedResourceType, id?: string): string {
   if (!Object.hasOwn(PATHS, kind)) throw new Error('Invalid resource type')
   return '/api/v1/' + PATHS[kind] + (id ? '/' + resourceId(id) : '')
 }
-function revision(etag?: string): Record<string, string> {
-  if (typeof etag !== 'string' || !/^"[1-9]\d*"$/.test(etag)) throw new Error('resource_revision_required')
+function revision(etag?: string, errorCode = 'resource_revision_required'): Record<string, string> {
+  if (typeof etag !== 'string' || !/^"[1-9]\d*"$/.test(etag)) throw new Error(errorCode)
   return { 'if-match': etag }
 }
 function httpUrl(value: unknown): void {
@@ -109,13 +109,20 @@ export class ResourceClient {
     this.userId = userId.toLowerCase()
   }
 
+  private fetchDetail(path: string, options: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(options.headers)
+    // gzip proxies weaken ETags; revision-bearing responses need strong validators for If-Match.
+    headers.set('accept-encoding', 'identity')
+    return this.api.fetch(path, { ...options, headers })
+  }
+
   private owner(resource: UserResource): void {
     if (resource.ownership_type !== 'user' || resource.user?.id?.toLowerCase() !== this.userId) throw new Error('Resource is not owned by the current user')
   }
   private async detail<K extends ManagedResourceType>(response: Response, kind: K, id?: string): Promise<ResourceDetail<ManagedResources[K]>> {
     const resource = (await response.json()) as ManagedResources[K]
     const etag = response.headers.get('etag') ?? ''
-    revision(etag)
+    revision(etag, 'resource_revision_unavailable')
     if (!resource || !Number.isSafeInteger(resource.revision) || resource.revision < 1 || etag !== `"${resource.revision}"` || (id && resource.id !== id))
       throw new Error('Invalid resource detail')
     resourceId(resource.id)
@@ -124,7 +131,7 @@ export class ResourceClient {
   }
   async get<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>> {
     id = resourceId(id)
-    return this.detail(await this.api.fetch(endpoint(kind, id)), kind, id)
+    return this.detail(await this.fetchDetail(endpoint(kind, id)), kind, id)
   }
   async save<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>> {
     const path = endpoint(kind, id)
@@ -132,7 +139,7 @@ export class ResourceClient {
     const body = inputFor(kind, input, !id)
     const headers = id ? revision(etag) : undefined
     if (id) await this.get(kind, id)
-    return this.detail(await this.api.fetch(path, { method: id ? 'PUT' : 'POST', headers, body: JSON.stringify(body) }), kind, id && resourceId(id))
+    return this.detail(await this.fetchDetail(path, { method: id ? 'PUT' : 'POST', headers, body: JSON.stringify(body) }), kind, id && resourceId(id))
   }
   async delete(kind: ManagedResourceType, id: string, etag: string): Promise<void> {
     const headers = revision(etag)
@@ -156,7 +163,7 @@ export class ResourceClient {
     if (id) await this.get('skill', id)
     const body = new FormData()
     body.set('package', new Blob([new Uint8Array(bytes)], { type: 'application/zip' }), 'skill.zip')
-    return this.detail(await this.api.fetch(endpoint('skill', id) + (id ? '/package' : ''), { method: id ? 'PUT' : 'POST', headers, body }), 'skill', id && resourceId(id))
+    return this.detail(await this.fetchDetail(endpoint('skill', id) + (id ? '/package' : ''), { method: id ? 'PUT' : 'POST', headers, body }), 'skill', id && resourceId(id))
   }
   importSkill(path: string, id?: string, etag?: string) {
     return this.upload(readSkillPackage(path), id, etag)
@@ -217,7 +224,7 @@ export class ResourceClient {
   private async credentialDetail(response: Response, connectorId: string, credentialId?: string): Promise<CredentialDetail> {
     const credential = await response.json() as ConnectorCredential
     const etag = response.headers.get('etag') ?? ''
-    revision(etag)
+    revision(etag, 'resource_revision_unavailable')
     if (!credential || credential.connector_id !== resourceId(connectorId) || credentialId && credential.id !== resourceId(credentialId) ||
       credential.user?.id?.toLowerCase() !== this.userId || !Number.isSafeInteger(credential.revision) || etag !== `"${credential.revision}"`) throw new Error('Invalid credential detail')
     resourceId(credential.id)
@@ -229,19 +236,19 @@ export class ResourceClient {
     return result.items
   }
   async credential(id: string, credentialId: string): Promise<CredentialDetail> {
-    return this.credentialDetail(await this.api.fetch(this.credentialPath(id, credentialId)), id, credentialId)
+    return this.credentialDetail(await this.fetchDetail(this.credentialPath(id, credentialId)), id, credentialId)
   }
   async createCredential(id: string, input: CredentialInput): Promise<CredentialDetail> {
     const name = this.credentialName(input?.name)
     this.credentialHeaders(input.http_headers)
-    return this.credentialDetail(await this.api.fetch(this.credentialPath(id), { method: 'POST', body: JSON.stringify({ name, http_headers: input.http_headers }) }), id)
+    return this.credentialDetail(await this.fetchDetail(this.credentialPath(id), { method: 'POST', body: JSON.stringify({ name, http_headers: input.http_headers }) }), id)
   }
   async updateCredential(id: string, credentialId: string, input: CredentialPatch, etag: string): Promise<CredentialDetail> {
     const body: CredentialPatch = {}
     if (input?.name !== undefined) body.name = this.credentialName(input.name)
     if (input?.http_headers !== undefined) { this.credentialHeaders(input.http_headers); body.http_headers = input.http_headers }
     if (!Object.keys(body).length) throw new Error('Credential change is empty')
-    return this.credentialDetail(await this.api.fetch(this.credentialPath(id, credentialId), { method: 'PATCH', headers: revision(etag), body: JSON.stringify(body) }), id, credentialId)
+    return this.credentialDetail(await this.fetchDetail(this.credentialPath(id, credentialId), { method: 'PATCH', headers: revision(etag), body: JSON.stringify(body) }), id, credentialId)
   }
   async revokeCredential(id: string, credentialId: string, etag: string): Promise<void> {
     await this.api.fetch(this.credentialPath(id, credentialId), { method: 'DELETE', headers: revision(etag) })

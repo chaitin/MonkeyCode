@@ -279,7 +279,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   await assert.rejects(store.getState().shareResource('rule', created.resource.id, [recipient], true), /cannot be shared/)
   assert.equal(requestMethods.length, beforeRuleSharing)
   omitRuleEtag = true
-  await assert.rejects(store.getState().getResource('rule', created.resource.id), /resource_revision_required/)
+  await assert.rejects(store.getState().getResource('rule', created.resource.id), /resource_revision_unavailable/)
   omitRuleEtag = false
   await assert.rejects(store.getState().deleteResource('rule', created.resource.id, created.etag), /HTTP 412/)
   await store.getState().deleteResource('rule', created.resource.id, edited.etag)

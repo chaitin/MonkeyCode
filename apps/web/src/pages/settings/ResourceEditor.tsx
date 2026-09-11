@@ -117,7 +117,11 @@ export function ResourceDialog({
   const message = failure || error
   const details = (message as { data?: { details?: unknown } } | null)?.data?.details
   const text = message ? hostErrorMessage(typeof details === 'string' ? details : message) : ''
-  const friendly = /HTTP 412|resource_revision/.test(text)
+  const friendly = /\bresource_revision_unavailable\b/.test(text)
+    ? t('settings.resources.versionUnavailable')
+    : /\bresource_revision_required\b/.test(text)
+    ? t('settings.resources.versionRequired')
+    : failure && /HTTP 412\b/.test(text)
     ? t('settings.resources.changed')
     : /HTTP 409/.test(text)
       ? t('settings.resources.conflict')

@@ -98,6 +98,7 @@ const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/Skil
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
 const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
+const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'features/sessions/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
@@ -571,6 +572,32 @@ test('editing a server expert preserves unchanged unavailable dependencies and c
   await type('server-expert-name', 'Renamed')
   await submit()
   assert.deepEqual(saved, [['expert', { name: 'Renamed' }, 'expert-id', '"7"']])
+})
+
+test('connector detail load errors are distinct from save conflicts and reload restores editable fields', async (t) => {
+  let reads = 0
+  const writes: unknown[][] = []
+  const resource = { id: 'connection', name: 'My connection', url: 'https://mcp.example.test', description: 'Saved description', authorization_mode: 'none' }
+  await mount(t, ConnectorDialog, {
+    getResource: async () => {
+      if (++reads === 1) throw { data: { details: 'resource_revision_unavailable' } }
+      return { resource, etag: '"1"' }
+    },
+    saveResource: async (...args: unknown[]) => { writes.push(args) },
+  }, { id: resource.id, onClose: () => {} })
+  const error = document.querySelector('[role="alert"]')!
+  assert.match(error.textContent!, /settings.resources.versionUnavailable/)
+  assert.doesNotMatch(error.textContent!, /settings.resources.changed/)
+  assert.equal(button('settings.common.save').disabled, true)
+  await click(button('settings.resources.reload'))
+  assert.equal(reads, 2)
+  assert.equal((document.getElementById('connector-name') as HTMLInputElement).value, resource.name)
+  assert.equal((document.getElementById('connector-url') as HTMLInputElement).value, resource.url)
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.equal(button('settings.common.save').disabled, false)
+  await type('connector-name', 'Renamed')
+  await submit()
+  assert.deepEqual(writes, [['connector', { name: 'Renamed', description: resource.description, url: resource.url, authorization_mode: 'none', authorization_method: null }, resource.id, '"1"']])
 })
 
 test('resource editor blocks repeated submission and dismissal while saving, retaining drafts after failure', async (t) => {

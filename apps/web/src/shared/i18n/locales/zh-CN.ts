@@ -287,6 +287,8 @@ export default {
       changed: '这项资源已被修改。请重新加载后再保存；当前草稿已保留。',
       conflict: '资源存在冲突或仍被其他配置引用，请检查后重试。',
       notFound: '资源已删除，或当前账号已无权管理。',
+      versionUnavailable: '无法读取资源的版本信息，请检查服务端或代理配置后重试。',
+      versionRequired: '缺少用于保存的资源版本信息，请重新加载详情。',
       reload: '重新加载',
       deleteTitle: '删除“{{name}}”？',
       deleteHint: '删除后，使用或接收共享的用户将无法继续使用。',
