@@ -1,5 +1,6 @@
 import type { AppUpdater, UpdaterEvents } from 'electron-updater'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
+import { valid, gt, lte, eq, rcompare } from 'semver'
 
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
 
@@ -20,14 +21,22 @@ export function readUpdatePreferences(value: unknown): UpdatePreferences {
   }
 }
 
-export function normalizeReleaseNotes(value: unknown): string | undefined {
+export function normalizeReleaseNotes(value: unknown, range: { currentVersion?: string; targetVersion?: string } = {}): string | undefined {
   if (typeof value === 'string') return value.trim() || undefined
   if (!Array.isArray(value)) return undefined
-  const notes = value.flatMap(entry => {
-    if (!entry || typeof entry.note !== 'string' || !entry.note.trim()) return []
-    return [(typeof entry.version === 'string' ? `### ${entry.version}\n\n` : '') + entry.note.trim()]
-  }).join('\n\n')
-  return notes || undefined
+  const current = range.currentVersion && valid(range.currentVersion)
+  const target = range.targetVersion && valid(range.targetVersion)
+  const notes = new Map<string, string>()
+  for (const entry of value) {
+    if (!entry || typeof entry.version !== 'string' || typeof entry.note !== 'string' || !entry.note.trim()) continue
+    const version = valid(entry.version)
+    if (!version || notes.has(version)) continue
+    if (target && !lte(version, target)) continue
+    if (current && target && (gt(target, current) ? !gt(version, current) : !eq(version, target))) continue
+    notes.set(version, entry.note.trim())
+  }
+  return [...notes].sort(([a], [b]) => rcompare(a, b))
+    .map(([version, note]) => `## ${version}\n\n${note}`).join('\n\n---\n\n') || undefined
 }
 
 // 用户选择在主进程持久化，关闭窗口、重新登录和重启应用都不会丢失。
@@ -56,7 +65,7 @@ export function createUpdateController(
     prefs = next
   }
   const captureRelease = (info: { version: string; releaseNotes?: unknown }, keepMissing = false) => {
-    const notes = normalizeReleaseNotes(info.releaseNotes)
+    const notes = normalizeReleaseNotes(info.releaseNotes, { currentVersion: updater.currentVersion?.version, targetVersion: info.version })
     release = { version: info.version, releaseNotes: keepMissing && notes === undefined && release.version === info.version ? release.releaseNotes : notes }
   }
   const publish = (next: Omit<UpdateStatus, 'revision'>) => {

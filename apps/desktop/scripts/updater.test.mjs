@@ -188,10 +188,40 @@ test('new versions never inherit release notes; malformed preferences use safe d
   f.updater.emit('update-not-available', { version: '26.909.2' })
   assert.equal(f.controller.getStatus().releaseNotes, undefined)
   assert.equal(f.controller.getStatus().canDownload, false)
-  assert.equal(normalizeReleaseNotes([{ version: '26.909.1', note: '- Improved updates' }, { note: '' }]), '### 26.909.1\n\n- Improved updates')
+  assert.equal(normalizeReleaseNotes([{ version: '26.909.1', note: '- Improved updates' }, { note: '' }]), '## 26.909.1\n\n- Improved updates')
   assert.equal(readUpdatePreferences(null).autoDownload, false)
   assert.equal(readUpdatePreferences({ autoDownload: 'true', remindAt: Infinity }).autoDownload, false)
   assert.equal(readUpdatePreferences({ remindAt: 'tomorrow' }).remindAt, undefined)
+})
+
+test('cross-version upgrades show every intervening release in version order and keep that history after download', async t => {
+  const f = fixture(t)
+  f.updater.currentVersion = { version: '26.911.8' }
+  f.release.version = '26.912.1'
+  f.release.releaseNotes = [
+    { version: '26.911.9', note: 'Ninth release' }, { version: '26.912.1', note: 'Latest release' },
+    { version: '26.911.10', note: 'Tenth release' }, { version: '26.911.8', note: 'Already installed' },
+    { version: '26.904.2', note: 'Older release' }, { version: '26.913.1', note: 'Future release' },
+    { version: '26.911.10', note: 'Duplicate release' }, { version: 'not-a-version', note: 'Invalid release' },
+    null, { note: 'Unversioned note' }, { version: '26.911.11', note: '  ' },
+  ]
+  const expected = '## 26.912.1\n\nLatest release\n\n---\n\n## 26.911.10\n\nTenth release\n\n---\n\n## 26.911.9\n\nNinth release'
+  assert.equal((await f.controller.check(true)).releaseNotes, expected)
+  f.updater.emit('update-downloaded', { version: f.release.version })
+  assert.equal(f.controller.getStatus().releaseNotes, expected)
+  assert.equal(f.controller.getStatus().state, 'downloaded')
+})
+
+test('an up-to-date client shows the target release only, and legacy single-release feeds remain readable', async t => {
+  const f = fixture(t)
+  f.updater.currentVersion = { version: f.release.version }
+  const history = [{ version: f.release.version, note: 'Current release' }, { version: '26.904.2', note: 'Old release' }]
+  f.updater.emit('update-not-available', { version: f.release.version, releaseNotes: history })
+  assert.equal(f.controller.getStatus().state, 'none')
+  assert.equal(f.controller.getStatus().releaseNotes, `## ${f.release.version}\n\nCurrent release`)
+  assert.equal(normalizeReleaseNotes(' Legacy notes ', { currentVersion: '26.904.2', targetVersion: '26.909.1' }), 'Legacy notes')
+  assert.equal(normalizeReleaseNotes(history, { currentVersion: '26.912.1', targetVersion: f.release.version }), `## ${f.release.version}\n\nCurrent release`)
+  assert.equal(normalizeReleaseNotes([{ version: '26.904.2', note: 'Old release' }], { currentVersion: '26.904.2', targetVersion: '26.909.1' }), undefined)
 })
 
 const require = createRequire(import.meta.url)

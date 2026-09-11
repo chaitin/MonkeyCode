@@ -41,6 +41,9 @@ importers:
       node-pty:
         specifier: ^1.1.0
         version: 1.1.0
+      semver:
+        specifier: ^7.7.4
+        version: 7.8.5
     devDependencies:
       '@monkeyai/host-bridge':
         specifier: workspace:*
@@ -57,6 +60,9 @@ importers:
       '@types/node':
         specifier: ^24
         version: 24.13.3
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.8.0
       electron:
         specifier: ^44.1.1
         version: 44.1.1
@@ -1668,6 +1674,9 @@ packages:
 
   '@types/responselike@1.0.3':
     resolution: {integrity: sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==}
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
@@ -5680,6 +5689,8 @@ snapshots:
   '@types/responselike@1.0.3':
     dependencies:
       '@types/node': 24.13.3
+
+  '@types/semver@7.8.0': {}
 
   '@types/trusted-types@2.0.7':
     optional: true

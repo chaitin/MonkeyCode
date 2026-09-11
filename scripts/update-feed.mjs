@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join, resolve } from 'node:path'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
-const { load } = require('js-yaml')
+const { load, dump } = require('js-yaml')
+const { valid, prerelease, lte, rcompare } = require('semver')
 
 export function releaseNotesFile(project, override, required = false) {
   const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -15,6 +16,25 @@ export function releaseNotesFile(project, override, required = false) {
   }
   if (!readFileSync(file, 'utf8').trim()) throw new Error(`更新日志不能为空：${file}`)
   return file
+}
+
+export function releaseNotesHistory(project, targetVersion, currentNotes) {
+  if (!valid(targetVersion) || prerelease(targetVersion)) throw new Error(`无效的发布版本：${targetVersion}`)
+  const directory = join(project, 'release-notes')
+  const notes = new Map()
+  if (existsSync(directory)) {
+    for (const file of readdirSync(directory, { withFileTypes: true })) {
+      if (!file.isFile() || !file.name.endsWith('.md')) continue
+      const version = file.name.slice(0, -3)
+      if (valid(version) !== version || prerelease(version) || !lte(version, targetVersion)) continue
+      const note = readFileSync(join(directory, file.name), 'utf8').trim()
+      if (note) notes.set(version, note)
+    }
+  }
+  // Preserve the current release's explicit MONKEYAI_RELEASE_NOTES override, including repeat staging.
+  const current = Array.isArray(currentNotes) ? currentNotes.find(entry => entry?.version === targetVersion)?.note : currentNotes
+  if (typeof current === 'string' && current.trim()) notes.set(targetVersion, current.trim())
+  return [...notes].sort(([a], [b]) => rcompare(a, b)).map(([version, note]) => ({ version, note }))
 }
 
 export function updateFeedUrl(base, { os, arch }) {
@@ -51,9 +71,11 @@ export function stageUpdateFeed(project, target) {
   for (const name of readdirSync(output)) {
     if (prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe|blockmap)$/.test(name)) selected.add(name)
   }
+  const history = releaseNotesHistory(project, version, info.releaseNotes)
   const directory = join(output, 'updates', target.os, target.arch)
   mkdirSync(directory, { recursive: true })
   for (const name of selected) copyFileSync(join(output, name), join(directory, name), constants.COPYFILE_FICLONE)
+  if (history.length) writeFileSync(metadataFile, dump({ ...info, releaseNotes: history }, { lineWidth: -1, noRefs: true }))
   // 本地目录同样先写安装包、最后更新索引；向服务器上传也保持这个顺序。
   copyFileSync(metadataFile, join(directory, metadata))
   console.log(`[package] 更新目录：${directory}（上传安装包后，再上传 ${metadata}）`)

@@ -4,8 +4,12 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
+import { createRequire } from 'node:module'
+import { releaseNotesFile, releaseNotesHistory, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
 import { packageCommands } from './package.mjs'
+
+const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const { parseUpdateInfo } = require('electron-updater/out/providers/Provider.js')
 
 test('one update root becomes separate feeds and is embedded in the packaging arguments', () => {
   const target = { os: 'linux', arch: 'x64' }
@@ -32,6 +36,27 @@ test('release builds require notes for the current version and pass the file to 
   assert.throws(() => releaseNotesFile(root, undefined, true), /不能为空/)
 })
 
+test('release history includes archived stable versions in descending version order and preserves current overrides', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-release-history-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const directory = join(root, 'release-notes')
+  mkdirSync(directory)
+  for (const [name, note] of Object.entries({
+    '26.912.1.md': 'Current release', '26.911.9.md': 'Ninth release', '26.911.10.md': 'Tenth release',
+    '26.910.1.md': 'Older release', '26.912.2.md': 'Future draft', '26.911.11-beta.1.md': 'Prerelease draft',
+    '26.911.00.md': 'Invalid version', '26.904.2.md': '  ', 'UNRELEASED.md': 'Unreleased draft', 'README.md': 'Instructions',
+  })) writeFileSync(join(directory, name), note)
+  const expected = [
+    { version: '26.912.1', note: 'Current release' }, { version: '26.911.10', note: 'Tenth release' },
+    { version: '26.911.9', note: 'Ninth release' }, { version: '26.910.1', note: 'Older release' },
+  ]
+  assert.deepEqual(releaseNotesHistory(root, '26.912.1'), expected)
+  const overridden = [{ version: '26.912.1', note: 'Custom current notes' }, ...expected.slice(1)]
+  assert.deepEqual(releaseNotesHistory(root, '26.912.1', ' Custom current notes '), overridden)
+  assert.deepEqual(releaseNotesHistory(root, '26.912.1', overridden), overridden)
+  assert.throws(() => releaseNotesHistory(root, 'not-a-version'), /无效/)
+})
+
 for (const [os, arch, metadata, suffix] of [['linux', 'x64', 'latest-linux.yml', 'x86_64.AppImage'], ['linux', 'arm64', 'latest-linux-arm64.yml', 'arm64.AppImage'], ['win', 'x64', 'latest.yml', 'x64.exe'], ['mac', 'arm64', 'latest-mac.yml', 'arm64.zip']]) {
   test(`stages a verified ${os}/${arch} feed and rejects stale metadata or damaged downloads`, t => {
     const root = mkdtempSync(join(tmpdir(), 'monkeyai-update-feed-'))
@@ -45,9 +70,22 @@ for (const [os, arch, metadata, suffix] of [['linux', 'x64', 'latest-linux.yml',
     writeFileSync(join(out, name), payload)
     writeFileSync(join(out, name + '.blockmap'), 'block map')
     writeFileSync(join(out, metadata), data)
+    mkdirSync(join(root, 'release-notes'))
+    writeFileSync(join(root, 'release-notes/26.904.2.md'), 'Earlier release notes')
+    writeFileSync(join(root, 'release-notes/26.909.1.md'), 'Default current notes')
+    writeFileSync(join(root, 'release-notes/26.910.1.md'), 'Unpublished future notes')
     const directory = stageUpdateFeed(root, { os, arch })
     assert.deepEqual(readFileSync(join(directory, name)), payload)
-    assert.equal(readFileSync(join(directory, metadata), 'utf8'), data)
+    const published = readFileSync(join(directory, metadata), 'utf8')
+    const info = parseUpdateInfo(published, metadata, new URL('https://updates.example.test/' + metadata))
+    const original = parseUpdateInfo(data, metadata, new URL('https://updates.example.test/' + metadata))
+    assert.deepEqual(info, { ...original, releaseNotes: [
+      { version: '26.909.1', note: '### New\n- Update notes' },
+      { version: '26.904.2', note: 'Earlier release notes' },
+    ] })
+    assert.equal(readFileSync(join(out, metadata), 'utf8'), published)
+    stageUpdateFeed(root, { os, arch })
+    assert.equal(readFileSync(join(directory, metadata), 'utf8'), published, 'repeat staging preserves overrides without duplicating history')
     assert.ok(existsSync(join(directory, name + '.blockmap')))
     writeFileSync(join(out, name), 'damaged')
     assert.throws(() => stageUpdateFeed(root, { os, arch }), /校验失败/)

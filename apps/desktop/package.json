@@ -1,7 +1,7 @@
 {
   "name": "@monkeyai/desktop",
   "productName": "MonkeyAI",
-  "version": "26.912.2",
+  "version": "26.912.3",
   "private": true,
   "description": "MonkeyAI desktop host (Electron): window, tray, updater, runtime supervisor. UI lives in apps/web.",
   "author": "Chaitin",
@@ -21,13 +21,15 @@
   "dependencies": {
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
-    "node-pty": "^1.1.0"
+    "node-pty": "^1.1.0",
+    "semver": "^7.7.4"
   },
   "devDependencies": {
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/runtime": "workspace:*",
     "@types/node": "^24",
     "@types/js-yaml": "^4.0.9",
+    "@types/semver": "^7.7.1",
     "electron": "^44.1.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
