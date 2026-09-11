@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { host } from '@/services/host'
 
-// UI 偏好：唯一允许持久化的 UI 状态。结构在这里定义，宿主只负责存取。
+// UI 偏好在这里定义，宿主负责存取和原生界面主题同步。
 
 export type Theme = 'system' | 'light' | 'dark'
 export type Locale = 'zh-CN' | 'en-US'
@@ -24,6 +24,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   const out: Partial<Prefs> = {}
   for (const key of KEYS) {
     const value = raw[key]
+    if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
     if (value !== undefined && typeof value === typeof DEFAULT_PREFS[key]) {
       ;(out as Record<string, unknown>)[key] = value
     }

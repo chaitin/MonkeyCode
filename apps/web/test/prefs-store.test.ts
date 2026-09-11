@@ -1,0 +1,39 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const code = ts.transpileModule(readFileSync(new URL('../src/shared/prefs/store.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+
+function fixture(saved: Record<string, unknown>) {
+  const writes: unknown[] = []
+  const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { writes.push(patch) } }
+  const module = { exports: {} as any }
+  new Function('require', 'exports', 'module', code)((name: string) => name === '@/services/host' ? { host } : require(name), module.exports, module)
+  return { store: module.exports.usePrefs, writes }
+}
+
+test('saved themes agree with native appearance and invalid values default to following the system', async () => {
+  for (const value of ['system', 'light', 'dark', 'invalid', '', null, 1, undefined]) {
+    const { store } = fixture({ theme: value, locale: 'en-US', sidebarOpen: false })
+    await store.getState().hydrate()
+    const state = store.getState()
+    assert.equal(state.theme, value === 'light' || value === 'dark' ? value : 'system')
+    assert.equal(state.locale, 'en-US')
+    assert.equal(state.sidebarOpen, false)
+    assert.equal(state.hydrated, true)
+  }
+})
+
+test('theme selection updates the page and forwards the same mode to the native host', () => {
+  const { store, writes } = fixture({})
+  for (const theme of ['dark', 'light', 'system']) {
+    store.getState().update({ theme })
+    assert.equal(store.getState().theme, theme)
+    assert.deepEqual(writes.at(-1), { theme })
+  }
+})

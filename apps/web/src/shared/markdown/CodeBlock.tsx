@@ -10,6 +10,7 @@ export const CODE_BLOCK_OPTIONS = {
   fontSize: 13,
   lineHeight: 20,
   fontFamily: 'var(--font-mono)',
+  padding: 8,
   maxHeight: 480,
   overflow: 'scroll',
 } satisfies CodeBlockOptions
@@ -18,7 +19,6 @@ const PRE_STYLE = {
   fontSize: CODE_BLOCK_OPTIONS.fontSize,
   lineHeight: `${CODE_BLOCK_OPTIONS.lineHeight}px`,
   fontFamily: CODE_BLOCK_OPTIONS.fontFamily,
-  '--markstream-pre-line-number-top': '8px',
 } as React.CSSProperties
 
 function displayLanguage(lang: string): string {
@@ -27,23 +27,35 @@ function displayLanguage(lang: string): string {
 }
 
 export function StreamingCodeBlock(props: CodeBlockNodeProps) {
-  if (!props.loading) return <CodeBlockNode {...props} />
-
+  const compact = !props.node.diff && (props.node.code ?? '').trimEnd().split('\n').length <= 3
+  const options = props.codeBlockOptions ?? CODE_BLOCK_OPTIONS
+  const padding = compact ? 4 : (options.padding ?? CODE_BLOCK_OPTIONS.padding)
   const lang = resolveLanguageId(props.node.language)
   return (
-    <div className={cn('code-block-container my-4 overflow-hidden rounded-lg border shadow-sm is-rendering', props.isDark && 'is-dark')}>
-      <div className="code-block-header">
-        <div className="code-header-main">
-          {/* 图标来自 markstream 内置资源，和内置头部保持一致 */}
-          <span className="icon-slot h-4 w-4 flex-shrink-0" dangerouslySetInnerHTML={{ __html: getLanguageIcon(lang) }} />
-          <div className="code-header-copy min-w-0">
-            <div className="code-header-title truncate">{displayLanguage(lang)}</div>
+    <div className="markdown-code-block" data-compact={compact || undefined}>
+      {!props.loading ? (
+        <CodeBlockNode {...props} codeBlockOptions={compact ? { ...options, padding } : options} />
+      ) : (
+        <div className={cn('code-block-container my-4 overflow-hidden rounded-lg border shadow-sm is-rendering', props.isDark && 'is-dark')}>
+          <div className="code-block-header">
+            <div className="code-header-main">
+              {/* 图标来自 markstream 内置资源，和内置头部保持一致 */}
+              <span className="icon-slot h-4 w-4 flex-shrink-0" dangerouslySetInnerHTML={{ __html: getLanguageIcon(lang) }} />
+              <div className="code-header-copy min-w-0">
+                <div className="code-header-title truncate">{displayLanguage(lang)}</div>
+              </div>
+            </div>
+          </div>
+          <div className="code-block-body">
+            <PreCodeNode
+              className="code-fallback-plain m-0"
+              node={props.node}
+              showLineNumbers
+              style={{ ...PRE_STYLE, paddingTop: padding, paddingBottom: padding, '--markstream-pre-line-number-top': `${padding}px` } as React.CSSProperties}
+            />
           </div>
         </div>
-      </div>
-      <div className="code-block-body">
-        <PreCodeNode className="code-fallback-plain m-0" node={props.node} showLineNumbers style={PRE_STYLE} />
-      </div>
+      )}
     </div>
   )
 }

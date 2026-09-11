@@ -7,8 +7,12 @@
    在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
 :root {
   --chat-text-body: 15px;
+  --chat-text-inline: 14px;
   --chat-text-detail: 13px;
   --chat-text-meta: 12px;
+  --chat-prose-color: var(--foreground);
+  --chat-emphasis-color: var(--foreground);
+  --chat-inline-code-bg: color-mix(in oklab, var(--muted) 60%, transparent);
   --mk-fg: var(--foreground);
   --mk-muted: var(--muted);
   --mk-muted-fg: var(--muted-foreground);
@@ -17,6 +21,12 @@
   --mk-accent: var(--accent);
   --mk-accent-fg: var(--accent-foreground);
   --mk-primary: var(--primary);
+}
+
+:root.dark {
+  --chat-prose-color: color-mix(in oklab, var(--foreground) 88%, var(--background));
+  --chat-emphasis-color: color-mix(in oklab, var(--foreground) 95%, var(--background));
+  --chat-inline-code-bg: color-mix(in oklab, var(--muted) 40%, transparent);
 }
 
 .markstream-react,
@@ -35,7 +45,16 @@
   --ms-font-sans: var(--font-sans);
   --ms-font-mono: var(--font-mono);
   --ms-text-label: var(--chat-text-meta);
-  color: var(--mk-fg);
+  color: var(--chat-prose-color);
+}
+
+/* 思源黑体正文减轻字重，避免段内强调和行内代码同时抢占视觉重心。 */
+.markdown {
+  font-weight: 350;
+}
+.markstream-react .strong-node {
+  font-weight: 550;
+  color: var(--chat-emphasis-color);
 }
 
 /* 聊天气泡里的排版比文档紧凑一些 */
@@ -44,14 +63,26 @@
 }
 .markstream-react .heading-node {
   margin: 1em 0 0.5em;
+  font-weight: 600;
+  color: var(--mk-fg);
+}
+.markstream-react .heading-node .strong-node {
+  font-weight: inherit;
+  color: inherit;
 }
 /* outside marker 也必须落在渲染容器内，避免被 content-visibility 的绘制边界裁切。 */
 .markstream-react .markdown-list > ol.list-node {
   padding-inline-start: var(--markdown-list-gutter, calc(3ch + 0.5em));
 }
 .markstream-react .inline-code {
-  background: var(--mk-muted);
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--chat-inline-code-bg);
   font-family: var(--font-mono);
+  font-size: min(1em, var(--chat-text-inline));
+  font-weight: 400;
+}
+.markstream-react .heading-node .inline-code {
   font-size: inherit;
 }
 .markstream-react .table-node {
@@ -69,4 +100,14 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--mk-border);
   overflow: hidden;
+}
+.markstream-react .markdown-code-block[data-compact] > .code-block-container {
+  margin-block: 10px;
+  box-shadow: none;
+}
+.markstream-react .markdown-code-block[data-compact] .code-block-header {
+  --ms-gap-header-main: 6px;
+  --ms-action-btn-padding: 5px;
+  min-height: 24px;
+  padding: 3px 10px;
 }

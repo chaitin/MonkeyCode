@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, nativeTheme } from 'electron'
 
-// UI 偏好：唯一允许持久化的 UI 状态。结构由前端定义，这里只做存取。
+// UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
 // 写入走"临时文件 + 原子替换"，避免半截文件。
 
 type Prefs = Record<string, unknown>
@@ -16,7 +16,13 @@ export function readPrefs(): Prefs {
 export function writePrefsPatch(patch: Prefs): Prefs {
   const next = { ...read(), ...patch }
   write(next)
+  if (Object.hasOwn(patch, 'theme')) applyNativeTheme(next.theme)
   return next
+}
+
+function applyNativeTheme(value: unknown): void {
+  const theme = value === 'light' || value === 'dark' ? value : 'system'
+  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme
 }
 
 function read(): Prefs {
@@ -36,6 +42,8 @@ function write(prefs: Prefs): void {
 }
 
 export function setupPrefs(): void {
+  // setupPrefs 在创建窗口前调用，启动时即可使用上次选择的主题。
+  applyNativeTheme(read()?.theme)
   ipcMain.handle('prefs:get', () => read())
   ipcMain.handle('prefs:set', (_event, patch: Prefs) => {
     return writePrefsPatch(patch)

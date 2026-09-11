@@ -48,7 +48,7 @@ export interface UpdateStatus {
   promptId?: number
 }
 
-/** 偏好是一个 JSON 对象，结构由前端定义；宿主只负责存取，不解释内容 */
+/** 偏好是一个 JSON 对象，结构由前端定义；宿主存取并同步原生界面主题。 */
 export type Prefs = Record<string, unknown>
 
 /** 连接的团队服务器：官方云或私有化部署 */

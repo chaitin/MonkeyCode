@@ -1,7 +1,7 @@
 .task-progress,
 .reply-files,
 .changed-file-list {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
   letter-spacing: normal;
 }
 .task-progress {

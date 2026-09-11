@@ -1,6 +1,6 @@
 .execution-trace {
   min-width: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
   font-size: var(--chat-text-detail);
   color: var(--muted-foreground);
   letter-spacing: normal;
