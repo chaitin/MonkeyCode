@@ -131,13 +131,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: monkeyai-${{ matrix.artifact }}
-          path: |
-            apps/desktop/dist/*.dmg
-            apps/desktop/dist/*.zip
-            apps/desktop/dist/*.exe
-            apps/desktop/dist/*.AppImage
-            apps/desktop/dist/*.deb
-            apps/desktop/dist/*.blockmap
-            apps/desktop/dist/latest*.yml
-            apps/desktop/dist/updates/**
+          path: apps/desktop/dist/updates/
+          compression-level: 0
           if-no-files-found: error
