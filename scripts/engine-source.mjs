@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -20,7 +20,7 @@ export function resolveEngineSource(root, { source, revision } = {}) {
       ? `OhMyAgent source not found at ${directory}`
       : 'OhMyAgent submodule is not initialized. Run: git submodule update --init --recursive')
   }
-  if (realpathSync(git(directory, ['rev-parse', '--show-toplevel'])) !== realpathSync(directory)) {
+  if (git(directory, ['rev-parse', '--show-prefix']) !== '') {
     throw new Error('OhMyAgent source must be its own Git checkout')
   }
   const actual = git(directory, ['rev-parse', 'HEAD'])
