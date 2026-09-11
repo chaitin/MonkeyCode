@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { electronEnvironment } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -103,7 +104,7 @@ app.whenReady().then(async () => {
 });
 setTimeout(() => { terminals.release(); browser.release(); app.exit(2); }, 25000).unref();
 `)
-const proc = spawn(require('electron'), [join(dir, 'main.cjs')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const proc = spawn(require('electron'), [join(dir, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = '', stderr = ''
 proc.stdout.on('data', data => { stdout += data })
 proc.stderr.on('data', data => { stderr += data })

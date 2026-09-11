@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
+import { electronEnvironment } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -54,8 +55,9 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 url = 'http://127.0.0.1:' + server.address().port
 const options = { profile, worker, engine, serverUrl: url }
 writeFileSync(join(directory, 'main.cjs'), `
-const { app, utilityProcess, MessageChannelMain } = require('electron');
 const assert = require('node:assert/strict');
+assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
+const { app, utilityProcess, MessageChannelMain } = require('electron');
 const options = ${JSON.stringify(options)};
 app.setName('MonkeyAI Resource Test');
 app.setPath('userData', require('node:path').join(__dirname, 'data'));
@@ -119,7 +121,7 @@ app.whenReady().then(async () => {
   child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null } });
 });
 `)
-const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = '', stderr = ''
 child.stdout.on('data', chunk => { stdout += chunk })
 child.stderr.on('data', chunk => { stderr += chunk })

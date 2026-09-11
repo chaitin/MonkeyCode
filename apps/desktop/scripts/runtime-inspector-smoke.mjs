@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { electronEnvironment } from './electron-environment.mjs'
 import { runtimeDebugArguments } from '../src/main/runtime-debug.ts'
 
 const require = createRequire(import.meta.url)
@@ -44,7 +45,7 @@ session.post('Network.enable', async error => {
   session.disconnect();
 });
 `)
-const proc = spawn(electron, [join(dir, 'main.cjs')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const proc = spawn(electron, [join(dir, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = ''
 let stderr = ''
 proc.stdout.on('data', chunk => { stdout += String(chunk) })
