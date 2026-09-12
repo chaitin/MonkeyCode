@@ -47,15 +47,12 @@ CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台�
 
 ## macOS 签名与公证
 
-在 MonkeyAI 的 **Settings → Secrets and variables → Actions → New repository secret** 中添加：
+在 MonkeyAI 的 **Settings → Secrets and variables → Actions → New repository secret** 中保存签名证书：
 
 | Secret | 内容 |
 | --- | --- |
 | `MAC_CSC_LINK` | 包含私钥的 Developer ID Application `.p12` 证书的 Base64 内容 |
 | `MAC_CSC_KEY_PASSWORD` | 导出 `.p12` 时设置的密码 |
-| `APPLE_ID` | 所属开发者团队的 Apple 账号邮箱 |
-| `APPLE_APP_SPECIFIC_PASSWORD` | 为公证生成的 Apple 应用专用密码 |
-| `APPLE_TEAM_ID` | 与签名证书对应的开发者 Team ID |
 
 在 macOS「钥匙串访问 → 我的证书」中选择 **Developer ID Application** 身份，导出包含私钥的 `.p12` 并设置导出密码。将证书转换为 Base64 并复制到剪贴板：
 
@@ -65,9 +62,44 @@ base64 -i /path/to/developer-id.p12 | pbcopy
 
 把剪贴板内容填入 `MAC_CSC_LINK`，导出密码填入 `MAC_CSC_KEY_PASSWORD`。证书与密码保存在 Secrets，不提交到仓库。
 
-Apple 应用专用密码在 [Apple 账号](https://account.apple.com/) 的「登录与安全 → 应用专用密码」中创建，参见 [Apple 操作说明](https://support.apple.com/en-us/102654)。该值填写到 `APPLE_APP_SPECIFIC_PASSWORD`；账号邮箱填写到 `APPLE_ID`。
+公证支持以下两种认证方式。
 
-arm64 和 x64 共用这组配置。工作流检测到 `MAC_CSC_LINK` 后自动启用签名，现有配置已启用 hardened runtime 并包含内置 Agent 的签名。提供全部公证凭据后，electron-builder 会在签名后提交 Apple 公证并附加公证票据，再生成分发文件；参见 [Electron 公证说明](https://github.com/electron/notarize)。仅配置证书会签名，仍会跳过公证。
+### App Store Connect 团队 API Key
+
+1. 登录 [App Store Connect](https://appstoreconnect.apple.com/)，选择与签名证书相同的开发者团队。
+2. 打开「用户和访问 → 集成 → App Store Connect API → 团队密钥」。创建团队密钥需要账户持有人或管理员权限；如果显示「请求访问」，由账户持有人先申请 API 访问。
+3. 创建密钥，例如命名为 `MonkeyAI CI Notarization`，角色选择 **App Manager**。
+4. 下载 `AuthKey_<Key ID>.p8`，记录该密钥的 **Key ID** 和页面上的 **Issuer ID**。私钥只能下载一次。参见 [Apple 创建密钥说明](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) 和 [Electron 公证要求](https://github.com/electron/notarize#usage-with-app-store-connect-api-key)。
+
+再添加三个 Repository secrets：
+
+| Secret | 内容 |
+| --- | --- |
+| `APPLE_API_KEY_P8` | `.p8` 文件完整原文，包括 `BEGIN/END PRIVATE KEY` 两行 |
+| `APPLE_API_KEY_ID` | 该密钥的 10 位 Key ID |
+| `APPLE_API_ISSUER` | 团队密钥页面的 Issuer ID（UUID，区别于 Team ID） |
+
+可以直接复制 `.p8` 原文到剪贴板，填入 `APPLE_API_KEY_P8`：
+
+```sh
+pbcopy < /path/to/AuthKey_XXXXXXXXXX.p8
+```
+
+CI 使用 `scripts/package-ci.mjs` 将私钥写入 runner 临时目录中的受限文件，把文件路径传给 electron-builder 的 `APPLE_API_KEY`，并在打包成功或失败后清理。完整的 API Key 配置优先于邮箱方式；部分配置、错误格式或缺少签名证书会在打包前报错。签名证书的两个 Secret 仍然需要提供。
+
+### Apple 账号与应用专用密码
+
+未配置 API Key 时，可继续使用原有方式：
+
+| Secret | 内容 |
+| --- | --- |
+| `APPLE_ID` | 所属开发者团队的 Apple 账号邮箱 |
+| `APPLE_APP_SPECIFIC_PASSWORD` | 为公证生成的 Apple 应用专用密码 |
+| `APPLE_TEAM_ID` | 与签名证书对应的开发者 Team ID |
+
+应用专用密码在 [Apple 账号](https://account.apple.com/) 的「登录与安全 → 应用专用密码」中创建，参见 [Apple 操作说明](https://support.apple.com/en-us/102654)。
+
+arm64 和 x64 共用签名证书和所选的公证配置。工作流检测到 `MAC_CSC_LINK` 后自动启用签名，现有配置已启用 hardened runtime 并包含内置 Agent 的签名。提供完整公证凭据后，electron-builder 会在签名后提交 Apple 公证并附加公证票据，再生成分发文件；参见 [Electron 公证说明](https://github.com/electron/notarize)。仅配置证书会签名，仍会跳过公证。
 
 配置完成后推送新的版本 tag 即可运行。可从下载的 ZIP 解压应用并验证：
 
