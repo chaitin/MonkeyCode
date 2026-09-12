@@ -141,6 +141,8 @@ test('interleaved text, thoughts and parallel tools retain their order live and 
   event(f.store, 'tool_result', { content: 'first result' }, 'first')
   event(f.store, 'model_delta', { text: ' done' })
   assert.deepEqual(snapshot.messages[1].parts.at(-1), { type: 'text', text: 'After tools' })
+  assert.equal(snapshot.toolCalls.first.status, 'in_progress', 'tool updates must not mutate an earlier history snapshot')
+  assert.equal(snapshot.toolCalls.first.output, undefined)
   const live = f.store.page('session')
   assert.deepEqual(live.messages[1].parts, [
     { type: 'thought', text: 'plan' },
@@ -319,6 +321,73 @@ test('reading the newest page does not read a multi-megabyte history prefix', (t
     syncBuiltinESMExports()
     store.release('session')
   }
+})
+
+test('healthy history reads and release never write, truncate, or fsync session files', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'saved')
+  f.store.release('session')
+  const store = new SessionStore(f.root)
+  for (const method of ['fsyncSync', 'writeFileSync', 'truncateSync'] as const) {
+    t.mock.method(fs, method, () => { throw new Error(`Unexpected ${method} while reading history`) })
+  }
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(store.page('session').messages.map(messageText), ['saved', 'reply saved'])
+    assert.deepEqual(store.page('session').messages.map(messageText), ['saved', 'reply saved'])
+    store.release('session')
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
+test('reading a pending turn does not force a checkpoint or change its live content', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'pending')
+  event(f.store, 'model_delta', { text: 'still streaming' })
+  const checkpoint = readFileSync(f.path('meta.json'), 'utf8')
+  t.mock.method(fs, 'fsyncSync', () => { throw new Error('History reads must not flush pending writes') })
+  syncBuiltinESMExports()
+  try {
+    assert.equal(messageText(f.store.page('session').messages.at(-1)), 'still streaming')
+    assert.equal(readFileSync(f.path('meta.json'), 'utf8'), checkpoint)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+  f.store.flush('session')
+  assert.notEqual(readFileSync(f.path('meta.json'), 'utf8'), checkpoint, 'explicit checkpointing still persists pending events')
+})
+
+test('the page budget stops before decoding an oversized older record, without losing its cursor', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  const large = '界'.repeat(3 * 1024 * 1024)
+  turn(f.store, large)
+  turn(f.store, 'recent')
+  let largestParsed = 0
+  const parse = JSON.parse
+  t.mock.method(JSON, 'parse', (text: string, ...args: any[]) => {
+    largestParsed = Math.max(largestParsed, Buffer.byteLength(text))
+    return parse(text, ...args)
+  })
+  let page
+  try {
+    page = f.store.page('session', { limit: 100 })
+    assert.deepEqual(page.messages.map(messageText), ['recent', 'reply recent'])
+    assert.ok(largestParsed < 64 * 1024, `Decoded ${largestParsed} bytes for two small messages`)
+    assert.ok(page.nextCursor)
+  } finally {
+    t.mock.restoreAll()
+  }
+  const older = f.store.page('session', { cursor: page!.nextCursor! })
+  assert.equal(messageText(older.messages[0]), 'reply ' + large, 'an oversized first record remains reachable')
+  const oldest = f.store.page('session', { cursor: older.nextCursor! })
+  assert.equal(messageText(oldest.messages[0]), large)
+  assert.equal(oldest.hasMore, false)
 })
 
 test('a killed writer recovers events that were not yet checkpointed', (t) => {

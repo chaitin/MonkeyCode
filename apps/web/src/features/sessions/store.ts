@@ -139,6 +139,8 @@ const emptyView = (id: string, cwd: string): SessionView => ({
 
 let seq = 0
 const nextId = (p: string) => `${p}-${Date.now()}-${++seq}`
+// 限制首次挂载的 Markdown 数量；完整历史仍通过游标向前、向后分页读取。
+const HISTORY_PAGE_SIZE = 20
 
 function appendText(message: ViewMessage, type: 'text' | 'thought', text: string): ViewMessage {
   if (!text) return message
@@ -448,7 +450,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     loading.promise = (async () => {
       try {
         const agent = await connect()
-        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: id, limit: 100, ...(cursor ? { cursor } : {}) })
+        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, ...(cursor ? { cursor } : {}) })
         if (current !== generation || !get().views[id]) return
         const info = page.session
         patchView(id, (v) => ({

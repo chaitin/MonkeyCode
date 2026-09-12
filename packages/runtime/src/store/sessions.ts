@@ -53,6 +53,7 @@ interface State extends ProjectionState {
   viewSeq: number
   lastAt: string
   lastMessageId?: string
+  dirty: boolean
 }
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const MAX_PAGE_BYTES = 8 * 1024 * 1024
@@ -125,6 +126,7 @@ export class SessionStore {
       messages: 0,
       viewSeq: 0,
       lastAt: info.createdAt,
+      dirty: true,
       checkpoint: {
         schema_version: 1,
         replay_version: REPLAY_VERSION,
@@ -233,6 +235,7 @@ export class SessionStore {
     const rebuild = !valid
     if (valid) {
       state = this.newState(path, saved)
+      state.dirty = false
       state.checkpoint = {
         schema_version: 1,
         replay_version: REPLAY_VERSION,
@@ -250,7 +253,10 @@ export class SessionStore {
       state.replayBytes = saved.replay_bytes
       state.messages = saved.message_count
       // replay 写入完成、meta 尚未更新时发生崩溃：截掉未提交投影，再按事件重做。
-      truncateSync(replay, saved.replay_bytes)
+      if (statSync(replay).size > saved.replay_bytes) {
+        truncateSync(replay, saved.replay_bytes)
+        state.dirty = true
+      }
     } else {
       state = this.newState(path, { ...saved, files: [], status: 'created', updatedAt: saved.createdAt })
     }
@@ -269,7 +275,10 @@ export class SessionStore {
         completeBytes = line.end
       }
       // 最后一条没有换行的事件尚未提交。中间的损坏记录会报错，不会跳过。
-      if (completeBytes !== eventSize) truncateSync(eventPath, completeBytes)
+      if (completeBytes !== eventSize) {
+        truncateSync(eventPath, completeBytes)
+        state.dirty = true
+      }
       if (rebuild) {
         syncFile(rebuiltPath)
         renameSync(rebuiltPath, replay)
@@ -281,6 +290,7 @@ export class SessionStore {
         this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), replay)
         this.checkpoint(state)
         state.viewSeq++
+        state.dirty = true
       }
       this.persist(state)
       return state
@@ -293,6 +303,7 @@ export class SessionStore {
   }
 
   private project(state: State, event: SessionEvent, replayPath: string): ReplayRecord[] {
+    state.dirty = true
     const records = projectEvent(state, event)
     state.lastAt = event.at
     state.lastMessageId = state.pending?.messages.at(-1)?.id ?? records.at(-1)?.message.id
@@ -354,6 +365,7 @@ export class SessionStore {
     const state = this.state(id)
     if (!state) throw new Error('Session not found')
     Object.assign(state.info, patch)
+    state.dirty = true
     if (patch.status === 'running') delete state.info.lastError
     if (finish) this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), join(state.path, 'replay.jsonl'))
     this.checkpoint(state)
@@ -363,10 +375,12 @@ export class SessionStore {
   }
 
   private persist(state: State): void {
+    if (!state.dirty) return
     syncFile(join(state.path, 'events.jsonl'))
     syncFile(join(state.path, 'replay.jsonl'))
     writeJson(join(state.path, 'meta.json'), { ...state.info, ...state.checkpoint, view_seq: state.viewSeq })
     syncFile(join(state.path, 'meta.json'))
+    state.dirty = false
   }
   flush(id: string): void {
     const timer = this.timers.get(id)
@@ -386,7 +400,7 @@ export class SessionStore {
   page(id: string, options: { limit?: number; cursor?: string } = {}): SessionHistoryPage {
     const state = this.state(id)
     if (!state) throw new Error('Session not found')
-    this.flush(id)
+    // append 已可读；刷盘由写入方的定时检查点和轮次结束负责，浏览历史不强制 fsync。
     // 当前轮次最多两条消息，一起返回，游标只定位已完成的 replay，追加新轮次不会移动旧游标。
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 2), 200)
     if (!Number.isFinite(limit)) throw new Error('Invalid history limit')
@@ -409,9 +423,13 @@ export class SessionStore {
       offset = cursor.offset
     }
     const messages: StoredMessage[] = options.cursor ? [] : (state.pending?.messages ?? []).map((m) => ({ ...m, parts: m.parts.map((part) => ({ ...part })) }))
-    const tools: Record<string, StoredToolCall> = options.cursor ? {} : { ...state.pending?.toolCalls }
+    const tools: Record<string, StoredToolCall> = options.cursor ? {} : Object.fromEntries(Object.entries(state.pending?.toolCalls ?? {}).map(([id, tool]) => [id, { ...tool }]))
     let bytes = Buffer.byteLength(JSON.stringify([messages, tools]))
-    const rows = readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), offset)
+    const rows = readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), offset, {
+      maxBytes: Math.max(0, MAX_PAGE_BYTES - bytes),
+      // 单条超大消息仍须可读取，否则游标会永远停在这一条。
+      allowOversizedFirst: messages.length === 0,
+    })
     try {
       while (messages.length < limit && (messages.length === 0 || bytes < MAX_PAGE_BYTES)) {
         const next = rows.next()

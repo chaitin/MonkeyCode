@@ -38,14 +38,19 @@ export function* readJsonLines<T>(path: string, start = 0): Generator<JsonLine<T
 }
 
 /** 倒读最近记录，内存只占一条记录；不扫描文件前缀。before 必须为换行后的字节位置。 */
-export function* readJsonLinesReverse<T>(path: string, before: number): Generator<JsonLine<T>> {
+export function* readJsonLinesReverse<T>(path: string, before: number, options: { maxBytes?: number; allowOversizedFirst?: boolean } = {}): Generator<JsonLine<T>> {
+  if (options.maxBytes !== undefined && (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 0)) throw new Error('Invalid history byte limit')
   const fd = openSync(path, 'r')
   try {
     if (!Number.isSafeInteger(before) || before < 0 || before > fstatSync(fd).size) throw new Error('Invalid history cursor offset')
     const chunk = Buffer.alloc(4096)
     const byte = Buffer.alloc(1)
     let end = before
+    let remaining = options.maxBytes ?? Infinity
+    let count = 0
     while (end > 0) {
+      const oversizedAllowed = count === 0 && options.allowOversizedFirst !== false
+      if (remaining <= 0 && !oversizedAllowed) return
       readSync(fd, byte, 0, 1, end - 1)
       if (byte[0] !== 10) throw new Error('History cursor is not a record boundary')
       let position = end - 1
@@ -55,6 +60,8 @@ export function* readJsonLinesReverse<T>(path: string, before: number): Generato
         const base = Math.max(0, position - chunk.length)
         const length = readSync(fd, chunk, 0, position - base, base)
         const newline = chunk.subarray(0, length).lastIndexOf(10)
+        // 在复制、解码和 JSON.parse 之前停止，避免为一条本页装不下的记录分配完整内容。
+        if (end - (base + newline + 1) > remaining && !oversizedAllowed) return
         parts.push(Buffer.from(chunk.subarray(newline + 1, length)))
         if (newline >= 0) {
           start = base + newline + 1
@@ -64,6 +71,8 @@ export function* readJsonLinesReverse<T>(path: string, before: number): Generato
       }
       const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts.reverse()))) as T
       yield { start, end, value }
+      remaining -= end - start
+      count++
       end = start
     }
   } finally {
