@@ -41,7 +41,7 @@ export interface ViewToolCall {
   output?: string
 }
 
-export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'parts' | 'files'>
+export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files'>
 
 export interface PermissionAsk {
   id: string
@@ -199,11 +199,11 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
-  const withAssistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage, messageId?: string): SessionView => {
+  const withAssistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage, messageId?: string, at?: number): SessionView => {
     const last = v.messages.at(-1)
     if (last?.role === 'assistant' && (!messageId || last.id === messageId || last.parts.length === 0))
-      return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id })] }
-    return { ...v, messages: [...v.messages, fn({ id: messageId ?? nextId('a'), role: 'assistant', parts: [] })] }
+      return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id, at: at ?? last.at })] }
+    return { ...v, messages: [...v.messages, fn({ id: messageId ?? nextId('a'), role: 'assistant', at: at ?? Date.now(), parts: [] })] }
   }
 
   const onUpdate = (notification: SessionNotification) => {
@@ -215,7 +215,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       return
     }
     const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
-    const assistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, messageId)
+    const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
+    const assistant = (v: SessionView, fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, messageId, messageAt)
     switch (u.sessionUpdate) {
       case 'agent_message_chunk':
         if (u.content.type === 'text') {
@@ -236,7 +237,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             const last = v.messages.at(-1)
             return last?.role === 'user' && last.id === messageId
               ? { ...v, messages: [...v.messages.slice(0, -1), appendText(last, 'text', text)] }
-              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', parts: [{ type: 'text', text }] }] }
+              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', at: messageAt ?? Date.now(), parts: [{ type: 'text', text }] }] }
           })
         }
         if (u.content.type === 'resource_link') {
@@ -245,7 +246,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             const last = v.messages.at(-1)
             return last?.role === 'user' && last.id === messageId
               ? { ...v, messages: [...v.messages.slice(0, -1), { ...last, parts: [...last.parts, file] }] }
-              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', parts: [file] }] }
+              : { ...v, messages: [...v.messages, { id: messageId ?? nextId('u'), role: 'user', at: messageAt ?? Date.now(), parts: [file] }] }
           })
         }
         return
@@ -617,6 +618,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const agent = await connect()
       if (current !== generation) throw new Error('Account changed')
       if (!get().views[id]) throw new Error('Session not found')
+      const at = Date.now()
       patchView(id, (v) => ({
         ...v,
         title: v.title || (text || attachments[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60),
@@ -626,9 +628,10 @@ export const useSessions = create<SessionsState>((set, get) => {
           {
             id: nextId('u'),
             role: 'user',
+            at,
             parts: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'file' as const, uri: file.uri, name: file.name }))],
           },
-          { id: nextId('a'), role: 'assistant', parts: [] },
+          { id: nextId('a'), role: 'assistant', at, parts: [] },
         ],
       }))
       setStatus(id, 'running')

@@ -1,0 +1,74 @@
+.message-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.message-footer[data-role='user'] {
+  flex-direction: row-reverse;
+  padding-right: 3px;
+}
+
+.message-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+  transition: opacity 120ms ease;
+}
+
+.message-footer .message-copy {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.chat-message:hover .message-copy,
+.chat-message:focus-within .message-copy,
+.message-copy[data-state='copied'],
+.message-copy[data-state='failed'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-message:hover .message-time,
+.chat-message:focus-within .message-time {
+  opacity: 1;
+}
+
+.message-copy[data-state='failed'] {
+  color: var(--destructive);
+}
+
+.message-date-separator {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.75;
+}
+
+/* 触屏保留入口，键盘聚焦和复制反馈也始终可见。 */
+@media (hover: none) {
+  .message-footer .message-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-time,
+  .message-footer .message-copy {
+    transition: none;
+  }
+}

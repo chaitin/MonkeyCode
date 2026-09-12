@@ -208,7 +208,8 @@ test('only live deltas newer than the history watermark are applied after loadin
 
 test('live text, thoughts and tools keep their interleaved order while results update existing cards', async () => {
   const f = fixture()
-  f.setReader(async () => page('Before', null))
+  const at = new Date('2026-09-11T23:59:00+08:00').getTime()
+  f.setReader(async () => ({ ...page('Before', null), messages: [{ ...page('Before', null).messages[0], at }] }))
   await f.store.getState().open('s')
   let eventSeq = 10
   const update = (value: SessionUpdate) => f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'a', eventSeq: ++eventSeq }, update: value })
@@ -223,6 +224,7 @@ test('live text, thoughts and tools keep their interleaved order while results u
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'first', status: 'completed', rawOutput: 'first result' })
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' tools' } })
   const view = f.store.getState().views.s
+  assert.equal(view.messages[0].at, at, 'streaming and tool updates must preserve the original message time')
   assert.deepEqual(view.messages[0].parts, [
     { type: 'text', text: 'Before tools' },
     { type: 'thought', text: 'plan' },
@@ -434,7 +436,8 @@ test('a file-only message is sent as a resource link and a failed prompt reports
 test('replayed attachment chunks append to their user message in order', async () => {
   const f = fixture()
   await f.store.getState().open('s')
-  f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'user' }, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Read' } } })
+  const at = new Date('2026-09-11T23:59:00+08:00').getTime()
+  f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'user', messageAt: at }, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Read' } } })
   f.handlers.onUpdate({
     sessionId: 's',
     _meta: { messageId: 'user' },
@@ -444,6 +447,9 @@ test('replayed attachment chunks append to their user message in order', async (
     { type: 'text', text: 'Read' },
     { type: 'file', name: 'notes.md', uri: 'file:///workspace/notes.md' },
   ])
+  assert.equal(f.store.getState().views.s.messages.at(-1).at, at)
+  f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'reply', messageAt: at + 1000 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reply' } } })
+  assert.equal(f.store.getState().views.s.messages.at(-1).at, at + 1000, 'replayed replies use their stored time, not replay time')
 })
 
 test('permission controls wait for acknowledgement and retain their previous selection after an error', async () => {

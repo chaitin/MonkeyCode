@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { StickToBottom } from 'use-stick-to-bottom'
@@ -26,6 +26,7 @@ import { useAuth } from '@/features/auth/store'
 import { useProjects } from '@/features/projects/store'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { AssistantMessage } from '@/features/sessions/AssistantMessage'
+import { MessageDateSeparator, MessageFooter, messageDay } from '@/features/sessions/MessageMetadata'
 import { describeTool } from '@/features/sessions/tool-presentation'
 import { ToolDetails } from '@/features/sessions/ToolDetails'
 import { TaskProgress } from '@/features/sessions/TaskProgress'
@@ -202,33 +203,42 @@ function Transcript({ view }: { view: SessionView }) {
         {view.messages.map((m, i) => {
           const isLast = i === last
           const streaming = !view.historyCursor && isLast && view.status === 'running'
-          return m.role === 'user' ? (
-            <div
-              key={m.id}
-              className="ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col gap-2 self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground"
-            >
-              {m.parts.map((part, index) =>
-                part.type === 'text' ? (
-                  <span key={index}>{part.text}</span>
-                ) : part.type === 'file' ? (
-                  <span key={index} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
-                    <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-                    <span className="truncate">{part.name}</span>
-                  </span>
-                ) : null,
-              )}
-            </div>
-          ) : (
-            <div key={m.id} className="mr-12 flex flex-col gap-2">
-              <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} cwd={view.cwd} />
-              {!streaming && m.files?.length ? <ReplyFiles files={m.files} cwd={view.cwd} /> : null}
-              {isLast && waiting && m.parts.length === 0 && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Spinner />
-                  {t('session.thinking')}
+          const day = messageDay(m.at)
+          return (
+            <Fragment key={m.id}>
+              {day && day !== messageDay(view.messages[i - 1]?.at) && <MessageDateSeparator at={m.at} />}
+              {m.role === 'user' ? (
+                <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end">
+                  <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
+                    {m.parts.map((part, index) =>
+                      part.type === 'text' ? (
+                        <span key={index}>{part.text}</span>
+                      ) : part.type === 'file' ? (
+                        <span key={index} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
+                          <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
+                          <span className="truncate">{part.name}</span>
+                        </span>
+                      ) : null,
+                    )}
+                  </div>
+                  <MessageFooter message={m} />
+                </div>
+              ) : (
+                <div className="chat-message mr-12 flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} cwd={view.cwd} />
+                    {!streaming && m.files?.length ? <ReplyFiles files={m.files} cwd={view.cwd} /> : null}
+                    {isLast && waiting && m.parts.length === 0 && (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Spinner />
+                        {t('session.thinking')}
+                      </div>
+                    )}
+                  </div>
+                  {!streaming && (m.parts.length > 0 || m.files?.length) ? <MessageFooter message={m} /> : null}
                 </div>
               )}
-            </div>
+            </Fragment>
           )
         })}
         {view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}

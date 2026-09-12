@@ -54,6 +54,11 @@ export default {
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },
   session: {
+    copy: '复制',
+    copyMessage: '复制消息',
+    copied: '已复制',
+    copyFailed: '复制失败',
+    copyRetry: '复制失败，请重试',
     executionProcess: '执行过程',
     executionCalls: '{{count}} 次调用',
     executionFailures: '{{count}} 次失败',

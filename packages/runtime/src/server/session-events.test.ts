@@ -412,6 +412,8 @@ test('raw engine content and interactions are journaled while ACP and history re
     { type: 'text', text: 'After tool' },
   ])
   assert.equal(page.toolCalls.tool.output, 'File result')
+  const liveReply = f.updates.find(event => event.update.sessionUpdate === 'agent_message_chunk')
+  assert.equal(liveReply?._meta?.messageAt, page.messages[1].at, 'live timestamps match persisted history')
   assert.deepEqual(readdirSync(f.directory).sort(), ['events.jsonl', 'meta.json', 'replay.jsonl'])
   const events = f.readEvents()
   assert.equal(events.filter((e) => e.message.method === 'session/sendMessage').length, 1)
@@ -435,6 +437,9 @@ test('raw engine content and interactions are journaled while ACP and history re
     f.updates.filter((event) => event._meta?.replay).map((event) => event.update.sessionUpdate),
     ['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call_update', 'agent_thought_chunk', 'agent_message_chunk'],
   )
+  for (const event of f.updates.filter(event => event._meta?.replay)) {
+    assert.equal(event._meta?.messageAt, page.messages.find(message => message.id === event._meta?.messageId)?.at)
+  }
   assert.equal(readFileSync(join(f.directory, 'events.jsonl'), 'utf8'), before)
 })
 

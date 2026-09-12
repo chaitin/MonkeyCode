@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Alert02Icon, Copy01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import type { ViewMessage } from './store'
+import './message-metadata.css'
+
+function messageDate(at: number | undefined): Date | null {
+  if (typeof at !== 'number' || !Number.isFinite(at)) return null
+  const date = new Date(at)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function messageDay(at: number | undefined): string | undefined {
+  const date = messageDate(at)
+  return date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : undefined
+}
+
+export function MessageDateSeparator({ at }: { at: number }) {
+  const { t, i18n } = useTranslation()
+  const date = messageDate(at)
+  if (!date) return null
+  const now = new Date()
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  const day = messageDay(at)
+  const label = day === messageDay(now.getTime())
+    ? t('nav.today')
+    : day === messageDay(yesterday.getTime())
+      ? t('nav.yesterday')
+      : date.toLocaleDateString(i18n.language, { year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'long', day: 'numeric' })
+  return (
+    <div className="message-date-separator">
+      <time dateTime={day}>{label}</time>
+    </div>
+  )
+}
+
+/** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。 */
+export function MessageFooter({ message }: { message: ViewMessage }) {
+  const { t, i18n } = useTranslation()
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const [copying, setCopying] = useState(false)
+  useEffect(() => {
+    if (state === 'idle') return
+    const timer = setTimeout(() => setState('idle'), 2000)
+    return () => clearTimeout(timer)
+  }, [state])
+  const date = messageDate(message.at)
+  const text = message.parts.flatMap(part => part.type === 'text' && part.text.trim() ? [part.text] : []).join('\n\n')
+  const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
+  const fullTime = date?.toLocaleString(i18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+
+  const copy = async () => {
+    setCopying(true)
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      setState('failed')
+    } finally {
+      setCopying(false)
+    }
+  }
+
+  if (!date && !text) return null
+  return (
+    <div className="message-footer" data-role={message.role}>
+      {date && (
+        <Tooltip>
+          <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
+            {date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align={message.role === 'user' ? 'end' : 'start'} className="whitespace-nowrap">
+            {fullTime}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {text && (
+        <Tooltip>
+          <TooltipTrigger render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="message-copy"
+              data-state={state}
+              disabled={copying}
+              aria-label={state === 'idle' ? t('session.copyMessage') : label}
+              onClick={() => void copy()}
+            />
+          }>
+            <HugeiconsIcon icon={state === 'copied' ? Tick02Icon : state === 'failed' ? Alert02Icon : Copy01Icon} size={14} className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+            <span className="sr-only" role="status">{state === 'idle' ? '' : label}</span>
+          </TooltipTrigger>
+          <TooltipContent>{state === 'failed' ? t('session.copyRetry') : state === 'copied' ? label : t('session.copyMessage')}</TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  )
+}

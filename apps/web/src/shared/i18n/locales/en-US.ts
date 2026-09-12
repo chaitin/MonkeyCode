@@ -72,6 +72,11 @@ export default {
     expertSource: { builtin: 'Built into the engine', server: 'Provided by the team', user: 'Created by me' },
   },
   session: {
+    copy: 'Copy',
+    copyMessage: 'Copy message',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
+    copyRetry: 'Copy failed. Try again.',
     executionProcess: 'Activity',
     executionCalls: '{{count}} tool calls',
     executionFailures: '{{count}} failed',

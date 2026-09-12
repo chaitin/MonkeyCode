@@ -1080,7 +1080,7 @@ export class Runtime {
     const page = this.store.page(id, { limit: 100 })
     for (const m of page.messages) {
       const replay = (update: SessionUpdate) =>
-        cx.notify(methods.client.session.update, { sessionId: id, update, _meta: { messageId: m.id, eventSeq: page.eventSeq, replay: true } })
+        cx.notify(methods.client.session.update, { sessionId: id, update, _meta: { messageId: m.id, messageAt: m.at, eventSeq: page.eventSeq, replay: true } })
       for (const part of m.parts) {
         if (part.type === 'tool_call') {
           const tool = page.toolCalls[part.toolCallId]
@@ -1284,7 +1284,7 @@ export class Runtime {
         .notify(methods.client.session.update, {
           sessionId: s.stored.id,
           update,
-          _meta: { eventSeq, messageId, ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}) },
+          _meta: { eventSeq, messageId, ...(message && message.id === messageId ? { messageAt: message.at } : {}), ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}) },
         })
         .catch((err: Error) => this.log('notify failed: ' + err.message))
     if (!s.turn && s.lastEvent?.finished) {
