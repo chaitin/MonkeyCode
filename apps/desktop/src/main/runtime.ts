@@ -6,6 +6,7 @@ import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { currentAccount, ensureAccessToken, getDataKey, getGatewayKey, saveGatewayKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook } from './accounts'
 import { resourcesDir } from './paths'
 import { runtimeDebugArguments } from './runtime-debug'
+import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
 
@@ -14,19 +15,33 @@ export function setSessionDeletedListener(listener: typeof onSessionDeleted): vo
 
 // 运行时监督：按当前账号的 profile 目录拉起 packages/runtime（utilityProcess），
 // 账号切换时重启；页面要通道时建一对 MessagePort，一头给运行时、一头给页面。
+// 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时优雅等待后强杀，保证同一 profile 只有一个运行时。
 // 引擎二进制：打包后在 Resources/bin/ohmyagent，开发时由运行时按 PATH 查找（或 MONKEYAI_OHMYAGENT_BIN）。
 
 export type RuntimeStatus = 'stopped' | 'starting' | 'ready' | 'exited'
+
+/** 优雅退出预算；运行时自身的 shutdown 上限必须严格小于它 */
+const STOP_GRACE_MS = 10_000
+/** 强杀后等待 exit 事件的上限 */
+const STOP_KILL_MS = 3_000
+const READY_TIMEOUT_MS = 20_000
 
 let child: UtilityProcess | null = null
 let status: RuntimeStatus = 'stopped'
 let activeProfile: string | null = null
 let activeServerUrl: string | null = null
 let transition: Promise<void> = Promise.resolve()
-const readyWaiters: (() => void)[] = []
+let restart: RestartState = initialRestartState()
+let backoff: { cancel: () => void } | null = null
+const readyWaiters: { resolve: () => void; reject: (error: Error) => void }[] = []
 
 export function runtimeStatus(): RuntimeStatus {
   return status
+}
+
+/** 连续启动失败后的熔断：期间不再拉起运行时，连接请求直接失败 */
+export function runtimeFailed(): boolean {
+  return isCircuitOpen(restart, Date.now())
 }
 
 function engineBin(): string | undefined {
@@ -36,6 +51,10 @@ function engineBin(): string | undefined {
   const osName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
   const candidate = app.isPackaged ? join(process.resourcesPath, 'bin', name) : join(resourcesDir, 'bin', `${osName}-${process.arch}`, name)
   return existsSync(candidate) ? candidate : undefined
+}
+
+function settleReadyWaiters(error?: Error): void {
+  for (const waiter of readyWaiters.splice(0)) error ? waiter.reject(error) : waiter.resolve()
 }
 
 function start(account: Account): void {
@@ -67,8 +86,10 @@ function start(account: Account): void {
     }
     if (message?.type === 'ready') {
       status = 'ready'
+      // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
+      restart = recordReady()
       console.log('[main] runtime ready')
-      for (const w of readyWaiters.splice(0)) w()
+      settleReadyWaiters()
     } else if (message?.type === 'gateway/save') {
       try {
         saveGatewayKey(account.id, message.key ?? null)
@@ -87,43 +108,84 @@ function start(account: Account): void {
   proc.postMessage(init)
   proc.on('exit', (code) => {
     console.log(`[main] runtime exited with code ${code}`)
-    if (child === proc) {
-      child = null
-      status = 'exited'
-      // 意外退出：MessagePort 对端没了页面察觉不到，主动告诉它通道已死，页面会重连并触发重启
-      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('acp:closed')
-    }
+    if (child !== proc) return
+    child = null
+    status = 'exited'
+    restart = recordUnexpectedExit(restart, Date.now())
+    // 等 ready 的连接请求立刻失败，不必等到超时；页面会按自己的节奏重连
+    settleReadyWaiters(new Error('runtime_exited'))
+    if (isCircuitOpen(restart, Date.now())) console.error(`[main] runtime exited ${restart.failures} times in a row; pausing restarts`)
+    // 意外退出：MessagePort 对端没了页面察觉不到，主动告诉它通道已死，页面会重连并触发重启
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('acp:closed')
+  })
+}
+
+/** UtilityProcess.kill() 只发 SIGTERM；优雅期过后直接强杀（Windows 上 process.kill 即强制结束） */
+function forceKill(proc: UtilityProcess): void {
+  try {
+    if (proc.pid) process.kill(proc.pid, 'SIGKILL')
+  } catch {
+    // 进程已经不在了
+  }
+}
+
+function cancelBackoff(): void {
+  backoff?.cancel()
+  backoff = null
+}
+
+/** 意外退出后等退避时间再拉起；期间 stop() 会取消等待并返回 false */
+function waitBackoff(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      backoff = null
+      resolve(true)
+    }, ms)
+    backoff = { cancel: () => { clearTimeout(timer); resolve(false) } }
   })
 }
 
 function stop(): Promise<void> {
+  cancelBackoff()
   const proc = child
   child = null
   status = 'stopped'
   activeProfile = null
   activeServerUrl = null
+  settleReadyWaiters(new Error('runtime_stopped'))
   if (!proc) return Promise.resolve()
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      proc.kill()
+    const timers: NodeJS.Timeout[] = []
+    const done = () => {
+      for (const timer of timers) clearTimeout(timer)
       resolve()
-    }, 10_000)
-    proc.once('exit', () => {
-      clearTimeout(timer)
-      resolve()
-    })
+    }
+    proc.once('exit', done)
+    timers.push(setTimeout(() => {
+      // 优雅期用完仍没退出（引擎假死）：强杀，再等一次 exit，绝不在旧进程还活着时启动新的
+      console.warn('[main] runtime did not exit in time; killing it')
+      forceKill(proc)
+      timers.push(setTimeout(done, STOP_KILL_MS))
+    }, STOP_GRACE_MS))
     // 运行时收到 SIGTERM 会先让引擎优雅退出
     proc.kill()
   })
 }
 
-/** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停 */
+/** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停；意外退出后按退避拉起，熔断中不拉起 */
 export function syncRuntimeToAccount(): Promise<void> {
   transition = transition.catch(() => {}).then(async () => {
     const account = currentAccount()
     const wanted = account ? profileDir(account.id) : null
     if (wanted === activeProfile && account?.server.url === activeServerUrl && child) return
     await stop()
+    if (!currentAccount()) return
+    const delay = restartDelayMs(restart, Date.now())
+    if (delay === null) return
+    if (delay > 0) {
+      console.log(`[main] runtime restart in ${delay}ms after ${restart.failures} consecutive exit(s)`)
+      if (!(await waitBackoff(delay))) return
+    }
     const latest = currentAccount()
     if (latest) start(latest)
   })
@@ -133,11 +195,16 @@ export function syncRuntimeToAccount(): Promise<void> {
 function whenReady(): Promise<void> {
   if (status === 'ready') return Promise.resolve()
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('runtime not ready')), 20_000)
-    readyWaiters.push(() => {
-      clearTimeout(timer)
-      resolve()
-    })
+    const waiter = {
+      resolve: () => { clearTimeout(timer); resolve() },
+      reject: (error: Error) => { clearTimeout(timer); reject(error) },
+    }
+    const timer = setTimeout(() => {
+      const index = readyWaiters.indexOf(waiter)
+      if (index >= 0) readyWaiters.splice(index, 1)
+      reject(new Error('runtime not ready'))
+    }, READY_TIMEOUT_MS)
+    readyWaiters.push(waiter)
   })
 }
 
@@ -173,7 +240,8 @@ export function setupRuntime(): void {
   ipcMain.handle('acp:connect', async (event, requestId: unknown) => {
     if (typeof requestId !== 'string' || !requestId || requestId.length > 128) throw new Error('invalid connection request')
     await syncRuntimeToAccount()
-    if (!child) throw new Error('no active account')
+    // 熔断中不拉起；页面按这个错误文本提示用户，稍后再试
+    if (!child) throw new Error(runtimeFailed() ? 'runtime_failed' : 'no active account')
     await whenReady()
     const proc = child
     if (!proc || status !== 'ready' || event.sender.isDestroyed()) throw new Error('runtime connection is no longer available')

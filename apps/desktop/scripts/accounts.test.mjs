@@ -222,7 +222,7 @@ test('runtime supervisor restarts for an address change while retaining the same
   }
   const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [] }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] } })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')) })
   runtime.setupRuntime()
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
   await runtime.syncRuntimeToAccount()
