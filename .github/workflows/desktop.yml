@@ -1,5 +1,5 @@
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
-# 配置签名 secrets 后生成发布包；未配置时仅生成未签名测试包。
+# 配置签名 secrets 后生成签名的发布包；未配置时生成未签名包，更新源照常写入。
 name: desktop
 
 on:
@@ -134,9 +134,12 @@ jobs:
             pnpm --filter @monkeyai/desktop smoke:resources
           fi
 
+      # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@v4
         with:
           name: monkeyai-${{ matrix.artifact }}
-          path: apps/desktop/dist/updates/
+          path: |
+            apps/desktop/dist/updates/
+            apps/desktop/dist/SHA256SUMS-*.txt
           compression-level: 0
           if-no-files-found: error

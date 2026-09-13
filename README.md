@@ -112,6 +112,8 @@ https://updates.example.com/
 GitHub Actions 使用仓库变量 `MONKEYAI_UPDATE_BASE_URL`。签名通过 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`、
 `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets 配置；macOS 公证使用 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。
 macOS 要发布可自动升级的版本，不能继续使用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 的未签名测试流程。
+缺少证书的平台照常出未签名包并写入更新源；未签名包的更新只有 sha512 校验，没有发布者校验，更新目录的写权限要管好。artifact 包含 `updates/` 和 `SHA256SUMS-*.txt`。
+除了 tag 触发的打包，`ci.yml` 会在每个 PR 和 main 的每次推送上运行类型检查与全部测试。
 
 版本比较按 semver，所以 `26.904.2` 之后只能发更大的号；灰度可在 `latest*.yml` 里加 `stagingPercentage`。
 

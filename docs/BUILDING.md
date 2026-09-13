@@ -41,9 +41,11 @@ git commit -m "chore: 更新内置 Agent"
 
 同一组织下的仓库也不会共享默认 `GITHUB_TOKEN` 的权限；该 token 只覆盖包含工作流的仓库。参见 [GitHub token 权限说明](https://docs.github.com/en/actions/concepts/security/github_token) 和 [checkout 私有仓库说明](https://github.com/actions/checkout#checkout-multiple-repos-private)。
 
-配置入口：[仓库 Actions secrets](https://github.com/chaitin/MonkeyAI/settings/secrets/actions)。实际更新源用仓库 Actions variable `MONKEYAI_UPDATE_BASE_URL` 指定。签名与公证仍使用 README 中列出的 secrets；未配置签名时生成测试包。
+配置入口：[仓库 Actions secrets](https://github.com/chaitin/MonkeyAI/settings/secrets/actions)。实际更新源用仓库 Actions variable `MONKEYAI_UPDATE_BASE_URL` 指定。签名与公证仍使用 README 中列出的 secrets；未配置签名时生成未签名包，更新源照常写入。
 
-CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
+CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
+
+主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。
 
 ## macOS 签名与公证
 

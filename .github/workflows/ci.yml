@@ -1,0 +1,73 @@
+# 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+
+      - name: Verify pinned engine source
+        id: engine
+        shell: bash
+        run: |
+          revision="$(node scripts/engine-source.mjs)"
+          printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: vendor/ohmyagent/go.mod
+          cache-dependency-path: vendor/ohmyagent/go.sum
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test packaging scripts
+        run: pnpm test:package
+
+      - name: Test notarization credentials
+        run: node --test scripts/package-ci.test.mjs
+
+      # 和发布流程一样先编译引擎，让依赖真实引擎的运行时集成测试在合并前就跑，而不是等到打 tag。
+      - name: Build engine and test runtime
+        env:
+          MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
+          MONKEYAI_REQUIRE_ENGINE: '1'
+        run: |
+          pnpm engine
+          pnpm --filter @monkeyai/runtime test
+
+      - name: Test web
+        run: pnpm --filter @monkeyai/web test
+
+      - name: Test desktop
+        run: pnpm --filter @monkeyai/desktop test
