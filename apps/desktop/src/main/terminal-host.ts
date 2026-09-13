@@ -6,6 +6,9 @@ import type { TerminalEvent, TerminalState, WorkspaceScope } from '@monkeyai/hos
 type Spawn = (file: string, args: string[], options: IPtyForkOptions) => IPty
 interface TerminalEntry {
   state: TerminalState
+  /** 历史输出按块保存，取快照时才拼接；满了以后只丢最早的块，不复制整段 */
+  chunks: string[]
+  buffered: number
   pty: IPty
   ownerId: number
   attachmentId: string
@@ -36,6 +39,25 @@ export class TerminalHost {
     return `${ownerId}:${scope.accountId}:${scope.sessionId}`
   }
 
+  /** 累积一块输出：总量超过上限时从最早的块开始丢，保证保留的部分不少于上限 */
+  private append(entry: TerminalEntry, data: string): void {
+    entry.chunks.push(data)
+    entry.buffered += data.length
+    while (entry.chunks.length > 1 && entry.buffered - entry.chunks[0]!.length >= MAX_OUTPUT) entry.buffered -= entry.chunks.shift()!.length
+  }
+
+  /** 对外的历史输出：最多 MAX_OUTPUT 个字符，从上限内的第一个完整行开始 */
+  private output(entry: TerminalEntry): string {
+    const joined = entry.chunks.length === 1 ? entry.chunks[0]! : entry.chunks.join('')
+    if (joined.length <= MAX_OUTPUT) return joined
+    const start = joined.indexOf('\n', joined.length - MAX_OUTPUT) + 1 || joined.length - MAX_OUTPUT
+    return joined.slice(start)
+  }
+
+  private snapshot(entry: TerminalEntry): TerminalState {
+    return { ...entry.state, output: this.output(entry) }
+  }
+
   open(scope: WorkspaceScope, ownerId: number, cwd: string, cols: number, rows: number, send: (event: TerminalEvent) => void, attachmentId: string = randomUUID()): TerminalState {
     if (typeof attachmentId !== 'string' || !attachmentId || attachmentId.length > 128) throw new Error('invalid_terminal_attachment')
     scope = { accountId: scope.accountId, sessionId: scope.sessionId }
@@ -47,7 +69,7 @@ export class TerminalHost {
       existing.attachmentId = attachmentId
       existing.streaming = true
       this.drain(existing)
-      return { ...existing.state }
+      return this.snapshot(existing)
     }
     const shell = process.platform === 'win32' ? process.env.COMSPEC || 'cmd.exe' : process.env.SHELL || '/bin/sh'
     const env: NodeJS.ProcessEnv = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
@@ -63,13 +85,14 @@ export class TerminalHost {
       paused: false,
       pending: new Map(),
       queued: 0,
+      chunks: [],
+      buffered: 0,
       state: { ...scope, id: randomUUID(), cwd, title: basename(shell), output: '', sequence: 0, running: true },
     }
     this.terminals.set(key, entry)
     pty.onData((data) => {
       if (this.terminals.get(key) !== entry) return
-      const next = entry.state.output + data
-      entry.state.output = next.length > MAX_OUTPUT ? next.slice(next.indexOf('\n', next.length - MAX_OUTPUT) + 1 || next.length - MAX_OUTPUT) : next
+      this.append(entry, data)
       const sequence = ++entry.state.sequence
       if (entry.streaming) {
         entry.pending.set(sequence, data.length)
@@ -88,7 +111,7 @@ export class TerminalHost {
       const sequence = ++entry.state.sequence
       if (entry.streaming) entry.send({ ...scope, id: entry.state.id, sequence, exitCode })
     })
-    return { ...entry.state }
+    return this.snapshot(entry)
   }
 
   private get(scope: WorkspaceScope, ownerId: number, id: string): TerminalEntry {

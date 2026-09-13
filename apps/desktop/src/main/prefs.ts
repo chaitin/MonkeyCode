@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, ipcMain, nativeTheme } from 'electron'
+import { app, nativeTheme } from 'electron'
+import { handle, none } from './ipc'
 
 // UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
 // 写入走"临时文件 + 原子替换"，避免半截文件。
@@ -8,6 +9,24 @@ import { app, ipcMain, nativeTheme } from 'electron'
 type Prefs = Record<string, unknown>
 
 const file = () => join(app.getPath('userData'), 'prefs.json')
+
+// renderer 只能写这些键；`updates` 由更新控制器在主进程内写入，不经 IPC。
+const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
+  theme: value => value === 'light' || value === 'dark' || value === 'system',
+  locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
+  sidebarOpen: value => typeof value === 'boolean',
+}
+
+/** 校验 renderer 发来的偏好补丁：未知键或类型不对一律拒绝，不做部分接受 */
+export function validatePrefsPatch(value: unknown): Prefs {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_prefs')
+  const patch = value as Prefs
+  for (const [key, entry] of Object.entries(patch)) {
+    const accept = Object.hasOwn(RENDERER_KEYS, key) ? RENDERER_KEYS[key] : undefined
+    if (!accept || !accept(entry)) throw new Error(`invalid_prefs: ${key}`)
+  }
+  return { ...patch }
+}
 
 export function readPrefs(): Prefs {
   return read()
@@ -44,8 +63,6 @@ function write(prefs: Prefs): void {
 export function setupPrefs(): void {
   // setupPrefs 在创建窗口前调用，启动时即可使用上次选择的主题。
   applyNativeTheme(read()?.theme)
-  ipcMain.handle('prefs:get', () => read())
-  ipcMain.handle('prefs:set', (_event, patch: Prefs) => {
-    return writePrefsPatch(patch)
-  })
+  handle('prefs:get', none, () => read())
+  handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))
 }

@@ -226,7 +226,9 @@ test('an up-to-date client shows the target release only, and legacy single-rele
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const source = ts.transpileModule(readFileSync(new URL('../src/main/updater.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+const compile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+const source = compile('../src/main/updater.ts')
+const ipcSource = compile('../src/main/ipc.ts')
 
 test('IPC distinguishes manual checks and persists choices; reminder and interval timers clean up on quit', async () => {
   function setup(packaged, config, env = {}) {
@@ -237,12 +239,20 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
     updater.setFeedURL = options => feeds.push(options)
     updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
     const timer = { unref() {} }
+    // IPC 只接受主窗口主 frame；handler 调用统一注入可信事件
+    const webContents = { mainFrame: {}, isDestroyed: () => false, send: (_, status) => emitted.push(status) }
+    const window = { isDestroyed: () => false, webContents }
+    const event = { sender: webContents, senderFrame: webContents.mainFrame }
+    const electron = { app: { isPackaged: packaged, once: lifecycle.once.bind(lifecycle) }, ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) }, Notification: { isSupported: () => false } }
+    const ipc = { exports: {} }
+    new Function('require', 'exports', 'module', ipcSource)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
     const dependencies = {
       'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => config },
       'node:path': require('node:path'),
-      electron: { app: { isPackaged: packaged, once: lifecycle.once.bind(lifecycle) }, ipcMain: { handle: (name, handler) => handlers.set(name, handler) }, BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (_, status) => emitted.push(status) } }] }, Notification: { isSupported: () => false } },
+      electron,
       'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
       './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
+      './ipc': ipc.exports,
     }
     const module = { exports: {} }
     new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', source)(

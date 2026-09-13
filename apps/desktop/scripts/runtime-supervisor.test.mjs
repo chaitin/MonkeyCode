@@ -36,17 +36,20 @@ function fixture(t, { killExits = true } = {}) {
     ready() { this.emit('message', { type: 'ready' }) }
     crash(code = 1) { this.emit('exit', code) }
   }
+  // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
+  const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
+  const window = { webContents }
   const electron = {
     app: { isPackaged: false, on: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
-    BrowserWindow: { getAllWindows: () => [{ webContents: { send: channel => sent.push(channel) } }] },
+    BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
     utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } },
     MessageChannelMain: class { port1 = {}; port2 = {} },
   }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')) })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime()
-  const connect = () => handlers.get('acp:connect')({ sender: { isDestroyed: () => false, postMessage: () => {} } }, 'request-1')
+  const connect = () => handlers.get('acp:connect')({ sender: webContents, senderFrame: webContents.mainFrame }, 'request-1')
   return { runtime, children, sent, connect, logout: () => { account = null } }
 }
 

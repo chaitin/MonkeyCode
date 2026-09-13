@@ -32,18 +32,24 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const handlers = new Map()
   let storageAvailable = true
+  // IPC 只接受主窗口主 frame；测试里的 handler 调用统一注入这个可信事件
+  const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {} }
+  const window = { webContents }
+  const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
     app: { getPath: () => dir, on: () => {} },
-    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
+    BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) },
     shell: {},
     safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
+  const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
   const credentials = loadModule(join(desktop, 'credentials.ts'), { electron })
   let user = { id: userId, name: 'User' }
   let tokens = tokenSet('login')
   let refresh = async () => tokenSet('refreshed')
   const oauth = { loginWithBrowser: async () => ({ user, tokens }), cancelLogin: () => {}, discoverEndpoints: async url => ({ token: url + '/oauth/token' }), refreshTokens: (...args) => refresh(...args), revokeToken: async () => {} }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth, './ipc': ipc })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
@@ -53,8 +59,10 @@ function fixture(t) {
     mkdirSync(join(dir, 'profiles', id), { recursive: true })
     writeFileSync(join(dir, 'accounts.json'), JSON.stringify({ accounts: [account], currentId: id, lastServer: server }))
     writeFileSync(authPath(id), JSON.stringify({ loggedIn: true, server, user: account.user, tokens: credentials.sealTokens(oldTokens), dataKey: credentials.sealString('data-key'), gatewayKey: credentials.sealString(JSON.stringify({ id: 'gateway-id', api_key: 'old-gateway' })) }))
+    // 账号状态常驻内存，绕过模块直接写盘后要显式重载
+    accounts.reloadAccounts()
   }
-  return { dir, accounts, handlers, credentials, seed, readAuth, readIndex, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setRefresh: value => { refresh = value }, setStorageAvailable: value => { storageAvailable = value } }
+  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setRefresh: value => { refresh = value }, setStorageAvailable: value => { storageAvailable = value } }
 }
 
 test('new account IDs are exactly the stable user ID and remain unchanged across server address changes', async t => {
@@ -220,9 +228,9 @@ test('runtime supervisor restarts for an address change while retaining the same
     postMessage(value) { this.messages.push(value) }
     kill() { this.killed = true; queueMicrotask(() => this.emit('exit', 0)); return true }
   }
-  const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [] }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
+  const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')) })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime()
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
   await runtime.syncRuntimeToAccount()

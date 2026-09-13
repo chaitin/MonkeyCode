@@ -1,0 +1,45 @@
+import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+
+// 主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求，
+// 参数先经校验函数变成确定的类型，再交给 handler。内嵌浏览器和 HTML 预览这些子视图没有 preload，
+// 本来就发不了 invoke；这里再挡一层，避免将来给别的 frame 开口子时把整套通道一起暴露。
+
+export type Validate<A extends unknown[]> = (args: unknown[]) => A
+
+/** 请求必须来自我们的窗口主 frame；返回该窗口 */
+export function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error('invalid_sender')
+  return owner
+}
+
+export function handle<A extends unknown[], R>(channel: string, validate: Validate<A>, handler: (event: IpcMainInvokeEvent, ...args: A) => R): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    trustedWindow(event)
+    return handler(event, ...validate(args))
+  })
+}
+
+// 常用参数校验：不合法时抛出调用方给定的错误文本，各通道沿用自己原有的错误码
+
+export const none: Validate<[]> = () => []
+
+export function text(value: unknown, error: string, max = 4096): string {
+  if (typeof value !== 'string' || !value || value.length > max) throw new Error(error)
+  return value
+}
+
+export function flag(value: unknown, error: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(error)
+  return value
+}
+
+export function integer(value: unknown, error: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(error)
+  return value
+}
+
+export function record(value: unknown, error: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(error)
+  return value as Record<string, unknown>
+}

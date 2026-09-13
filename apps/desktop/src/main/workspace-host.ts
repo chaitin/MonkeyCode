@@ -1,17 +1,18 @@
 import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
-import { addAccountChangeListener, currentAccount, profileDir, setBeforeAccountRemoval } from './accounts'
-import { readAuthFile } from './credentials'
+import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
+import { handle, integer, record, text, trustedWindow } from './ipc'
 import { setSessionDeletedListener } from './runtime'
 
 function activeScope(value: unknown): WorkspaceScope {
+  // 终端每个按键都经过这里：账号与登录态只看内存，不读文件
   const account = currentAccount()
-  if (!account || !readAuthFile(join(profileDir(account.id), 'auth.json'))?.loggedIn) throw new Error('no_active_account')
+  if (!account || !isLoggedIn(account.id)) throw new Error('no_active_account')
   const scope = value as WorkspaceScope | null
   if (!scope || scope.accountId !== account.id || !isAccountId(scope.sessionId)) throw new Error('invalid_workspace_scope')
   return { accountId: account.id, sessionId: scope.sessionId }
@@ -24,11 +25,15 @@ export function sessionWorkspace(value: unknown): WorkspaceScope & { cwd: string
   return { ...scope, cwd: meta.cwd }
 }
 
-function ownerOf(event: IpcMainInvokeEvent): BrowserWindow {
-  const owner = BrowserWindow.fromWebContents(event.sender)
-  if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error('invalid_workspace_sender')
-  return owner
-}
+const ownerOf = (event: IpcMainInvokeEvent): BrowserWindow => trustedWindow(event)
+
+// 参数形状在这里校验；范围与归属仍由各 host 判断，错误码沿用它们的
+const scope = (value: unknown): unknown => value
+const url = (value: unknown) => text(value, 'html_preview_unavailable', 2048)
+const bounds = (value: unknown) => record(value, 'invalid_preview_bounds') as unknown as BrowserBounds
+const terminalId = (value: unknown) => text(value, 'terminal_not_found', 128)
+const size = (value: unknown) => integer(value, 'invalid_terminal_size', 0, 10_000)
+const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
 
 export function setupWorkspaceHost() {
   const browser = new BrowserHost(),
@@ -56,49 +61,55 @@ export function setupWorkspaceHost() {
     await previews.removeAccount(id)
     await browser.removeAccount(id)
   })
-  ipcMain.handle('workspace:html-preview:create', (event, value: unknown, path: string, content: string) => {
-    const owner = ownerOf(event), scope = sessionWorkspace(value)
-    return previews.create(owner, scope, path, content)
+  handle('workspace:html-preview:create', (args): [unknown, string, string] => {
+    if (typeof args[2] !== 'string') throw new Error('invalid_html_preview')
+    return [scope(args[0]), text(args[1], 'invalid_html_preview', 8192), args[2]]
+  }, (event, value, path, content) => {
+    const owner = ownerOf(event), workspace = sessionWorkspace(value)
+    return previews.create(owner, workspace, path, content)
   })
-  ipcMain.handle('workspace:html-preview:show', (event, url: string, bounds: BrowserBounds) => previews.show(ownerOf(event), url, bounds))
-  ipcMain.handle('workspace:html-preview:hide', (event, url: string) => previews.hide(ownerOf(event), url))
-  ipcMain.handle('workspace:html-preview:capture', (event, url: string) => previews.capture(ownerOf(event), url))
-  ipcMain.handle('workspace:html-preview:revoke', (event, url: string) => {
-    previews.revoke(ownerOf(event), url)
+  handle('workspace:html-preview:show', (args): [string, BrowserBounds] => [url(args[0]), bounds(args[1])], (event, target, area) => previews.show(ownerOf(event), target, area))
+  handle('workspace:html-preview:hide', (args): [string] => [url(args[0])], (event, target) => previews.hide(ownerOf(event), target))
+  handle('workspace:html-preview:capture', (args): [string] => [url(args[0])], (event, target) => previews.capture(ownerOf(event), target))
+  handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
+    previews.revoke(ownerOf(event), target)
   })
   const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
-      scope = activeScope(value)
-    if (!browser.has(owner, scope)) sessionWorkspace(scope)
-    return { owner, scope }
+      active = activeScope(value)
+    if (!browser.has(owner, active)) sessionWorkspace(active)
+    return { owner, scope: active }
   }
-  ipcMain.handle('workspace:browser:show', (event, value: unknown, bounds: BrowserBounds) => {
+  handle('workspace:browser:show', (args): [unknown, BrowserBounds] => [scope(args[0]), record(args[1], 'invalid_browser_bounds') as unknown as BrowserBounds], (event, value, area) => {
     const { owner, scope } = browserScope(event, value)
-    return browser.show(owner, scope, bounds)
+    return browser.show(owner, scope, area)
   })
-  ipcMain.handle('workspace:browser:hide', (event, id: unknown) => {
+  handle('workspace:browser:hide', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)
     browser.hide(owner, activeScope(id))
   })
-  ipcMain.handle('workspace:browser:capture', (event, value: unknown) => {
+  handle('workspace:browser:capture', (args): [unknown] => [scope(args[0])], (event, value) => {
     const { owner, scope } = browserScope(event, value)
     return browser.capture(owner, scope)
   })
-  ipcMain.handle('workspace:browser:navigate', (event, value: unknown, url: string) => {
+  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], 'invalid_browser_url', 8192)], (event, value, input) => {
     const { owner, scope } = browserScope(event, value)
-    return browser.navigate(owner, scope, url)
+    return browser.navigate(owner, scope, input)
   })
-  ipcMain.handle('workspace:browser:action', (event, value: unknown, action: BrowserAction) => {
+  handle('workspace:browser:action', (args): [unknown, BrowserAction] => {
+    if (!BROWSER_ACTIONS.includes(args[1] as BrowserAction)) throw new Error('invalid_browser_action')
+    return [scope(args[0]), args[1] as BrowserAction]
+  }, (event, value, action) => {
     const { owner, scope } = browserScope(event, value)
     return browser.action(owner, scope, action)
   })
-  ipcMain.handle('workspace:terminal:open', (event, id: unknown, cols: number, rows: number, attachmentId: string) => {
+  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], 'invalid_terminal_attachment', 128)], (event, id, cols, rows, attachmentId) => {
     const owner = ownerOf(event),
-      scope = sessionWorkspace(id)
+      workspace = sessionWorkspace(id)
     return terminal.open(
-      scope,
+      workspace,
       owner.id,
-      scope.cwd,
+      workspace.cwd,
       cols,
       rows,
       (value) => {
@@ -107,28 +118,31 @@ export function setupWorkspaceHost() {
       attachmentId,
     )
   })
-  ipcMain.handle('workspace:terminal:write', (event, scope: unknown, id: string, data: string) => {
+  handle('workspace:terminal:write', (args): [unknown, string, string] => {
+    if (typeof args[2] !== 'string' || args[2].length > 65536) throw new Error('invalid_terminal_input')
+    return [scope(args[0]), terminalId(args[1]), args[2]]
+  }, (event, value, id, data) => {
     const owner = ownerOf(event)
-    terminal.write(activeScope(scope), owner.id, id, data)
+    terminal.write(activeScope(value), owner.id, id, data)
   })
-  ipcMain.handle('workspace:terminal:resize', (event, scope: unknown, id: string, cols: number, rows: number) => {
+  handle('workspace:terminal:resize', (args): [unknown, string, number, number] => [scope(args[0]), terminalId(args[1]), size(args[2]), size(args[3])], (event, value, id, cols, rows) => {
     const owner = ownerOf(event)
-    terminal.resize(activeScope(scope), owner.id, id, cols, rows)
+    terminal.resize(activeScope(value), owner.id, id, cols, rows)
   })
   // 清理操作不再读取已被删除的 meta，但仍绑定当前账号和发起请求的窗口。
   const cleanupScope = (event: IpcMainInvokeEvent, id: unknown) => {
     const owner = ownerOf(event)
     return { owner, scope: activeScope(id) }
   }
-  ipcMain.handle('workspace:terminal:close', (event, sessionId: unknown, id: string) => {
+  handle('workspace:terminal:close', (args): [unknown, string] => [scope(args[0]), terminalId(args[1])], (event, sessionId, id) => {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.close(scope, owner.id, id)
   })
-  ipcMain.handle('workspace:terminal:detach', (event, sessionId: unknown, id: string, attachmentId: string) => {
+  handle('workspace:terminal:detach', (args): [unknown, string, string] => [scope(args[0]), terminalId(args[1]), text(args[2], 'invalid_terminal_attachment', 128)], (event, sessionId, id, attachmentId) => {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.detach(scope, owner.id, id, attachmentId)
   })
-  ipcMain.handle('workspace:terminal:acknowledge', (event, sessionId: unknown, id: string, seq: number) => {
+  handle('workspace:terminal:acknowledge', (args): [unknown, string, number] => [scope(args[0]), terminalId(args[1]), integer(args[2], 'invalid_terminal_sequence')], (event, sessionId, id, seq) => {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.acknowledge(scope, owner.id, id, seq)
   })

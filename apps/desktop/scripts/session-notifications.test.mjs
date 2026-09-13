@@ -6,7 +6,9 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/main/session-notifications.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const compile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const code = compile('../src/main/session-notifications.ts')
+const ipcCode = compile('../src/main/ipc.ts')
 const payload = { id: 'notice-1', sessionId: 'session-1', accountId: 'alice', serverUrl: 'https://example.test', kind: 'success', title: 'Task completed', body: 'Example session' }
 function fixture() {
   let account = { id: 'alice', server: { url: 'https://example.test' } }
@@ -23,8 +25,11 @@ function fixture() {
     webContents, isDestroyed: () => false, isVisible: () => visible, isFocused: () => focused, isMinimized: () => minimized,
     restore: () => { minimized = false; calls.push('restore') }, show: () => { visible = true; calls.push('show-window') }, focus: () => { focused = true; calls.push('focus') },
   }
+  const electron = { app, Notification, ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) } }
+  const ipc = { exports: {} }
+  new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? { app, Notification, ipcMain: { handle: (name, fn) => handlers.set(name, fn) } } : { currentAccount: () => account }, module.exports, module)
+  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : { currentAccount: () => account }, module.exports, module)
   module.exports.setupSessionNotifications(() => window)
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   return {
@@ -69,7 +74,8 @@ test('new reminders replace the same session and dismissed or old-account clicks
 
 test('IPC rejects other frames and invalid targets; request dismissal and quit close only owned reminders', () => {
   const f = fixture()
-  assert.equal(f.show(payload, { ...f.event, senderFrame: {} }), false)
+  assert.throws(() => f.show(payload, { ...f.event, senderFrame: {} }), /invalid_sender/)
+  assert.throws(() => f.show(payload, { sender: { mainFrame: {} }, senderFrame: {} }), /invalid_sender/)
   assert.equal(f.show({ ...payload, sessionId: '../bad' }), false)
   assert.equal(f.show({ ...payload, title: {} }), false)
   assert.equal(f.show({ ...payload, kind: 'unknown' }), false)

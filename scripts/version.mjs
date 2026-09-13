@@ -3,6 +3,7 @@
 // 例：26.904.1（2026-09-04 第 1 个包）、26.904.2、26.1004.1、26.101.1（1 月 1 日）。
 // 唯一来源是 apps/desktop/package.json 的 version；文件名、关于页、tag、各平台元数据全部用它。
 // 格式兼容 SemVer 与 Windows 四段版本；发布时按日期和当天序号递增。
+// 解析与校验规则和 CI 的 verify-release.mjs 共用 version-format.mjs，本地写不出 CI 会拒绝的版本号。
 //
 //   pnpm version:date                 # 今天（UTC）；当前版本已是今天则 N+1，否则 N=1
 //   pnpm version:date --build 7       # 指定 N
@@ -13,60 +14,71 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dateKey, isValidVersion, parseVersion } from './version-format.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const PKG = join(ROOT, 'apps/desktop/package.json')
-const pkg = JSON.parse(readFileSync(PKG, 'utf8'))
 
-const { values: opts, positionals } = parseArgs({
-  allowPositionals: true,
-  options: { build: { type: 'string' }, print: { type: 'boolean', default: false } },
-})
-if (opts.print) {
-  console.log(pkg.version)
-  process.exit(0)
+/** YYYY-MM-DD 必须是真实日期，2 月 31 日这类输入不能靠 Date 的进位混过去 */
+function parseDateArgument(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (!match) return null
+  const [year, month, day] = match.slice(1).map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error(`无法识别的日期：${text}`)
+  return date
 }
 
-const VERSION_RE = /^v?(\d{2})\.(\d{3,4})\.(\d+)$/
-const dateKey = (d) => `${d.getUTCFullYear() % 100}.${d.getUTCMonth() + 1}${String(d.getUTCDate()).padStart(2, '0')}`
-
-let version
-const arg = positionals[0]
-if (arg && VERSION_RE.test(arg)) {
-  version = arg.replace(/^v/, '')
-} else {
+/** 根据当前版本与参数算出下一个版本；now 为 UTC 时刻，便于测试 */
+export function nextVersion({ current, argument, build, now = new Date() }) {
+  const direct = argument ? parseVersion(argument) : null
+  if (direct) {
+    if (build !== undefined) throw new Error('直接指定版本时不能再指定 --build')
+    if (!isValidVersion(direct)) throw new Error(`版本不像日期：${argument}`)
+    return direct.version
+  }
   let date
-  if (!arg) date = new Date()
-  else if (/^\d{4}-\d{2}-\d{2}$/.test(arg)) date = new Date(`${arg}T00:00:00Z`)
+  if (!argument) date = now
   else {
-    console.error(`无法识别的参数：${arg}。接受 YYYY-MM-DD 或 vYY.MDD.N`)
-    process.exit(1)
+    date = parseDateArgument(argument)
+    if (!date) throw new Error(`无法识别的参数：${argument}。接受 YYYY-MM-DD 或 vYY.MDD.N`)
   }
   const key = dateKey(date)
-  let build
-  if (opts.build !== undefined) {
-    build = Number(opts.build)
-  } else {
-    const m = VERSION_RE.exec(pkg.version)
-    build = m && `${m[1]}.${m[2]}` === key ? Number(m[3]) + 1 : 1
+  let number
+  if (build !== undefined) number = Number(build)
+  else {
+    const previous = parseVersion(current)
+    number = previous && `${previous.year % 100}.${previous.month}${String(previous.day).padStart(2, '0')}` === key ? previous.build + 1 : 1
   }
-  if (!Number.isInteger(build) || build < 1 || build > 65535) {
-    console.error(`构建序号不合法：${opts.build}`)
-    process.exit(1)
-  }
-  version = `${key}.${build}`
+  if (!Number.isInteger(number) || number < 1 || number > 65535) throw new Error(`构建序号不合法：${build}`)
+  const version = `${key}.${number}`
+  if (!isValidVersion(parseVersion(version))) throw new Error(`版本不像日期：${version}`)
+  return version
 }
 
-const m = VERSION_RE.exec(version)
-const mdd = Number(m[2]), month = Math.floor(mdd / 100), day = mdd % 100
-if (month < 1 || month > 12 || day < 1 || day > 31 || Number(m[3]) > 65535) {
-  console.error(`版本不像日期：${version}`)
-  process.exit(1)
+/** 命令入口：读写 <root>/apps/desktop/package.json，返回打印的文本 */
+export function runVersionCommand(argv, root = ROOT) {
+  const { values: opts, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { build: { type: 'string' }, print: { type: 'boolean', default: false } },
+  })
+  const file = join(root, 'apps/desktop/package.json')
+  const pkg = JSON.parse(readFileSync(file, 'utf8'))
+  if (opts.print) return pkg.version
+  const previous = pkg.version
+  const version = nextVersion({ current: previous, argument: positionals[0], build: opts.build })
+  pkg.version = version
+  delete pkg.buildVersion
+  writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
+  return `${previous} -> ${version}  (${file.replace(root + '/', '')})`
 }
 
-const previous = pkg.version
-pkg.version = version
-delete pkg.buildVersion
-writeFileSync(PKG, JSON.stringify(pkg, null, 2) + '\n')
-console.log(`${previous} -> ${version}  (${PKG.replace(ROOT + '/', '')})`)
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    console.log(runVersionCommand(process.argv.slice(2), process.env.MONKEYAI_ROOT ?? ROOT))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
+}

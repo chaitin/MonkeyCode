@@ -1,0 +1,98 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// 每个窗口最多保留 MAX_PREVIEWS_PER_OWNER 个预览视图；超出时淘汰最早创建且没在显示的那个。
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
+
+function loadModule(path, dependencies = {}) {
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  return module.exports
+}
+
+function fixture() {
+  const views = []
+  class WebContentsView {
+    constructor(options) {
+      this.options = options
+      this.visible = null
+      this.bounds = null
+      this.destroyed = false
+      views.push(this)
+      const view = this
+      this.webContents = {
+        isDestroyed: () => view.destroyed,
+        setWindowOpenHandler() {},
+        on() {},
+        loadURL: async () => {},
+        close: () => { view.destroyed = true },
+        capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+      }
+    }
+    setVisible(value) { this.visible = value }
+    setBounds(value) { this.bounds = value }
+  }
+  const partitions = new Map()
+  const session = {
+    fromPartition: name => {
+      if (!partitions.has(name)) partitions.set(name, { protocol: { handle() {} }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} })
+      return partitions.get(name)
+    },
+  }
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { WebContentsView, session }, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const owner = id => {
+    const added = [], removed = []
+    return { id, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }
+  }
+  return { host: new module.HtmlPreviewHost(), views, owner, limit: module.MAX_PREVIEWS_PER_OWNER }
+}
+const scope = { accountId: 'account-a', sessionId: 'session-a' }
+const alive = views => views.filter(view => !view.destroyed).length
+
+test('a window keeps at most the limit of previews and evicts the oldest hidden one first', async () => {
+  const f = fixture()
+  const window = f.owner(1)
+  const urls = []
+  for (let i = 0; i < f.limit; i++) urls.push(await f.host.create(window, scope, `/project/page-${i}.html`, '<p>page</p>'))
+  assert.equal(alive(f.views), f.limit)
+  f.host.show(window, urls[1], { x: 0, y: 0, width: 400, height: 300 })
+  urls.push(await f.host.create(window, scope, '/project/extra.html', '<p>extra</p>'))
+  assert.equal(alive(f.views), f.limit)
+  assert.equal(f.views[0].destroyed, true, 'the oldest hidden preview is gone')
+  assert.equal(f.views[1].destroyed, false, 'the preview on screen survives')
+  assert.deepEqual(window.removed, [f.views[0]])
+  assert.throws(() => f.host.show(window, urls[0], { x: 0, y: 0, width: 10, height: 10 }), /html_preview_unavailable/)
+  urls.push(await f.host.create(window, scope, '/project/more.html', '<p>more</p>'))
+  assert.equal(f.views[2].destroyed, true, 'eviction skips the visible preview and takes the next oldest')
+  assert.equal(f.views[1].destroyed, false)
+  f.host.hide(window, urls[1])
+  await f.host.create(window, scope, '/project/last.html', '<p>last</p>')
+  assert.equal(f.views[1].destroyed, true, 'once hidden the old preview becomes the eviction candidate')
+  assert.equal(alive(f.views), f.limit)
+})
+
+test('limits apply per window and revoking an evicted preview is harmless', async () => {
+  const f = fixture()
+  const first = f.owner(1), second = f.owner(2)
+  const urls = []
+  for (let i = 0; i < f.limit; i++) urls.push(await f.host.create(first, scope, `/project/a-${i}.html`, '<p>a</p>'))
+  for (let i = 0; i < f.limit; i++) await f.host.create(second, scope, `/project/b-${i}.html`, '<p>b</p>')
+  assert.equal(alive(f.views), f.limit * 2, 'each window has its own budget')
+  await f.host.create(first, scope, '/project/a-extra.html', '<p>a</p>')
+  assert.equal(alive(f.views), f.limit * 2)
+  assert.equal(f.views[0].destroyed, true)
+  assert.equal(f.views[f.limit].destroyed, false, 'the other window is untouched')
+  f.host.revoke(first, urls[0])
+  f.host.revoke(second, urls[1])
+  assert.equal(alive(f.views), f.limit * 2, 'revoking an evicted or foreign preview changes nothing')
+  f.host.release(undefined, undefined, 1)
+  assert.equal(alive(f.views), f.limit)
+})

@@ -1,6 +1,7 @@
-import { app, ipcMain, Notification, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, Notification, type BrowserWindow } from 'electron'
 import type { NativeSessionNotification, SessionNotificationTarget } from '@monkeyai/host-bridge'
 import { currentAccount } from './accounts'
+import { handle } from './ipc'
 
 export function setupSessionNotifications(getWindow: () => BrowserWindow | null): void {
   const notices = new Map<string, { notification: Notification; target: SessionNotificationTarget }>()
@@ -14,22 +15,21 @@ export function setupSessionNotifications(getWindow: () => BrowserWindow | null)
     const account = currentAccount()
     return account?.id === target.accountId && account.server.url === target.serverUrl
   }
-  const trusted = (event: IpcMainInvokeEvent) => {
-    const window = getWindow()
-    return window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
-  }
   const dismiss = (id: string) => {
     const entry = notices.get(id)
     notices.delete(id)
     entry?.notification.close()
   }
-  ipcMain.handle('session-notification:show', (event, value: unknown) => {
-    if (!trusted(event) || !validTarget(value)) return false
+  // 发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误
+  const raw = (args: unknown[]): [unknown] => [args[0]]
+  handle('session-notification:show', raw, (_event, value) => {
+    if (!validTarget(value)) return false
     const data = value as NativeSessionNotification
     if (!currentScope(data) || !['success', 'request', 'error'].includes(data.kind) || typeof data.title !== 'string' || typeof data.body !== 'string') return false
     // Replace this conversation's earlier reminder, and discard old account notices.
     for (const [id, entry] of notices) if (!currentScope(entry.target) || entry.target.sessionId === data.sessionId) dismiss(id)
-    const window = getWindow()!
+    const window = getWindow()
+    if (!window || window.isDestroyed()) return false
     if (window.isVisible() && window.isFocused() && !window.isMinimized()) return false
     if (!Notification.isSupported()) return false
     const target: SessionNotificationTarget = { id: data.id, sessionId: data.sessionId, accountId: data.accountId, serverUrl: data.serverUrl }
@@ -53,8 +53,8 @@ export function setupSessionNotifications(getWindow: () => BrowserWindow | null)
       return true
     } catch { dismiss(target.id); return false }
   })
-  ipcMain.handle('session-notification:dismiss', (event, target: unknown) => {
-    if (!trusted(event) || !validTarget(target)) return
+  handle('session-notification:dismiss', raw, (_event, target) => {
+    if (!validTarget(target)) return
     const entry = notices.get(target.id)
     if (entry && entry.target.accountId === target.accountId && entry.target.serverUrl === target.serverUrl && entry.target.sessionId === target.sessionId) dismiss(target.id)
   })

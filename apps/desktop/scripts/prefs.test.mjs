@@ -7,9 +7,11 @@ import { join } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/main/prefs.ts', import.meta.url), 'utf8'), {
+const compile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
+const code = compile('../src/main/prefs.ts')
+const ipcCode = compile('../src/main/ipc.ts')
 
 function fixture(t, saved) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-prefs-test-'))
@@ -25,9 +27,15 @@ function fixture(t, saved) {
     set themeSource(value) { themeSource = value; nativeChanges.push(value) },
     get shouldUseDarkColors() { return themeSource === 'dark' || (themeSource === 'system' && systemDark) },
   }
-  const electron = { app: { getPath: () => dir }, ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, nativeTheme }
+  // IPC 只接受主窗口主 frame；handler 调用统一注入可信事件
+  const webContents = { mainFrame: {} }
+  const window = { webContents }
+  const event = { sender: webContents, senderFrame: webContents.mainFrame }
+  const electron = { app: { getPath: () => dir }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }
+  const ipc = { exports: {} }
+  new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : require(name), module.exports, module)
+  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : require(name), module.exports, module)
   module.exports.setupPrefs()
   return {
     nativeTheme, nativeChanges,
@@ -78,7 +86,19 @@ test('missing or invalid theme values fall back to system appearance', t => {
     const f = fixture(t, saved)
     assert.equal(f.nativeTheme.themeSource, 'system')
   }
+  // 文件里的坏值只是回退；renderer 发来的坏值直接拒绝，不落盘
   const f = fixture(t, { theme: 'dark' })
-  f.set({ theme: 'invalid' })
-  assert.equal(f.nativeTheme.themeSource, 'system')
+  assert.throws(() => f.set({ theme: 'invalid' }), /invalid_prefs/)
+  assert.equal(f.nativeTheme.themeSource, 'dark')
+  assert.deepEqual(f.read(), { theme: 'dark' })
+})
+
+test('renderer preference patches accept only known keys with the right types', t => {
+  const f = fixture(t, { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } })
+  for (const patch of [null, [], 'dark', { theme: 1 }, { locale: 42 }, { locale: 'zh CN' }, { sidebarOpen: 'yes' }, { updates: { autoDownload: false } }, { theme: 'light', extra: true }]) {
+    assert.throws(() => f.set(patch), /invalid_prefs/)
+  }
+  assert.deepEqual(f.read(), { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } }, 'rejected patches leave the file untouched')
+  f.set({ theme: 'light', locale: 'en-US', sidebarOpen: false })
+  assert.deepEqual(f.read(), { theme: 'light', locale: 'en-US', sidebarOpen: false, updates: { autoDownload: true } }, 'main-only keys survive renderer patches')
 })

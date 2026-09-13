@@ -5,7 +5,11 @@ import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
   view: WebContentsView
+  visible: boolean
 }
+
+/** 每个窗口最多保留的预览视图数；每个视图是一个独立渲染进程，页面忘记 revoke 也不能无限堆 */
+export const MAX_PREVIEWS_PER_OWNER = 4
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
 export class HtmlPreviewHost {
@@ -25,10 +29,21 @@ export class HtmlPreviewHost {
     return isolated
   }
 
+  /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
+  private evict(owner: BrowserWindow): void {
+    while (true) {
+      const owned = [...this.views].filter(([, preview]) => preview.owner === owner)
+      if (owned.length < MAX_PREVIEWS_PER_OWNER) return
+      const victim = owned.find(([, preview]) => !preview.visible) ?? owned[0]!
+      this.revoke(owner, victim[0])
+    }
+  }
+
   async create(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string): Promise<string> {
+    this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content)
     const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    this.views.set(url, { ...scope, owner, view })
+    this.views.set(url, { ...scope, owner, view, visible: false })
     owner.contentView.addChildView(view)
     view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -48,17 +63,25 @@ export class HtmlPreviewHost {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error('html_preview_unavailable')
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error('invalid_preview_bounds')
-    for (const other of this.views.values()) if (other.owner === owner && other !== preview) other.view.setVisible(false)
+    for (const other of this.views.values()) {
+      if (other.owner !== owner || other === preview) continue
+      other.view.setVisible(false)
+      other.visible = false
+    }
     const zoom = owner.webContents.getZoomFactor()
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
-    preview.view.setVisible(bounds.width > 0 && bounds.height > 0)
+    preview.visible = bounds.width > 0 && bounds.height > 0
+    preview.view.setVisible(preview.visible)
   }
 
   hide(owner: BrowserWindow, url: string): void {
     const preview = this.views.get(url)
-    if (preview?.owner === owner) preview.view.setVisible(false)
+    if (preview?.owner === owner) {
+      preview.view.setVisible(false)
+      preview.visible = false
+    }
   }
 
   async capture(owner: BrowserWindow, url: string): Promise<string> {

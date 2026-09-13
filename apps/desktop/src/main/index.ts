@@ -4,7 +4,6 @@ import {
   app,
   autoUpdater as nativeAutoUpdater,
   BrowserWindow,
-  ipcMain,
   Menu,
   nativeImage,
   net,
@@ -17,6 +16,7 @@ import {
 } from 'electron'
 import { fileAttachments, PastedAttachments } from './attachments'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
+import { handle, none, trustedWindow } from './ipc'
 import { preventPreviewNavigation } from './preview-navigation'
 import { isTrustedNavigation, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
 import { setupWorkspaceHost } from './workspace-host'
@@ -154,7 +154,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function onReady(): void {
-  ipcMain.handle('app:info', () => ({
+  handle('app:info', none, () => ({
     name: app.getName(),
     version: app.getVersion(),
     electron: process.versions.electron,
@@ -170,25 +170,26 @@ function onReady(): void {
   setupAccounts()
   setupRuntime()
   workspaceHost = setupWorkspaceHost()
-  ipcMain.handle('dialog:pickFolder', async () => {
-    const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
+  // 系统对话框以发起请求的窗口为父级，保持模态
+  handle('dialog:pickFolder', none, async (event) => {
+    const r = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
-  ipcMain.handle('dialog:pickFiles', async (event) => {
-    const parent = BrowserWindow.fromWebContents(event.sender)
+  handle('dialog:pickFiles', none, async (event) => {
     const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'] }
-    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    const result = await dialog.showOpenDialog(trustedWindow(event), options)
     return result.canceled ? [] : fileAttachments(result.filePaths)
   })
-  ipcMain.handle('dialog:pickFolders', async (event) => {
-    const parent = BrowserWindow.fromWebContents(event.sender)
+  handle('dialog:pickFolders', none, async (event) => {
     const options: OpenDialogOptions = { properties: ['openDirectory', 'multiSelections'] }
-    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    const result = await dialog.showOpenDialog(trustedWindow(event), options)
     return result.canceled ? [] : result.filePaths
   })
-  ipcMain.handle('attachments:resolve', (_event, paths: unknown) => fileAttachments(paths))
+  // 路径与来源的形状由 attachments 自己校验
+  const raw = (args: unknown[]): [unknown] => [args[0]]
+  handle('attachments:resolve', raw, (_event, paths) => fileAttachments(paths))
   const pastedAttachments = new PastedAttachments(app.getPath('temp'))
-  ipcMain.handle('attachments:paste', (_event, sources: unknown) => pastedAttachments.resolve(sources))
+  handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   createTray()

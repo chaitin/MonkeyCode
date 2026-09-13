@@ -1,13 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, Notification } from 'electron'
+import { app, BrowserWindow, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
+import { flag, handle, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+const version = (args: unknown[]): [string] => [text(args[0], 'invalid_update_version', 64)]
+const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], 'invalid_update_preference')]
 
 export function setupUpdater(): void {
   const preferences = readUpdatePreferences(readPrefs().updates)
@@ -18,12 +21,11 @@ export function setupUpdater(): void {
   }
   const inactive = (state: 'unsupported' | 'unconfigured' | 'error', message?: string) => {
     let status: UpdateStatus = { state, message, revision: 0, autoDownload: preferences.autoDownload }
-    ipcMain.handle('update:status', () => status)
-    ipcMain.handle('update:check', () => status)
-    ipcMain.handle('update:install', () => { throw new Error('update_not_ready') })
-    for (const action of ['download', 'skip', 'remind']) ipcMain.handle(`update:${action}`, () => { throw new Error('update_not_available') })
-    ipcMain.handle('update:auto-download', (_event, enabled: boolean) => {
-      if (typeof enabled !== 'boolean') throw new Error('invalid_update_preference')
+    handle('update:status', none, () => status)
+    handle('update:check', none, () => status)
+    handle('update:install', none, () => { throw new Error('update_not_ready') })
+    for (const action of ['download', 'skip', 'remind']) handle(`update:${action}`, version, (_event, _target: string) => { throw new Error('update_not_available') })
+    handle('update:auto-download', autoDownload, (_event, enabled) => {
       writePrefsPatch({ updates: { ...readUpdatePreferences(readPrefs().updates), autoDownload: enabled } })
       status = { ...status, autoDownload: enabled, revision: (status.revision ?? 0) + 1 }
       broadcast(status)
@@ -86,13 +88,13 @@ export function setupUpdater(): void {
       } catch {}
     }
   }, requiresElevation, { preferences, savePreferences: updates => { writePrefsPatch({ updates }) } })
-  ipcMain.handle('update:status', () => controller.getStatus())
-  ipcMain.handle('update:check', () => controller.check(true))
-  ipcMain.handle('update:download', (_event, version: string) => controller.download(version))
-  ipcMain.handle('update:skip', (_event, version: string) => controller.skip(version))
-  ipcMain.handle('update:remind', (_event, version: string) => controller.remindLater(version))
-  ipcMain.handle('update:auto-download', (_event, enabled: boolean) => controller.setAutoDownload(enabled))
-  ipcMain.handle('update:install', () => controller.install())
+  handle('update:status', none, () => controller.getStatus())
+  handle('update:check', none, () => controller.check(true))
+  handle('update:download', version, (_event, target) => controller.download(target))
+  handle('update:skip', version, (_event, target) => controller.skip(target))
+  handle('update:remind', version, (_event, target) => controller.remindLater(target))
+  handle('update:auto-download', autoDownload, (_event, enabled) => controller.setAutoDownload(enabled))
+  handle('update:install', none, () => controller.install())
   void controller.check()
   const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
   timer.unref()

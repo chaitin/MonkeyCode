@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron'
+import { app, BrowserWindow, MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron'
 import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { currentAccount, ensureAccessToken, getDataKey, getGatewayKey, saveGatewayKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook } from './accounts'
+import { handle, text } from './ipc'
 import { resourcesDir } from './paths'
 import { runtimeDebugArguments } from './runtime-debug'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
@@ -237,8 +238,7 @@ export function setupRuntime(): void {
   })
   setLogoutHook(revokeDeviceKey)
   // 页面请求 ACP 通道：一对端口，port1 → 运行时，port2 → 页面（经 preload 转 window.postMessage）
-  ipcMain.handle('acp:connect', async (event, requestId: unknown) => {
-    if (typeof requestId !== 'string' || !requestId || requestId.length > 128) throw new Error('invalid connection request')
+  handle('acp:connect', (args): [string] => [text(args[0], 'invalid connection request', 128)], async (event, requestId) => {
     await syncRuntimeToAccount()
     // 熔断中不拉起；页面按这个错误文本提示用户，稍后再试
     if (!child) throw new Error(runtimeFailed() ? 'runtime_failed' : 'no active account')
