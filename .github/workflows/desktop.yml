@@ -39,17 +39,17 @@ jobs:
             artifact: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           cache: true
 
@@ -67,7 +67,7 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: vendor/ohmyagent/go.mod
           cache-dependency-path: vendor/ohmyagent/go.sum
@@ -135,7 +135,7 @@ jobs:
           fi
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: monkeyai-${{ matrix.artifact }}
           path: |

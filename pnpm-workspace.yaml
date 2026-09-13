@@ -7,6 +7,8 @@ allowBuilds:
   esbuild: true
   electron-winstaller: false
   sharp: true
+# 新发布的版本至少满一天才会被解析进锁文件，降低被投毒版本刚发布就进仓库的风险；下面是需要立即采用的例外
+minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - '@types/react-dom@19.2.7'
   - katex@0.18.7
