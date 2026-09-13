@@ -16,6 +16,19 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 5. 密钥不进 renderer，不进模型上下文。
 6. 宿主能力只经 MCP 暴露，运行时不 import 任何 Electron 模块。
 
+这六条在当前代码里的状态。【现状】指已实现并有测试覆盖，【目标】指尚未实现的设计：
+
+| 不变量 | 状态 | 说明 |
+|---|---|---|
+| 1 | 目标 | 运行时有 `--stdio` 入口可脱离壳运行，但模型目录与资源都来自服务端，离线或无服务端时不能创建或继续会话 |
+| 2 | 目标 | 策略在引擎 OhMyAgent 的 permission 模块里；运行时只转发审批并把原始 RPC 记入事件日志，没有组织策略输入，也没有独立的决策事件 |
+| 3 | 现状 | renderer 只有内存投影；偏好经 IPC 由 main 落盘 |
+| 4 | 现状 | 生效配置由服务端计算，运行时按 ETag 轮询并热应用 |
+| 5 | 现状，有例外 | 数据密钥与网关密钥不进 renderer，也不进引擎环境；例外是本机 MCP 的 headers 和 env 会回传设置页编辑器 |
+| 6 | 现状 | 运行时不 import Electron，`scripts/check-layers.mjs` 在 CI 里守着；宿主能力经 parentPort 上的 HostLink 交互，本地 MCP server 尚未实现 |
+
+本文其余各节凡与代码不符的地方都标了【目标】，未标注的按现状描述；差异汇总见第 12 节。
+
 ## 1. 系统全景
 
 ```
@@ -63,21 +76,35 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 ```
 
 renderer 自己是 ACP client，经 main 递过来的 MessagePort 直连运行时，Web 版换成 WebSocket，协议不变。
-main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事：托盘状态、系统通知、窗口不在时接住审批请求。
-运行时支持多客户端：更新广播给所有连接，审批发给最近活跃的客户端，没有则落到 main。
+main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做宿主的事：托盘状态、系统通知、窗口不在时接住审批请求。现状是 main 与运行时之间只有 parentPort 上的 HostLink（init、token、gateway key、logout、session/deleted），系统通知由 renderer 经 IPC 请求 main 弹出。
+运行时支持多客户端：会话更新发给所有打开过该会话的在线连接；审批与提问发给该会话最近活跃的连接，没有在线客户端时排队等待，客户端重连并打开会话后重新投递。
+上图里的 BrowserController + CDP、本地 MCP server "host"、Zod 校验的 IPC Router 都是【目标】。现状是用户手动操作的 WebContentsView、`main/ipc.ts` 里带 sender 与参数手写校验的 ipcMain.handle 包装，以及带指数退避与熔断的 RuntimeSupervisor。
 
 ## 3. 运行时内部
 
+运行时分两层：真正的 agent 是 Go 写的 OhMyAgent（`vendor/ohmyagent` 子模块，编译成内置二进制），TS 运行时（`packages/runtime`）以 NDJSON JSON-RPC 驱动它，自己只做会话代理。
+
+引擎内（OhMyAgent，运行时不复刻）：
+
+| 模块 | 职责 |
+|---|---|
+| Loop | 装配上下文 → 模型流式调用 → 工具调度 → 压缩 → 中断/恢复 |
+| Permission | 模式（default / plan / auto / bypassPermissions）、按工具名的 allow/ask/deny 规则、危险命令与越界写入等内置保护；"总是允许"的记忆 |
+| Tools | 内置 fs / shell / search；MCP 客户端接团队 Hub 与本地 server |
+| Context | 分层 system prompt、技能渐进加载、专家包、规则 |
+| Provider | anthropic / openai-chat / openai-responses 三种协议、团队网关、Prompt 签名、用量 |
+
+运行时内（`packages/runtime`）：
+
 | 模块 | 职责 | 关键规则 |
 |---|---|---|
-| Session | 原始引擎消息 → 展示投影 → 恢复；子会话树 | 原始消息不改写；本机配置由 meta 保存 |
-| Loop | 装配上下文 → 模型流式调用 → 工具调度 → 压缩 → 中断/恢复 | 工具并行执行、结果一次回填；压缩也是事件 |
-| Policy | 所有副作用的唯一关口：允许 / 询问 / 拒绝 | 优先级：组织强制拒绝 > 组织强制允许 > 用户记住的决策 > 默认值 |
-| Tools | 内置 fs / shell / search；MCP 客户端接 Hub、本地 server、宿主 | 策略引擎看到统一的工具调用记录，不区分来源 |
-| Context | 分层 system prompt、技能渐进加载、专家画像、记忆、知识库检索 | 稳定层在前、易变层在后，稳定层吃缓存 |
-| Provider | AI SDK 上的三种协议归一化、团队网关、运行时 token、tool-call 修复、用量 | Claude 特有能力放在能力标记后面 |
-| Config | 身份、服务端资源目录、内存 ETag 缓存、热应用 | 用户选择只是一组 ID |
-| Scheduler | 定时与后台任务 | 需要应用常驻，开机自启可选 |
+| Session | 原始引擎消息 → 展示投影 → 恢复；三文件存储与倒读分页 | 原始消息不改写；本机配置由 meta 保存 |
+| Clients | 在线连接表、每个会话的 watchers、审批与提问的待投递队列 | 断线不丢审批，重连后重投 |
+| Engine client | 拉起引擎、按方法分级超时、就绪超时 kill、关停预算 | 引擎假死不能拖住宿主的强杀时限 |
+| Config / Sync | 身份、服务端资源目录、内存 ETag 缓存、资源包物化、热应用 | 用户选择只是一组 ID |
+| Credentials | 数据密钥与网关密钥经 HostLink 取得，只在内存 | 不进引擎环境，不进任何 JSON |
+
+【目标】Scheduler（定时与后台任务）、组织策略作为数据下发给引擎的 Permission 模块、独立的决策事件。
 
 ### 3.1 事件模型
 
@@ -90,15 +117,19 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 
 ### 3.2 ACP 扩展方法（`_monkeyai/` 前缀）
 
-| 方向 | 方法 | 用途 |
+完整方法表与参数校验在 `packages/protocol/src/methods.ts`，运行时有测试保证注册的方法与表一致；本节只列族别。
+
+| 方向 | 方法族 | 用途 |
 |---|---|---|
-| client → runtime | `_monkeyai/config/get` `_monkeyai/config/apply` | 读取 / 推送生效配置，热应用 |
-| client → runtime | `session/list`（标准）、`_monkeyai/session/messages` | 元信息列表与消息游标分页；`session/load` 只回放最近 100 条 |
-| runtime → client | `session/update`（标准）、`_monkeyai/session/state` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
-| client → runtime | `_monkeyai/schedule/*` | 定时任务 |
-| runtime → client | `session/request_permission`（标准） | 审批 |
-| runtime → client | `_monkeyai/auth/token` | 向宿主取短时效 access token |
-| runtime → client | `_monkeyai/notify` | 系统通知 |
+| client → runtime | `session/new` `session/load` `session/prompt` `session/cancel` `session/list` `session/delete` `session/set_mode`（标准） | 会话生命周期与权限模式 |
+| client → runtime | `_monkeyai/session/messages` `_monkeyai/session/tool_output` | 消息游标分页；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
+| client → runtime | `_monkeyai/session/*`（rename、model、thinking、resources、skills、files、question） | 会话内的模型、思考深度、资源选择、技能补全、文件预览与提问回答 |
+| client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*` `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
+| runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
+| runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
+| runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |
+
+宿主凭据（access token、网关密钥）不走 ACP，走 main 与运行时之间的 HostLink。【目标】`_monkeyai/schedule/*` 定时任务。
 
 专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
 
@@ -113,6 +144,10 @@ main 不在会话数据路径上；它另开一条 ACP 连接只做宿主的事�
 客户端以 `_monkeyai/session/resources` 补查状态，并接收 `_monkeyai/session/resources/changed`。安全的专家摘要包含当前角色名称、说明及其自带技能，避免用候选目录猜测当前身份。资源通知独立于对话事件日志；当前专家与已开始的 Workflow 继续使用其激活快照。
 
 ### 3.3 策略引擎
+
+【现状】策略只在引擎的 permission 模块里：用户选的模式、专家配置带来的工具白名单，以及内置的危险命令与越界保护。运行时把引擎的 `permission/request` 转成 ACP 的 `session/request_permission`，用户在界面决策，"总是允许"以 remember 标记交回引擎记忆；`session/set_mode` 对任何客户端开放，没有管理端管控点；决策只以原始 RPC 的形式留在 events.jsonl。
+
+【目标】下面这一节。实现路径是策略变成服务端下发的数据、引擎按来源分优先级评估、运行时只做模式门禁与结构化审计，不在运行时再建一套策略引擎。
 
 输入：工具、资源描述（路径 / 命令 / 域名 / 工具名）、动作、会话范围。
 决策来源：组织强制策略（管理端下发，作为数据）、用户记住的决策（本次 / 本会话 / 本工作区 / 永久）、默认值。
@@ -168,8 +203,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 模型凭证 系统、自有、分享模型统一走 model_gateway，鉴权用客户端替用户创建的调用密钥（POST /api/v1/api-keys，一台设备一把，到期前 rotate，退出登录时撤销）；不用 access token 调模型。本地存储见 docs/LOCAL-STORAGE.md
 设备上报 壳在登录后、启动时和定期 PUT /api/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
 会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
-审批     运行时 session/request_permission → 最近活跃的客户端；renderer 不在时落到 main 发系统通知
-浏览器   运行时 ─MCP loopback→ main BrowserController（CDP）
+审批     运行时 session/request_permission → 该会话最近活跃的客户端；没有在线客户端时排队，重连后重投（落到 main 发系统通知是【目标】）
+浏览器   【目标】运行时 ─MCP loopback→ main BrowserController（CDP）；现状浏览器只由用户操作，运行时看不到它
 上报     运行时 → 控制面：元数据 + 用量；本地文件内容不出机器，管理员有开关
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
@@ -181,6 +216,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 字段与本地文件归属详见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。
 
 ## 6. 内嵌浏览器
+
+【目标】本节描述的是让 agent 驱动浏览器的设计。现状是按会话归属、由用户手动操作的 WebContentsView（`main/browser-host.ts`），有独立 partition 和默认拒绝的权限处理，但没有 MCP、CDP 与域名白名单，运行时看不到它。
 
 浏览器是宿主提供的能力，运行时看到的只是一组 MCP 工具：
 `browser_navigate` `browser_snapshot`（带引用编号的无障碍树，不返回整页 HTML）`browser_click` `browser_type` `browser_scroll` `browser_wait` `browser_screenshot` `browser_tabs` `browser_download`。
@@ -194,50 +231,51 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 ## 7. 安全模型
 
-- renderer：contextIsolation、sandbox 开，nodeIntegration 关；preload 只暴露一个 Zod 校验的 api 对象；CSP 严格。
-- 壳：@electron/fuses 关 RunAsNode、开 ASAR 完整性校验；不用 remote、webview 标签、BrowserView。
-- loopback 服务：每次启动换 token，只绑 127.0.0.1。
-- 密钥：只在宿主密钥库（safeStorage）和运行时内存；不进 renderer、不进模型上下文、不进任何 JSON。
+- renderer：contextIsolation、sandbox 开，nodeIntegration 关；preload 只暴露一个 HostApi 对象，main 侧 `ipcMain.handle` 统一做 sender 与参数的手写校验；CSP 为 `script-src 'self'`，内联样式与本地开发地址放行。
+- 壳：不用 remote、webview 标签、BrowserView。【目标】@electron/fuses 关 RunAsNode、开 ASAR 完整性校验。
+- loopback 服务：OAuth 回调只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。【目标】本地 MCP server 的每次启动换 token。
+- 密钥：只在宿主密钥库（safeStorage）和运行时内存；不进 renderer、不进模型上下文、不进引擎环境、不进任何 JSON。例外：本机 MCP 的 headers 与 env 会回传设置页编辑器。
 - 内嵌浏览器：禁 file 协议；setPermissionRequestHandler 默认拒绝。
-- 审计：所有策略决策与工具调用进事件日志；上报只含元数据与用量。
+- 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。
+- 审计：工具调用与审批的原始 RPC 进事件日志。【目标】独立的决策事件；上报只含元数据与用量。
 
 ## 8. 技术栈
 
-| 层 | 选型 |
-|---|---|
-| 壳 | Electron 42，electron-vite，electron-builder，electron-updater（staged rollout），@electron/fuses |
-| UI | React 19，Vite，Tailwind 4，shadcn（与管理端同一个 UI 包），Zustand（会话流），TanStack Query（团队数据） |
-| 运行时 | @agentclientprotocol/sdk，Vercel AI SDK（openai / anthropic / openai-compatible），@modelcontextprotocol/sdk，node-pty，@vscode/ripgrep，@anthropic-ai/sandbox-runtime（macOS / Linux 命令沙箱） |
-| 契约 | Zod（IPC contracts、config schema、事件类型），OpenAPI 生成 api-client |
-| 控制面 | TS（Node）优先以共享 schema；后端团队为 Go 时用 Go，经 OpenAPI 生成类型。Postgres + pgvector，对象存储 |
-| 日志 | electron-log（壳），pino（运行时），按大小轮转 |
-| 测试 | Node.js test runner；JSDOM 组件测试；原生 Electron 冒烟脚本；tag 触发四个平台与架构的构建 |
+| 层 | 现状 | 目标（未接入） |
+|---|---|---|
+| 壳 | Electron 44，electron-vite，electron-builder，electron-updater（generic provider），node-pty | @electron/fuses，staged rollout |
+| UI | React 19，Vite，Tailwind 4，shadcn，Zustand，react-router 8，i18next，markstream-react + KaTeX + Mermaid，@xterm/xterm | TanStack Query（团队只读数据） |
+| 运行时 | @agentclientprotocol/sdk，js-yaml；引擎为 Go 写的 OhMyAgent，经 NDJSON JSON-RPC 驱动，命令沙箱、ripgrep、MCP 客户端都在引擎里 | 无 |
+| 契约 | `packages/protocol` 里的 TS 类型与手写校验函数，不用 zod | OpenAPI 生成 api-client |
+| 控制面 | 服务端另仓（MonkeyCode），经 HTTP JSON 与 ETag 轮询 | 从 OpenAPI 生成类型 |
+| 日志 | console，由宿主收集运行时 stdout/stderr | 按大小轮转的文件日志 |
+| 测试 | Node.js test runner；JSDOM 组件测试；真实引擎的集成测试；原生 Electron 冒烟脚本；PR 与 main 跑全量检查，tag 触发四个平台与架构的构建 | 无 |
 
 ## 9. 仓库结构与依赖方向
 
 ```
 apps/web                 前端：独立的 Vite + React 应用，浏览器里能单独跑；桌面只是它的一个宿主
 apps/desktop             Electron 宿主：只有 main 与 preload，没有 React 代码；开发时加载 web 的 dev server，打包时把 web 的产物装进 Resources/web
-apps/admin               管理端（现有）
-apps/cli                 运行时的 CLI 宿主（以后）
-apps/server              控制面（以后）
 packages/runtime         Agent 运行时，独立进程
-packages/protocol        ACP 扩展方法的类型与 schema：运行时与前端共用
+packages/protocol        ACP 扩展方法的类型、方法表与参数校验：运行时与前端共用
 packages/host-bridge     宿主能力接口（窗口、偏好、浏览器矩形、更新、登录唤起）：前端依赖接口，desktop 的 preload 实现，浏览器版降级实现
-packages/ui              组件、Markdown、主题、公共 i18n：前端与管理端共用
-packages/config-schema   bootstrap 文档 schema：控制面、运行时、管理端共用
+packages/ui              组件、主题：前端使用
+vendor/ohmyagent         引擎子模块（Go），scripts/engine.mjs 编译进安装包
 ```
 
-依赖只能向下，横向不许：
+【目标】`apps/admin` 管理端、`apps/cli` 运行时的 CLI 宿主、`apps/server` 控制面。
+
+依赖只能向下，横向不许，由 `scripts/check-layers.mjs` 在 CI 里强制：
 
 ```
-apps/web      → protocol, host-bridge, ui, api-client
-apps/desktop  → runtime, host-bridge
-apps/admin    → ui, config-schema, api-client
-runtime       → protocol, config-schema
+apps/web      → protocol, host-bridge, ui
+apps/desktop  → runtime, host-bridge, protocol
+runtime       → protocol
+host-bridge   → protocol
+ui, protocol  → 无
 ```
 
-前端与 desktop 互不 import；前端永远不知道 Electron 的存在，它看到的宿主只是 `HostApi` 接口。
+前端与 desktop 互不 import；前端永远不知道 Electron 的存在，它看到的宿主只是 `HostApi` 接口。前端内部的六层规则见 [UI-ARCHITECTURE.md](UI-ARCHITECTURE.md) 第 6 节。
 
 ## 10. 实施顺序
 
@@ -254,4 +292,22 @@ runtime       → protocol, config-schema
 - node-pty 随 Electron ABI 重编译，交给 electron-builder，不手动管。
 - Windows 上命令沙箱只有策略引擎，OS 级隔离要等 WSL 或容器方案。
 - 技能包是供应链入口，管理端上传要做静态扫描。
-- 运行时崩溃后的本地和解（未闭合工具补失败、会话落 interrupted）是必做项，否则会话永久卡"执行中"。
+- 运行时崩溃后的本地和解（未闭合工具补失败、会话落 interrupted）是必做项，否则会话永久卡"执行中"。已实现：重启后重做未提交事件，未完成轮次标为中断。
+
+## 12. 现状与目标的差异清单
+
+按文档章节汇总，修改代码或文档时同步更新这里：
+
+| 章节 | 目标 | 现状 |
+|---|---|---|
+| 0 | 不变量 1：无壳 CLI 完整运行 | 无壳可跑，但必须有服务端 |
+| 0 / 3.3 | 不变量 2：策略引擎与决策事件 | 策略在引擎，运行时只转发；无组织策略、无决策事件、模式切换无管控 |
+| 2 / 5 | main 作为 ACP client 接住审批与托盘状态 | main 只有 HostLink；无客户端时审批排队 |
+| 2 / 6 | 本地 MCP server、BrowserController + CDP、域名白名单 | 浏览器只由用户操作 |
+| 2 / 7 | Zod 校验的 IPC | 手写校验 |
+| 3 | Scheduler | 无 |
+| 7 | @electron/fuses | 未启用 |
+| 7 | 密钥不进 renderer | 本机 MCP 的 headers/env 回传编辑器 |
+| 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
+| 9 | apps/admin、apps/cli、apps/server | 不存在 |
+| 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |

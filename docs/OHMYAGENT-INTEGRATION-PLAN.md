@@ -2,6 +2,8 @@
 
 状态：已接入原生 Rules 资源协议。当前实现与验证见文末“原生 Rules 接入”；第 5、6 节保留首次接入的历史构建记录。
 
+> 第 5 节起是各轮接入的验证记录，只作历史留存，不再维护。当前契约以 [ARCHITECTURE.md](ARCHITECTURE.md) 第 3 节和 `packages/protocol/src/methods.ts` 为准。
+
 服务端另于 2026-09-11 更新资源接口：统一 `user` 归属、直接连接配置、凭证集合及专家直接连接依赖。客户端已直接适配该版本，不保留旧接口兼容分支；差异、实施与验证见[四类资源 API 核对](research/AGENT-RESOURCE-API-2026-09-11.md)。
 
 本次上游提交：`c9aa7a067806dd91a6a2f11c64f9a03dfbf49198`（2026-09-11，feat(resources): hot-update session rules）。四个平台使用同一源码 SHA，不维护旧引擎兼容分支。

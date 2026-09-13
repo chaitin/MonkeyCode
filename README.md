@@ -10,8 +10,8 @@ apps/desktop             Electron 宿主：main / preload，加载 web 的 dev s
 packages/runtime         Agent 运行时（utilityProcess 里跑，独立入口）
 packages/protocol        ACP 扩展、事件类型
 packages/host-bridge     宿主能力接口（preload 实现，浏览器降级）
-packages/config-schema   bootstrap 文档 schema
-packages/ui              组件、主题、i18n
+packages/ui              组件、主题
+vendor/ohmyagent         引擎子模块（Go），打包时编译进安装包
 ```
 
 分层与依赖方向见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 第 9 节，前端内部分层见 [docs/UI-ARCHITECTURE.md](docs/UI-ARCHITECTURE.md)。

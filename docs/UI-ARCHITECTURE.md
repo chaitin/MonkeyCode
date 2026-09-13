@@ -20,10 +20,11 @@
 叠加层
 ├── 设置弹窗 SettingsDialog       账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 /
 │                                  外观(主题·语言·缩放) / 更新 / 诊断(运行状态·技术详情)
-├── 审批弹层 PermissionSheet      工具·资源·动作；允许一次 / 本会话 / 本工作区 / 永久 / 拒绝
-├── 命令面板 CommandPalette       Cmd+K：新建、切换会话、跳设置、执行快捷任务
-├── 更新提示 UpdateBanner          已下载 → 立即重启 / 稍后
-└── 引擎状态横幅 RuntimeBanner     运行时崩溃 / 重启中 / 熔断，带"打开日志目录"
+├── 审批 PermissionCard           内联在消息流里：允许一次 / 总是允许 / 拒绝（本会话 / 本工作区 / 永久的记忆范围是【目标】）
+├── 更新弹窗 UpdateDialog          更新日志、下载、跳过此版本、稍后提醒、重启安装
+├── 断线横幅 DisconnectedBanner    运行时断开：退避倒计时、手动重试、连续崩溃熔断提示
+├── 路由错误页 RouteErrorPage      渲染异常兜底：回到首页 / 重新加载；每条助手消息另有自己的错误边界
+└── 【目标】命令面板 CommandPalette（Cmd+K）
 
 第二阶段
 └── 托盘快捷面板（独立小窗）       最近会话 + 快速输入
@@ -49,13 +50,13 @@
 
 ## 2. 布局与窗口 chrome
 
-- 三栏用 `react-resizable-panels`，尺寸落到偏好（经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
+- 三栏用 `react-resizable-panels`，尺寸只在内存里（【目标】落到偏好，经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
 - 标题栏用系统原生的，不自绘。导航折叠后在会话 header 左侧显示展开按钮；工作区收起时在右侧显示“工作区”入口，展开后由右栏工具栏末尾的面板图标收起。右栏四个入口按内容宽度靠左排列，选中项使用浅灰底；“变更”的数量跟随当前会话或 Git 列表。窄面板优先保留当前入口文字，其余显示图标，全部保留可访问名称和提示。
 - 计划和每轮文件改动摘要保留在对话主流程。右栏依次提供变更、文件、终端、浏览器，首次打开默认显示变更；每个账号、会话分别记住上次入口和文件选择。展开时聊天区占 40%、工作区占 60%，可拖动调整；收起后聊天区恢复全部宽度。
 - 浏览器通过 WebContentsView 加载网页和本地服务，不受网页的 iframe 嵌入限制。ResizeObserver 同步布局；浮层通过矩形相交及 DOM 命中测试判断遮挡，排除祖先弹窗和 Base UI 透明点击层。视图可见时最多每秒更新一张占位画面，解码成功后原子替换并保留；实际遮挡时尝试获取当前帧，最多等待 250ms 后使用最近成功画面，完全没有画面时显示临时提示。隐藏后停止采集，关闭所有重叠浮层后恢复同一页面；切换页面、刷新或卸载时清理缓存与回调。网站没有应用 preload 或 Node 权限，cookie 按账号分区。
 - 桌面 HTML 文件预览使用 WebContentsView 和独立的 `monkeyai-preview://` 来源，内联脚本、Canvas 与 Web Storage 可运行。文件仍经 ACP 读取，宿主仅暂存已读取的 HTML 并分配可撤销地址，不提供文件系统或网络资源访问。预览无应用 preload 或 Node 权限，按账号使用专用存储分区，来源按会话和文件进一步隔离；刷新保留该文件的存储，删除账号清空其预览分区。与浏览器共用浮层重叠检测及画面占位，面板不可见时直接隐藏原生视图。主界面 CSP 保持不变。引用外部 JS/CSS 的项目入口仍通过项目服务预览。
 - 终端使用 xterm.js + node-pty，在会话工作目录启动交互 shell。切换入口和关闭面板只断开显示，保留进程与有界输出；重连按序号衔接快照和实时数据，输出背压避免刷屏拖垮界面。账号切换、会话删除、窗口关闭或应用退出会释放对应原生资源。
-- 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+K 面板、Cmd+, 设置、Cmd+Enter 发送、Cmd+Shift+B 切右栏、Esc 取消当前轮。
+- 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+, 设置、Cmd+Shift+B 切右栏；输入框 Enter 发送。【目标】Cmd+K 命令面板、Esc 取消当前轮。
 
 ## 3. 数据流与状态
 
@@ -70,7 +71,7 @@ main ─────────────────────────
       只管宿主的事：托盘状态、系统通知、窗口不在时接住审批
 ```
 
-- 运行时支持多客户端。会话更新广播给所有连接；审批请求（`session/request_permission`）发给最近活跃的客户端，renderer 不在时落到 main，main 发系统通知，点击后开窗口重连，pending 的审批随投影再送一次。
+- 运行时支持多客户端。会话更新发给打开过该会话的所有在线连接；审批请求（`session/request_permission`）发给该会话最近活跃的连接，没有在线客户端时在运行时排队，重连并打开会话后重新投递。【目标】图中 main 的那条 ACP 连接与系统通知兜底，现状 main 不是 ACP client。
 - Web 版把 MessagePort 换成 WebSocket，ACP client 代码一行不改。这就是"传输层抽象"的全部：`AcpTransport = MessagePort | WebSocket`，没有自定义的会话 IPC。
 - main 与 renderer 之间只剩宿主 IPC（第 7 节）。
 
@@ -79,21 +80,21 @@ main ─────────────────────────
 | 状态 | 例子 | 工具 |
 |---|---|---|
 | 会话数据（投影） | 会话列表、当前会话的消息、工具调用、计划、审批、用量 | Zustand store，数据来自 ACP 方法与通知 |
-| 控制面只读数据 | 账单、任务历史、个人资料 | TanStack Query，直连控制面 HTTP |
+| 控制面只读数据 | 账单、任务历史、个人资料 | 【目标】TanStack Query，直连控制面 HTTP；现状没有这类页面 |
 | UI 偏好 | 主题、语言、导航展开状态 | Zustand，经宿主 IPC persist 到 main；文件预览选择仅驻留内存 |
 
 会话列表不用 Query 轮询：`_monkeyai/session/list` 取一次，之后靠 `session.status` 通知维护。
 
 ### 3.3 历史由运行时物化，UI 只拼实时尾部
 
-- 打开会话：`_monkeyai/session/messages`（按**消息**分页，不是按事件）返回已经折叠好的消息列表，工具调用带状态与截断的输出头。运行时有 SQLite，折叠在它那里做一次。
-- 实时：ACP `session/update` 的增量只作用于尾部那条正在生成的消息。renderer 的 reducer 只做这一件事，十几行。
-- 大字段：工具输出是资源，投影里只有 URI 与头部，卡片展开时经 `_monkeyai/resource/read` 取全文。
+- 打开会话：`_monkeyai/session/messages`（按**消息**分页，不是按事件）返回已经折叠好的消息列表，工具调用带状态与截到 `TOOL_OUTPUT_PREVIEW_CHARS` 的输出头。运行时按 replay.jsonl 倒读分页，折叠在它那里做一次。
+- 实时：ACP `session/update` 的增量只作用于尾部那条正在生成的消息。renderer 的 reducer 是 `features/sessions/transcript.ts` 里的纯函数，负责 eventSeq 衔接与缓冲回放。
+- 大字段：工具输出超过上限时投影里只有头部与 `outputTruncated` / `outputLength` 标记，卡片展开时经 `_monkeyai/session/tool_output` 取全文，不写回 store。
 - 不存在"回放"：UI 永远不看原始事件，也就没有回放等价性这回事。
 
 ### 3.4 渲染性能
 
-不做任何预先的批量层。文本增量直接进 store，React 19 自动批处理；消息流虚拟化；Markdown 只重渲正在生成的那条。量到问题再在 store 里合并增量，不在传输层动手。
+不做任何预先的批量层。文本增量直接进 store，React 19 自动批处理；每条助手消息 memo 并只订阅自己的数据，Markdown 只重渲正在生成的那条；非当前会话的投影按 LRU 只保留少量。【目标】消息流虚拟化，量到问题再做；不在传输层动手。
 
 技能使用与可用范围配置分开：技能菜单中的勾选控制当前会话可以使用哪些技能；输入框开头的 `/` 补全以及菜单的“使用技能…”用于指定本次使用的技能。补全按名称和描述搜索，Enter/Tab 只插入命令，补充需求后再发送；路径和消息中间的斜杠不触发。菜单跳转保留已有草稿并把焦点交回输入框。运行中的会话从引擎 `skill/list` 取得实际可调用名称，新对话从包元数据取得命令名并应用草稿选择；内部技能与不可用技能不出现在补全中。入口、主菜单和子菜单共用模型选择器的按钮及菜单样式，不常驻显示保存说明。
 
@@ -127,20 +128,20 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 
 | 层 | 选型 | 备注 |
 |---|---|---|
-| 路由 | react-router 7（data router） | renderer 经自定义 `app://` 协议加载（`protocol.handle`，标准 scheme），标准 history 路由，与 Web 版同一套；不用 hash 路由 |
+| 路由 | react-router 8（data router） | renderer 经自定义 `app://` 协议加载（`protocol.handle`，标准 scheme），标准 history 路由，与 Web 版同一套；不用 hash 路由 |
 | 布局 | react-resizable-panels、shadcn Sidebar | |
-| 组件 | shadcn（Base UI 底座）+ `@monkeyai/ui` | 与管理端同一个包 |
+| 组件 | shadcn（Base UI 底座）+ `@monkeyai/ui` | |
 | 图标 | hugeicons | preset 决定 |
-| 请求状态 | TanStack Query | |
+| 请求状态 | Zustand | 【目标】团队只读数据用 TanStack Query |
 | 流式与偏好 | Zustand | |
-| 表单 | react-hook-form + zod + shadcn Field | 设置页 |
+| 表单 | shadcn Field 加手写状态 | 设置页；【目标】react-hook-form + zod |
 | Markdown | markstream-react + stream-diffs（shiki）+ KaTeX + Mermaid | 后两者懒加载 |
-| Diff | @git-diff-view/react | |
+| Diff | 自绘（`FileViewer`） | 【目标】@git-diff-view/react |
 | 内置浏览器 | Electron WebContentsView | 原生页面、地址栏、前进后退、刷新、账号隔离 |
 | 终端 | @xterm/xterm + node-pty | 真实 PTY，按会话保留，支持交互命令与本地服务 |
-| 虚拟列表 | @tanstack/react-virtual | 消息流与会话列表 |
-| 命令面板 | cmdk | |
-| i18n | i18next + react-i18next | 公共命名空间在 `@monkeyai/ui`，应用命名空间在 app 内；语言列表与管理端对齐 |
+| 虚拟列表 | 无 | 【目标】@tanstack/react-virtual，消息流与会话列表 |
+| 命令面板 | 无 | 【目标】cmdk |
+| i18n | i18next + react-i18next | 命名空间都在 app 内；`@monkeyai/ui` 没有 i18n，公共组件的文案经 props 传入；语言列表与管理端对齐 |
 | 主题 | shadcn token；ThemeProvider 支持 system / light / dark | 替换现在的 theme.ts 桩 |
 | 测试 | Node.js test runner、JSDOM（store 与组件）、原生 Electron 冒烟脚本 | 使用临时目录、模拟账号和本地服务验证交互与隔离 |
 
@@ -150,19 +151,21 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 
 ```
 apps/web/src/
-  app/          组合根：入口、路由、providers（Query / Theme / I18n / Acp / Host）、AppShell
+  app/          组合根：入口、路由、providers（Theme / I18n / Host）、AppShell；把各 feature 的回调接在一起
   pages/        路由级页面，薄，只组装 features
-  features/     业务切片：home、sessions、browser、artifacts、settings、auth、updates
+  widgets/      由多个 features 组合成的部件（需要跨切片时放这里，而不是让 features 互相 import）
+  features/     业务切片：auth、projects、sessions、settings、updates、workspace
                 每个切片内含自己的组件、store、hooks
-  entities/     领域模型与投影类型：Session、Message、ToolCall、Ask —— 纯 TS，无 React
+  entities/     跨 feature 共享的领域状态与纯函数（账号、工具输出等），无 React 组件；可以经 services 做 I/O，不能依赖 features
   services/     与外界的适配层，前端唯一的 I/O 出口
-    acp/        ACP client（官方 SDK）+ AcpTransport（MessagePort / WebSocket）
+    acp/        ACP client（官方 SDK）+ MessagePort 传输（【目标】WebSocket）
     host/       宿主能力：@monkeyai/host-bridge 的 HostApi，Electron 由 preload 注入，浏览器降级
-    api/        控制面 HTTP（api-client 生成）
-  shared/       ui 二次封装、hooks、hotkeys、i18n、utils
+  shared/       ui 二次封装、hooks、hotkeys、i18n、errors、utils；与 services 互为底层，可以经 services 做 I/O，但都不能依赖 features、pages、app
 ```
 
-`packages/protocol` 放 ACP 扩展方法的类型与 Zod schema；`packages/host-bridge` 放 HostApi 接口；`packages/ui` 放组件、Markdown、主题、公共 i18n。
+这些规则由 `scripts/check-layers.mjs` 在 CI 里检查（`pnpm check:layers`）；历史遗留的违规记录在 `scripts/layer-allowlist.json`，只能减少不能增加。
+
+`packages/protocol` 放 ACP 扩展方法的类型、方法表与手写参数校验；`packages/host-bridge` 放 HostApi 接口；`packages/ui` 放组件与主题。
 
 ## 7. 两条协议面
 
@@ -171,21 +174,20 @@ apps/web/src/
 | 方法 | 用途 |
 |---|---|
 | `session/new` `session/prompt` `session/cancel` `session/request_permission` | 标准 |
-| `_monkeyai/session/list` `_monkeyai/session/messages` `_monkeyai/session/delete` | 会话索引与按消息分页的历史 |
-| `_monkeyai/resource/read` | 工具输出等大字段全文 |
-| `_monkeyai/config/get` | 生效配置快照（模型、技能、专家、工具） |
-| 通知：`session/update`（标准）`_monkeyai/session/status` `_monkeyai/config/changed` `_monkeyai/runtime/status` | |
+| `session/list` `session/delete`（标准）`_monkeyai/session/messages` | 会话索引与按消息分页的历史 |
+| `_monkeyai/session/tool_output` | 工具输出全文 |
+| `_monkeyai/config/get` `_monkeyai/resources/*` | 生效配置快照（模型、技能、专家、工具）与资源编辑 |
+| 通知：`session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 完整方法表见 `packages/protocol/src/methods.ts` |
 
 **宿主能力（前端 ↔ main，经 `@monkeyai/host-bridge` 的 HostApi）**，只有宿主的事：
 
-HostApi 的方法即通道，preload 实现、Zod 校验：
+HostApi 的方法即通道，preload 实现，main 侧 `main/ipc.ts` 统一校验 sender 与参数：
 
 | 类型 | 通道 |
 |---|---|
-| invoke | `app.info` `prefs.get` `prefs.set` `window.minimize/maximize/close` |
-| invoke | `browser.setBounds` `browser.show` `browser.hide` `browser.tabs` `browser.navigate` |
-| invoke | `auth.login`（唤起系统浏览器）`update.check` `update.install` `shell.openPath` `dialog.pickFolder` |
-| event | `update.state` `window.state` |
+| invoke | `app:info` `prefs:get` `prefs:set` `auth:*` `accounts:*` `dialog:*` `attachments:*` `acp:connect` |
+| invoke | `workspace:*`（浏览器、HTML 预览、终端）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` |
+| event | `update:state` `session-notification:click` `acp:port` `acp:closed` |
 
 会话相关的东西一个都不在这里。
 
