@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import type { ViewToolCall } from './store'
-import { agentResult, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, readFileLines, searchMatches } from './tool-presentation'
+import type { ToolCallView } from './types'
+import { fetchToolOutput } from './output'
+import { agentResult, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -136,8 +137,32 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
   )
 }
 
-export function ToolDetails({ call, cwd = '', running = false, approval = false }: { call: ViewToolCall; cwd?: string; running?: boolean; approval?: boolean }) {
+/** 截断的输出只在展开的卡片里按需补全，全文留在组件状态里，不写回 store */
+function useFullOutput(call: ToolCallView, sessionId?: string) {
+  const [full, setFull] = useState<string | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
+  useEffect(() => {
+    setFull(null)
+    setState('idle')
+  }, [call.id, sessionId])
+  const load = () => {
+    if (!sessionId || state === 'loading') return
+    setState('loading')
+    fetchToolOutput(sessionId, call.id).then(
+      (text) => {
+        setFull(text)
+        setState('idle')
+      },
+      () => setState('failed'),
+    )
+  }
+  return { output: full ?? call.output, truncated: Boolean(call.outputTruncated) && full === null, loadable: Boolean(sessionId), state, load }
+}
+
+export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string }) {
   const { t } = useTranslation()
+  const full = useFullOutput(call, sessionId)
+  const output = full.output
   const input = inputRecord(call.input)
   const { action } = describeTool(call, cwd)
   const command = inputText(input, 'command')
@@ -215,24 +240,35 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false 
           <ToolText text={input.prompt} prose />
         </Section>
       )}
-      {call.output !== undefined ? (
-        !call.output ? (
+      {output !== undefined ? (
+        !output ? (
           <p className="tool-empty">{t('session.executionNoOutput')}</p>
         ) : call.status === 'failed' ? (
-          <Section title={t('tools.error')} copy={call.output} className="tool-error">
-            <ToolText text={call.output} />
+          <Section title={t('tools.error')} copy={output} className="tool-error">
+            <ToolText text={output} />
           </Section>
         ) : action === 'read' ? (
-          <FileContent output={call.output} />
+          <FileContent output={output} />
         ) : search ? (
-          <SearchOutput output={call.output} files={action === 'glob'} cwd={cwd} />
+          <SearchOutput output={output} files={action === 'glob'} cwd={cwd} />
         ) : (
-          <Section title={t(action === 'agent' ? 'tools.agentResult' : 'tools.result')} copy={action === 'agent' ? agentResult(call.output) : call.output}>
-            <ToolText text={action === 'agent' ? agentResult(call.output) : call.output} prose={action === 'agent'} />
+          <Section title={t(action === 'agent' ? 'tools.agentResult' : 'tools.result')} copy={action === 'agent' ? agentResult(output) : output}>
+            <ToolText text={action === 'agent' ? agentResult(output) : output} prose={action === 'agent'} />
           </Section>
         )
       ) : (
         !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
+      )}
+      {full.truncated && (
+        <p className="tool-truncated" role="status">
+          <span>{t('tools.outputTruncated', { count: call.outputLength ?? 0 })}</span>
+          {full.loadable && (
+            <Button type="button" variant="link" size="xs" className="tool-show-more" disabled={full.state === 'loading'} onClick={full.load}>
+              {t('tools.loadFullOutput')}
+            </Button>
+          )}
+          {full.state === 'failed' && <span className="text-destructive">{t('tools.loadFullOutputFailed')}</span>}
+        </p>
       )}
     </div>
   )

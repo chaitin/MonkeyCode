@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { SessionNotificationTarget } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSessions, type SessionNotice } from './store'
 import { friendlyError } from '@/shared/errors'
 

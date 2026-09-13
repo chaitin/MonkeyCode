@@ -10,7 +10,7 @@ const ts = require('typescript')
 const jsx = require('react/jsx-runtime')
 const skillModule = { exports: {} }
 const skillCode = ts.transpileModule(readFileSync(new URL('../src/features/sessions/skill-commands.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-new Function('require', 'exports', 'module', skillCode)((name: string) => name === './capability-choices' ? require('../src/features/sessions/capability-choices.ts') : require(name), skillModule.exports, skillModule)
+new Function('require', 'exports', 'module', skillCode)((name: string) => name === './capability-choices' ? require('../src/widgets/capabilities/capability-choices.ts') : require(name), skillModule.exports, skillModule)
 const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText

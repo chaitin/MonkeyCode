@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSessions } from '@/features/sessions/store'
 import { useProjects } from '@/features/projects/store'
 import { SETTINGS_SECTIONS } from '@/features/settings/sections'

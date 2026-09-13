@@ -8,8 +8,8 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage } from '@/features/auth/store'
 import { useSettings } from '@/features/settings/store'
+import { errorMessage } from '@/shared/errors'
 
 export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: string | null) {
   const get = useSettings((s) => s.getResource)
@@ -116,7 +116,7 @@ export function ResourceDialog({
   }, [])
   const message = failure || error
   const details = (message as { data?: { details?: unknown } } | null)?.data?.details
-  const text = message ? hostErrorMessage(typeof details === 'string' ? details : message) : ''
+  const text = message ? errorMessage(typeof details === 'string' ? details : message) : ''
   const friendly = /\bresource_revision_unavailable\b/.test(text)
     ? t('settings.resources.versionUnavailable')
     : /\bresource_revision_required\b/.test(text)

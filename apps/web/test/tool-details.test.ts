@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createInstance } from 'i18next'
 import * as reactI18next from 'react-i18next'
 import * as icons from '@hugeicons/core-free-icons'
-import * as presentation from '../src/features/sessions/tool-presentation.ts'
+import * as presentation from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -24,8 +24,8 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   return module.exports
 }
 const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
-const dependencies = { './tool-presentation': presentation, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
-const { ToolDetails } = load(new URL('../src/features/sessions/ToolDetails.tsx', import.meta.url), dependencies)
+const dependencies = { './presentation': presentation, './output': { fetchToolOutput: async () => '' }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
+const { ToolDetails } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), dependencies)
 const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
 
 async function locale(lng = 'zh-CN') {
@@ -135,7 +135,7 @@ test('expanding long output preserves content; copying uses the full original va
     cursor = 0
   const writes: string[] = []
   const { ToolDetails: Details } = load(
-    new URL('../src/features/sessions/ToolDetails.tsx', import.meta.url),
+    new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url),
     {
       ...dependencies,
       react: {

@@ -6,13 +6,13 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { connect } from '@/services/acp'
-import { ToolDetails } from '@/features/sessions/ToolDetails'
-import { htmlRequiresServer } from '@/features/sessions/file-preview'
+import { ToolDetails } from '@/entities/tool-call/ToolDetails'
+import { htmlRequiresServer } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 import { parentDirectory, workspaceRelativePath } from './workspace-path'
-import '../sessions/file-panel.css'
+import './file-panel.css'
 
 export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean }) {
   const { t } = useTranslation()
@@ -97,7 +97,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
           ) : mode === 'changes' && data.tool ? (
-            <ToolDetails call={data.tool} cwd={cwd} />
+            <ToolDetails call={data.tool} cwd={cwd} sessionId={scope.sessionId} />
           ) : mode === 'content' ? (
             <pre className="file-panel-source">{data.content}</pre>
           ) : mode === 'preview' && data.kind === 'image' ? (

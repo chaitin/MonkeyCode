@@ -8,11 +8,11 @@ import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage } from '@/features/auth/store'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
 import { host } from '@/services/host'
 import { PathRow } from '../shared'
+import { errorMessage } from '@/shared/errors'
 
 function StatusRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -46,7 +46,7 @@ export function DiagnosticsSection() {
         }
       })
       .catch((err) => {
-        if (active) setInfoError(hostErrorMessage(err))
+        if (active) setInfoError(errorMessage(err))
       })
     if (ready) void load()
     return () => {
@@ -61,7 +61,7 @@ export function DiagnosticsSection() {
       setInfo(value)
       setInfoError(null)
     } catch (err) {
-      setInfoError(hostErrorMessage(err))
+      setInfoError(errorMessage(err))
     } finally {
       setAction(null)
     }
@@ -74,7 +74,7 @@ export function DiagnosticsSection() {
       setInfoError(null)
       toast.success(t('settings.restart.done'))
     } catch (err) {
-      toast.error(/sessions_running/.test((err as Error).message) ? t('settings.restart.blocked') : hostErrorMessage(err))
+      toast.error(/sessions_running/.test((err as Error).message) ? t('settings.restart.blocked') : errorMessage(err))
     } finally {
       setAction(null)
     }
@@ -97,7 +97,7 @@ export function DiagnosticsSection() {
       await navigator.clipboard.writeText(lines.join('\n'))
       toast.success(t('settings.diagnostics.copied'))
     } catch (err) {
-      toast.error(hostErrorMessage(err))
+      toast.error(errorMessage(err))
     }
   }
   const errors = [...new Set([error, infoError, sync?.error].filter(Boolean))]

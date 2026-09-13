@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'

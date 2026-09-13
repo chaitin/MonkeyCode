@@ -6,10 +6,10 @@ import * as context from '../src/features/settings/connector-context.ts'
 import * as skills from '../src/features/sessions/skill-commands.ts'
 import { groupResources } from '../src/features/settings/resources.ts'
 const require = createRequire(import.meta.url), ts = require('typescript'), module = { exports: {} as any }
-const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/capability-choices.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const code = ts.transpileModule(readFileSync(new URL('../src/widgets/capabilities/capability-choices.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 new Function('require', 'exports', 'module', code)((name: string) => {
   if (name === '@/features/settings/connector-context') return context
-  if (name === './skill-commands') return skills
+  if (name === '@/features/sessions/skill-commands') return skills
   throw new Error('Unexpected dependency: ' + name)
 }, module.exports, module)
 const { draftPreferences, toolChoices, replaceDraftChange } = module.exports

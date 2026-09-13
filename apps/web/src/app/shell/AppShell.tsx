@@ -6,10 +6,11 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { usePrefs } from '@/shared/prefs/store'
 import { useHotkey } from '@/shared/hotkeys/useHotkey'
-import { useContextPanel } from '@/shared/layout/useContextPanel'
+import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
+import { useSessions } from '@/features/sessions/store'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 标题栏用系统原生的；会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
@@ -19,6 +20,10 @@ export function AppShell() {
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const context = useContextPanel()
+  // 工作区只需要当前会话的工作目录和改动文件；壳层把它们从会话投影里取出来，workspace 不读会话 store
+  const sessionId = context.scope.sessionId
+  const cwd = useSessions((s) => (sessionId ? s.views[sessionId]?.cwd : undefined))
+  const files = useSessions((s) => (sessionId ? s.views[sessionId]?.files : undefined))
   const groupRef = useGroupRef()
   const appliedVisibility = useRef<boolean | null>(null)
   const handleLayoutChanged = useCallback(
@@ -60,7 +65,7 @@ export function AppShell() {
             <>
               <Separator className="w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border" />
               <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
-                <WorkspacePanel />
+                <WorkspacePanel cwd={cwd} files={files} />
               </Panel>
             </>
           )}

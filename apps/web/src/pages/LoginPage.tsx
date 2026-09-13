@@ -9,9 +9,10 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { ToggleGroup, ToggleGroupItem } from '@monkeyai/ui/components/toggle-group'
 import { OFFICIAL_SERVER, OFFICIAL_SERVER_URL, PRIVACY_URL, TERMS_URL, normalizeServerUrl } from '@/features/auth/servers'
-import { hostErrorMessage, useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
+import { errorMessage } from '@/shared/errors'
 
 export function LoginPage() {
   const { t } = useTranslation()
@@ -41,7 +42,7 @@ export function LoginPage() {
       await login(kind === 'official' ? OFFICIAL_SERVER : { kind: 'private', url: normalizedPrivate! })
       navigate('/', { replace: true })
     } catch (err) {
-      const message = hostErrorMessage(err)
+      const message = errorMessage(err)
       // 用户自己点的取消不算错误。宿主那边被新登录顶掉时 OAuthError 的 code 是 cancelled，
       // 但 IPC 只传 message，这里只能匹配 message 里的稳定英文标识；宿主改成传错误码后可去掉。
       if (!cancelled.current && !/\bcancelled\b/i.test(message)) setError(message || t('login.failed'))

@@ -8,8 +8,9 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage, useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSettings, type SkillImportProgress, type SkillImportResult } from '@/features/settings/store'
+import { errorMessage } from '@/shared/errors'
 
 const skillName = (source: SkillImportSource) => source.skillName ?? source.name
 const nameKey = (name: string) => name.trim().toLowerCase()
@@ -79,7 +80,7 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
       setPhase('preview')
     }).catch((err) => {
       if (!live) return
-      setError(hostErrorMessage(err))
+      setError(errorMessage(err))
       setPhase('preview')
     })
     return () => {
@@ -103,7 +104,7 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
       })
       if (active.current) setResults(imported)
     } catch (err) {
-      if (active.current) setError(hostErrorMessage(err))
+      if (active.current) setError(errorMessage(err))
     } finally {
       sending.current = false
       if (active.current) setPhase('done')

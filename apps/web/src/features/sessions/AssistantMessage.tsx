@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -6,19 +6,22 @@ import type { MessagePart } from '@monkeyai/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown } from '@/shared/markdown/Markdown'
+import { describeTool } from '@/entities/tool-call/presentation'
+import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
-import { describeTool } from './tool-presentation'
-import { ToolDetails } from './ToolDetails'
 import './execution-trace.css'
 
-export function AssistantMessage({
+// memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
+export const AssistantMessage = memo(function AssistantMessage({
+  sessionId,
   parts,
   toolCalls,
   streaming,
   running,
   cwd = '',
 }: {
+  sessionId?: string
   parts: MessagePart[]
   toolCalls: Record<string, ViewToolCall>
   streaming: boolean
@@ -40,12 +43,13 @@ export function AssistantMessage({
             current={streaming && index === blocks.length - 1}
             lastPartIndex={parts.length - 1}
             cwd={cwd}
+            sessionId={sessionId}
           />
         ),
       )}
     </>
   )
-}
+})
 
 function ExecutionTrace({
   block,
@@ -54,6 +58,7 @@ function ExecutionTrace({
   current,
   lastPartIndex,
   cwd,
+  sessionId,
 }: {
   block: ProcessBlock
   toolCalls: Record<string, ViewToolCall>
@@ -61,6 +66,7 @@ function ExecutionTrace({
   current: boolean
   lastPartIndex: number
   cwd: string
+  sessionId?: string
 }) {
   const { t } = useTranslation()
   const executing = running && current
@@ -92,7 +98,7 @@ function ExecutionTrace({
                 {part.type === 'thought' ? (
                   <ThoughtStep text={part.text} streaming={current && running && index === lastPartIndex} />
                 ) : (
-                  <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} />
+                  <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                 )}
               </li>
             ))}
@@ -120,7 +126,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, running, cwd }: { call: ViewToolCall; running: boolean; cwd: string }) {
+function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
@@ -150,7 +156,7 @@ function ToolStep({ call, running, cwd }: { call: ViewToolCall; running: boolean
         )}
         {hasDetail && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
       </CollapsibleTrigger>
-      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} />}</CollapsibleContent>
+      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
     </Collapsible>
   )
 }

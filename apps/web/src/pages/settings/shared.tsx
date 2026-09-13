@@ -6,10 +6,10 @@ import { FolderOpenIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage } from '@/features/auth/store'
 import { useSettings } from '@/features/settings/store'
 import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
+import { errorMessage } from '@/shared/errors'
 
 /** 进入设置页时拉一次配置；运行时没连上就等它连上 */
 export function useSettingsData() {
@@ -44,7 +44,7 @@ export function RestartBanner() {
             setBusy(true)
             restart()
               .then(() => toast.success(t('settings.restart.done')))
-              .catch((err: Error) => toast.error(/sessions_running/.test(err.message) ? t('settings.restart.blocked') : hostErrorMessage(err)))
+              .catch((err: Error) => toast.error(/sessions_running/.test(err.message) ? t('settings.restart.blocked') : errorMessage(err)))
               .finally(() => setBusy(false))
           }}
         >
@@ -96,7 +96,7 @@ export function RefreshResources() {
         setBusy(true)
         void refresh()
           .catch((error) => {
-            if (active.current) toast.error(hostErrorMessage(error))
+            if (active.current) toast.error(errorMessage(error))
           })
           .finally(() => {
             inFlight.current = false

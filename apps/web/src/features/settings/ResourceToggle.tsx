@@ -3,14 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Switch } from '@monkeyai/ui/components/switch'
 import { useSettings } from '@/features/settings/store'
-import { hostErrorMessage } from '@/features/auth/store'
+import { errorMessage } from '@/shared/errors'
 
 export function ResourceSwitch({ name, checked, disabled, save }: { name: string; checked: boolean; disabled?: boolean; save: (enabled: boolean) => Promise<void> }) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   return <Switch size="sm" aria-label={t('settings.liveResources.toggle', { name })} checked={checked} disabled={disabled || pending} onCheckedChange={enabled => {
     setPending(true)
-    void save(enabled).catch(error => toast.error(hostErrorMessage(error))).finally(() => setPending(false))
+    void save(enabled).catch(error => toast.error(errorMessage(error))).finally(() => setPending(false))
   }} />
 }
 

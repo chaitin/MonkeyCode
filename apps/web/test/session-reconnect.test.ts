@@ -1,16 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as errors from '../src/shared/errors.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
-const ts = require('typescript')
 const { create } = require('zustand')
 const { methods } = require('@agentclientprotocol/sdk')
-const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/store.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
 
@@ -53,12 +49,11 @@ function fixture() {
     methods,
     setHandlers: (value: any) => { handlers = value },
   }
-  const settings = { useSettings: { getState: () => ({ reset: () => {}, config: null }) } }
-  const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)((id: string) => (id === 'zustand' ? { create } : id === '@/services/acp' ? acp : id === '@/shared/errors' ? errors : settings), module.exports, module)
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors })
+  const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
-    store: module.exports.useSessions,
-    reconnectDelay: module.exports.reconnectDelay as (failures: number) => number,
+    store: module.useSessions,
+    reconnectDelay: module.reconnectDelay as (failures: number) => number,
     handlers: () => handlers,
     failWith: (message: string | null) => { connectAttempt = message === null ? async () => ({}) : async () => { throw new Error(message) } },
   }

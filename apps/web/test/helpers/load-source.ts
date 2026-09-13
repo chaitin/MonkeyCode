@@ -15,7 +15,9 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
     if (cache.has(file)) return cache.get(file)
     const module = { exports: {} as Record<string, unknown> }
     cache.set(file, module.exports)
+    // 带上文件名：不然开了 jsx 选项后 .ts 也按 tsx 解析，泛型箭头函数 <T>() 会被当成 JSX
     const code = ts.transpileModule(readFileSync(file, 'utf8'), {
+      fileName: file,
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText
     new Function('require', 'exports', 'module', code)(

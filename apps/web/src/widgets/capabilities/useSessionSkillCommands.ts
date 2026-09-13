@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { SkillCommand } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
-import { hostErrorMessage, useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
+import { errorMessage } from '@/shared/errors'
 
 const EMPTY: SkillCommand[] = []
 
@@ -16,7 +17,7 @@ export function useSessionSkillCommands(sessionId: string, ready: boolean) {
     if (!ready) return
     let active = true
     void get(sessionId).then(commands => { if (active) setValue({ sessionId, revision, commands }) })
-      .catch(error => { if (active) setValue({ sessionId, revision, commands: [], error: hostErrorMessage(error) }) })
+      .catch(error => { if (active) setValue({ sessionId, revision, commands: [], error: errorMessage(error) }) })
     return () => { active = false }
   }, [sessionId, ready, revision, get])
   const current = ready && value?.sessionId === sessionId && value.revision === revision ? value : null

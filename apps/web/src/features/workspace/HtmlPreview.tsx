@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { host } from '@/services/host'
-import { htmlPreviewDocument } from '@/features/sessions/file-preview'
+import { htmlPreviewDocument } from '@/shared/file-preview'
 import { HtmlPreviewViewport } from './HtmlPreviewViewport'
 
 interface Props {

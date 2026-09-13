@@ -16,9 +16,10 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useParams: () => ({ id: 's' }) },
-    '@/features/sessions/useSessionSkillCommands': { useSessionSkillCommands: () => ({ commands: [], loading: false }) },
+    '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => ({ commands: [], loading: false }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
-    '@/features/auth/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, openFile() {} }) },
+    '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: {}, sessions: [], ready: false }) },
     '@/features/settings/store': {

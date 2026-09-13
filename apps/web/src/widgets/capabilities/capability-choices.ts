@@ -1,7 +1,7 @@
 import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
 import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
-import { validSkillCommand } from './skill-commands'
+import { validSkillCommand } from '@/features/sessions/skill-commands'
 
 export interface CapabilityChoice extends ResourceOwnership {
   id: string

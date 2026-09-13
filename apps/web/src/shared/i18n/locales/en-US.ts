@@ -150,6 +150,7 @@ export default {
     bytes_one: '{{count}} byte', bytes_other: '{{count}} bytes', milliseconds: '{{count}} ms',
     background: 'Background', noMatches: 'No matches found', error: 'Error details', waitingOutput: 'Running, waiting for results…', noResult: 'No result returned',
     showAll: 'Show full content', emptyContent: 'Empty', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed. Try again.',
+    outputTruncated: 'Output truncated, {{count}} characters in total', loadFullOutput: 'Load full output', loadFullOutputFailed: 'Could not load the full output. Try again.',
   },
   question: {
     title: 'The agent has a question',

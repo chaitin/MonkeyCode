@@ -11,10 +11,10 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@monkeyai/ui/co
 import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage } from '@/features/auth/store'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
+import { errorMessage } from '@/shared/errors'
 
 function useCredential(id: string, credentialId?: string) {
   const get = useSettings(s => s.getCredential)
@@ -58,7 +58,7 @@ export function ConnectorToolsDialog({ connector, onClose }: { connector: Server
     if (busy.current) return
     busy.current = true; setTesting(true)
     try { const result = await test(connector.id, independent ? selected : undefined); toast.success(t('settings.tools.tested', { count: result.tool_count })); setRetry(n => n + 1) }
-    catch (error) { toast.error(hostErrorMessage(error)) }
+    catch (error) { toast.error(errorMessage(error)) }
     finally { busy.current = false; setTesting(false) }
   }
   return <>
@@ -68,7 +68,7 @@ export function ConnectorToolsDialog({ connector, onClose }: { connector: Server
         {independent && <div className="space-y-3">
           <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant="outline" onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
           {loading && <Spinner />}
-          {Boolean(error) && <p role="alert" className="text-sm text-destructive">{hostErrorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
+          {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="max-h-48 space-y-1 overflow-auto">
             {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary bg-accent' : 'border-transparent hover:bg-accent/50')}>
@@ -107,7 +107,7 @@ function ConnectorTools({ id, credentialId, revision }: { id: string; credential
     return () => { active = false }
   }, [id, credentialId, key, load])
   if (value?.key !== key) return <Spinner />
-  if (value.error) return <p role="alert" className="text-xs text-destructive">{hostErrorMessage(value.error)}</p>
+  if (value.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
   return <div className="max-h-64 divide-y overflow-auto">
     {value.tools?.map(tool => <div key={tool.name} className="space-y-1 py-2"><p className="text-sm font-medium">{tool.name}</p><p className="text-xs text-muted-foreground">{tool.description}</p></div>)}
     {!value.tools?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
@@ -205,7 +205,7 @@ function CredentialOAuth({ connector, credentialId, onClose }: { connector: Serv
     <DialogHeader><DialogTitle>{t(credentialId ? 'settings.credentials.reauthorize' : 'settings.credentials.add')}</DialogTitle><DialogDescription>{t('settings.tools.oauthHint')}</DialogDescription></DialogHeader>
     {state.loading && <Spinner />}
     {!credentialId && <Field className="gap-2"><FieldLabel htmlFor="credential-name">{t('settings.credentials.name')}</FieldLabel><Input id="credential-name" className="shadow-none" value={name} maxLength={128} onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} /></Field>}
-    {Boolean(error || state.error) && <p role="alert" className="text-sm text-destructive">{hostErrorMessage(error || state.error)}</p>}
+    {Boolean(error || state.error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error || state.error)}</p>}
     {authorizationId && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t('settings.tools.awaitingAuthorization')}</p>}
     <Button disabled={busy || Boolean(authorizationId) || !name.trim() || Boolean(credentialId && !state.detail)} onClick={() => {
       if (sending.current) return

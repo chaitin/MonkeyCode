@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BookOpen01Icon, McpServerIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { ComposerSubmenu } from './ComposerMenu'
+import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
-import { hostErrorMessage } from '@/features/auth/store'
 import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySection } from './CapabilityPickers'
 import { draftPreferences, ruleChoices, skillChoices, toolChoices } from './capability-choices'
+import { errorMessage } from '@/shared/errors'
 
 interface CapabilityProps {
   expertId?: string
@@ -39,7 +39,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     if (!props.sessionId || props.disabled) return
     const current = ++request.current
     setError(null)
-    void load(props.sessionId).catch(error => { if (request.current === current) setError(hostErrorMessage(error)) })
+    void load(props.sessionId).catch(error => { if (request.current === current) setError(errorMessage(error)) })
   }
   useEffect(() => () => { request.current++ }, [props.sessionId, load])
   const expert = state?.expert ?? config?.expertSummaries.find(e => e.id === props.expertId)

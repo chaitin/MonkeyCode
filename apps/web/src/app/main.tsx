@@ -1,15 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
+import { composeStores } from './compose'
 import { Providers } from './providers'
 import { router } from './router'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
 import { initI18n } from '@/shared/i18n'
 import { usePrefs } from '@/shared/prefs/store'
 import './styles.css'
 
 const container = () => document.getElementById('root')!
+
+// feature 之间的联动在组合根接线，必须先于任何 ACP 事件到达
+composeStores()
 
 // 启动顺序：先从宿主取偏好（主题、语言）和登录态，再初始化 i18n，最后挂载。
 // 这样首帧不会闪默认语言，路由守卫也不需要处理"未知"状态。

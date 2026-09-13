@@ -1,4 +1,4 @@
-import type { ViewToolCall } from './store'
+import type { ToolCallView } from './types'
 
 // 翻译只发生在展示层；工具名、参数与输出始终保留引擎原值。
 const ACTIONS: Record<string, string> = {
@@ -68,7 +68,7 @@ export function displayPath(path: string, cwd = ''): string {
   return target.startsWith(base + '/') ? normalized.slice(root.length + 1) : path
 }
 
-export function describeTool(call: Pick<ViewToolCall, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'

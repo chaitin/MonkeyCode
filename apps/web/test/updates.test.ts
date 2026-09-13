@@ -82,7 +82,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': { useTranslation: () => ({ t: (key: string, values: Record<string, unknown> = {}) => String(strings[key.split('.').at(-1)!] ?? key).replace(/{{(\w+)}}/g, (_: string, name: string) => String(values[name] ?? '')) }) },
     '@/services/host': { host },
-    '@/features/auth/store': { hostErrorMessage: (error: Error) => error.message },
+    '@/entities/account/store': { hostErrorMessage: (error: Error) => error.message },
     '@/shared/markdown/Markdown': { Markdown: ({ text, className }: any) => React.createElement('article', { className }, text) },
   }
   const cache = new Map<string, any>()

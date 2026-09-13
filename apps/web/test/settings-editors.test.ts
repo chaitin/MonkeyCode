@@ -57,7 +57,7 @@ const dependencies: Record<string, unknown> = {
   'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key) }) },
   sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
   '@/features/settings/store': { useSettings: (select: any) => settings(select) },
-  '@/features/auth/store': {
+  '@/entities/account/store': {
     useAuth: (select: any) => select({ account: { user: { id: 'me' } } }),
     hostErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   },
@@ -100,7 +100,7 @@ const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/Ser
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
 const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
-const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'features/sessions/ConversationCapabilities.tsx'))
+const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
   mode: props.mode ?? 'auto', modeDisabled: props.modeDisabled, filesDisabled: props.filesDisabled,
@@ -956,7 +956,7 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
 })
 
 test('draft skill commands use package names and omit disabled, internal, and ambiguous skills', () => {
-  const { draftSkillCommands } = load(resolve(source, 'features/sessions/capability-choices.ts'))
+  const { draftSkillCommands } = load(resolve(source, 'widgets/capabilities/capability-choices.ts'))
   const catalog = { ...config(), resourceSkills: [
     { id: 'skill/notes', name: 'Friendly notes title', commandName: 'notes', description: 'Write notes', invokable: true },
     { id: 'skill/hidden', name: 'hidden', commandName: 'hidden', description: '', invokable: false },

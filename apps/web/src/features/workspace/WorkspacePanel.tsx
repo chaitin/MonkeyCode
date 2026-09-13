@@ -2,17 +2,16 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
+import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
-import { useContextPanel } from '@/shared/layout/useContextPanel'
-import { useSessions } from '@/features/sessions/store'
+import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
 import { FilesPane } from './FilesPane'
 import { ChangesPane } from './ChangesPane'
 import { FileViewer } from './FileViewer'
-import type { WorkspaceTab } from './store'
-import '../sessions/session-results.css'
+import type { FileSelection, WorkspaceTab } from './store'
 import './workspace.css'
 
 const TABS = [
@@ -22,20 +21,22 @@ const TABS = [
   { id: 'browser', icon: Globe02Icon },
 ] as const
 
-export function WorkspacePanel() {
+const NO_FILES: SessionFileChange[] = []
+
+/** 右栏工作区。当前会话的工作目录和改动文件由壳层从会话投影里取出传进来，这里不读会话 store。 */
+export function WorkspacePanel({ cwd, files = NO_FILES }: { cwd?: string; files?: SessionFileChange[] }) {
   const panel = useContextPanel()
-  const session = useSessions((s) => s.views[panel.scope.sessionId])
-  if (!panel.visible || !session) return null
-  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={session.cwd} files={session.files} />
+  if (!panel.visible || cwd === undefined) return null
+  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} />
 }
 
-function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: import('@monkeyai/protocol').SessionFileChange[] }) {
+function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[] }) {
   const { t } = useTranslation()
   const { scope, view } = panel
   const [changeCount, setChangeCount] = useState<number | null>(null)
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
-  const selectionKey = (value: import('./store').FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
+  const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">

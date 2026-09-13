@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createInstance } from 'i18next'
-import * as presentation from '../src/features/sessions/tool-presentation.ts'
-import * as preview from '../src/features/sessions/file-preview.ts'
+import * as presentation from '../src/entities/tool-call/presentation.ts'
+import * as preview from '../src/shared/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
@@ -41,6 +41,8 @@ async function fixture(language = 'zh-CN') {
   const panel: any = { target: { accountId: 'account', sessionId: 's' }, show() {}, hide() {}, openFile: (...args: unknown[]) => opened.push(args) }
   const dependencies: Record<string, any> = {
     react: {
+      useMemo: (compute: () => unknown) => compute(),
+      useCallback: (callback: unknown) => callback,
       useState(initial: any) {
         const values = cells,
           index = cursor++
@@ -75,7 +77,7 @@ async function fixture(language = 'zh-CN') {
     '@monkeyai/ui/components/collapsible': new Proxy({}, { get: (_, key) => String(key) }),
     '@monkeyai/ui/components/button': { Button: 'Button' },
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
-    '@/shared/layout/useContextPanel': { useContextPanel: () => panel },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => panel },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     '@/services/host': { host: { revealInFolder: async () => {} } },
     '@/services/acp': {
@@ -95,7 +97,7 @@ async function fixture(language = 'zh-CN') {
         }),
       },
     },
-    '@/features/sessions/ToolDetails': { ToolDetails: 'ToolDetails' },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
     './WorkspaceToolbar': { WorkspaceToolbar: 'WorkspaceToolbar', WorkspaceViewModes: 'WorkspaceViewModes' },
     './workspace-path': workspacePath,
@@ -104,12 +106,13 @@ async function fixture(language = 'zh-CN') {
     './native-viewport': nativeViewport,
     './native-viewport.css': {},
     './tool-presentation': presentation,
-    '@/features/sessions/tool-presentation': presentation,
+    '@/entities/tool-call/presentation': presentation,
     './file-preview': preview,
-    '@/features/sessions/file-preview': preview,
-    './ChangedFiles': { ChangedFileList: 'ChangedFileList' },
+    '@/shared/file-preview': preview,
+    '@/entities/session-file/ChangedFileList': { ChangedFileList: 'ChangedFileList' },
     './session-results.css': {},
-    '../sessions/file-panel.css': {},
+    './changed-files.css': {},
+    './file-panel.css': {},
   }
   const load = (name: string) => {
     const code = ts.transpileModule(readFileSync(new URL('../src/' + name, import.meta.url), 'utf8'), {
@@ -167,7 +170,8 @@ test('workspace orders frequent tools first and file view mode changes keep the 
   f.dependencies['../sessions/session-results.css'] = {}
   f.dependencies['./workspace.css'] = {}
   const { WorkspacePanel } = f.load('features/workspace/WorkspacePanel.tsx')
-  const body = WorkspacePanel()
+  // 工作目录与改动文件由壳层传入，面板不再读会话 store
+  const body = WorkspacePanel({ cwd: '/project', files: [] })
   const mounted = f.mount(body.type, body.props)
   const render = () => mounted.render()
   const initial = render()
@@ -228,9 +232,14 @@ test('the composer plan starts compact, shows the current step, and expands with
 
 test('reply file summaries remain visible with the side panel closed and open the selected result directly', async () => {
   const f = await fixture()
-  const { ReplyFiles, ChangedFileList } = f.load('features/sessions/ChangedFiles.tsx')
+  // 文件列表是实体组件，成果摘要经 onOpenFile 回调把打开动作交给页面；这里用面板替身接住
+  const changedFiles = f.load('entities/session-file/ChangedFileList.tsx')
+  f.dependencies['@/entities/session-file/ChangedFileList'] = changedFiles
+  const { ChangedFileList } = changedFiles
+  const { ReplyFiles } = f.load('features/sessions/ReplyFiles.tsx')
   f.panel.target = null
-  const summary = f.mount(ReplyFiles, { files: [file, { ...file, path: '/project/src/index.ts', operation: 'updated' }], cwd: '/project' })
+  const onOpenFile = (item: unknown, mode: unknown) => f.panel.openFile(item, mode)
+  const summary = f.mount(ReplyFiles, { files: [file, { ...file, path: '/project/src/index.ts', operation: 'updated' }], cwd: '/project', onOpenFile })
   const closed = summary.render()
   assert.equal(closed.props.open, false)
   assert.ok(text(closed).includes('2 个文件有改动'))
@@ -243,7 +252,7 @@ test('reply file summaries remain visible with the side panel closed and open th
     elements(summary.render()).some((node) => node.type === ChangedFileList),
     true,
   )
-  const list = f.mount(ChangedFileList, { files: [file, { ...file, path: '/project/removed.html', operation: 'deleted' }], cwd: '/project' }).render()
+  const list = f.mount(ChangedFileList, { files: [file, { ...file, path: '/project/removed.html', operation: 'deleted' }], cwd: '/project', onSelect: onOpenFile }).render()
   const rows = elements(list).filter((node) => node.props.className?.includes('changed-file-row '))
   assert.ok(text(rows[0]).includes('snake.html') && text(rows[0]).includes('games'))
   rows[1].props.onClick()
@@ -258,9 +267,9 @@ test('workspace selection preserves all four tabs and is scoped to the current a
     session = 's'
   const store = Object.assign((select: any) => select(useWorkspacePanel.getState()), { getState: useWorkspacePanel.getState })
   f.dependencies['react-router'] = { useMatch: () => ({ params: { id: session } }) }
-  f.dependencies['@/features/auth/store'] = { useAuth: (select: any) => select({ account: { id: account } }) }
+  f.dependencies['@/entities/account/store'] = { useAuth: (select: any) => select({ account: { id: account } }) }
   f.dependencies['@/features/workspace/store'] = { useWorkspacePanel: store, EMPTY_WORKSPACE }
-  const { useContextPanel } = f.load('shared/layout/useContextPanel.ts')
+  const { useContextPanel } = f.load('features/workspace/useContextPanel.ts')
   assert.equal(useContextPanel().visible, false)
   useContextPanel().show()
   assert.equal(useContextPanel().view.tab, 'changes')

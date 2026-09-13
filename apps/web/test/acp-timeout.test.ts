@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
 import { portStream } from '../src/services/acp/port-stream.ts'
 import * as errors from '../src/shared/errors.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -129,13 +130,8 @@ test('history and configuration loading reset their busy flags when a request ti
   const { create } = require('zustand')
   const { methods } = require('@agentclientprotocol/sdk')
   const agent = { request: async (method: string) => { throw Object.assign(new Error('acp_timeout'), { name: 'AcpTimeoutError', method }) } }
-  const module = { exports: {} as any }
-  const settings = { useSettings: { getState: () => ({ reset: () => {}, config: null }) } }
-  new Function('require', 'exports', 'module', compile('../src/features/sessions/store.ts'))(
-    (id: string) => (id === 'zustand' ? { create } : id === '@/services/acp' ? { connect: async () => agent, disconnect: () => {}, methods, setHandlers: () => {} } : id === '@/shared/errors' ? errors : settings),
-    module.exports, module,
-  )
-  const store = module.exports.useSessions
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': { connect: async () => agent, disconnect: () => {}, methods, setHandlers: () => {} }, '@/shared/errors': errors })
+  const store = loader.load(loader.source('features/sessions/store.ts')).useSessions
   store.setState({ sessions: [{ id: 's', cwd: '/w', title: '', status: 'idle', updatedAt: '' }] })
   await store.getState().open('s')
   assert.equal(store.getState().views.s.loadingHistory, false)

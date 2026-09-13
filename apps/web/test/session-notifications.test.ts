@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 import { sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
 import * as errors from '../src/shared/errors.ts'
 
@@ -47,20 +48,16 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
     'react-i18next': { useTranslation: () => ({ t: translate }) },
     zustand: { create },
     '@/services/host': { host },
-    '@/features/auth/store': { useAuth },
+    '@/entities/account/store': { useAuth },
     '@/shared/errors': errors,
     '@/features/settings/store': { useSettings: { getState: () => ({ reset() {} }) } },
     '@/services/acp': { setHandlers: (value: any) => { handlers = value }, methods: {}, connect: async () => {}, disconnect() {} },
     sonner: { toast: { ...Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, (title: string, options: any) => toasts.push({ kind, title, ...options })])), dismiss: (id: string) => closed.push(id) } },
   }
-  const load = (name: string) => {
-    const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/' + name, import.meta.url), 'utf8'), { fileName: name, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
-    const module = { exports: {} as any }
-    new Function('require', 'exports', 'module', code)((name: string) => { assert.ok(name in dependencies, name); return dependencies[name] }, module.exports, module)
-    return module.exports
-  }
+  // store 的相对模块按源码加载；SessionNotifications 里的 './store' 命中同一个缓存实例
+  const loader = createSourceLoader(dependencies)
+  const load = (name: string) => loader.load(loader.source('features/sessions/' + name))
   const { useSessions } = load('store.ts')
-  dependencies['./store'] = { useSessions }
   useSessions.setState({ notificationScope: scope, sessions: ['one', 'two'].map(id => ({ id, title: id, status: 'idle', cwd: '/workspace', updatedAt: '' })) })
   const { SessionNotifications } = load('SessionNotifications.tsx')
   let path = ''

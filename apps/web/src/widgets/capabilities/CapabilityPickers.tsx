@@ -1,4 +1,4 @@
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +9,7 @@ import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, Dro
 import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
-import { describeTool } from './tool-presentation'
+import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
 
 export type CapabilitySection = 'rules' | 'skills' | 'tools' | 'experts'

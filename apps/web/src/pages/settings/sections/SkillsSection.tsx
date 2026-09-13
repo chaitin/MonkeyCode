@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
-import { hostErrorMessage, useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
@@ -21,6 +21,7 @@ import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceD
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
+import { errorMessage } from '@/shared/errors'
 
 async function selectArchive(message: string) {
   const files = await host.pickFiles()
@@ -56,7 +57,7 @@ export function SkillsSection() {
       const paths = folder ? await host.pickFolders() : (await host.pickFiles()).map((file) => file.uri)
       if (paths.length && active.current) setImporting({ paths, accountKey })
     } catch (err) {
-      if (active.current) toast.error(hostErrorMessage(err))
+      if (active.current) toast.error(errorMessage(err))
     } finally {
       pickingRef.current = false
       if (active.current) setPicking(false)
@@ -155,7 +156,7 @@ function SkillDetails({ skill, onClose }: { skill: ServerSkill; onClose: () => v
         if (active && value) setContent(value.content)
       })
       .catch((err) => {
-        if (active) setError(hostErrorMessage(err))
+        if (active) setError(errorMessage(err))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -277,7 +278,7 @@ function ReplaceSkillDialog({ skill, onClose }: { skill: ServerSkill; onClose: (
         onClick={() =>
           void selectArchive(t('settings.skills.onePackage'))
             .then((file) => setFile(file ?? null))
-            .catch((err) => toast.error(hostErrorMessage(err)))
+            .catch((err) => toast.error(errorMessage(err)))
         }
       >
         {t('settings.skills.chooseZip')}

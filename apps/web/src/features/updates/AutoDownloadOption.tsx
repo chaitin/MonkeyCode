@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { host } from '@/services/host'
-import { hostErrorMessage } from '@/features/auth/store'
+import { errorMessage } from '@/shared/errors'
 
 export function AutoDownloadOption({ enabled, disabled, onError }: { enabled: boolean; disabled?: boolean; onError: (message: string) => void }) {
   const { t } = useTranslation()
@@ -12,7 +12,7 @@ export function AutoDownloadOption({ enabled, disabled, onError }: { enabled: bo
       <Checkbox checked={enabled} disabled={disabled || saving} onCheckedChange={checked => {
         setSaving(true)
         onError('')
-        void host.setUpdateAutoDownload(checked).catch(error => onError(hostErrorMessage(error))).finally(() => setSaving(false))
+        void host.setUpdateAutoDownload(checked).catch(error => onError(errorMessage(error))).finally(() => setSaving(false))
       }} />
       {t('settings.updates.autoDownload')}
     </label>

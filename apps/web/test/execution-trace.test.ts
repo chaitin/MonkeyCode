@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
-import * as presentation from '../src/features/sessions/tool-presentation.ts'
+import * as presentation from '../src/entities/tool-call/presentation.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -17,6 +17,7 @@ function fixture() {
   let effects: (() => void)[] = []
   const dependencies: Record<string, unknown> = {
     react: {
+      memo: (component: unknown) => component,
       useMemo: (compute: () => unknown) => compute(),
       useEffect: (effect: () => void, deps: unknown[]) => {
         const values = cells,
@@ -49,8 +50,8 @@ function fixture() {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
-    './tool-presentation': presentation,
-    './ToolDetails': { ToolDetails: 'ToolDetails' },
+    '@/entities/tool-call/presentation': presentation,
+    '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     './execution-trace.css': {},
   }
   const module = { exports: {} as any }

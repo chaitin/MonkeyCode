@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/features/sessions/tool-presentation.ts'
+import { agentResult, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 

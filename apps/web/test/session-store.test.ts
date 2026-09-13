@@ -1,18 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { SessionHistoryPage, ModelThinking } from '@monkeyai/protocol'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
 import * as errors from '../src/shared/errors.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
-const ts = require('typescript')
 const { create } = require('zustand')
 const { methods } = require('@agentclientprotocol/sdk')
-const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/store.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText
 const page = (text: string, nextCursor: string | null, eventSeq = 10): SessionHistoryPage => ({
   session: { id: 's', cwd: '/workspace', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' },
   messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text }], at: 0 }],
@@ -41,11 +37,11 @@ function fixture() {
       handlers = value
     },
   }
-  const settings = { useSettings: { getState: () => ({ reset: () => {}, config: null }) } }
-  const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)((id: string) => (id === 'zustand' ? { create } : id === '@/services/acp' ? acp : id === '@/shared/errors' ? errors : settings), module.exports, module)
+  // store 及其相对模块按源码加载；settings 不再是 sessions 的依赖，联动回调默认为空
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors })
+  const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
-    store: module.exports.useSessions,
+    store: module.useSessions,
     handlers,
     requests,
     setReader: (reader: typeof readPage) => {

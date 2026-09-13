@@ -19,10 +19,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@monkeyai/ui/components/dropdown-menu'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
-import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from './thinking'
+import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 
 export function SessionControls({
   models,

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
-import { accountLabel, useAuth } from '@/features/auth/store'
+import { accountLabel, useAuth } from '@/entities/account/store'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { LOCALES, setLocale } from '@/shared/i18n'
 import { notifyError } from '@/shared/notify-error'

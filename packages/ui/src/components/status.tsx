@@ -22,11 +22,17 @@ export function StatusIndicator({ className, pulse = true, ...props }: HTMLAttri
   </span>
 }
 
-export function StatusLabel({ className, children, ...props }: HTMLAttributes<HTMLSpanElement>) {
+export type StatusLabels = Partial<Record<StatusProps['status'], string>>
+
+const DEFAULT_LABELS: Required<StatusLabels> = { online: 'Online', offline: 'Offline', maintenance: 'Maintenance', degraded: 'Degraded' }
+
+/** 没有传 children 时按状态显示文案；应用层通过 labels 传入翻译，默认是英文 */
+export function StatusLabel({ className, children, labels, ...props }: HTMLAttributes<HTMLSpanElement> & { labels?: StatusLabels }) {
+  const text = { ...DEFAULT_LABELS, ...labels }
   return <span className={cn('text-muted-foreground', className)} {...props}>{children ?? <>
-    <span className="hidden group-[.online]/status:block">Online</span>
-    <span className="hidden group-[.offline]/status:block">Offline</span>
-    <span className="hidden group-[.maintenance]/status:block">Maintenance</span>
-    <span className="hidden group-[.degraded]/status:block">Degraded</span>
+    <span className="hidden group-[.online]/status:block">{text.online}</span>
+    <span className="hidden group-[.offline]/status:block">{text.offline}</span>
+    <span className="hidden group-[.maintenance]/status:block">{text.maintenance}</span>
+    <span className="hidden group-[.degraded]/status:block">{text.degraded}</span>
   </>}</span>
 }

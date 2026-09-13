@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { connect } from '@/services/acp'
+import { connect, type ClientContext } from '@/services/acp'
 
 import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, SkillCommand, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
@@ -175,40 +175,50 @@ export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
   let resourceSave: Promise<void> = Promise.resolve()
   const sessionSaves = new Map<string, Promise<void>>()
-  const query = async <T>(method: string, params: unknown): Promise<T> => {
+
+  // 账号作用域的运行时请求：记下发起时的纪元，连接和响应回来后纪元变了就作废，
+  // 不让旧账号的结果落到新账号的视图里。所有方法共用这一处守卫。
+  const STALE = 'Account changed'
+  const isStale = (error: unknown) => error instanceof Error && error.message === STALE
+  const scoped = async <T>(run: (agent: ClientContext) => Promise<T>): Promise<T> => {
     const current = generation
     const agent = await connect()
-    if (current !== generation) throw new Error('Account changed')
+    if (current !== generation) throw new Error(STALE)
     try {
-      const response = await agent.request<T>('_monkeyai/resources/' + method, params)
-      if (current !== generation) throw new Error('Account changed')
-      return response
+      const result = await run(agent)
+      if (current !== generation) throw new Error(STALE)
+      return result
     } catch (error) {
-      if (current !== generation) throw new Error('Account changed')
+      throw current !== generation ? new Error(STALE) : error
+    }
+  }
+  /** 作废的结果对界面没有意义时静默丢弃，其它错误照常抛出 */
+  const attempt = <T>(run: (agent: ClientContext) => Promise<T>, fallback: T): Promise<T> =>
+    scoped(run).catch((error) => (isStale(error) ? fallback : Promise.reject(error)))
+  /** 只在没被新的视图版本超过时替换配置 */
+  const acceptConfig = (config: ConfigView, restart = false) => {
+    if (!(get().config && get().config!.viewRevision > config.viewRevision)) set({ config, error: null, needsRestart: get().needsRestart || restart })
+  }
+
+  const query = <T>(method: string, params: unknown): Promise<T> =>
+    scoped((agent) => agent.request<T>('_monkeyai/resources/' + method, params)).catch((error) => {
+      if (isStale(error)) throw error
       // ACP 将普通异常的安全描述放在 data.details，保留 412 等可处理的错误。
       const details = (error as { data?: { details?: unknown } } | null)?.data?.details
       throw typeof details === 'string' ? new Error(details) : error
-    }
-  }
+    })
   const mutate = async <T>(method: string, params: unknown, restart = false): Promise<T> => {
-    const current = generation
     const response = await query<{ result: T; config: ConfigView }>(method, params)
-    if (current !== generation) throw new Error('Account changed')
-    if (!(get().config && get().config!.viewRevision > response.config.viewRevision)) set({ config: response.config, error: null, needsRestart: get().needsRestart || restart })
+    acceptConfig(response.config, restart)
     return response.result
   }
   const apply = async (method: string, params: unknown, restart = false) => {
-    const current = generation
-    const agent = await connect()
-    if (current !== generation) throw new Error('Account changed')
-    const config = await agent.request<ConfigView>(method, params)
-    if (current !== generation) throw new Error('Account changed')
-    if (!(get().config && get().config!.viewRevision > config.viewRevision)) set({ config, error: null, needsRestart: get().needsRestart || restart })
+    acceptConfig(await scoped((agent) => agent.request<ConfigView>(method, params)), restart)
   }
   const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) => {
     const current = generation
     const task = resourceSave.catch(() => {}).then(async () => {
-      if (current !== generation) throw new Error('Account changed')
+      if (current !== generation) throw new Error(STALE)
       const prefs = get().config?.resourcePreferences
       if (!prefs) throw new Error('Resource configuration is not loaded')
       await apply('_monkeyai/resources/preferences/set', change(prefs))
@@ -219,25 +229,14 @@ export const useSettings = create<SettingsState>((set, get) => {
   const changeSessionResource = (sessionId: string, change: ResourcePreferenceChange): Promise<void> => {
     const current = generation
     const task = (sessionSaves.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      if (current !== generation) throw new Error('Account changed')
-      const agent = await connect()
-      if (current !== generation) throw new Error('Account changed')
-      const state = await agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change })
-      if (current !== generation) throw new Error('Account changed')
-      get().receiveResources(state)
+      if (current !== generation) throw new Error(STALE)
+      get().receiveResources(await scoped((agent) => agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change })))
     }).finally(() => { if (sessionSaves.get(sessionId) === task) sessionSaves.delete(sessionId) })
     sessionSaves.set(sessionId, task)
     return task
   }
   return {
-    getSkillCommands: async sessionId => {
-      const current = generation
-      const agent = await connect()
-      if (current !== generation) throw new Error('Account changed')
-      const commands = await agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId })
-      if (current !== generation) throw new Error('Account changed')
-      return commands
-    },
+    getSkillCommands: (sessionId) => scoped((agent) => agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId })),
     setSessionResourceEnabled: (sessionId, id, enabled) => changeSessionResource(sessionId, { kind: 'resource', id, enabled }),
     setSessionToolEnabled: (sessionId, server, name, enabled) => changeSessionResource(sessionId, { kind: 'mcp_tool', server, name, enabled }),
     setSessionBuiltinToolEnabled: (sessionId, name, enabled) => changeSessionResource(sessionId, { kind: 'builtin_tool', name, enabled }),
@@ -252,11 +251,8 @@ export const useSettings = create<SettingsState>((set, get) => {
         preferencesRevision: newerPreferences ? previous.preferencesRevision : value.preferencesRevision } } }
     }),
     loadResources: async sessionId => {
-      const current = generation
-      const agent = await connect()
-      if (current !== generation) return
-      const value = await agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId })
-      if (current === generation) get().receiveResources(value)
+      const value = await attempt((agent) => agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId }), null)
+      if (value) get().receiveResources(value)
     },
     setResourceEnabled: (id, enabled) => changeResources(p => ({ ...p, enabled: { ...p.enabled, [id]: enabled } })),
     setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
@@ -280,20 +276,20 @@ export const useSettings = create<SettingsState>((set, get) => {
       const current = generation
       const results: SkillImportResult[] = []
       for (const source of sources) {
-        if (current !== generation) throw new Error('Account changed')
+        if (current !== generation) throw new Error(STALE)
         onProgress?.({ completed: results.length, total: sources.length, current: source.skillName ?? source.name, currentPath: source.path, results: [...results] })
         let error = source.error ?? null
         if (!error) {
           try {
             await get().uploadSkill(source.path)
           } catch (err) {
-            if (current !== generation) throw new Error('Account changed')
+            if (current !== generation || isStale(err)) throw new Error(STALE)
             error = err instanceof Error ? err.message : String(err)
           }
         }
         results.push({ path: source.path, name: source.skillName ?? source.name, error })
       }
-      if (current !== generation) throw new Error('Account changed')
+      if (current !== generation) throw new Error(STALE)
       onProgress?.({ completed: results.length, total: sources.length, results: [...results] })
       return results
     },
@@ -310,9 +306,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     getConnectorTools: (id, credentialId) => query('connectors/tools', { id, credentialId }),
     authorizeConnector: (id, name, credentialId, etag) => query('connectors/authorize', { id, name, credentialId, etag }),
     getConnectorAuthorization: async (id) => {
-      const current = generation
       const result = await query<ConnectorAuthorizationStatus>('connectors/authorization', { id })
-      if (current !== generation) throw new Error('Account changed')
       if (result.status === 'succeeded') await get().syncNow()
       return result
     },
@@ -324,37 +318,26 @@ export const useSettings = create<SettingsState>((set, get) => {
       set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {} })
     },
     load: async () => {
-      const current = generation
       set({ loading: true })
       try {
-        const agent = await connect()
-        const [config, status] = await Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})])
-        if (current === generation) set({ config: get().config && get().config!.viewRevision > config.viewRevision ? get().config : config, status, loading: false, error: null })
+        const [config, status] = await scoped((agent) => Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
+        set({ config: get().config && get().config!.viewRevision > config.viewRevision ? get().config : config, status, loading: false, error: null })
       } catch (err) {
-        if (current === generation) set({ loading: false, error: (err as Error).message })
+        // 账号已经换了：新账号的 reset 已把 loading 复位，这里不能再写旧账号的错误
+        if (!isStale(err)) set({ loading: false, error: (err as Error).message })
       }
     },
     loadStatus: async () => {
-      const current = generation
-      const status = await (await connect()).request<RuntimeStatus>('_monkeyai/runtime/status', {})
-      if (current === generation) set({ status })
+      const status = await attempt((agent) => agent.request<RuntimeStatus>('_monkeyai/runtime/status', {}), null)
+      if (status) set({ status })
     },
-    getModel: async (id) => (await connect()).request<UserModel>('_monkeyai/config/models/get', { id }),
-    searchUsers: async (query) => {
-      const current = generation
-      const agent = await connect()
-      if (current !== generation) return []
-      const users = await agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 })
-      return current === generation ? users : []
-    },
+    getModel: (id) => scoped((agent) => agent.request<UserModel>('_monkeyai/config/models/get', { id })),
+    searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
     deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }),
     rememberThinking: async (model, thinking) => {
-      const current = generation
-      const agent = await connect()
-      if (current !== generation) throw new Error('Account changed')
-      const saved = await agent.request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', { model, thinking })
-      if (current !== generation) return
+      const saved = await attempt((agent) => agent.request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', { model, thinking }), null)
+      if (!saved) return
       set((state) =>
         state.config ? { config: { ...state.config, models: { ...state.config.models, thinking: { ...state.config.models.thinking, [saved.model]: saved.thinking } } } } : {},
       )
@@ -367,8 +350,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (error) throw new Error(error)
     },
     restartEngine: async () => {
-      const agent = await connect()
-      await agent.request('_monkeyai/runtime/restart', {})
+      await scoped((agent) => agent.request('_monkeyai/runtime/restart', {}))
       set({ needsRestart: false })
       await get().loadStatus()
     },

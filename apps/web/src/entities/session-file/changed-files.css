@@ -1,0 +1,77 @@
+.changed-file-list {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.changed-file-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.changed-file-row:hover,
+.changed-file-row[data-selected] {
+  background: var(--muted);
+}
+.changed-file-icon {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.changed-file-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.changed-file-name > span,
+.changed-file-name > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.changed-file-name > small {
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--muted-foreground);
+}
+.changed-file-operation {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.changed-file-operation[data-operation='created'] {
+  color: #27814a;
+}
+.changed-file-operation[data-operation='deleted'] {
+  color: var(--destructive);
+}
+.dark .changed-file-operation[data-operation='created'] {
+  color: #6bc68a;
+}
+.changed-file-arrow {
+  color: var(--muted-foreground);
+  opacity: 0;
+  flex-shrink: 0;
+}
+.changed-file-row:hover .changed-file-arrow,
+.changed-file-row:focus-visible .changed-file-arrow {
+  opacity: 1;
+}
+.changed-file-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

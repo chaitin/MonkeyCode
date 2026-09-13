@@ -5,12 +5,12 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import logo from '@monkeyai/ui/assets/logo.png'
 import { host } from '@/services/host'
-import { hostErrorMessage } from '@/features/auth/store'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { useUpdateStatus } from './useUpdateStatus'
 import { useUpdateDialog } from './dialog-store'
 import { AutoDownloadOption } from './AutoDownloadOption'
 import './update-dialog.css'
+import { errorMessage } from '@/shared/errors'
 
 export function UpdateDialog() {
   const { t } = useTranslation()
@@ -58,7 +58,7 @@ export function UpdateDialog() {
     choosing.current = true
     setBusy(true)
     setError('')
-    try { await action(); close() } catch (error) { setError(hostErrorMessage(error)) }
+    try { await action(); close() } catch (error) { setError(errorMessage(error)) }
     finally { choosing.current = false; setBusy(false) }
   }
   const dismiss = () => {
@@ -69,11 +69,11 @@ export function UpdateDialog() {
   const download = () => {
     if (!status.version) return
     setError('')
-    void host.downloadUpdate(status.version).catch(error => setError(hostErrorMessage(error)))
+    void host.downloadUpdate(status.version).catch(error => setError(errorMessage(error)))
   }
   const install = () => {
     setError('')
-    void host.installUpdate().catch(error => setError(hostErrorMessage(error)))
+    void host.installUpdate().catch(error => setError(errorMessage(error)))
   }
   const description = hasRelease && !notesOnly
     ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })

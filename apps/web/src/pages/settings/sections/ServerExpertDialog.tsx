@@ -7,7 +7,7 @@ import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/fie
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
-import { useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { resourceCategory } from '@/features/settings/resources'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'

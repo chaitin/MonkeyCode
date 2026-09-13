@@ -11,8 +11,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { hostErrorMessage, useAuth } from '@/features/auth/store'
+import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
+import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
 type SearchState = { query: string; pending: boolean; users: UserSummary[]; error: string | null }
@@ -67,7 +68,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         setReady(true)
       })
       .catch((error) => {
-        if (active) setLoadError(hostErrorMessage(error))
+        if (active) setLoadError(errorMessage(error))
       })
     return () => {
       active = false
@@ -87,7 +88,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           if (active) setSearch({ query: q, pending: false, users: users.filter((user) => user.id !== userId), error: null })
         })
         .catch((error) => {
-          if (active) setSearch({ query: q, pending: false, users: [], error: hostErrorMessage(error) })
+          if (active) setSearch({ query: q, pending: false, users: [], error: errorMessage(error) })
         })
     }, 250)
     return () => {
@@ -105,7 +106,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       await request()
       if (mounted.current) commit()
     } catch (error) {
-      if (mounted.current) setActionError(hostErrorMessage(error))
+      if (mounted.current) setActionError(errorMessage(error))
     } finally {
       inFlight.current = false
       if (mounted.current) setMutation(null)

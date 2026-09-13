@@ -10,7 +10,7 @@ import { errorMessage } from '../src/shared/errors.ts'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const jsx = require('react/jsx-runtime')
-const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/SessionControls.tsx', import.meta.url), 'utf8'), {
+const code = ts.transpileModule(readFileSync(new URL('../src/widgets/session-controls/SessionControls.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
@@ -32,7 +32,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@monkeyai/ui/components/button': { Button: 'Button' },
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
-    '@/features/auth/store': { useAuth },
+    '@/entities/account/store': { useAuth },
     '@/features/settings/store': {
       useSettings: (selector: (state: unknown) => unknown) =>
         selector({
@@ -45,7 +45,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     },
     '@/shared/notify-error': { notifyError: (error: unknown, title: string) => { errors.push(errorMessage(error)); errorTitles.push(title) } },
     '@/features/settings/resources': resources,
-    './thinking': thinking,
+    '@/features/sessions/thinking': thinking,
   }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(

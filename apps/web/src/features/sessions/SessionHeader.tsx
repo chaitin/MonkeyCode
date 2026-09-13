@@ -5,24 +5,24 @@ import type { SessionView } from './store'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SidebarRightIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { useContextPanel } from '@/shared/layout/useContextPanel'
 import { sessionDisplayStatus } from './session-status'
 import { SessionStatusBadge } from './SessionStatus'
 
 interface SessionHeaderProps {
   session: Pick<SessionView, 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files'>
   projectName?: string
+  /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
+  workspace?: { visible: boolean; show(): void }
 }
 
-export function SessionHeader({ session, projectName }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, workspace }: SessionHeaderProps) {
   const { t } = useTranslation()
-  const panel = useContextPanel()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
   const project = projectName || folderName
   const status = sessionDisplayStatus(session.status, !!session.ask, !!session.question)
 
-  const workspace = (
+  const workspaceName = (
     <Tooltip>
       <TooltipTrigger render={<span tabIndex={0} className="block truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>{project}</TooltipTrigger>
       <TooltipContent side="bottom" align="start" className="max-w-[min(24rem,calc(100vw-2rem))]">
@@ -32,8 +32,8 @@ export function SessionHeader({ session, projectName }: SessionHeaderProps) {
   )
 
   return (
-    <PageHeader title={project === title ? workspace : title} breadcrumb={project && project !== title ? workspace : undefined}
-      right={!panel.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => panel.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
+    <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined}
+      right={workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
         <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
       </Button>}>
       <SessionStatusBadge status={status} />

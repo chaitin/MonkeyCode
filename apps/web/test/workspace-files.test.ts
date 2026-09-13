@@ -74,7 +74,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '@/features/sessions/store': { useSessions: (select: any) => select({ views: { s: { cwd: '/project', files: sessionFiles } } }) },
     '@/shared/markdown/Markdown': { Markdown: ({ text }: any) => React.createElement('article', null, text) },
-    '@/features/sessions/ToolDetails': { ToolDetails: () => React.createElement('pre', null, 'Recorded change') },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => React.createElement('pre', null, 'Recorded change') },
     './BrowserPane': { BrowserPane: () => React.createElement('div', null, 'Browser') },
     './TerminalPane': { TerminalPane: () => React.createElement('div', null, 'Terminal') },
     './HtmlPreview': { HtmlPreview: () => React.createElement('div', null, 'HTML preview') },
@@ -98,7 +98,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
     return module.exports
   }
   const { useWorkspacePanel, EMPTY_WORKSPACE } = load(resolve(import.meta.dirname, '../src/features/workspace/store.ts'))
-  dependencies['@/shared/layout/useContextPanel'] = { useContextPanel: () => {
+  dependencies['@/features/workspace/useContextPanel'] = { useContextPanel: () => {
     const view = useWorkspacePanel((state: any) => state.views['account:s'] ?? EMPTY_WORKSPACE)
     const visible = useWorkspacePanel((state: any) => state.visible)
     return { visible, scope, view, show: (tab: any) => useWorkspacePanel.getState().show(scope, tab), hide: () => useWorkspacePanel.getState().close(), openFile: (file: any, mode: any) => useWorkspacePanel.getState().selectFile(scope, { ...file, source: 'session', mode }) }
@@ -115,7 +115,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
     dom.close()
     keys.forEach((key, index) => saved[index] ? Object.defineProperty(globalThis, key, saved[index]!) : Reflect.deleteProperty(globalThis, key))
   })
-  await React.act(async () => root.render(React.createElement(WorkspacePanel)))
+  await React.act(async () => root.render(React.createElement(WorkspacePanel, { cwd: '/project', files: sessionFiles })))
   await dom.settle()
   const visible = <T extends Element>(elements: T[]) => elements.filter(element => !element.closest('[hidden]'))
   const button = (name: string) => {
