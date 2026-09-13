@@ -1,11 +1,17 @@
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export const PROTOCOL_VERSION = '0.1.0'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
+// 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
+export { TOOL_OUTPUT_PREVIEW_CHARS } from './sessions.ts'
+export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames } from './methods.ts'
+export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
 export type {
   SessionStatus,
   SessionPermissionMode,
   ToolStatus,
   StoredToolCall,
+  ToolOutputRequest,
+  ToolOutputResponse,
   MessagePart,
   StoredMessage,
   SessionInfo,

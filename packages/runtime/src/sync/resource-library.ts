@@ -8,8 +8,8 @@ import type { AgentConnector, ResourceCategory, ResourceOrigin, ResourceOwnershi
 import type { EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
 import { getExperts, getMySkills, skillMeta } from '../engines/ohmyagent/config.ts'
 import { validateResourcePreferences, type LocalConfig } from '../store/local-config.ts'
-import { readSkillPackage } from '../store/skill-package.ts'
-import { readZip, type ZipEntry } from '../store/zip.ts'
+import { readSkillEntries, skillFingerprint } from '../store/skill-package.ts'
+import type { ZipEntry } from '../store/zip.ts'
 import { readJson, writeJson } from '../store/files.ts'
 import { ruleFilePath, syncRuleFiles } from '../store/rule-files.ts'
 import { connectorName, connectorDefaultEnabled, isCallableConnector, type AgentRule, type ResourceSync } from './resources.ts'
@@ -25,9 +25,9 @@ const hash = (value: string | Buffer) => createHash('sha256').update(value).dige
 export const serverSkillId = (id: string) => 'skill/server/' + id
 export const serverChoiceId = (name: string) => 'mcp/' + name
 
-function packageFiles(path: string): ZipEntry[] {
-  return readZip(readSkillPackage(path), { maxFiles: 500, maxBytes: 50 * 1024 * 1024 })
-}
+interface CachedPackage { fingerprint: string; entries: ZipEntry[]; version: string; bytes: number }
+/** 缓存总量上限；超过后按最久未用淘汰 */
+const PACKAGE_CACHE_BYTES = 64 * 1024 * 1024
 
 /** Account resource packages, passed directly to the engine. Leases protect versions during preparation. */
 export class ResourceLibrary {
@@ -37,6 +37,10 @@ export class ResourceLibrary {
   experts: CompiledExpert[] = []
   private known = new Set<string>()
   private current = new Set<string>()
+  /** 已读取过的包：路径 → 文件指纹、内容与版本。刷新时只比对指纹，没变化不重读不重哈希 */
+  private readonly packages = new Map<string, CachedPackage>()
+  private cachedBytes = 0
+  readonly stats = { packageReads: 0, packageHits: 0 }
   private leases = new Map<string, { paths: Set<string>; config?: EngineResourceConfig }>()
   private readonly root: string
   private readonly ledger: string
@@ -58,6 +62,35 @@ export class ResourceLibrary {
   private owned(path: string): boolean {
     const rel = relative(resolve(this.root), resolve(path)).split('\\').join('/')
     return /^(?:skills|experts)\/(?:team|user|shared)\/(?:local\/)?[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel)
+  }
+
+  /** 读取技能包内容与版本；文件名、大小、修改时间都没变时直接用上次的结果 */
+  private packageFiles(path: string): { entries: ZipEntry[]; version: string } {
+    const fingerprint = skillFingerprint(path)
+    const cached = this.packages.get(path)
+    if (cached && cached.fingerprint === fingerprint) {
+      this.stats.packageHits++
+      // 刷新插入顺序，淘汰时先丢最久没用的
+      this.packages.delete(path)
+      this.packages.set(path, cached)
+      return cached
+    }
+    this.stats.packageReads++
+    const entries = readSkillEntries(path)
+    const version = packageVersion(entries)
+    const bytes = entries.reduce((total, entry) => total + entry.data.length, 0)
+    if (cached) this.cachedBytes -= cached.bytes
+    this.packages.delete(path)
+    if (bytes <= PACKAGE_CACHE_BYTES) {
+      this.packages.set(path, { fingerprint, entries, version, bytes })
+      this.cachedBytes += bytes
+      for (const [key, entry] of this.packages) {
+        if (this.cachedBytes <= PACKAGE_CACHE_BYTES) break
+        this.packages.delete(key)
+        this.cachedBytes -= entry.bytes
+      }
+    }
+    return { entries, version }
   }
 
   private publish(kind: 'skills' | 'experts', id: string, files: ZipEntry[], category: ResourceCategory, origin: ResourceOrigin): { path: string; version: string } {
@@ -85,9 +118,9 @@ export class ResourceLibrary {
     })
     for (const skill of getMySkills(this.profileDir)) {
       try {
-        const files = packageFiles(skill.path)
+        const { entries: files, version } = this.packageFiles(skill.path)
         const meta = skillMeta(files.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
-        if (packageVersion(files) !== skill.version) throw new Error('Local skill version was modified')
+        if (version !== skill.version) throw new Error('Local skill version was modified')
         this.current.add(skill.path)
         this.known.add(skill.path)
         this.skills.push({ ...skill, ...meta, commandName: meta.name, enabled: true })
@@ -133,7 +166,7 @@ export class ResourceLibrary {
           const source = server ? this.source?.expertSkillPackages().find(s => s.expert_id === d.id && serverSkillId(s.id) === id)?.package_dir : skillPackages.get(id)
           if (!source) throw new Error('expert_skill_unavailable')
           const path = 'skills/' + index
-          const contents = packageFiles(source)
+          const contents = this.packageFiles(source).entries
           const meta = skillMeta(contents.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
           skills.push({ id, name: meta.name, description: meta.description, invokable: meta.invokable })
           files.push(...contents.map(f => ({ ...f, name: path + '/' + f.name })))

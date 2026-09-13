@@ -139,3 +139,29 @@ test('native rule versions track the original Markdown and stale or mismatched s
   assert.equal(library.configuration(4, undefined, undefined, enabled).rules[0].version, replacement.version)
   assert.equal(existsSync(join(resourceRoot(profile), 'cache', 'rule-contexts')), false)
 })
+
+test('unchanged skill packages are not re-read or re-hashed on refresh; edits invalidate the cache', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-package-cache-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const installed = installSkill(root, '---\nname: cached\ndescription: Cached\n---\nBody', { 'notes/a.txt': 'a' })
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  assert.equal(resources.stats.packageReads, 1)
+  assert.equal(resources.stats.packageHits, 0)
+  assert.equal(resources.skills[0].version, installed.version)
+  // 第二次刷新：指纹一致，不重读
+  resources.refresh()
+  assert.equal(resources.stats.packageReads, 1)
+  assert.equal(resources.stats.packageHits, 1)
+  // 专家嵌入同一个技能包也走缓存
+  setExperts(root, [{ id: 'writer', name: 'Writer', description: '', category: 'general', prompt: 'Write', default_model: '', builtin_tools: {}, skill_ids: [installed.id], rule_ids: [], connectors: [] }])
+  resources.refresh()
+  assert.equal(resources.stats.packageReads, 1)
+  assert.equal(resources.expert('writer')!.skills[0].name, 'cached')
+  // 包内文件改动（大小或修改时间变化）后重新读取，版本不再匹配登记值
+  const notes = join(installed.path, 'notes', 'a.txt')
+  writeFileSync(notes, 'tampered contents')
+  resources.refresh()
+  assert.equal(resources.stats.packageReads, 2)
+  assert.equal(resources.skills[0].error, 'skill_package_unavailable', 'a modified package is rejected, not silently accepted from cache')
+})

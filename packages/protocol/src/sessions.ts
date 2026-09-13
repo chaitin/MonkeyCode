@@ -39,6 +39,9 @@ export interface WorkspaceChange { path: string; previousPath?: string; operatio
 export interface WorkspaceChanges { git: boolean; files: WorkspaceChange[] }
 export interface WorkspaceDiff { path: string; diff: string; truncated: boolean; untracked: boolean }
 
+/** 工具输出随会话更新与历史分页下发的上限；超出的部分按需经 `_monkeyai/session/tool_output` 读取 */
+export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
+
 export interface StoredToolCall {
   id: string
   name: string
@@ -46,11 +49,18 @@ export interface StoredToolCall {
   kind: string
   status: ToolStatus
   input?: unknown
+  /** 客户端拿到的可能是前 TOOL_OUTPUT_PREVIEW_CHARS 个字符；完整内容见 outputLength 与 tool_output 请求 */
   output?: string
+  outputTruncated?: boolean
+  outputLength?: number
   isError?: boolean
   startedAt: number
   endedAt?: number
 }
+
+/** `_monkeyai/session/tool_output`：读取某次工具调用的完整输出 */
+export interface ToolOutputRequest { sessionId: string; toolCallId: string }
+export interface ToolOutputResponse { output: string; length: number }
 
 /** 按首次出现的事件顺序排列；工具后续更新只修改工具数据，不改变块的位置。 */
 export type MessagePart =

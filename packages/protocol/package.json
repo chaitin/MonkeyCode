@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./thinking": "./src/thinking.ts",
-    "./resource-ownership": "./src/resource-ownership.ts"
+    "./resource-ownership": "./src/resource-ownership.ts",
+    "./methods": "./src/methods.ts",
+    "./sessions": "./src/sessions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

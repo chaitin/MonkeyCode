@@ -9,7 +9,7 @@ import { stdioStream } from './acp/stdio.ts'
 import { OhmyagentEngine } from './engines/ohmyagent/engine.ts'
 import type { PermissionMode } from './engines/types.ts'
 import { HostLink, type HostInit } from './host.ts'
-import { Runtime } from './runtime.ts'
+import { Runtime, RUNTIME_VERSION } from './runtime.ts'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,7 +21,6 @@ import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
 import { ResourceSync } from './sync/resources.ts'
 
-export const RUNTIME_VERSION = '0.1.0'
 
 const { values: args } = parseArgs({
   args: process.argv.slice(2),

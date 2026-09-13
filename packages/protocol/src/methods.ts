@@ -1,0 +1,168 @@
+import type { ModelThinking, UserModelInput } from './models'
+import type { ProjectInput } from './projects'
+import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
+import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
+import type { SessionStateNotification, ToolOutputRequest } from './sessions'
+
+// `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
+// 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
+// 校验器手写、不引入依赖：只检查类型与必填，未知字段原样透传，返回原对象以保留"字段是否给出"的语义。
+
+export type MethodDirection = 'client→runtime' | 'runtime→client'
+
+export class InvalidParams extends Error {
+  readonly reason: string
+  constructor(reason: string) {
+    super(reason)
+    this.name = 'InvalidParams'
+    this.reason = reason
+  }
+}
+
+export interface MethodSpec<P = unknown> {
+  name: `_monkeyai/${string}`
+  direction: MethodDirection
+  summary: string
+  /** 校验并返回参数；不合法时抛 InvalidParams */
+  params: (value: unknown) => P
+}
+
+type Kind = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'string[]' | 'thinking'
+/** `kind`、`kind?`（可省略）、`kind|null`（可为 null）、`kind?|null`，或枚举值列表 */
+type Rule = Kind | `${Kind}?` | `${Kind}|null` | `${Kind}?|null` | readonly string[]
+
+const MANAGED_RESOURCE_TYPES = ['rule', 'skill', 'connector', 'expert'] as const satisfies readonly ManagedResourceType[]
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function matches(kind: Kind, value: unknown): boolean {
+  switch (kind) {
+    case 'string': return typeof value === 'string'
+    case 'number': return typeof value === 'number' && Number.isFinite(value)
+    case 'boolean': return typeof value === 'boolean'
+    case 'object': return isRecord(value)
+    case 'array': return Array.isArray(value)
+    case 'string[]': return Array.isArray(value) && value.every((item) => typeof item === 'string')
+    case 'thinking': return isRecord(value) && typeof value.enabled === 'boolean' && (value.effort === undefined || typeof value.effort === 'string')
+  }
+}
+
+function check(key: string, rule: Rule, value: unknown, present: boolean): void {
+  if (Array.isArray(rule)) {
+    if (!present || !rule.includes(value as string)) throw new InvalidParams(`invalid_${key}`)
+    return
+  }
+  let text = rule as string
+  const nullable = text.endsWith('|null')
+  if (nullable) text = text.slice(0, -'|null'.length)
+  const optional = text.endsWith('?')
+  if (optional) text = text.slice(0, -1)
+  if (!present || value === undefined) {
+    if (optional) return
+    throw new InvalidParams(`missing_${key}`)
+  }
+  if (value === null) {
+    if (nullable) return
+    throw new InvalidParams(`invalid_${key}`)
+  }
+  if (!matches(text as Kind, value)) throw new InvalidParams(`invalid_${key}`)
+}
+
+/** 对象参数：逐字段校验，未知字段透传。没有字段的方法允许省略参数。 */
+function shape<P>(fields: Record<string, Rule>): (value: unknown) => P {
+  const entries = Object.entries(fields)
+  return (value) => {
+    const input = value === undefined || value === null ? {} : value
+    if (!isRecord(input)) throw new InvalidParams('params_object_required')
+    for (const [key, rule] of entries) check(key, rule, input[key], Object.hasOwn(input, key))
+    return input as P
+  }
+}
+
+const passthrough = <P>() => (value: unknown) => value as P
+
+function method<P>(name: `_monkeyai/${string}`, direction: MethodDirection, summary: string, params: (value: unknown) => P): MethodSpec<P> {
+  return { name, direction, summary, params }
+}
+const request = <P>(name: `_monkeyai/${string}`, summary: string, params: (value: unknown) => P) => method(name, 'client→runtime', summary, params)
+const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', summary, passthrough<P>())
+
+const session = { sessionId: 'string' } as const
+const byId = { id: 'string' } as const
+
+export const MONKEYAI_METHODS = {
+  // ---------- 项目与会话 ----------
+  projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
+  projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
+  sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string }>('_monkeyai/session/messages', '按消息游标分页读取会话历史', shape({ ...session, limit: 'number?', cursor: 'string?' })),
+  sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
+  sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
+  sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
+  sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
+  sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
+  sessionSkills: request<{ sessionId: string }>('_monkeyai/session/skills', '本会话可调用的技能', shape(session)),
+  sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),
+  sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null }>('_monkeyai/session/thinking/set', '修改会话的思考深度', shape({ ...session, thinking: 'thinking|null' })),
+  workspaceList: request<{ sessionId: string; path?: string; offset?: number }>('_monkeyai/workspace/list', '列出工作区目录', shape({ ...session, path: 'string?', offset: 'number?' })),
+  workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
+  workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
+  workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
+
+  // ---------- 运行时与设置 ----------
+  runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
+  runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
+  configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图', shape({})),
+  configSync: request<Record<string, never>>('_monkeyai/config/sync', '立即刷新服务端目录', shape({})),
+  preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
+  resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({})),
+  configModelsGet: request<{ id: string }>('_monkeyai/config/models/get', '读取个人模型', shape(byId)),
+  configModelsRecipients: request<{ id: string }>('_monkeyai/config/models/recipients', '模型的共享对象', shape(byId)),
+  configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),
+  configModelsUnshare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/unshare', '撤销模型共享', shape({ ...byId, user_ids: 'string[]' })),
+  configModelsSave: request<{ id?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', input: 'object' })),
+  configModelsDelete: request<{ id: string }>('_monkeyai/config/models/delete', '删除个人模型', shape(byId)),
+  configModelsDefault: request<{ id: string }>('_monkeyai/config/models/default', '设置默认模型', shape(byId)),
+  configMcpSet: request<{ servers?: unknown[] }>('_monkeyai/config/mcp/set', '保存本机 MCP 配置', shape({ servers: 'array?' })),
+  configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
+  configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录', shape({ additional_directories: 'string[]?' })),
+  configExpertsSet: request<{ experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?' })),
+  configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),
+  configSkillsRemove: request<{ name: string }>('_monkeyai/config/skills/remove', '移除本机技能', shape({ name: 'string' })),
+  usersSearch: request<{ q: string; limit?: number }>('_monkeyai/users/search', '搜索用户（共享对象）', shape({ q: 'string', limit: 'number?' })),
+
+  // ---------- 服务端资源 ----------
+  resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
+  resourcesSave: request<{ kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object' })),
+  resourcesDelete: request<{ kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string' })),
+  // 不可共享的类型由资源客户端给出明确原因（如"规则不能共享"），这里只要求是字符串
+  resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的共享对象', shape({ kind: 'string', ...byId })),
+  resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]', remove: 'boolean?' })),
+  resourcesSkillsContent: request<{ id: string }>('_monkeyai/resources/skills/content', '读取技能包的 SKILL.md', shape(byId)),
+  resourcesSkillsManifest: request<{ id: string }>('_monkeyai/resources/skills/manifest', '读取技能清单', shape(byId)),
+  resourcesSkillsDiscover: request<{ paths: string[] }>('_monkeyai/resources/skills/discover', '解析待导入的技能路径', shape({ paths: 'string[]' })),
+  resourcesSkillsImport: request<{ path: string; id?: string; etag?: string }>('_monkeyai/resources/skills/import', '导入或替换技能包', shape({ path: 'string', id: 'string?', etag: 'string?' })),
+  resourcesSkillsCreate: request<{ name: string; description: string; content: string }>('_monkeyai/resources/skills/create', '新建 Markdown 技能', shape({ name: 'string', description: 'string', content: 'string' })),
+  resourcesConnectorsCredentials: request<{ id: string }>('_monkeyai/resources/connectors/credentials', '连接器的凭证列表', shape(byId)),
+  resourcesConnectorsCredentialsGet: request<{ id: string; credentialId: string }>('_monkeyai/resources/connectors/credentials/get', '读取凭证', shape({ ...byId, credentialId: 'string' })),
+  resourcesConnectorsCredentialsCreate: request<{ id: string; input: CredentialInput }>('_monkeyai/resources/connectors/credentials/create', '新建凭证', shape({ ...byId, input: 'object' })),
+  resourcesConnectorsCredentialsUpdate: request<{ id: string; credentialId: string; input: CredentialPatch; etag: string }>('_monkeyai/resources/connectors/credentials/update', '修改凭证', shape({ ...byId, credentialId: 'string', input: 'object', etag: 'string' })),
+  resourcesConnectorsCredentialsRevoke: request<{ id: string; credentialId: string; etag: string }>('_monkeyai/resources/connectors/credentials/revoke', '撤销凭证', shape({ ...byId, credentialId: 'string', etag: 'string' })),
+  resourcesConnectorsTest: request<{ id: string; credentialId?: string }>('_monkeyai/resources/connectors/test', '测试连接器', shape({ ...byId, credentialId: 'string?' })),
+  resourcesConnectorsTools: request<{ id: string; credentialId?: string }>('_monkeyai/resources/connectors/tools', '连接器的工具目录', shape({ ...byId, credentialId: 'string?' })),
+  resourcesConnectorsAuthorize: request<{ id: string; name: string; credentialId?: string; etag?: string }>('_monkeyai/resources/connectors/authorize', '发起连接器授权', shape({ ...byId, name: 'string', credentialId: 'string?', etag: 'string?' })),
+  resourcesConnectorsAuthorization: request<{ id: string }>('_monkeyai/resources/connectors/authorization', '连接器授权状态', shape(byId)),
+
+  // ---------- 运行时 → 客户端 ----------
+  sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
+  sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
+  sessionRequestCancelled: notify<{ sessionId: string; requestId: string; reason?: string }>('_monkeyai/session/request_cancelled', '引擎撤回了审批或提问'),
+  sessionQuestion: method<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', 'runtime→client', '引擎向用户提问（请求，需要回答）', passthrough()),
+  configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),
+} as const
+
+export type MonkeyaiMethodKey = keyof typeof MONKEYAI_METHODS
+
+/** 表里所有方法名，供测试与文档使用 */
+export function monkeyaiMethodNames(direction?: MethodDirection): string[] {
+  return Object.values(MONKEYAI_METHODS).filter((spec) => !direction || spec.direction === direction).map((spec) => spec.name)
+}

@@ -74,10 +74,29 @@ export function createSkillPackage(input: { name: string; description: string; c
   if (data.length > 512 * 1024) throw new Error('SKILL.md exceeds 512 KiB')
   return zip([{ name: 'SKILL.md', data }])
 }
-export function readSkillPackage(value: string): Buffer {
+function skillPath(value: string): string {
   if (typeof value !== 'string') throw new Error('Select a skill ZIP or folder')
   const path = value.startsWith('file:') ? fileURLToPath(value) : value
   if (!isAbsolute(path)) throw new Error('Select a skill ZIP or folder')
+  return path
+}
+
+/** 读取技能包的全部文件：ZIP 直接解包，目录逐个读取，不经过压缩往返。 */
+export function readSkillEntries(value: string): ZipEntry[] {
+  const path = skillPath(value)
+  const stat = lstatSync(path)
+  if (stat.isFile()) {
+    if (stat.size > MAX_PACKAGE) throw new Error('Skill ZIP exceeds 20 MiB')
+    const entries = readZip(readFileSync(path), { maxFiles: MAX_FILES, maxBytes: MAX_CONTENT })
+    if (!entries.some((entry) => entry.name === 'SKILL.md' || entry.name.endsWith('/SKILL.md'))) throw new Error('Skill ZIP has no SKILL.md')
+    return entries
+  }
+  if (!stat.isDirectory()) throw new Error('Select a skill ZIP or folder')
+  return readSkillDirectory(path)
+}
+
+export function readSkillPackage(value: string): Buffer {
+  const path = skillPath(value)
   const stat = lstatSync(path)
   if (stat.isFile()) {
     if (stat.size > MAX_PACKAGE) throw new Error('Skill ZIP exceeds 20 MiB')
@@ -87,6 +106,10 @@ export function readSkillPackage(value: string): Buffer {
     return bytes
   }
   if (!stat.isDirectory()) throw new Error('Select a skill ZIP or folder')
+  return zip(readSkillDirectory(path))
+}
+
+function readSkillDirectory(path: string): ZipEntry[] {
   const entries: ZipEntry[] = []
   let total = 0
   function visit(directory: string): void {
@@ -106,5 +129,26 @@ export function readSkillPackage(value: string): Buffer {
   }
   visit(path)
   if (!entries.some((entry) => entry.name === 'SKILL.md')) throw new Error('Select a folder containing SKILL.md')
-  return zip(entries)
+  return entries
+}
+
+/** 目录里每个文件的名字、大小与修改时间；内容没变时不必重新读取和哈希 */
+export function skillFingerprint(value: string): string {
+  const path = skillPath(value)
+  const stat = lstatSync(path)
+  if (stat.isFile()) return `file:${stat.size}:${stat.mtimeMs}`
+  const lines: string[] = []
+  function visit(directory: string): void {
+    for (const child of readdirSync(directory)) {
+      const file = join(directory, child),
+        stat = lstatSync(file)
+      if (stat.isDirectory()) {
+        visit(file)
+        continue
+      }
+      lines.push(`${relative(path, file).split('\\').join('/')}:${stat.size}:${stat.mtimeMs}:${stat.isSymbolicLink() ? 'l' : stat.isFile() ? 'f' : 'o'}`)
+    }
+  }
+  visit(path)
+  return lines.sort().join('\n')
 }

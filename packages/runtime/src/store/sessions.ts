@@ -189,6 +189,19 @@ export class SessionStore {
     return this.state(id)?.pending?.toolCalls[toolId]
   }
 
+  /** 按需读取某次工具调用的完整记录：先看当前轮次，再倒读 replay。 */
+  toolCall(id: string, toolCallId: string): StoredToolCall | undefined {
+    const state = this.state(id)
+    if (!state) return undefined
+    const pending = state.pending?.toolCalls[toolCallId]
+    if (pending) return pending
+    for (const row of readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), state.replayBytes)) {
+      const tool = row.value.toolCalls[toolCallId]
+      if (tool) return tool
+    }
+    return undefined
+  }
+
   /** 预览只能引用本会话实际成功修改过的文件；历史修改内容按需读一条 replay。 */
   fileTool(id: string, path: string, toolCallId?: string, messageId?: string): StoredToolCall {
     const state = this.state(id)
