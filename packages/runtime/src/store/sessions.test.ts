@@ -458,3 +458,18 @@ test('invalid authoritative metadata is reported without replacing the history',
   assert.deepEqual(readFileSync(f.path('events.jsonl')), events)
   assert.deepEqual(readFileSync(f.path('replay.jsonl')), replay)
 })
+
+test('a corrupted session directory is skipped by listings instead of hiding every other session', (t) => {
+  const f = fixture(t)
+  const errors: string[] = []
+  const store = new SessionStore(f.root, { onError: (id) => errors.push(id) })
+  store.create(metadata('healthy'))
+  store.create(metadata('broken'))
+  store.release('broken')
+  writeFileSync(join(f.root, 'runtime', 'sessions', 'broken', 'meta.json'), '{corrupt')
+  assert.deepEqual(store.list().map((s) => s.id), ['healthy'])
+  assert.deepEqual(errors, ['broken'])
+  // 损坏的会话本身仍然按原样报错，不会被当成空会话
+  assert.throws(() => store.get('broken'))
+  store.release('healthy')
+})

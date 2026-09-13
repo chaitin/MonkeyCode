@@ -38,6 +38,12 @@ export interface OhmyagentOptions {
 }
 
 const READY_TIMEOUT_MS = 20_000
+/** 取消、销毁、切模式、审批回复：引擎假死时不能拖住关停和界面 */
+const QUICK_TIMEOUT_MS = 5_000
+/** 创建、恢复、资源更新与查询：可能要准备资源包，给得宽一些；发消息不设超时，靠取消结束 */
+const SLOW_TIMEOUT_MS = 30_000
+/** 引擎自身 shutdownGrace 是 5s，宿主预算要严格大于它；连同会话收尾必须在宿主强杀（10s）前完成 */
+const STOP_TIMEOUT_MS = 6_000
 
 export function findOhmyagentBin(explicit?: string): string {
   const candidates = [
@@ -87,6 +93,8 @@ export class OhmyagentEngine implements Engine {
     this.materialize()
     this.snapshots.clear()
     const env: NodeJS.ProcessEnv = { ...process.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
+    // 运行时自己的凭据不能进入引擎及它拉起的工具子进程（不变量 5）；stdio 宿主用环境变量传它们。
+    for (const name of ['MONKEYAI_DATA_KEY', 'MONKEYAI_ACCESS_TOKEN']) delete env[name]
     const rpc = new NdjsonRpc({ bin: this.bin, args: [...(this.opts.args ?? []), '--stdio'], env })
     this.rpc = rpc
     rpc.on('exchange', (exchange: EngineExchange) => { if (this.rpc === rpc) this.emit('message', exchange) })
@@ -108,7 +116,12 @@ export class OhmyagentEngine implements Engine {
     })
 
     const info = await new Promise<EngineInfo>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('engine ready timeout')), this.opts.readyTimeoutMs ?? READY_TIMEOUT_MS)
+      const timer = setTimeout(() => {
+        // 卡在启动的进程不能留成孤儿，也不能被下一次 start 的引用覆盖
+        if (this.rpc === rpc) this.rpc = null
+        rpc.kill()
+        reject(new Error('engine ready timeout'))
+      }, this.opts.readyTimeoutMs ?? READY_TIMEOUT_MS)
       const onNotification = (method: string, params: Record<string, unknown>) => {
         if (method !== 'system/ready') return
         clearTimeout(timer)
@@ -137,7 +150,7 @@ export class OhmyagentEngine implements Engine {
       const timer = setTimeout(() => {
         rpc.kill()
         resolve()
-      }, 8_000) // 引擎自身 shutdownGraceMs 是 5s，宿主预算要严格大于它
+      }, STOP_TIMEOUT_MS)
       rpc.once('exit', () => {
         clearTimeout(timer)
         resolve()
@@ -212,7 +225,7 @@ export class OhmyagentEngine implements Engine {
       ...(params.expertId ? { expert_id: params.expertId } : {}),
       interactive: true,
       execution_mode: 'interactive',
-    })
+    }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed, expertId: r.expert_id, resources: this.rememberResources(r.session_id, r.resources) }
   }
 
@@ -225,16 +238,16 @@ export class OhmyagentEngine implements Engine {
   }
 
   async updateResources(sessionId: string, resourceConfig: EngineResourceConfig): Promise<void> {
-    await this.live.call('session/resources/update', { session_id: sessionId, resource_config: resourceConfig })
+    await this.live.call('session/resources/update', { session_id: sessionId, resource_config: resourceConfig }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
   }
 
   async listResources(sessionId: string): Promise<ResourceSnapshot> {
-    const snapshot = await this.live.call<ResourceSnapshot>('session/resources/list', { session_id: sessionId })
+    const snapshot = await this.live.call<ResourceSnapshot>('session/resources/list', { session_id: sessionId }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return this.rememberResources(sessionId, snapshot)
   }
 
   async listSkills(sessionId: string): Promise<{ name: string; description: string }[]> {
-    const result = await this.live.call<{ skills: { name: string; description: string }[] }>('skill/list', { session_id: sessionId })
+    const result = await this.live.call<{ skills: { name: string; description: string }[] }>('skill/list', { session_id: sessionId }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return result.skills.map(({ name, description }) => ({ name, description }))
   }
 
@@ -243,17 +256,17 @@ export class OhmyagentEngine implements Engine {
   }
 
   async cancel(sessionId: string): Promise<{ stopped: boolean }> {
-    const r = await this.live.call<{ stopped: boolean }>('cancel', { session_id: sessionId }, sessionId)
+    const r = await this.live.call<{ stopped: boolean }>('cancel', { session_id: sessionId }, sessionId, { timeoutMs: QUICK_TIMEOUT_MS })
     return { stopped: Boolean(r.stopped) }
   }
 
   async destroySession(sessionId: string): Promise<void> {
-    await this.live.call('session/destroy', { session_id: sessionId }, sessionId)
+    await this.live.call('session/destroy', { session_id: sessionId }, sessionId, { timeoutMs: QUICK_TIMEOUT_MS })
     this.snapshots.delete(sessionId)
   }
 
   async switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode> {
-    const r = await this.live.call<{ permission_mode: PermissionMode }>('session/switchMode', { session_id: sessionId, permission_mode: mode }, sessionId)
+    const r = await this.live.call<{ permission_mode: PermissionMode }>('session/switchMode', { session_id: sessionId, permission_mode: mode }, sessionId, { timeoutMs: QUICK_TIMEOUT_MS })
     return r.permission_mode
   }
 
@@ -262,30 +275,30 @@ export class OhmyagentEngine implements Engine {
       session_id: sessionId,
       model,
       ...(modelConfig ? { model_config: modelConfig } : {}),
-    })
+    }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return { model: r.model, contextWindow: r.context_window }
   }
 
   async setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking> {
-    const r = await this.live.call<ModelThinking>('session/setThinking', { session_id: sessionId, enabled: thinking.enabled, effort: thinking.effort ?? '' }, sessionId)
+    const r = await this.live.call<ModelThinking>('session/setThinking', { session_id: sessionId, enabled: thinking.enabled, effort: thinking.effort ?? '' }, sessionId, { timeoutMs: QUICK_TIMEOUT_MS })
     return { enabled: r.enabled, ...(r.effort ? { effort: r.effort } : {}) }
   }
 
   async listExperts(cwd?: string): Promise<EngineExpertCard[]> {
     if (!this.info?.capabilities.includes('expert/list')) return []
-    const r = await this.live.call<{ experts: EngineExpertCard[] }>('expert/list', cwd ? { cwd } : {})
+    const r = await this.live.call<{ experts: EngineExpertCard[] }>('expert/list', cwd ? { cwd } : {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return r.experts ?? []
   }
 
   async listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]> {
     if (!this.info?.capabilities.includes('sessionQuery')) return []
-    const r = await this.live.call<{ sessions: { id: string; cwd?: string; model?: string; last_active?: number; summary?: string }[] }>('session/list', {})
+    const r = await this.live.call<{ sessions: { id: string; cwd?: string; model?: string; last_active?: number; summary?: string }[] }>('session/list', {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return r.sessions.map((s) => ({ id: s.id, cwd: s.cwd, model: s.model, lastActive: s.last_active, summary: s.summary }))
   }
 
   async respondPermission(requestId: string, approved: boolean, remember = false): Promise<void> {
     try {
-      await this.live.call('permission/respond', { request_id: requestId, approved, ...(remember && approved ? { remember: true } : {}) }, this.interactions.get(requestId))
+      await this.live.call('permission/respond', { request_id: requestId, approved, ...(remember && approved ? { remember: true } : {}) }, this.interactions.get(requestId), { timeoutMs: QUICK_TIMEOUT_MS })
     } finally {
       this.interactions.delete(requestId)
     }
@@ -293,7 +306,7 @@ export class OhmyagentEngine implements Engine {
 
   async respondQuestion(requestId: string, answers: EngineAnswer[], cancelled = false): Promise<void> {
     try {
-      await this.live.call('question/respond', { request_id: requestId, ...(cancelled ? { cancelled: true } : { answers }) }, this.interactions.get(requestId))
+      await this.live.call('question/respond', { request_id: requestId, ...(cancelled ? { cancelled: true } : { answers }) }, this.interactions.get(requestId), { timeoutMs: QUICK_TIMEOUT_MS })
     } finally {
       this.interactions.delete(requestId)
     }

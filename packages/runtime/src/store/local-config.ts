@@ -129,17 +129,31 @@ export class LocalConfig {
     this.patchPreferences({ last_workspace: path })
   }
 
+  /** 严格读取：文件存在但读不出来就抛错，供编辑路径拒绝覆盖。 */
   listMcp(): McpServer[] {
     const value = readJson<{ ciphertext: string; nonce: string }>(this.mcpFile)
     if (!value) return []
     // 解密失败不能被当成空配置，否则下一次保存会覆盖用户的凭证。
     return JSON.parse(open(this.key, { ciphertext: Buffer.from(value.ciphertext, 'base64'), nonce: Buffer.from(value.nonce, 'base64') })) as McpServer[]
   }
+  private readMcp(): { servers: McpServer[]; error: string | null } {
+    try {
+      return { servers: this.listMcp(), error: null }
+    } catch (error) {
+      return { servers: [], error: '本机 MCP 配置无法读取（数据密钥不匹配或文件损坏）：' + (error as Error).message }
+    }
+  }
+  /** 运行用途的宽松读取：读不出来按没有本机 MCP 处理，原因由 mcpError() 给界面展示；文件本身不动。 */
   mcpConfig(): EngineMcpServer[] {
-    return this.listMcp()
+    return this.readMcp().servers
+  }
+  mcpError(): string | null {
+    return this.readMcp().error
   }
   setMcp(servers: McpServer[]): McpServer[] {
     if (!Array.isArray(servers)) throw new Error('Invalid MCP configuration')
+    const failure = this.mcpError()
+    if (failure) throw new Error('本机 MCP 配置无法读取，拒绝覆盖已保存的凭证；请恢复数据密钥或删除该文件后重试。' + failure)
     const names = new Set<string>()
     const clean = servers.map((s) => {
       const name = s.name?.trim()

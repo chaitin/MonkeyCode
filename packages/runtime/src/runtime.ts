@@ -47,6 +47,16 @@ import { inspectSkillImports } from './store/skill-import.ts'
 // 原始引擎消息先落日志并生成展示投影；仅在客户端出口转换成 ACP。
 
 const RUNTIME_VERSION = '0.1.0'
+/** 关停时给会话收尾的总预算；加上引擎 stop 的 6s 必须小于宿主的 10s 强杀 */
+const CLOSE_SESSIONS_TIMEOUT_MS = 2_500
+
+function bounded<T>(task: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const limit = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  return Promise.race([task, limit]).finally(() => clearTimeout(timer))
+}
 
 const MODES: SessionModeState['availableModes'] = [
   { id: 'auto', name: '自动', description: '普通操作自动放行，越界和危险操作询问' },
@@ -61,8 +71,19 @@ const PERMISSION_OPTIONS: PermissionOption[] = [
   { optionId: 'reject', kind: 'reject_once', name: '拒绝' },
 ]
 
+/** 引擎发来的审批或提问；没有在线客户端时留在队列，连接打开本会话时再投递 */
+interface PendingInteraction {
+  kind: 'permission' | 'question'
+  requestId: string
+  method: string
+  params: unknown
+  /** 正在投递的连接；空表示等待客户端 */
+  target: AgentContext | null
+}
+
 interface ActiveTurn {
-  cx: AgentContext
+  /** 发起本轮的连接；它断开后为空，通知改投其它打开本会话的连接 */
+  cx: AgentContext | null
   resolve: (r: PromptResponse) => void
   reject: (e: Error) => void
   preparing?: AbortController
@@ -90,8 +111,12 @@ interface LiveSession {
   resourceInstance?: number
   activating?: Promise<EngineSession>
   turn: ActiveTurn | null
-  /** 没有活动 prompt 时（后台通知轮）用来推通知的连接 */
+  /** 本会话最近活跃的连接（连接级上下文）；断开后为空 */
   lastCx: AgentContext | null
+  /** 打开过本会话且仍在线的连接标识，会话更新与状态通知发给它们 */
+  watchers: Set<unknown>
+  /** 等待客户端回答的审批与提问 */
+  pending: Map<string, PendingInteraction>
 }
 
 export interface RuntimeOptions {
@@ -121,7 +146,8 @@ export class Runtime {
   private projects: ProjectStore
   private sessions = new Map<string, LiveSession>()
   private sourceSessions = new Map<string, string>()
-  private clients = new Set<AgentContext>()
+  /** 在线连接：连接标识 → 连接级上下文 */
+  private clients = new Map<unknown, AgentContext>()
   private log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
   private engineStarted: Promise<void> | null = null
@@ -138,9 +164,9 @@ export class Runtime {
     this.configSync?.on('status', () => this.broadcast('_monkeyai/config/changed', {}))
     this.models = new ModelRegistry(opts.local, this.configSync)
     this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources)
-    this.store = new SessionStore(opts.profileDir)
-    this.projects = new ProjectStore(opts.profileDir)
     this.log = opts.log ?? (() => {})
+    this.store = new SessionStore(opts.profileDir, { onError: (id, error) => this.log(`session ${id} is unreadable and was skipped: ${error.message}`) })
+    this.projects = new ProjectStore(opts.profileDir)
     this.onSessionDeleted = opts.onSessionDeleted
     this.app = this.buildApp()
     this.bindEngine()
@@ -173,8 +199,9 @@ export class Runtime {
     this.engine.on('requestCancelled', (info) => {
       // 引擎那边的审批/提问已作废（轮次取消或超时），让 UI 把卡片收掉
       const s = this.sessions.get(info.sessionId)
-      const cx = s?.turn?.cx ?? s?.lastCx
-      if (cx) void cx.notify('_monkeyai/session/request_cancelled', { sessionId: info.sessionId, requestId: info.requestId, reason: info.reason }).catch(() => {})
+      if (!s) return
+      s.pending.delete(info.requestId)
+      for (const cx of this.targets(s)) void cx.notify('_monkeyai/session/request_cancelled', { sessionId: info.sessionId, requestId: info.requestId, reason: info.reason }).catch(() => {})
     })
     this.engine.on('turnStarted', ({ sessionId }) => {
       const s = this.sessions.get(sessionId)
@@ -189,6 +216,7 @@ export class Runtime {
       // 本地和解：运行中的会话标为中断，挂起的 prompt 结束
       for (const s of this.sessions.values()) {
         s.engineActive = false
+        s.pending.clear()
         s.resourceInstance = ++this.resourceInstanceSeq
         s.resourceSnapshot = undefined
         s.resourceSignature = undefined
@@ -208,8 +236,9 @@ export class Runtime {
     return (
       agent({ name: 'monkeyai-runtime' })
         .onConnect((conn) => {
-          this.clients.add(conn.client)
-          void conn.closed.then(() => this.clients.delete(conn.client))
+          const key = this.keyOf(conn.client)
+          this.clients.set(key, conn.client)
+          void conn.closed.then(() => this.onClientClosed(key))
         })
         .onRequest(methods.agent.initialize, () => ({
           protocolVersion: PROTOCOL_VERSION,
@@ -282,8 +311,11 @@ export class Runtime {
         .onRequest(
           '_monkeyai/session/messages',
           (p) => p as { sessionId: string; limit?: number; cursor?: string },
-          ({ params }) => {
+          ({ params, client }) => {
             if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+            // 打开会话的客户端接收后续更新，并接手等待中的审批
+            const live = this.sessions.get(params.sessionId)
+            if (live) this.touch(live, client)
             return this.store.page(params.sessionId, { limit: params.limit, cursor: params.cursor })
           },
         )
@@ -414,7 +446,7 @@ export class Runtime {
                 ? await this.engine.switchModel(s.stored.id, params.model, configuration.modelConfig)
                 : await this.activate(s, configuration)
               s.engineActive = true
-              s.lastCx = client
+              this.touch(s, client)
               this.writeState(s, { model: params.model, thinking, ...(r.contextWindow ? { context: { used: s.stored.context?.used ?? 0, window: r.contextWindow } } : {}) })
               s.modelConfigStale = JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(params.model, thinking))
               return { model: s.stored.model, thinking, contextWindow: r.contextWindow ?? null }
@@ -438,7 +470,7 @@ export class Runtime {
               } else {
                 thinking = await this.engine.setThinking(s.stored.id, thinking)
               }
-              s.lastCx = client
+              this.touch(s, client)
               this.writeState(s, { thinking })
               return { thinking }
             })
@@ -597,7 +629,12 @@ export class Runtime {
           '_monkeyai/config/mcp/set',
           (p) => p as { servers: McpServer[] },
           async ({ params }) => {
-            this.local.setMcp(params.servers ?? [])
+            try {
+              this.local.setMcp(params.servers ?? [])
+            } catch (error) {
+              // 拒绝覆盖的原因要让界面看到，不能藏在 Internal error 信封里
+              throw new RequestError(-32000, (error as Error).message)
+            }
             await this.applyResourceChanges()
             return this.configView()
           },
@@ -672,7 +709,7 @@ export class Runtime {
   private rehydrate(id: string): LiveSession | null {
     const stored = this.store.get(id)
     if (!stored) return null
-    const live: LiveSession = { stored, streamed: '', lastEvent: null, engineActive: false, turn: null, lastCx: null }
+    const live: LiveSession = { stored, streamed: '', lastEvent: null, engineActive: false, turn: null, lastCx: null, watchers: new Set(), pending: new Map() }
     this.sessions.set(id, live)
     return live
   }
@@ -751,7 +788,9 @@ export class Runtime {
   private resourceState(s: LiveSession): SessionResourceState {
     const preferences = this.sessionPreferences(s)
     const expert = s.resourceExpert
-    return { sessionId: s.stored.id, instance: s.resourceInstance ?? 0, snapshot: s.resourceSnapshot ?? null, updating: Boolean(s.resourceTask), error: s.resourceError ?? s.connectorError ?? (s.resourceTask ? undefined : this.ruleProblem(s)) ?? null, connectors: s.connectors, connectorIssues: s.connectorIssues,
+    // 本机 MCP 读不出来不阻止会话，但要让界面知道这些服务没有生效
+    const localIssues: ResourceIssue[] = this.local.mcpError() ? [{ code: 'local_mcp_unreadable', blocking: false }] : []
+    return { sessionId: s.stored.id, instance: s.resourceInstance ?? 0, snapshot: s.resourceSnapshot ?? null, updating: Boolean(s.resourceTask), error: s.resourceError ?? s.connectorError ?? (s.resourceTask ? undefined : this.ruleProblem(s)) ?? null, connectors: s.connectors, connectorIssues: localIssues.length ? [...(s.connectorIssues ?? []), ...localIssues] : s.connectorIssues,
       ...(expert ? { expert: { id: expert.id, name: expert.definition.name, description: expert.definition.description, skills: expert.skills, ruleIds: expert.definition.rule_ids, connectors: expert.definition.connectors, scope: expert.scope, origin: expert.origin, user: expert.user, ownership_type: expert.ownership_type } } : {}),
       preferences, preferencesRevision: s.stored.resourcePreferencesRevision ?? 1 }
   }
@@ -837,7 +876,7 @@ export class Runtime {
     writeResourceCatalog(this.profileDir, 'rules', this.library.rules.map(rule => ({ ...rule, scope: rule.scope!, origin: rule.origin!, path: ruleFilePath(this.profileDir, rule) })), !this.resources || this.resources.rulesReady())
     writeResourceCatalog(this.profileDir, 'connectors', [
       ...(this.resources?.connectors() ?? []).map(connector => ({ ...connector, ...resourcePresentation(connector, owner) })),
-      ...this.local.listMcp().map(server => ({ id: 'mcp/' + server.name, name: server.name, scope: 'mine' as const, origin: 'local' as const, path: localMcpFile(this.profileDir) })),
+      ...this.local.mcpConfig().map(server => ({ id: 'mcp/' + server.name, name: server.name, scope: 'mine' as const, origin: 'local' as const, path: localMcpFile(this.profileDir) })),
     ], !this.resources || this.resources.ready('connectors'))
   }
 
@@ -1037,13 +1076,16 @@ export class Runtime {
         updatedAt: now,
         context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
       })
+      const link = this.link(cx)
       this.sessions.set(stored.id, {
         stored,
         streamed: '',
         lastEvent: null,
         engineActive: true,
         turn: null,
-        lastCx: cx,
+        lastCx: link,
+        watchers: new Set([this.keyOf(link)]),
+        pending: new Map(),
         modelConfigStale: JSON.stringify(configuration.modelConfig) !== JSON.stringify(this.models.runtimeConfig(modelId!, thinking)),
         resourceExpert,
         connectors: resolved.connectors, connectorIssues: resolved.issues,
@@ -1072,7 +1114,7 @@ export class Runtime {
 
   private async loadSession(id: string, cx: AgentContext): Promise<LoadSessionResponse> {
     const s = this.mustSession(id)
-    s.lastCx = cx
+    this.touch(s, cx)
     try { await this.ensureActive(s) }
     catch (error) { if (!s.connectorError) throw error; this.notifyResources(s) }
     // Unavailable credentials do not prevent reading history or choosing another credential.
@@ -1100,6 +1142,10 @@ export class Runtime {
     const s = this.sessions.get(id)
     if (!s) return
     s.resourceInstance = ++this.resourceInstanceSeq
+    // 等待中的审批以拒绝收尾，引擎那边不会永久挂起
+    const pending = [...s.pending.values()]
+    s.pending.clear()
+    await Promise.allSettled(pending.map((entry) => this.decline(entry)))
     if (s.turn?.preparing) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
     else if (s.turn) await this.engine.cancel(id).catch(() => {})
     if (s.engineActive) await this.engine.destroySession(id).catch(() => {})
@@ -1159,7 +1205,7 @@ export class Runtime {
     if (s.turn || this.store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
     await this.ensureActive(s)
     if (s.connectorError) throw new Error(s.connectorError)
-    s.lastCx = cx
+    this.touch(s, cx)
 
     const text = blocks
       .map((b) => (b.type === 'text' ? b.text : b.type === 'resource_link' && !b.uri.startsWith('file:') ? `@${b.uri}` : ''))
@@ -1178,7 +1224,7 @@ export class Runtime {
     s.streamed = ''
 
     return new Promise<PromptResponse>((resolve, reject) => {
-      const turn: ActiveTurn = { cx, resolve, reject, preparing: attachments.length || invocation ? new AbortController() : undefined }
+      const turn: ActiveTurn = { cx: this.link(cx), resolve, reject, preparing: attachments.length || invocation ? new AbortController() : undefined }
       s.turn = turn
       void (async () => {
         const signal = turn.preparing?.signal
@@ -1252,8 +1298,7 @@ export class Runtime {
 
   private writeState(s: LiveSession, state: Partial<StoredSession>, finish = false): void {
     const eventSeq = this.store.setState(s.stored.id, state, finish)
-    const cx = s.turn?.cx ?? s.lastCx
-    if (cx) void cx.notify('_monkeyai/session/state', { sessionId: s.stored.id, state, finish, eventSeq }).catch(() => {})
+    for (const cx of this.targets(s)) void cx.notify('_monkeyai/session/state', { sessionId: s.stored.id, state, finish, eventSeq }).catch(() => {})
   }
 
   private setStatus(s: LiveSession, status: StoredSession['status']): void {
@@ -1278,8 +1323,13 @@ export class Runtime {
     const message = this.store.activeMessage(s.stored.id)
     const messageId = s.lastEvent?.messageId ?? message?.id
     const fileUpdate = update.sessionUpdate === 'tool_call_update' && update.status === 'completed' && ['Write', 'Edit', 'NotebookEdit', 'apply_patch'].includes(update.name ?? '')
-    const cx = s.turn?.cx ?? s.lastCx ?? [...this.clients].at(-1)
-    if (cx)
+    // 发给所有打开本会话的在线连接；一个都没有时退到最近连上的客户端
+    const targets = this.targets(s)
+    if (!targets.length) {
+      const fallback = [...this.clients.values()].at(-1)
+      if (fallback) targets.push(fallback)
+    }
+    for (const cx of targets)
       void cx
         .notify(methods.client.session.update, {
           sessionId: s.stored.id,
@@ -1437,15 +1487,67 @@ export class Runtime {
     }
   }
 
+  // ---------- 客户端连接 ----------
+
+  /** 同一条连接上的每个请求上下文都是新对象；用 SDK 暴露的连接上下文做连接身份 */
+  private keyOf(cx: AgentContext): unknown {
+    return (cx as unknown as { connectionContext?: unknown }).connectionContext ?? cx
+  }
+
+  /** 请求级上下文换成连接级上下文，后者在连接关闭前一直可用 */
+  private link(cx: AgentContext): AgentContext {
+    return this.clients.get(this.keyOf(cx)) ?? cx
+  }
+
+  private alive(cx: AgentContext | null | undefined): cx is AgentContext {
+    return Boolean(cx) && this.clients.has(this.keyOf(cx!))
+  }
+
+  /** 记录客户端打开了本会话，并把等待中的审批交给它 */
+  private touch(s: LiveSession, cx: AgentContext): void {
+    const link = this.link(cx)
+    s.lastCx = link
+    s.watchers.add(this.keyOf(link))
+    this.deliver(s)
+  }
+
+  /** 打开过本会话且仍在线的连接 */
+  private targets(s: LiveSession): AgentContext[] {
+    const out: AgentContext[] = []
+    for (const key of s.watchers) {
+      const cx = this.clients.get(key)
+      if (cx) out.push(cx)
+      else s.watchers.delete(key)
+    }
+    return out
+  }
+
+  /** 投递目标：本会话最近活跃的连接，其次打开过本会话的，最后任意在线客户端 */
+  private pickClient(s: LiveSession): AgentContext | null {
+    if (this.alive(s.lastCx)) return s.lastCx
+    return this.targets(s).at(-1) ?? [...this.clients.values()].at(-1) ?? null
+  }
+
+  /** 连接关闭：清掉所有指向它的引用；它手里的审批改投其它客户端或等待重连 */
+  private onClientClosed(key: unknown): void {
+    this.clients.delete(key)
+    for (const s of this.sessions.values()) {
+      s.watchers.delete(key)
+      if (s.lastCx && this.keyOf(s.lastCx) === key) s.lastCx = null
+      if (s.turn?.cx && this.keyOf(s.turn.cx) === key) s.turn.cx = null
+      for (const entry of s.pending.values()) if (entry.target && this.keyOf(entry.target) === key) entry.target = null
+      this.deliver(s)
+    }
+  }
+
   // ---------- 审批 ----------
 
   private async onPermission(req: EnginePermissionRequest): Promise<void> {
     const s = this.sessions.get(req.sessionId)
     if (!s) {
-      await this.engine.respondPermission(req.requestId, false)
+      await this.engine.respondPermission(req.requestId, false).catch(() => {})
       return
     }
-    const cx = s.turn?.cx ?? s.lastCx ?? [...this.clients].at(-1)
     const existing = req.toolCallId ? this.store.pendingTool(s.stored.id, req.toolCallId) : undefined
     const params = {
       sessionId: s.stored.id,
@@ -1459,44 +1561,83 @@ export class Runtime {
       },
       options: PERMISSION_OPTIONS,
     }
-    const method = methods.client.session.requestPermission
-    try {
-      if (!cx) throw new Error('No connected client')
-      const result = await cx.request<RequestPermissionResponse>(method, params)
-      if (!this.store.get(s.stored.id)) return
-      this.store.flush(s.stored.id)
-      if (result.outcome.outcome === 'cancelled') {
-        await this.engine.respondPermission(req.requestId, false)
-        return
-      }
-      const approved = result.outcome.optionId === 'allow' || result.outcome.optionId === 'allow_always'
-      await this.engine.respondPermission(req.requestId, approved, result.outcome.optionId === 'allow_always')
-    } catch (error) {
-      if (!this.store.get(s.stored.id)) return
-      await this.engine.respondPermission(req.requestId, false).catch(() => {})
-    }
+    s.pending.set(req.requestId, { kind: 'permission', requestId: req.requestId, method: methods.client.session.requestPermission, params, target: null })
+    this.deliver(s)
   }
 
   private async onQuestion(req: EngineQuestionRequest): Promise<void> {
     const s = this.sessions.get(req.sessionId)
     if (!s) {
-      await this.engine.respondQuestion(req.requestId, [], true)
+      await this.engine.respondQuestion(req.requestId, [], true).catch(() => {})
       return
     }
-    const cx = s.turn?.cx ?? s.lastCx ?? [...this.clients].at(-1)
-    const method = '_monkeyai/session/question'
     const params = { sessionId: s.stored.id, requestId: req.requestId, questions: req.questions }
-    try {
-      if (!cx) throw new Error('No connected client')
-      const result = await cx.request<{ answers?: EngineAnswer[]; cancelled?: boolean }>(method, params)
-      if (!this.store.get(s.stored.id)) return
-      this.store.flush(s.stored.id)
-      if (result.cancelled || !result.answers?.length) await this.engine.respondQuestion(req.requestId, [], true)
-      else await this.engine.respondQuestion(req.requestId, result.answers)
-    } catch (error) {
-      if (!this.store.get(s.stored.id)) return
-      await this.engine.respondQuestion(req.requestId, [], true).catch(() => {})
+    s.pending.set(req.requestId, { kind: 'question', requestId: req.requestId, method: '_monkeyai/session/question', params, target: null })
+    this.deliver(s)
+  }
+
+  /** 把没有投递目标的审批和提问交给在线客户端；没有就留在队列，等连接打开本会话时再投递 */
+  private deliver(s: LiveSession): void {
+    for (const entry of s.pending.values()) {
+      if (entry.target) continue
+      const cx = this.pickClient(s)
+      if (!cx) {
+        this.log(`session ${s.stored.id}: ${entry.kind} ${entry.requestId} is waiting for a client`)
+        return
+      }
+      entry.target = cx
+      void this.dispatch(s, entry, cx)
     }
+  }
+
+  private async dispatch(s: LiveSession, entry: PendingInteraction, cx: AgentContext): Promise<void> {
+    let result: unknown
+    try {
+      result = await cx.request(entry.method, entry.params)
+    } catch {
+      if (s.pending.get(entry.requestId) !== entry || entry.target !== cx) return
+      if (!this.alive(cx)) {
+        // 连接断开不是用户拒绝：保留请求，交给其它客户端或等待重连
+        entry.target = null
+        this.deliver(s)
+        return
+      }
+      s.pending.delete(entry.requestId)
+      if (this.store.get(s.stored.id)) await this.decline(entry)
+      return
+    }
+    // 引擎已取消、会话已关闭或请求已改投他处：这个回答作废
+    if (s.pending.get(entry.requestId) !== entry || entry.target !== cx) return
+    s.pending.delete(entry.requestId)
+    if (!this.store.get(s.stored.id)) return
+    this.store.flush(s.stored.id)
+    await this.answer(entry, result)
+  }
+
+  private async answer(entry: PendingInteraction, result: unknown): Promise<void> {
+    try {
+      if (entry.kind === 'permission') {
+        const outcome = (result as RequestPermissionResponse).outcome
+        if (outcome.outcome === 'cancelled') {
+          await this.engine.respondPermission(entry.requestId, false)
+          return
+        }
+        const approved = outcome.optionId === 'allow' || outcome.optionId === 'allow_always'
+        await this.engine.respondPermission(entry.requestId, approved, outcome.optionId === 'allow_always')
+      } else {
+        const r = result as { answers?: EngineAnswer[]; cancelled?: boolean }
+        if (r.cancelled || !r.answers?.length) await this.engine.respondQuestion(entry.requestId, [], true)
+        else await this.engine.respondQuestion(entry.requestId, r.answers)
+      }
+    } catch (error) {
+      this.log(`could not answer ${entry.kind} ${entry.requestId}: ${(error as Error).message}`)
+    }
+  }
+
+  /** 以拒绝收尾：客户端出错或会话关闭时，引擎那边不能永久挂起 */
+  private async decline(entry: PendingInteraction): Promise<void> {
+    const done = entry.kind === 'permission' ? this.engine.respondPermission(entry.requestId, false) : this.engine.respondQuestion(entry.requestId, [], true)
+    await done.catch(() => {})
   }
 
   private async configView() {
@@ -1505,7 +1646,8 @@ export class Runtime {
     return {
       viewRevision: ++this.configViewRevision,
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
-      mcp: this.local.listMcp().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
+      mcp: this.local.mcpConfig().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
+      mcpError: this.local.mcpError(),
       rules: this.local.myRules(),
       resourcePreferences: prefs,
       resourceSkills: this.library.skills.map(({ path, ...skill }) => skill),
@@ -1562,7 +1704,7 @@ export class Runtime {
 
   /** 给所有连着的客户端发一条扩展通知 */
   private broadcast(method: string, params: unknown): void {
-    for (const cx of this.clients) void cx.notify(method, params).catch(() => {})
+    for (const cx of this.clients.values()) void cx.notify(method, params).catch(() => {})
   }
 
   /** 重启引擎让新配置生效；有会话正在跑时拒绝，避免打断任务 */
@@ -1578,8 +1720,14 @@ export class Runtime {
   async shutdown(): Promise<void> {
     this.closing = true
     this.configSync?.stop()
-    for (const id of [...this.sessions.keys()]) await this.closeSession(id)
+    // 会话收尾并发进行并设总预算：引擎假死时不能拖过宿主的强杀时限
+    await bounded(Promise.allSettled([...this.sessions.keys()].map((id) => this.closeSession(id))), CLOSE_SESSIONS_TIMEOUT_MS)
     this.store.flushAll()
     await this.engine.stop()
+  }
+
+  /** 进程即将异常退出时的同步收尾：把内存里的会话元信息落盘 */
+  flush(): void {
+    this.store.flushAll()
   }
 }

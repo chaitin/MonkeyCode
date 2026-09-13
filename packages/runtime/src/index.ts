@@ -82,12 +82,28 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
   configSync?.start()
 }
 
+let exiting = false
 async function shutdown(): Promise<void> {
+  if (exiting) return
+  exiting = true
+  // 宿主等 10 秒后强杀并在同一 profile 上拉起新进程；必须更早自行退出，避免两个运行时并存。
+  setTimeout(() => {
+    log('shutdown deadline reached, exiting')
+    process.exit(1)
+  }, 9_000).unref()
   await runtime?.shutdown().catch(() => {})
   process.exit(0)
 }
 process.on('SIGTERM', () => void shutdown())
 process.on('SIGINT', () => void shutdown())
+// 进程级 fail-stop：只做能同步完成的收尾，然后退出，由宿主带退避重启。
+function crash(kind: string, error: unknown): void {
+  log(`${kind}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
+  try { runtime?.flush() } catch {}
+  process.exit(1)
+}
+process.on('uncaughtException', (error) => crash('uncaught exception', error))
+process.on('unhandledRejection', (reason) => crash('unhandled rejection', reason))
 
 if (args.stdio) {
   void (async () => {

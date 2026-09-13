@@ -101,13 +101,20 @@ function infoFrom(raw: SessionInfo): SessionInfo {
 const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/switchMode', 'session/setThinking', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
 
 /** 原始引擎消息生成 replay；meta 保存会话配置、运行状态和检查点。ACP 只在客户端出口生成。 */
+export interface SessionStoreOptions {
+  /** 单个会话目录损坏时的通知；列表会跳过它而不是整体失败 */
+  onError?: (id: string, error: Error) => void
+}
+
 export class SessionStore {
   private readonly dir: string
   private readonly cache = new Map<string, State>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
+  private readonly onError: (id: string, error: Error) => void
 
-  constructor(profileDir: string) {
+  constructor(profileDir: string, options: SessionStoreOptions = {}) {
     this.dir = join(profileDir, 'runtime', 'sessions')
+    this.onError = options.onError ?? (() => {})
     mkdirSync(this.dir, { recursive: true })
   }
 
@@ -455,30 +462,44 @@ export class SessionStore {
     }
   }
 
+  /** 一个会话的 meta 损坏只影响它自己：能从事件日志重建就重建，否则跳过并上报。 */
+  private summary(id: string): SessionSummary | null {
+    const cached = this.cache.get(id)
+    let info = cached?.info
+    if (!info) {
+      let saved: SessionInfo | undefined
+      try {
+        saved = JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as SessionInfo
+      } catch {}
+      if (saved && typeof saved === 'object' && saved.id === id && typeof saved.cwd === 'string' && typeof saved.status === 'string' && typeof saved.updatedAt === 'string') info = saved
+      else {
+        try {
+          info = this.get(id) ?? undefined
+        } catch (error) {
+          this.onError(id, error as Error)
+          return null
+        }
+      }
+    }
+    if (!info) {
+      this.onError(id, new Error('Session metadata is missing'))
+      return null
+    }
+    return {
+      id,
+      cwd: info.cwd,
+      isDefaultWorkspace: info.isDefaultWorkspace,
+      projectId: info.projectId,
+      title: info.title,
+      status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
+      updatedAt: info.updatedAt,
+    }
+  }
+
   list(): SessionSummary[] {
     return readdirSync(this.dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && ID.test(entry.name))
-      .map((entry) => {
-        const cached = this.cache.get(entry.name)
-        let info = cached?.info
-        if (!info) {
-          try {
-            info = JSON.parse(readFileSync(join(this.dir, entry.name, 'meta.json'), 'utf8')) as SessionInfo
-          } catch {
-            info = this.get(entry.name) ?? undefined
-          }
-        }
-        if (!info) throw new Error('Session metadata is missing')
-        return {
-          id: entry.name,
-          cwd: info.cwd,
-          isDefaultWorkspace: info.isDefaultWorkspace,
-          projectId: info.projectId,
-          title: info.title,
-          status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
-          updatedAt: info.updatedAt,
-        }
-      })
+      .flatMap((entry) => this.summary(entry.name) ?? [])
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 

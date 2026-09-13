@@ -14,11 +14,24 @@ export class EngineRpcError extends Error {
   }
 }
 
+/** 引擎在限定时间内没有回复；调用方按方法决定是重试、放弃还是重启引擎。 */
+export class EngineTimeoutError extends Error {
+  method: string
+  timeoutMs: number
+  constructor(method: string, timeoutMs: number) {
+    super(`engine did not answer ${method} within ${timeoutMs}ms`)
+    this.name = 'EngineTimeoutError'
+    this.method = method
+    this.timeoutMs = timeoutMs
+  }
+}
+
 interface Pending {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   sessionId?: string
   method: string
+  timer?: NodeJS.Timeout
 }
 
 export interface SpawnOptions {
@@ -26,6 +39,11 @@ export interface SpawnOptions {
   args: string[]
   cwd?: string
   env: NodeJS.ProcessEnv
+}
+
+export interface CallOptions {
+  /** 超时后拒绝这一条请求；迟到的回复静默丢弃。不传则一直等到引擎退出。 */
+  timeoutMs?: number
 }
 
 export class NdjsonRpc extends EventEmitter {
@@ -39,18 +57,37 @@ export class NdjsonRpc extends EventEmitter {
     this.proc = spawn(opts.bin, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'] })
     createInterface({ input: this.proc.stdout! }).on('line', (line) => this.handleLine(line))
     createInterface({ input: this.proc.stderr! }).on('line', (line) => this.emit('stderr', line))
-    this.proc.on('exit', (code) => {
-      this.closed = true
-      const err = new Error(`engine exited with code ${code}`)
-      for (const p of this.pending.values()) p.reject(err)
-      this.pending.clear()
-      this.emit('exit', code)
-    })
+    // exit 与 close 谁先到都算结束；spawn 失败时只有 close。
+    this.proc.on('exit', (code) => this.finish(code))
+    this.proc.on('close', (code) => this.finish(code))
     this.proc.on('error', (err) => this.emit('stderr', `spawn error: ${err.message}`))
+    // 引擎先于 exit 事件断开 stdin 时，写入会以 EPIPE 报错；没有监听器就是整个运行时崩溃。
+    this.proc.stdin!.on('error', (err) => {
+      this.emit('stderr', `stdin error: ${err.message}`)
+      this.rejectAll(err)
+      // 通道已坏，进程即使还活着也无法再通信；让它退出，exit 事件负责收尾。
+      if (!this.closed) this.proc.kill()
+    })
   }
 
   get pid(): number | undefined {
     return this.proc.pid
+  }
+
+  private finish(code: number | null): void {
+    if (this.closed) return
+    this.closed = true
+    this.rejectAll(new Error(`engine exited with code ${code}`))
+    this.emit('exit', code)
+  }
+
+  private rejectAll(error: Error): void {
+    const entries = [...this.pending.values()]
+    this.pending.clear()
+    for (const p of entries) {
+      clearTimeout(p.timer)
+      p.reject(error)
+    }
   }
 
   private handleLine(line: string): void {
@@ -64,8 +101,10 @@ export class NdjsonRpc extends EventEmitter {
     }
     if (msg.id !== undefined && msg.id !== null && msg.method === undefined) {
       const p = this.pending.get(Number(msg.id))
+      // 已超时或已被拒绝的请求，其迟到回复不再有人等
       if (!p) return
       this.pending.delete(Number(msg.id))
+      clearTimeout(p.timer)
       if (p.sessionId) this.emit('exchange', { sessionId: p.sessionId, direction: 'in', message: msg, requestMethod: p.method })
       if (msg.error) p.reject(new EngineRpcError(msg.error.code, msg.error.message))
       else p.resolve(msg.result)
@@ -74,15 +113,31 @@ export class NdjsonRpc extends EventEmitter {
     if (msg.method) this.emit('notification', msg.method, msg.params, msg)
   }
 
-  call<T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
+  call<T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string, options: CallOptions = {}): Promise<T> {
     if (this.closed) return Promise.reject(new Error('engine is not running'))
+    const stdin = this.proc.stdin
+    if (!stdin || !stdin.writable || stdin.destroyed) return Promise.reject(new Error('engine stdin is not writable'))
     return new Promise<T>((resolve, reject) => {
       const id = ++this.nextId
       const message: EngineMessage = { jsonrpc: '2.0', id, method, params }
       // 同步观察者先持久化；失败时不能把未经记录的用户操作送往引擎。
       if (sessionId) this.emit('exchange', { sessionId, direction: 'out', message })
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, sessionId, method })
-      this.proc.stdin!.write(JSON.stringify(message) + '\n')
+      const entry: Pending = { resolve: resolve as (v: unknown) => void, reject, sessionId, method }
+      if (options.timeoutMs) {
+        entry.timer = setTimeout(() => {
+          if (this.pending.get(id) !== entry) return
+          this.pending.delete(id)
+          reject(new EngineTimeoutError(method, options.timeoutMs!))
+        }, options.timeoutMs)
+      }
+      this.pending.set(id, entry)
+      stdin.write(JSON.stringify(message) + '\n', (error) => {
+        // 写入失败只影响这一条；通道级错误另由 stdin 的 error 事件处理
+        if (!error || this.pending.get(id) !== entry) return
+        this.pending.delete(id)
+        clearTimeout(entry.timer)
+        reject(error)
+      })
     })
   }
 
