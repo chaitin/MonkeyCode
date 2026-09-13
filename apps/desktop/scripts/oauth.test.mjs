@@ -115,6 +115,24 @@ for (const phase of ['/oauth/token', '/api/v1/me']) {
   })
 }
 
+test('a callback carrying a foreign state is rejected without ending the pending login', async t => {
+  const f = fixture(t)
+  const browser = f.nextBrowser()
+  const pending = f.api.loginWithBrowser('https://fixture.invalid')
+  const authorize = await browser
+  const stray = new URL(authorize.searchParams.get('redirect_uri'))
+  stray.searchParams.set('state', 'not-this-login')
+  stray.searchParams.set('code', 'stray-code')
+  const response = await fetch(stray, { signal: AbortSignal.timeout(3000) })
+  assert.equal(response.status, 400)
+  await response.text()
+  assert.equal(f.calls.some(call => call.url.endsWith('/oauth/token')), false, 'a stray code is never exchanged')
+  await f.callback(authorize)
+  const result = await pending
+  assert.equal(result.user.id, 'fixture-user')
+  assert.equal(f.calls.filter(call => call.url.endsWith('/oauth/token')).length, 1)
+})
+
 test('an already-cancelled account attempt never starts discovery', async t => {
   const f = fixture(t)
   const abort = new AbortController()

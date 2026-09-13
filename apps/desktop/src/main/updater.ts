@@ -35,7 +35,9 @@ export function setupUpdater(): void {
   try {
     if (override) {
       const url = new URL(override)
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('更新地址须为 HTTP(S) URL，且不能包含用户名或密码。')
+      // 更新包只有 sha512 校验，传输层必须是 HTTPS；只有本机回环地址允许 http，供打包后联调。
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password) throw new Error('更新地址须为 HTTPS URL，且不能包含用户名或密码；本机测试可用 http://127.0.0.1。')
       autoUpdater.setFeedURL({ provider: 'generic', url: url.href })
     } else {
       const file = join(process.resourcesPath, 'app-update.yml')

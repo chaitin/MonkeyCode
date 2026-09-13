@@ -219,9 +219,11 @@ export async function loginWithBrowser(serverUrl: string, signal?: AbortSignal):
         if (url.pathname !== CALLBACK_PATH) { res.writeHead(404, { connection: 'close' }).end(); return }
         const q = url.searchParams
         if (q.get('state') !== state) {
+          // 不是这次登录的回调（本机其他进程或旧标签页的请求）：只回错误页，继续等待正确的回调
           sendHtml(res, 400, errorPage('回调的 state 不匹配'))
-          finish(new OAuthError('state_mismatch', '回调 state 不匹配'))
-        } else if (q.get('error')) {
+          return
+        }
+        if (q.get('error')) {
           const description = q.get('error_description') ?? q.get('error')!
           sendHtml(res, 400, errorPage(description))
           finish(new OAuthError(q.get('error')!, description))

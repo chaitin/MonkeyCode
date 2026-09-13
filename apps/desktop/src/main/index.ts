@@ -144,14 +144,16 @@ if (process.env.MONKEYAI_USER_DATA) {
   app.setPath('userData', join(app.getPath('appData'), app.getName()))
 }
 
-// 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时
+// 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时。
+// 拿不到锁的实例只退出，不注册协议、不拉起运行时；quit 是异步的，ready 可能先到。
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', showMainWindow)
+  void app.whenReady().then(onReady)
 }
 
-void app.whenReady().then(() => {
+function onReady(): void {
   ipcMain.handle('app:info', () => ({
     name: app.getName(),
     version: app.getVersion(),
@@ -195,7 +197,7 @@ void app.whenReady().then(() => {
   setupSessionNotifications(() => mainWindow)
 
   app.on('activate', showMainWindow)
-})
+}
 
 app.on('before-quit', () => {
   quitting = true

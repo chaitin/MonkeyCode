@@ -229,11 +229,12 @@ const ts = require('typescript')
 const source = ts.transpileModule(readFileSync(new URL('../src/main/updater.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
 
 test('IPC distinguishes manual checks and persists choices; reminder and interval timers clean up on quit', async () => {
-  function setup(packaged, config) {
-    const handlers = new Map(), lifecycle = new EventEmitter(), emitted = [], timers = []
+  function setup(packaged, config, env = {}) {
+    const handlers = new Map(), lifecycle = new EventEmitter(), emitted = [], timers = [], feeds = []
     const updater = new EventEmitter()
     let prefs = { locale: 'zh-CN' }, cleared = false
     updater.isUpdaterActive = () => true
+    updater.setFeedURL = options => feeds.push(options)
     updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
     const timer = { unref() {} }
     const dependencies = {
@@ -245,14 +246,25 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
     }
     const module = { exports: {} }
     new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', source)(
-      name => dependencies[name], module.exports, module, { env: {}, platform: 'darwin', resourcesPath: '/test-resources' },
+      name => dependencies[name], module.exports, module, { env, platform: 'darwin', resourcesPath: '/test-resources' },
       (_, delay) => { assert.equal(delay, 4 * 60 * 60 * 1000); return timer },
       value => { assert.equal(value, timer); cleared = true },
       (run, delay) => { const handle = { run, delay, cleared: false, unref() {} }; timers.push(handle); return handle },
       value => { if (value) value.cleared = true },
     )
     module.exports.setupUpdater()
-    return { handlers, lifecycle, emitted, timers, prefs: () => prefs, cleared: () => cleared }
+    return { handlers, lifecycle, emitted, timers, feeds, prefs: () => prefs, cleared: () => cleared }
+  }
+  // 覆盖的更新地址只接受 HTTPS；回环地址允许 http 供本机联调
+  const insecure = setup(true, '', { MONKEYAI_UPDATE_URL: 'http://updates.example.test/mac/arm64' })
+  assert.equal(insecure.handlers.get('update:status')().state, 'error')
+  assert.match(insecure.handlers.get('update:status')().message, /HTTPS/)
+  assert.equal(insecure.feeds.length, 0)
+  for (const url of ['https://user:secret@updates.example.test/mac/arm64', 'ftp://updates.example.test/mac/arm64']) assert.equal(setup(true, '', { MONKEYAI_UPDATE_URL: url }).feeds.length, 0)
+  for (const url of ['http://127.0.0.1:8080/mac/arm64', 'http://localhost:8080/mac/arm64', 'http://[::1]:8080/mac/arm64', 'https://updates.example.test/mac/arm64']) {
+    const override = setup(true, '', { MONKEYAI_UPDATE_URL: url })
+    assert.deepEqual(override.feeds, [{ provider: 'generic', url }])
+    assert.notEqual(override.handlers.get('update:status')().state, 'error')
   }
   const dev = setup(false)
   assert.equal(dev.handlers.get('update:status')().state, 'unsupported')
