@@ -68,7 +68,73 @@ export function setHandlers(h: typeof handlers): void {
   handlers = h
 }
 
+/** 请求超时：message 固定为 acp_timeout，调用方据此复位状态并给重试入口 */
+export class AcpTimeoutError extends Error {
+  readonly method: string
+  readonly timeoutMs: number
+  constructor(method: string, timeoutMs: number) {
+    super('acp_timeout')
+    this.name = 'AcpTimeoutError'
+    this.method = method
+    this.timeoutMs = timeoutMs
+  }
+}
+
+export const REQUEST_TIMEOUT_MS = 30_000
+export const LONG_REQUEST_TIMEOUT_MS = 180_000
+
+/** 每个方法的等待上限；null 表示不限时 */
+export function requestTimeout(method: string): number | null {
+  // 一轮对话的时长由模型和工具决定，结束靠 session/cancel，不能限时
+  if (method === acp.methods.agent.session.prompt) return null
+  // 会拉起引擎会话、下载或准备资源、连接 MCP 的调用：引擎冷启动和技能包下载都可能超过 30 秒
+  if (
+    method === acp.methods.agent.session.new ||
+    method === acp.methods.agent.session.load ||
+    method === '_monkeyai/runtime/restart' ||
+    method === '_monkeyai/session/skills' ||
+    method === '_monkeyai/session/model/set' ||
+    method.startsWith('_monkeyai/resources/') ||
+    method.startsWith('_monkeyai/session/resources')
+  )
+    return LONG_REQUEST_TIMEOUT_MS
+  return REQUEST_TIMEOUT_MS
+}
+
+type RequestOptions = Parameters<acp.ClientContext['request']>[2]
+
+// 运行时活着但卡住时 MessagePort 不会关闭，请求会永远挂起。这里给每个请求加上限时：
+// 超时只在本端拒绝，不触发断线重连（运行时可能只是忙），由调用方复位 loading 状态并提供重试。
+function withTimeouts(agent: acp.ClientContext): acp.ClientContext {
+  const request = (method: string, params?: unknown, options?: RequestOptions): Promise<unknown> => {
+    const limit = requestTimeout(method)
+    const pending = agent.request(method, params, options)
+    if (limit === null) return pending
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new AcpTimeoutError(method, limit)), limit)
+      pending.then(
+        (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      )
+    })
+  }
+  return new Proxy(agent, {
+    get(target, property, receiver) {
+      if (property === 'request') return request
+      const value = Reflect.get(target, property, receiver)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 let connection: acp.ClientConnection | null = null
+let agentContext: acp.ClientContext | null = null
 let connecting: Promise<acp.ClientContext> | null = null
 let pendingAbort: AbortController | null = null
 let awaitedPortRequest: string | null = null
@@ -105,7 +171,7 @@ function waitForPort(requestId: string, signal: AbortSignal): Promise<MessagePor
 
 /** 建立（或复用）到运行时的连接，返回可发请求的 agent 上下文 */
 export function connect(): Promise<acp.ClientContext> {
-  if (connection && !connection.signal.aborted) return Promise.resolve(connection.agent)
+  if (connection && agentContext && !connection.signal.aborted) return Promise.resolve(agentContext)
   if (connection?.signal.aborted) disconnect()
   if (connecting) return connecting
   const current = generation
@@ -176,7 +242,8 @@ export function connect(): Promise<acp.ClientContext> {
         handlers.onDisconnect()
       })
       connection = conn
-      return conn.agent
+      agentContext = withTimeouts(conn.agent)
+      return agentContext
     } catch (error) {
       abort.abort(error)
       received.port?.close()
@@ -200,6 +267,7 @@ export function disconnect(): void {
   connecting = null
   const conn = connection
   connection = null
+  agentContext = null
   conn?.close()
 }
 

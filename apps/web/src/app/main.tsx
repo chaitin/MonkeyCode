@@ -4,16 +4,23 @@ import { RouterProvider } from 'react-router'
 import { Providers } from './providers'
 import { router } from './router'
 import { useAuth } from '@/features/auth/store'
+import { errorMessage } from '@/shared/errors'
 import { initI18n } from '@/shared/i18n'
 import { usePrefs } from '@/shared/prefs/store'
 import './styles.css'
+
+const container = () => document.getElementById('root')!
 
 // 启动顺序：先从宿主取偏好（主题、语言）和登录态，再初始化 i18n，最后挂载。
 // 这样首帧不会闪默认语言，路由守卫也不需要处理"未知"状态。
 async function bootstrap(): Promise<void> {
   await Promise.all([usePrefs.getState().hydrate(), useAuth.getState().hydrate()])
   await initI18n(usePrefs.getState().locale)
-  createRoot(document.getElementById('root')!).render(
+  createRoot(container(), {
+    // 边界接住的错误只记录；漏到根上的错误 React 会卸载整棵树，同样只能记录，页面由路由的 errorElement 兜底。
+    onCaughtError: (error, info) => console.error('[web] render error caught by boundary', error, info.componentStack),
+    onUncaughtError: (error, info) => console.error('[web] uncaught render error', error, info.componentStack),
+  }).render(
     <StrictMode>
       <Providers>
         <RouterProvider router={router} />
@@ -22,4 +29,19 @@ async function bootstrap(): Promise<void> {
   )
 }
 
-void bootstrap()
+// 宿主 IPC 或 i18n 初始化失败时没有任何界面可用，这里不依赖 i18n，直接给一个双语的最小错误页。
+export function renderStartupFailure(error: unknown): void {
+  const message = errorMessage(error)
+  console.error('[web] startup failed', error)
+  createRoot(container()).render(
+    <main role="alert" className="flex h-dvh flex-col items-center justify-center gap-3 px-6 text-muted-foreground">
+      <p className="text-sm font-medium text-foreground">MonkeyAI 无法启动 / MonkeyAI failed to start</p>
+      <p className="max-w-lg text-center text-xs break-all">{message}</p>
+      <button type="button" className="rounded-md border px-3 py-1.5 text-sm text-foreground" onClick={() => location.reload()}>
+        重新加载 / Reload
+      </button>
+    </main>,
+  )
+}
+
+bootstrap().catch(renderStartupFailure)

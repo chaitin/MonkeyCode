@@ -28,6 +28,7 @@ export default {
     delete: 'Delete',
     deleteTitle: 'Delete this session?',
     deleteDesc: 'The conversation is removed from this device. Files in the workspace are not affected.',
+    deleteFailed: 'Could not delete the session',
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
   status: {
@@ -47,7 +48,9 @@ export default {
     rememberThinking: 'Setting applied, but the default thinking depth could not be saved',
     unsupportedThinking: 'This model does not support {{effort}}. Available levels: {{supported}}.',
     sessionRunning: 'A task is running. Change this setting after it finishes.', unknown: 'The operation failed without a specific reason. Please try again.',
+    timeout: 'The runtime did not respond in time. Please try again.', runtimeFailed: 'The runtime keeps crashing. It will be retried shortly.',
   },
+  routeError: { title: 'Something went wrong on this page', home: 'Back home', reload: 'Reload' },
   diagram: { title: 'Mermaid diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to window', actualSize: 'Actual size', close: 'Close', hint: 'Scroll to zoom · Drag to pan · + / − to zoom · Arrow keys to pan · 0 to fit' },
   home: {
     title: 'What do you want to get done?',
@@ -114,6 +117,11 @@ export default {
     input: 'Input',
     connectError: 'Cannot connect to the runtime',
     reconnecting: 'Runtime disconnected, reconnecting…',
+    reconnectIn: 'Retrying automatically in {{seconds}}s',
+    runtimeFailed: 'The runtime keeps crashing. Automatic restarts are paused and will resume shortly.',
+    renderFailed: 'This message could not be rendered: {{message}}',
+    renderRetry: 'Retry rendering',
+    renderEmpty: '(no text to show)',
     retry: 'Retry',
     delete: 'Delete session',
     thought: 'Reasoning',
@@ -372,6 +380,7 @@ export default {
       current: 'Current',
       switch: 'Switch',
       remove: 'Remove',
+      actionFailed: 'Account action failed',
     },
     appearance: {
       hint: 'Choose the interface theme and language. Changes take effect immediately.',

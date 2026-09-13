@@ -88,6 +88,8 @@ export interface SessionView {
 interface SessionsState {
   ready: boolean
   connectError: string | null
+  /** 下一次自动重连的时间戳；没有排期时为 null */
+  reconnectAt: number | null
   sessions: SessionSummary[]
   views: Record<string, SessionView>
   attention: Record<string, SessionNotice>
@@ -96,6 +98,8 @@ interface SessionsState {
   takeNotifications(): SessionNotice[]
   acknowledge(id: string): void
   init(scope?: SessionNotificationScope): Promise<void>
+  /** 用户手动重试：清掉退避计时，立刻重连 */
+  retryConnect(): Promise<void>
   reset(): void
   refresh(): Promise<void>
   open(id: string): Promise<void>
@@ -141,6 +145,13 @@ let seq = 0
 const nextId = (p: string) => `${p}-${Date.now()}-${++seq}`
 // 限制首次挂载的 Markdown 数量；完整历史仍通过游标向前、向后分页读取。
 const HISTORY_PAGE_SIZE = 20
+
+export const RECONNECT_BASE_MS = 1500
+export const RECONNECT_MAX_MS = 30_000
+/** 连续第 n 次失败后的等待：1.5s、3s、6s、12s、24s，之后封顶 30s */
+export function reconnectDelay(failures: number): number {
+  return Math.min(RECONNECT_BASE_MS * 2 ** Math.max(0, failures), RECONNECT_MAX_MS)
+}
 
 function appendText(message: ViewMessage, type: 'text' | 'thought', text: string): ViewMessage {
   if (!text) return message
@@ -341,7 +352,24 @@ export const useSessions = create<SessionsState>((set, get) => {
     syncRequest(info.sessionId)
   }
 
+  // 重连按指数退避，连上后清零，手动重试也清零。主进程会按需重启运行时，
+  // 第一次稍等一下再连，避免在它退出的瞬间打空；一直失败也不停，只是间隔越来越长。
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let reconnectFailures = 0
+  const clearReconnect = () => {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  const scheduleReconnect = () => {
+    clearReconnect()
+    const delay = reconnectDelay(reconnectFailures)
+    set({ reconnectAt: Date.now() + delay })
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      set({ reconnectAt: null })
+      void get().init()
+    }, delay)
+  }
   const onDisconnect = () => {
     generation++
     historyBuffers.clear()
@@ -362,12 +390,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
     }))
-    // 主进程会按需重启运行时；这里稍等一下再重连，避免在它退出的瞬间打空
-    if (reconnectTimer) clearTimeout(reconnectTimer)
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null
-      void get().init()
-    }, 1500)
+    scheduleReconnect()
   }
 
   const onConfigChanged = () => {
@@ -499,6 +522,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   return {
     ready: false,
     connectError: null,
+    reconnectAt: null,
     sessions: [],
     views: {},
     attention: {},
@@ -517,11 +541,23 @@ export const useSessions = create<SessionsState>((set, get) => {
       try {
         await connect()
         if (current !== generation) return
-        set({ ready: true, connectError: null })
+        reconnectFailures = 0
+        set({ ready: true, connectError: null, reconnectAt: null })
         await get().refresh()
       } catch (err) {
-        if (current === generation) set({ ready: false, connectError: (err as Error).message })
+        if (current !== generation) return
+        // 宿主在运行时反复崩溃后会以 runtime_failed 拒绝连接并在约一分钟后恢复，照常按退避重试即可
+        set({ ready: false, connectError: errorMessage(err) })
+        reconnectFailures++
+        scheduleReconnect()
       }
+    },
+
+    retryConnect: async () => {
+      clearReconnect()
+      reconnectFailures = 0
+      set({ reconnectAt: null })
+      await get().init()
     },
 
     reset: () => {
@@ -530,10 +566,10 @@ export const useSessions = create<SessionsState>((set, get) => {
       historyLoads.clear()
       running.clear()
       useSettings.getState().reset()
-      if (reconnectTimer) clearTimeout(reconnectTimer)
-      reconnectTimer = null
+      clearReconnect()
+      reconnectFailures = 0
       disconnect()
-      set({ ready: false, connectError: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null })
+      set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null })
     },
 
     refresh: async () => {

@@ -54,6 +54,7 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
+import { notifyError } from '@/shared/notify-error'
 import './sidebar.css'
 
 type GroupKey = 'today' | 'yesterday' | 'week' | 'older'
@@ -259,9 +260,11 @@ export function AppSidebar() {
                 const s = deleting
                 setDeleting(null)
                 if (!s) return
-                void remove(s.id).then(() => {
-                  if (pathname === `/sessions/${s.id}`) navigate('/', { replace: true })
-                })
+                remove(s.id)
+                  .then(() => {
+                    if (pathname === `/sessions/${s.id}`) navigate('/', { replace: true })
+                  })
+                  .catch((err: unknown) => notifyError(err, t('nav.deleteFailed')))
               }}
             >
               {t('nav.delete')}

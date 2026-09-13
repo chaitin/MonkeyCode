@@ -24,8 +24,11 @@ import { ConversationComposer } from '@/features/sessions/ConversationComposer'
 import { useSessionSkillCommands } from '@/features/sessions/useSessionSkillCommands'
 import { useAuth } from '@/features/auth/store'
 import { useProjects } from '@/features/projects/store'
+import { friendlyError } from '@/shared/errors'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { AssistantMessage } from '@/features/sessions/AssistantMessage'
+import { AssistantMessageBoundary } from '@/features/sessions/AssistantMessageBoundary'
+import { DisconnectedBanner } from '@/features/sessions/DisconnectedBanner'
 import { MessageDateSeparator, MessageFooter, messageDay } from '@/features/sessions/MessageMetadata'
 import { describeTool } from '@/features/sessions/tool-presentation'
 import { ToolDetails } from '@/features/sessions/ToolDetails'
@@ -136,25 +139,6 @@ export function SessionPage() {
   )
 }
 
-function DisconnectedBanner() {
-  const { t } = useTranslation()
-  const ready = useSessions((s) => s.ready)
-  const error = useSessions((s) => s.connectError)
-  const init = useSessions((s) => s.init)
-  if (ready) return null
-  return (
-    <Alert variant="destructive" className="mx-6 mt-3 rounded-md">
-      <Spinner />
-      <AlertDescription className="flex items-center gap-2">
-        {error ? `${t('session.connectError')}: ${error}` : t('session.reconnecting')}
-        <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void init()}>
-          {t('session.retry')}
-        </Button>
-      </AlertDescription>
-    </Alert>
-  )
-}
-
 function Transcript({ view }: { view: SessionView }) {
   const { t } = useTranslation()
   const answer = useSessions((s) => s.answer)
@@ -189,7 +173,7 @@ function Transcript({ view }: { view: SessionView }) {
         </div>
         {view.historyError && (
           <p role="alert" className="text-sm text-destructive">
-            {view.historyError}
+            {friendlyError(view.historyError, t)}
           </p>
         )}
 
@@ -226,8 +210,10 @@ function Transcript({ view }: { view: SessionView }) {
               ) : (
                 <div className="chat-message mr-12 flex min-w-0 flex-col gap-0.5">
                   <div className="flex min-w-0 flex-col gap-2">
-                    <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} cwd={view.cwd} />
-                    {!streaming && m.files?.length ? <ReplyFiles files={m.files} cwd={view.cwd} /> : null}
+                    <AssistantMessageBoundary messageId={m.id} parts={m.parts} streaming={streaming}>
+                      <AssistantMessage parts={m.parts} toolCalls={view.toolCalls} streaming={streaming} running={!view.historyCursor && view.status === 'running'} cwd={view.cwd} />
+                      {!streaming && m.files?.length ? <ReplyFiles files={m.files} cwd={view.cwd} /> : null}
+                    </AssistantMessageBoundary>
                     {isLast && waiting && m.parts.length === 0 && (
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Spinner />

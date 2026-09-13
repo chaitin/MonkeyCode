@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import type { ServerKind } from '@monkeyai/host-bridge'
@@ -25,6 +25,8 @@ export function LoginPage() {
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 用户自己点了取消：本地记住，不依赖宿主错误文案
+  const cancelled = useRef(false)
 
   const normalizedPrivate = normalizeServerUrl(privateUrl)
   const privateInvalid = kind === 'private' && privateUrl.trim() !== '' && normalizedPrivate === null
@@ -34,16 +36,23 @@ export function LoginPage() {
     if (!canLogin) return
     setBusy(true)
     setError(null)
+    cancelled.current = false
     try {
       await login(kind === 'official' ? OFFICIAL_SERVER : { kind: 'private', url: normalizedPrivate! })
       navigate('/', { replace: true })
     } catch (err) {
       const message = hostErrorMessage(err)
-      // 用户自己点的取消不算错误
-      if (!/^登录已取消$|cancelled/.test(message)) setError(message || t('login.failed'))
+      // 用户自己点的取消不算错误。宿主那边被新登录顶掉时 OAuthError 的 code 是 cancelled，
+      // 但 IPC 只传 message，这里只能匹配 message 里的稳定英文标识；宿主改成传错误码后可去掉。
+      if (!cancelled.current && !/\bcancelled\b/i.test(message)) setError(message || t('login.failed'))
     } finally {
       setBusy(false)
     }
+  }
+
+  const cancel = () => {
+    cancelled.current = true
+    void cancelLogin()
   }
 
   const legalLink = (url: string, label: string) => (
@@ -136,7 +145,7 @@ export function LoginPage() {
           {busy && (
             <div className="flex flex-col items-center gap-1">
               <p className="text-center text-xs text-muted-foreground">{t('login.browserHint')}</p>
-              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void cancelLogin()}>
+              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={cancel}>
                 {t('login.cancel')}
               </Button>
             </div>

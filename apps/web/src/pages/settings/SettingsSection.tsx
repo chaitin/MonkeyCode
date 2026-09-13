@@ -4,6 +4,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { accountLabel, useAuth } from '@/features/auth/store'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { LOCALES, setLocale } from '@/shared/i18n'
+import { notifyError } from '@/shared/notify-error'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
@@ -24,6 +25,8 @@ function AccountSection() {
   const logout = useAuth((s) => s.logout)
   const switchAccount = useAuth((s) => s.switchAccount)
   const removeAccount = useAuth((s) => s.removeAccount)
+  // 宿主侧的退出、切换、移除都可能失败（凭据撤销、目录删除），失败要让用户看到，不能静默
+  const report = (err: unknown) => notifyError(err, t('settings.account.actionFailed'))
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
@@ -48,7 +51,7 @@ function AccountSection() {
             variant="outline"
             size="sm"
             onClick={() => {
-              void logout().then(() => navigate('/login', { replace: true }))
+              logout().then(() => navigate('/login', { replace: true })).catch(report)
             }}
           >
             {t('nav.logout')}
@@ -77,7 +80,7 @@ function AccountSection() {
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      void switchAccount(a.id).then(() => navigate('/', { replace: true }))
+                      switchAccount(a.id).then(() => navigate('/', { replace: true })).catch(report)
                     }}
                   >
                     {t('settings.account.switch')}
@@ -88,9 +91,11 @@ function AccountSection() {
                   size="sm"
                   className="text-destructive"
                   onClick={() => {
-                    void removeAccount(a.id).then(() => {
-                      if (isCurrent) navigate('/login', { replace: true })
-                    })
+                    removeAccount(a.id)
+                      .then(() => {
+                        if (isCurrent) navigate('/login', { replace: true })
+                      })
+                      .catch(report)
                   }}
                 >
                   {t('settings.account.remove')}

@@ -1,0 +1,52 @@
+import { createRequire } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, extname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// 把 src 下的 TS/TSX 文件按 CommonJS 就地编译加载，`@/`、`@monkeyai/ui/components/*` 和相对路径
+// 递归解析到源码；dependencies 按原始导入名优先命中，用来替换 store、i18n、宿主等外部依赖。
+export function createSourceLoader(dependencies: Record<string, unknown>) {
+  const require = createRequire(import.meta.url)
+  const ts = require('typescript')
+  const cache = new Map<string, unknown>()
+  const root = fileURLToPath(new URL('../../src/', import.meta.url))
+  const ui = fileURLToPath(new URL('../../../../packages/ui/src/components/', import.meta.url))
+  function load(file: string): any {
+    if (cache.has(file)) return cache.get(file)
+    const module = { exports: {} as Record<string, unknown> }
+    cache.set(file, module.exports)
+    const code = ts.transpileModule(readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText
+    new Function('require', 'exports', 'module', code)(
+      (name: string) => {
+        if (name in dependencies) return dependencies[name]
+        if (name.endsWith('.css')) return {}
+        if (name.endsWith('.png')) return '/logo.png'
+        let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
+        if (target) {
+          if (!extname(target)) target += existsSync(target + '.tsx') ? '.tsx' : '.ts'
+          return load(target)
+        }
+        return createRequire(file)(name)
+      },
+      module.exports,
+      module,
+    )
+    cache.set(file, module.exports)
+    return module.exports
+  }
+  return { load, source: (relative: string) => resolve(root, relative) }
+}
+
+/** react-i18next 替身：返回 key，并把 {{name}} 插值替换成传入的值，便于断言 */
+export function fakeTranslation() {
+  return {
+    useTranslation: () => ({
+      t: (key: string, values: Record<string, unknown> = {}) => {
+        const pairs = Object.entries(values).map(([name, value]) => `${name}=${String(value)}`)
+        return pairs.length ? `${key} ${pairs.join(' ')}` : key
+      },
+    }),
+  }
+}

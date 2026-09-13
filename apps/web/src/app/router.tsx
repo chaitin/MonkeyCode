@@ -8,6 +8,7 @@ import { SETTINGS_SECTIONS } from '@/features/settings/sections'
 import { HomePage } from '@/pages/HomePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { RouteErrorPage } from '@/pages/RouteErrorPage'
 import { SessionPage } from '@/pages/SessionPage'
 
 // 未登录一律去登录页；已登录访问登录页则回工作台。登录态在启动时已从宿主取好，这里不会是 unknown。
@@ -53,9 +54,11 @@ function SettingsRedirect() {
 }
 
 // 桌面壳经 app:// 标准协议加载，浏览器版按根路径部署，两边都是标准 history 路由。
+// 渲染异常就近由 errorElement 接住：页面内的错误保留侧栏，壳本身的错误才整页替换。
 export const router = createBrowserRouter([
   {
     path: '/login',
+    errorElement: <RouteErrorPage />,
     element: (
       <GuestOnly>
         <LoginPage />
@@ -63,6 +66,7 @@ export const router = createBrowserRouter([
     ),
   },
   {
+    errorElement: <RouteErrorPage />,
     element: (
       <RequireAuth>
         <Authed />
@@ -74,9 +78,9 @@ export const router = createBrowserRouter([
         path: '/',
         element: <AppShell />,
         children: [
-          { index: true, element: <HomePage /> },
-          { path: 'projects/:projectId', element: <HomePage /> },
-          { path: 'sessions/:id', element: <SessionPage /> },
+          { index: true, element: <HomePage />, errorElement: <RouteErrorPage /> },
+          { path: 'projects/:projectId', element: <HomePage />, errorElement: <RouteErrorPage /> },
+          { path: 'sessions/:id', element: <SessionPage />, errorElement: <RouteErrorPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
