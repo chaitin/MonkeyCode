@@ -5,9 +5,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { friendlyError } from '@/shared/errors'
 import { useSessions } from './store'
-
-/** 宿主在运行时连续崩溃后拒绝连接时给的错误标识，约一分钟后自动恢复 */
-export const RUNTIME_FAILED = 'runtime_failed'
+import { ErrorCode } from '@monkeyai/protocol'
 
 /** 距下次自动重连的整秒数；没有排期时为 null */
 function useCountdown(at: number | null): number | null {
@@ -31,7 +29,7 @@ export function DisconnectedBanner() {
   const retry = useSessions((s) => s.retryConnect)
   const seconds = useCountdown(reconnectAt)
   if (ready) return null
-  const text = error === RUNTIME_FAILED ? t('session.runtimeFailed') : error ? `${t('session.connectError')}: ${friendlyError(error, t)}` : t('session.reconnecting')
+  const text = error === ErrorCode.runtimeFailed ? t('session.runtimeFailed') : error ? `${t('session.connectError')}: ${friendlyError(error, t)}` : t('session.reconnecting')
   return (
     <Alert variant="destructive" className="mx-6 mt-3 rounded-md">
       <Spinner />

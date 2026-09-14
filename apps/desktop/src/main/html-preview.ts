@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
 
 export const HTML_PREVIEW_SCHEME = 'monkeyai-preview'
 const MAX_BYTES = 2 * 1024 * 1024
@@ -16,7 +17,7 @@ export class HtmlPreviewPages {
 
   create(ownerId: number, scope: WorkspaceScope, path: string, content: string): string {
     if (typeof path !== 'string' || !path || path.length > 8192 || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > MAX_BYTES)
-      throw new Error('invalid_html_preview')
+      throw new Error(ErrorCode.invalidHtmlPreview)
     // 来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
     const key = createHash('sha256').update(JSON.stringify([scope.accountId, scope.sessionId, path])).digest('hex').slice(0, 32)
     const origin = `${HTML_PREVIEW_SCHEME}://${key}`

@@ -170,7 +170,7 @@ test('cancelling while stopping a previous runtime prevents late login credentia
   })
   f.accounts.setBeforeAccountUpdate(() => { started(); return new Promise(resolve => { resume = resolve }) })
   const pending = f.login(newServer)
-  const rejected = assert.rejects(pending, /取消/)
+  const rejected = assert.rejects(pending, /login_cancelled/)
   await stopped
   f.handlers.get('auth:cancelLogin')({})
   resume()

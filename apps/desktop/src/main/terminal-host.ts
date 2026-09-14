@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { TerminalEvent, TerminalState, WorkspaceScope } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
 
 type Spawn = (file: string, args: string[], options: IPtyForkOptions) => IPty
 interface TerminalEntry {
@@ -20,7 +21,7 @@ interface TerminalEntry {
 }
 const MAX_OUTPUT = 1024 * 1024
 const dimensions = (cols: number, rows: number) => {
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || cols > 500 || rows < 1 || rows > 300) throw new Error('invalid_terminal_size')
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || cols > 500 || rows < 1 || rows > 300) throw new Error(ErrorCode.invalidTerminalSize)
 }
 
 function nativeSpawn(...args: Parameters<Spawn>): IPty {
@@ -59,7 +60,7 @@ export class TerminalHost {
   }
 
   open(scope: WorkspaceScope, ownerId: number, cwd: string, cols: number, rows: number, send: (event: TerminalEvent) => void, attachmentId: string = randomUUID()): TerminalState {
-    if (typeof attachmentId !== 'string' || !attachmentId || attachmentId.length > 128) throw new Error('invalid_terminal_attachment')
+    if (typeof attachmentId !== 'string' || !attachmentId || attachmentId.length > 128) throw new Error(ErrorCode.invalidTerminalAttachment)
     scope = { accountId: scope.accountId, sessionId: scope.sessionId }
     dimensions(cols, rows)
     const key = this.key(scope, ownerId),
@@ -116,13 +117,13 @@ export class TerminalHost {
 
   private get(scope: WorkspaceScope, ownerId: number, id: string): TerminalEntry {
     const entry = this.terminals.get(this.key(scope, ownerId))
-    if (!entry || entry.state.id !== id) throw new Error('terminal_not_found')
+    if (!entry || entry.state.id !== id) throw new Error(ErrorCode.terminalNotFound)
     return entry
   }
   write(scope: WorkspaceScope, ownerId: number, id: string, data: string): void {
-    if (typeof data !== 'string' || data.length > 65536) throw new Error('invalid_terminal_input')
+    if (typeof data !== 'string' || data.length > 65536) throw new Error(ErrorCode.invalidTerminalInput)
     const entry = this.get(scope, ownerId, id)
-    if (!entry.state.running) throw new Error('terminal_exited')
+    if (!entry.state.running) throw new Error(ErrorCode.terminalExited)
     entry.pty.write(data)
   }
   resize(scope: WorkspaceScope, ownerId: number, id: string, cols: number, rows: number): void {
@@ -155,7 +156,7 @@ export class TerminalHost {
   }
   acknowledge(scope: WorkspaceScope, ownerId: number, id: string, sequence: number): void {
     const entry = this.get(scope, ownerId, id)
-    if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > entry.state.sequence) throw new Error('invalid_terminal_sequence')
+    if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > entry.state.sequence) throw new Error(ErrorCode.invalidTerminalSequence)
     for (const [seq, size] of entry.pending)
       if (seq <= sequence) {
         entry.pending.delete(seq)

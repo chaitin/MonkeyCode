@@ -1,6 +1,7 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
+import { ErrorCode } from '@monkeyai/protocol'
 
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
@@ -61,8 +62,8 @@ export class HtmlPreviewHost {
 
   show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
     const preview = this.views.get(url)
-    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error('html_preview_unavailable')
-    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error('invalid_preview_bounds')
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
     for (const other of this.views.values()) {
       if (other.owner !== owner || other === preview) continue
       other.view.setVisible(false)
@@ -86,9 +87,9 @@ export class HtmlPreviewHost {
 
   async capture(owner: BrowserWindow, url: string): Promise<string> {
     const preview = this.views.get(url)
-    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error('html_preview_unavailable')
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     const image = await preview.view.webContents.capturePage()
-    if (image.isEmpty()) throw new Error('html_preview_unavailable')
+    if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
   }
 

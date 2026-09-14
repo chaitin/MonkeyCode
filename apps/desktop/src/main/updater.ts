@@ -7,10 +7,11 @@ import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
 import { flag, handle, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
+import { ErrorCode } from '@monkeyai/protocol'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
-const version = (args: unknown[]): [string] => [text(args[0], 'invalid_update_version', 64)]
-const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], 'invalid_update_preference')]
+const version = (args: unknown[]): [string] => [text(args[0], ErrorCode.invalidUpdateVersion, 64)]
+const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], ErrorCode.invalidUpdatePreference)]
 
 export function setupUpdater(): void {
   const preferences = readUpdatePreferences(readPrefs().updates)
@@ -23,8 +24,8 @@ export function setupUpdater(): void {
     let status: UpdateStatus = { state, message, revision: 0, autoDownload: preferences.autoDownload }
     handle('update:status', none, () => status)
     handle('update:check', none, () => status)
-    handle('update:install', none, () => { throw new Error('update_not_ready') })
-    for (const action of ['download', 'skip', 'remind']) handle(`update:${action}`, version, (_event, _target: string) => { throw new Error('update_not_available') })
+    handle('update:install', none, () => { throw new Error(ErrorCode.updateNotReady) })
+    for (const action of ['download', 'skip', 'remind']) handle(`update:${action}`, version, (_event, _target: string) => { throw new Error(ErrorCode.updateNotAvailable) })
     handle('update:auto-download', autoDownload, (_event, enabled) => {
       writePrefsPatch({ updates: { ...readUpdatePreferences(readPrefs().updates), autoDownload: enabled } })
       status = { ...status, autoDownload: enabled, revision: (status.revision ?? 0) + 1 }

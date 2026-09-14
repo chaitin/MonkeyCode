@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -66,6 +68,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/app/shell/AppShell.
 const module = { exports: {} as { AppShell: React.ComponentType } }
 new Function('require', 'exports', 'module', code)(
   (id: string) => {
+    if (id === '@monkeyai/protocol') return protocol
     assert.ok(id in dependencies, 'Unexpected dependency: ' + id)
     return dependencies[id]
   },

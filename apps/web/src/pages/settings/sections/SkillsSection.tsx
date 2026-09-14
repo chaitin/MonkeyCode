@@ -22,6 +22,7 @@ import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
 import { errorMessage } from '@/shared/errors'
+import { ErrorCode } from '@monkeyai/protocol'
 
 async function selectArchive(message: string) {
   const files = await host.pickFiles()
@@ -218,7 +219,7 @@ function SkillDialog({ id, onClose }: { id: string | null; onClose: () => void }
       void getManifest(id)
         .then((value) => {
           if (!active) return
-          if (value.revision !== state.detail!.resource.revision) throw new Error('resource_revision_conflict')
+          if (value.revision !== state.detail!.resource.revision) throw new Error(ErrorCode.resourceRevisionConflict)
           setForm({ name: value.name, description: value.description, content: value.content })
           setLoaded(true)
         })

@@ -106,5 +106,6 @@ test('diagnostics IPC reports versions with the log location and opens the log f
   await f.handlers.get('diagnostics:openLogs')()
   assert.deepEqual(f.opened, [f.dir])
   f.failOpen('no file manager')
-  await assert.rejects(f.handlers.get('diagnostics:openLogs')(), /logs_open_failed: no file manager/)
+  // 跨 IPC 只传 message：错误码作为 message，openPath 的原因留在 cause
+  await assert.rejects(f.handlers.get('diagnostics:openLogs')(), error => error.message === 'logs_open_failed' && error.cause === 'no file manager')
 })

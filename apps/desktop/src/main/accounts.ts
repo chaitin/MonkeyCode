@@ -7,7 +7,8 @@ import { isAccountId, resolveAccountId } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
 import { openString, openTokens, readAuthFile, requireSecureStorage, sealString, sealTokens, type AuthFile } from './credentials'
 import { handle, none, text } from './ipc'
-import { cancelLogin, discoverEndpoints, loginWithBrowser, refreshTokens, revokeToken, type TokenSet } from './oauth'
+import { cancelLogin, discoverEndpoints, loginWithBrowser, refreshTokens, revokeToken, type OAuthError, type TokenSet } from './oauth'
+import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
 
 // 账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）
 let onAccountChanged: () => void = () => {}
@@ -65,7 +66,7 @@ const EMPTY: AccountsFile = { accounts: [], currentId: null, lastServer: null }
 const accountsFile = () => join(app.getPath('userData'), 'accounts.json')
 export const profilesRoot = () => join(app.getPath('userData'), 'profiles')
 export function profileDir(accountId: string): string {
-  if (!isAccountId(accountId)) throw new Error('invalid account id')
+  if (!isAccountId(accountId)) throw new Error(ErrorCode.invalidAccountId)
   return join(profilesRoot(), accountId)
 }
 
@@ -144,9 +145,19 @@ function isValidServer(server: unknown): server is ServerConfig {
   }
 }
 
+/** 登录失败跨 IPC 只传 message：取消与超时换成错误码，其它 OAuth 错误保留可读原因给用户看 */
+function loginFailure(error: unknown): Error {
+  if (errorCode(error) === ErrorCode.loginCancelled) return error as Error
+  // 按 name 而不是 instanceof 识别 OAuthError：测试替身与不同模块实例产生的错误也要能认出
+  const oauth = error instanceof Error && error.name === 'OAuthError' ? (error as OAuthError).code : null
+  if (oauth === 'cancelled') return new CodedError(ErrorCode.loginCancelled, error)
+  if (oauth === 'timeout') return new CodedError(ErrorCode.loginTimeout, error)
+  return error instanceof Error ? error : new Error(String(error))
+}
+
 let pendingLogin: AbortController | null = null
 function cancelAccountLogin(): void {
-  pendingLogin?.abort(new Error('登录已取消'))
+  pendingLogin?.abort(new CodedError(ErrorCode.loginCancelled))
   cancelLogin()
 }
 
@@ -214,7 +225,7 @@ export function getDataKey(accountId: string): string {
   const file = readAuth(accountId) ?? { loggedIn: false, user: null, server: null }
   const existing = openString(file.dataKey)
   if (existing) return existing
-  if (file.dataKey) throw new Error('Cannot unlock the profile data key')
+  if (file.dataKey) throw new Error(ErrorCode.credentialsLocked)
   const key = randomBytes(32).toString('base64')
   writeAuth(accountId, { ...file, dataKey: sealString(key) })
   return key
@@ -224,14 +235,14 @@ export function getGatewayKey(accountId: string): GatewayKey | null {
   const sealed = readAuth(accountId)?.gatewayKey
   if (!sealed) return null
   const raw = openString(sealed)
-  if (raw === null) throw new Error('Cannot unlock the gateway credential')
+  if (raw === null) throw new Error(ErrorCode.credentialsLocked)
   return JSON.parse(raw) as GatewayKey
 }
 
 export function saveGatewayKey(accountId: string, key: GatewayKey | null): void {
   const file = readAuth(accountId)
-  if (!file) throw new Error('Profile is no longer available')
-  if (key && !file.loggedIn) throw new Error('Account is signed out')
+  if (!file) throw new Error(ErrorCode.profileUnavailable)
+  if (key && !file.loggedIn) throw new Error(ErrorCode.accountSignedOut)
   const { gatewayKey: _previous, ...rest } = file
   writeAuth(accountId, { ...rest, ...(key ? { gatewayKey: sealString(JSON.stringify(key)) } : {}) })
 }
@@ -274,7 +285,7 @@ async function refreshAccessToken(accountId: string): Promise<string | null> {
 async function switchAccount(id: string): Promise<AuthStatus> {
   const f = accountsState()
   const account = f.accounts.find((a) => a.id === id)
-  if (!account) throw new Error('unknown account')
+  if (!account) throw new Error(ErrorCode.unknownAccount)
   // 退出过登录的账号没有 token，切回去要重新登录（登录的是谁就切到谁）
   if (!openTokens(readAuth(id)?.tokens)) return login(account.server)
   const lastUsedAt = new Date().toISOString()
@@ -283,7 +294,7 @@ async function switchAccount(id: string): Promise<AuthStatus> {
 
 function removeAccount(id: string): AccountList {
   const f = accountsState()
-  if (!f.accounts.some(account => account.id === id)) throw new Error('unknown account')
+  if (!f.accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
   const next = writeAccounts({ ...f, accounts: f.accounts.filter((a) => a.id !== id), currentId: f.currentId === id ? null : f.currentId })
   authCache.delete(id)
   tokenRequests.delete(id)
@@ -304,10 +315,10 @@ export function setupAccounts(): void {
   }
   handle('auth:status', none, () => statusOf(accountsState()))
   handle('auth:login', (args): [ServerConfig] => {
-    if (!isValidServer(args[0])) throw new Error('invalid server config')
+    if (!isValidServer(args[0])) throw new Error(ErrorCode.invalidServer)
     return [args[0]]
   }, async (_event, server) => {
-    const r = await login(server)
+    const r = await login(server).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
@@ -323,16 +334,17 @@ export function setupAccounts(): void {
     return { accounts: f.accounts, currentId: f.currentId } satisfies AccountList
   })
   const accountId = (args: unknown[]): [string] => {
-    if (!isAccountId(args[0])) throw new Error('invalid account id')
+    if (!isAccountId(args[0])) throw new Error(ErrorCode.invalidAccountId)
     return [args[0]]
   }
   handle('accounts:switch', accountId, async (_event, id) => {
-    const r = await switchAccount(id)
+    // 切回没有 token 的账号会重新走浏览器登录，失败形态与 auth:login 相同
+    const r = await switchAccount(id).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
   handle('accounts:remove', accountId, async (_event, id) => {
-    if (!accountsState().accounts.some(account => account.id === id)) throw new Error('unknown account')
+    if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
     await beforeAccountUpdate(id)
     await beforeAccountRemoval(id)
     const r = removeAccount(id)
@@ -340,13 +352,13 @@ export function setupAccounts(): void {
     return r
   })
   handle('shell:openExternal', (args): [string] => {
-    const url = text(args[0], 'invalid url', 8192)
-    if (!/^https?:\/\//.test(url)) throw new Error('invalid url')
+    const url = text(args[0], ErrorCode.invalidUrl, 8192)
+    if (!/^https?:\/\//.test(url)) throw new Error(ErrorCode.invalidUrl)
     return [url]
   }, (_event, url) => shell.openExternal(url))
   handle('shell:revealInFolder', (args): [string] => {
-    const target = text(args[0], 'invalid path', 8192)
-    if (!isAbsolute(target)) throw new Error('invalid path')
+    const target = text(args[0], ErrorCode.invalidPath, 8192)
+    if (!isAbsolute(target)) throw new Error(ErrorCode.invalidPath)
     return [target]
   }, (_event, target) => {
     shell.showItemInFolder(target)

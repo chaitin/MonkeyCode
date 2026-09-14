@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { ErrorCode } from '@monkeyai/protocol'
 
 // 主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求，
 // 参数先经校验函数变成确定的类型，再交给 handler。内嵌浏览器和 HTML 预览这些子视图没有 preload，
@@ -9,7 +10,7 @@ export type Validate<A extends unknown[]> = (args: unknown[]) => A
 /** 请求必须来自我们的窗口主 frame；返回该窗口 */
 export function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
   const owner = BrowserWindow.fromWebContents(event.sender)
-  if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error('invalid_sender')
+  if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error(ErrorCode.invalidSender)
   return owner
 }
 

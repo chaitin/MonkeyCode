@@ -1,5 +1,6 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
 
 interface Page {
   scope: WorkspaceScope
@@ -99,7 +100,7 @@ export class BrowserHost {
   }
 
   show(owner: BrowserWindow, scope: WorkspaceScope, bounds: BrowserBounds): BrowserState {
-    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error('invalid_browser_bounds')
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidBrowserBounds)
     const page = this.ensure(owner, scope)
     for (const other of this.pages.values())
       if (other.owner === owner && other !== page) {
@@ -130,9 +131,9 @@ export class BrowserHost {
 
   async capture(owner: BrowserWindow, scope: WorkspaceScope): Promise<string> {
     const page = this.pages.get(this.key(owner, scope))
-    if (!page || page.view.webContents.isDestroyed()) throw new Error('browser_unavailable')
+    if (!page || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.browserUnavailable)
     const image = await page.view.webContents.capturePage()
-    if (image.isEmpty()) throw new Error('browser_unavailable')
+    if (image.isEmpty()) throw new Error(ErrorCode.browserUnavailable)
     return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
   }
 
@@ -156,7 +157,7 @@ export class BrowserHost {
       if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward()
     } else if (action === 'reload') contents.reload()
     else if (action === 'stop') contents.stop()
-    else throw new Error('invalid_browser_action')
+    else throw new Error(ErrorCode.invalidBrowserAction)
     return { ...page.state }
   }
 

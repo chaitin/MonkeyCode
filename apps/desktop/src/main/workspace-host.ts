@@ -8,20 +8,21 @@ import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
 import { handle, integer, record, text, trustedWindow } from './ipc'
 import { setSessionDeletedListener } from './runtime'
+import { ErrorCode } from '@monkeyai/protocol'
 
 function activeScope(value: unknown): WorkspaceScope {
   // 终端每个按键都经过这里：账号与登录态只看内存，不读文件
   const account = currentAccount()
-  if (!account || !isLoggedIn(account.id)) throw new Error('no_active_account')
+  if (!account || !isLoggedIn(account.id)) throw new Error(ErrorCode.noActiveAccount)
   const scope = value as WorkspaceScope | null
-  if (!scope || scope.accountId !== account.id || !isAccountId(scope.sessionId)) throw new Error('invalid_workspace_scope')
+  if (!scope || scope.accountId !== account.id || !isAccountId(scope.sessionId)) throw new Error(ErrorCode.invalidWorkspaceScope)
   return { accountId: account.id, sessionId: scope.sessionId }
 }
 export function sessionWorkspace(value: unknown): WorkspaceScope & { cwd: string } {
   const scope = activeScope(value)
   const { accountId, sessionId } = scope
   const meta = JSON.parse(readFileSync(join(profileDir(accountId), 'runtime', 'sessions', sessionId, 'meta.json'), 'utf8'))
-  if (meta.id !== sessionId || typeof meta.cwd !== 'string' || !isAbsolute(meta.cwd) || !statSync(meta.cwd).isDirectory()) throw new Error('invalid_workspace')
+  if (meta.id !== sessionId || typeof meta.cwd !== 'string' || !isAbsolute(meta.cwd) || !statSync(meta.cwd).isDirectory()) throw new Error(ErrorCode.invalidWorkspace)
   return { ...scope, cwd: meta.cwd }
 }
 
@@ -29,10 +30,10 @@ const ownerOf = (event: IpcMainInvokeEvent): BrowserWindow => trustedWindow(even
 
 // 参数形状在这里校验；范围与归属仍由各 host 判断，错误码沿用它们的
 const scope = (value: unknown): unknown => value
-const url = (value: unknown) => text(value, 'html_preview_unavailable', 2048)
-const bounds = (value: unknown) => record(value, 'invalid_preview_bounds') as unknown as BrowserBounds
-const terminalId = (value: unknown) => text(value, 'terminal_not_found', 128)
-const size = (value: unknown) => integer(value, 'invalid_terminal_size', 0, 10_000)
+const url = (value: unknown) => text(value, ErrorCode.htmlPreviewUnavailable, 2048)
+const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds) as unknown as BrowserBounds
+const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
+const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
 const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
 
 export function setupWorkspaceHost() {
@@ -62,8 +63,8 @@ export function setupWorkspaceHost() {
     await browser.removeAccount(id)
   })
   handle('workspace:html-preview:create', (args): [unknown, string, string] => {
-    if (typeof args[2] !== 'string') throw new Error('invalid_html_preview')
-    return [scope(args[0]), text(args[1], 'invalid_html_preview', 8192), args[2]]
+    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
+    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
   }, (event, value, path, content) => {
     const owner = ownerOf(event), workspace = sessionWorkspace(value)
     return previews.create(owner, workspace, path, content)
@@ -80,7 +81,7 @@ export function setupWorkspaceHost() {
     if (!browser.has(owner, active)) sessionWorkspace(active)
     return { owner, scope: active }
   }
-  handle('workspace:browser:show', (args): [unknown, BrowserBounds] => [scope(args[0]), record(args[1], 'invalid_browser_bounds') as unknown as BrowserBounds], (event, value, area) => {
+  handle('workspace:browser:show', (args): [unknown, BrowserBounds] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds], (event, value, area) => {
     const { owner, scope } = browserScope(event, value)
     return browser.show(owner, scope, area)
   })
@@ -92,18 +93,18 @@ export function setupWorkspaceHost() {
     const { owner, scope } = browserScope(event, value)
     return browser.capture(owner, scope)
   })
-  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], 'invalid_browser_url', 8192)], (event, value, input) => {
+  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, input) => {
     const { owner, scope } = browserScope(event, value)
     return browser.navigate(owner, scope, input)
   })
   handle('workspace:browser:action', (args): [unknown, BrowserAction] => {
-    if (!BROWSER_ACTIONS.includes(args[1] as BrowserAction)) throw new Error('invalid_browser_action')
+    if (!BROWSER_ACTIONS.includes(args[1] as BrowserAction)) throw new Error(ErrorCode.invalidBrowserAction)
     return [scope(args[0]), args[1] as BrowserAction]
   }, (event, value, action) => {
     const { owner, scope } = browserScope(event, value)
     return browser.action(owner, scope, action)
   })
-  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], 'invalid_terminal_attachment', 128)], (event, id, cols, rows, attachmentId) => {
+  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], (event, id, cols, rows, attachmentId) => {
     const owner = ownerOf(event),
       workspace = sessionWorkspace(id)
     return terminal.open(
@@ -119,7 +120,7 @@ export function setupWorkspaceHost() {
     )
   })
   handle('workspace:terminal:write', (args): [unknown, string, string] => {
-    if (typeof args[2] !== 'string' || args[2].length > 65536) throw new Error('invalid_terminal_input')
+    if (typeof args[2] !== 'string' || args[2].length > 65536) throw new Error(ErrorCode.invalidTerminalInput)
     return [scope(args[0]), terminalId(args[1]), args[2]]
   }, (event, value, id, data) => {
     const owner = ownerOf(event)
@@ -138,11 +139,11 @@ export function setupWorkspaceHost() {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.close(scope, owner.id, id)
   })
-  handle('workspace:terminal:detach', (args): [unknown, string, string] => [scope(args[0]), terminalId(args[1]), text(args[2], 'invalid_terminal_attachment', 128)], (event, sessionId, id, attachmentId) => {
+  handle('workspace:terminal:detach', (args): [unknown, string, string] => [scope(args[0]), terminalId(args[1]), text(args[2], ErrorCode.invalidTerminalAttachment, 128)], (event, sessionId, id, attachmentId) => {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.detach(scope, owner.id, id, attachmentId)
   })
-  handle('workspace:terminal:acknowledge', (args): [unknown, string, number] => [scope(args[0]), terminalId(args[1]), integer(args[2], 'invalid_terminal_sequence')], (event, sessionId, id, seq) => {
+  handle('workspace:terminal:acknowledge', (args): [unknown, string, number] => [scope(args[0]), terminalId(args[1]), integer(args[2], ErrorCode.invalidTerminalSequence)], (event, sessionId, id, seq) => {
     const { owner, scope } = cleanupScope(event, sessionId)
     terminal.acknowledge(scope, owner.id, id, seq)
   })

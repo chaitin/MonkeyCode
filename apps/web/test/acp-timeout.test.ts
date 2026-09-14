@@ -6,6 +6,8 @@ import * as acp from '@agentclientprotocol/sdk'
 import { portStream } from '../src/services/acp/port-stream.ts'
 import * as errors from '../src/shared/errors.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -59,6 +61,7 @@ function service() {
       if (id === '@monkeyai/host-bridge') return { ACP_PORT_MESSAGE: PORT, ACP_CLOSED_MESSAGE: CLOSED }
       if (id === './port-stream') return { portStream }
       if (id === '@/services/host') return { host: { connectAcp: async (id: string) => { requests.push(id) } } }
+      if (id === '@monkeyai/protocol') return protocol
       throw new Error(`Unexpected import: ${id}`)
     },
     module.exports, module, window,

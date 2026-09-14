@@ -36,6 +36,17 @@ export default {
     unsupportedThinking: '当前模型不支持「{{effort}}」。可选档位：{{supported}}。',
     sessionRunning: '任务正在执行，请在结束后修改设置。', unknown: '操作失败，未收到具体原因，请重试。',
     timeout: '运行时长时间没有响应，请重试。', runtimeFailed: '运行时反复崩溃，稍后会自动重试。',
+    // 跨进程错误码的文案，键就是 packages/protocol 里的错误码
+    codes: {
+      runtime_not_ready: '运行时启动超时，请稍后重试。', runtime_exited: '运行时已退出，正在重新启动。', runtime_stopped: '运行时已停止。',
+      no_active_account: '当前没有登录的账号。', login_timeout: '登录超时，请重试。', unknown_account: '这个账号已不存在。',
+      credentials_locked: '无法解锁系统密钥库中的凭据，请解锁钥匙串后重试。', credentials_unreadable: '本机凭据文件已损坏，请重新登录。',
+      update_not_available: '没有可下载的更新。', update_not_ready: '更新尚未下载完成。',
+      workspace_host_unavailable: '当前环境不支持工作区功能。', browser_unavailable: '内置浏览器不可用。', html_preview_unavailable: '预览不可用。',
+      terminal_exited: '终端已退出。', terminal_not_found: '终端已不存在。',
+      attachment_not_local: '只能添加本机文件。', attachment_unavailable: '附件不存在或无法读取。', attachment_not_file: '只能添加文件，不能添加文件夹。',
+      attachment_paste_failed: '粘贴的附件暂存失败。', attachment_host_outdated: '桌面应用版本过旧，请重启后重试。', logs_open_failed: '无法打开日志目录。', resource_revision_conflict: '该资源刚被修改过，请关闭后重新打开再编辑。',
+    },
   },
   routeError: { title: '页面出错了', home: '回到首页', reload: '重新加载' },
   diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },

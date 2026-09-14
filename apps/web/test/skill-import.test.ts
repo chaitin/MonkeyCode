@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { create } from 'zustand'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -14,6 +16,7 @@ function fixture(request: (method: string, params: any) => Promise<unknown>) {
   new Function('require', 'exports', code)((name: string) => {
     if (name === 'zustand') return { create }
     if (name === '@/services/acp') return { connect: async () => ({ request }) }
+    if (name === '@monkeyai/protocol') return protocol
     throw new Error('Unexpected dependency: ' + name)
   }, exports)
   return exports.useSettings

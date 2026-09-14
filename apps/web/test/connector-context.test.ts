@@ -5,11 +5,14 @@ import { createRequire } from 'node:module'
 import * as context from '../src/features/settings/connector-context.ts'
 import * as skills from '../src/features/sessions/skill-commands.ts'
 import { groupResources } from '../src/features/settings/resources.ts'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 const require = createRequire(import.meta.url), ts = require('typescript'), module = { exports: {} as any }
 const code = ts.transpileModule(readFileSync(new URL('../src/widgets/capabilities/capability-choices.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 new Function('require', 'exports', 'module', code)((name: string) => {
   if (name === '@/features/settings/connector-context') return context
   if (name === '@/features/sessions/skill-commands') return skills
+  if (name === '@monkeyai/protocol') return protocol
   throw new Error('Unexpected dependency: ' + name)
 }, module.exports, module)
 const { draftPreferences, toolChoices, replaceDraftChange } = module.exports

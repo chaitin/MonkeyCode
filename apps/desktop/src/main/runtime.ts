@@ -11,6 +11,7 @@ import { runtimeDebugArguments } from './runtime-debug'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
+import { ErrorCode } from '@monkeyai/protocol'
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
@@ -120,7 +121,7 @@ function start(account: Account): void {
     status = 'exited'
     restart = recordUnexpectedExit(restart, Date.now())
     // 等 ready 的连接请求立刻失败，不必等到超时；页面会按自己的节奏重连
-    settleReadyWaiters(new Error('runtime_exited'))
+    settleReadyWaiters(new Error(ErrorCode.runtimeExited))
     if (isCircuitOpen(restart, Date.now())) console.error(`[main] runtime exited ${restart.failures} times in a row; pausing restarts`)
     // 意外退出：MessagePort 对端没了页面察觉不到，主动告诉它通道已死，页面会重连并触发重启
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('acp:closed')
@@ -159,7 +160,7 @@ function stop(): Promise<void> {
   status = 'stopped'
   activeProfile = null
   activeServerUrl = null
-  settleReadyWaiters(new Error('runtime_stopped'))
+  settleReadyWaiters(new Error(ErrorCode.runtimeStopped))
   if (!proc) return Promise.resolve()
   return new Promise((resolve) => {
     const timers: NodeJS.Timeout[] = []
@@ -209,7 +210,7 @@ function whenReady(): Promise<void> {
     const timer = setTimeout(() => {
       const index = readyWaiters.indexOf(waiter)
       if (index >= 0) readyWaiters.splice(index, 1)
-      reject(new Error('runtime not ready'))
+      reject(new Error(ErrorCode.runtimeNotReady))
     }, READY_TIMEOUT_MS)
     readyWaiters.push(waiter)
   })
@@ -244,13 +245,13 @@ export function setupRuntime(): void {
   })
   setLogoutHook(revokeDeviceKey)
   // 页面请求 ACP 通道：一对端口，port1 → 运行时，port2 → 页面（经 preload 转 window.postMessage）
-  handle('acp:connect', (args): [string] => [text(args[0], 'invalid connection request', 128)], async (event, requestId) => {
+  handle('acp:connect', (args): [string] => [text(args[0], ErrorCode.invalidRequest, 128)], async (event, requestId) => {
     await syncRuntimeToAccount()
     // 熔断中不拉起；页面按这个错误文本提示用户，稍后再试
-    if (!child) throw new Error(runtimeFailed() ? 'runtime_failed' : 'no active account')
+    if (!child) throw new Error(runtimeFailed() ? ErrorCode.runtimeFailed : ErrorCode.noActiveAccount)
     await whenReady()
     const proc = child
-    if (!proc || status !== 'ready' || event.sender.isDestroyed()) throw new Error('runtime connection is no longer available')
+    if (!proc || status !== 'ready' || event.sender.isDestroyed()) throw new Error(ErrorCode.runtimeUnavailable)
     const { port1, port2 } = new MessageChannelMain()
     proc.postMessage({ type: 'acp' }, [port1])
     event.sender.postMessage('acp:port', requestId, [port2])

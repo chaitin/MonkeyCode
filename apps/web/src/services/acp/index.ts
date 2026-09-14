@@ -73,7 +73,7 @@ export class AcpTimeoutError extends Error {
   readonly method: string
   readonly timeoutMs: number
   constructor(method: string, timeoutMs: number) {
-    super('acp_timeout')
+    super(ErrorCode.acpTimeout)
     this.name = 'AcpTimeoutError'
     this.method = method
     this.timeoutMs = timeoutMs
@@ -285,3 +285,4 @@ window.addEventListener('message', (e: MessageEvent) => {
 
 export const methods = acp.methods
 export type { ClientContext } from '@agentclientprotocol/sdk'
+import { ErrorCode } from '@monkeyai/protocol'

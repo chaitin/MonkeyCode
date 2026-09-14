@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { safeStorage } from 'electron'
+import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import type { TokenSet } from './oauth'
 
 // 凭据只使用系统安全存储；旧格式在安全存储可用时原子迁移，保留原有数据密钥。
@@ -82,7 +83,7 @@ export function readAuthFile(path: string, migrate = true): AuthFile | null {
       const value = file[key]
       if (!value || (value.cipher === 'safeStorage' && value.version === 1)) continue
       const plaintext = openString(value)
-      if (plaintext === null) throw new Error('Cannot unlock existing profile credentials')
+      if (plaintext === null) throw new CodedError(ErrorCode.credentialsLocked)
       upgraded[key] = sealString(plaintext)
       changed = true
     }
@@ -98,6 +99,8 @@ export function readAuthFile(path: string, migrate = true): AuthFile | null {
     return upgraded
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw new Error('Cannot read profile credentials', { cause: error })
+    // 解密失败的 CodedError 原样抛出；文件损坏或不可读归为 credentials_unreadable
+    if (error instanceof CodedError) throw error
+    throw new CodedError(ErrorCode.credentialsUnreadable, error)
   }
 }

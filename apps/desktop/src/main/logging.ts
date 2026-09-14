@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } f
 import { join } from 'node:path'
 import { format } from 'node:util'
 import { app, shell } from 'electron'
+import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { handle, none } from './ipc'
 
 // 主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
@@ -187,6 +188,6 @@ export function setupDiagnosticsIpc(runtimeStatus: () => string): void {
   handle('diagnostics:openLogs', none, async () => {
     // openPath 失败时返回错误文本而不是抛错
     const failure = await shell.openPath(logsDirectory())
-    if (failure) throw new Error(`logs_open_failed: ${failure}`)
+    if (failure) throw new CodedError(ErrorCode.logsOpenFailed, failure)
   })
 }

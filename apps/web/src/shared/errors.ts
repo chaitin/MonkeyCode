@@ -1,3 +1,5 @@
+import { ErrorCode, errorCode } from '@monkeyai/protocol'
+
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
 export function errorMessage(error: unknown): string {
   const seen = new Set<unknown>()
@@ -24,7 +26,39 @@ export function isReportedError(error: unknown): boolean {
   return error instanceof ReportedError
 }
 
+/** 用户可能看到的错误码及其文案键；不在表里的码退回原始文案展示 */
+const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
+  [ErrorCode.acpTimeout]: 'errors.timeout',
+  [ErrorCode.runtimeFailed]: 'errors.runtimeFailed',
+  [ErrorCode.runtimeNotReady]: 'errors.codes.runtime_not_ready',
+  [ErrorCode.runtimeExited]: 'errors.codes.runtime_exited',
+  [ErrorCode.runtimeStopped]: 'errors.codes.runtime_stopped',
+  [ErrorCode.noActiveAccount]: 'errors.codes.no_active_account',
+  [ErrorCode.loginTimeout]: 'errors.codes.login_timeout',
+  [ErrorCode.unknownAccount]: 'errors.codes.unknown_account',
+  [ErrorCode.credentialsLocked]: 'errors.codes.credentials_locked',
+  [ErrorCode.credentialsUnreadable]: 'errors.codes.credentials_unreadable',
+  [ErrorCode.updateNotAvailable]: 'errors.codes.update_not_available',
+  [ErrorCode.updateNotReady]: 'errors.codes.update_not_ready',
+  [ErrorCode.workspaceHostUnavailable]: 'errors.codes.workspace_host_unavailable',
+  [ErrorCode.browserUnavailable]: 'errors.codes.browser_unavailable',
+  [ErrorCode.htmlPreviewUnavailable]: 'errors.codes.html_preview_unavailable',
+  [ErrorCode.terminalExited]: 'errors.codes.terminal_exited',
+  [ErrorCode.terminalNotFound]: 'errors.codes.terminal_not_found',
+  [ErrorCode.attachmentNotLocal]: 'errors.codes.attachment_not_local',
+  [ErrorCode.attachmentUnavailable]: 'errors.codes.attachment_unavailable',
+  [ErrorCode.attachmentNotFile]: 'errors.codes.attachment_not_file',
+  [ErrorCode.attachmentPasteFailed]: 'errors.codes.attachment_paste_failed',
+  [ErrorCode.attachmentHostOutdated]: 'errors.codes.attachment_host_outdated',
+  [ErrorCode.logsOpenFailed]: 'errors.codes.logs_open_failed',
+  [ErrorCode.resourceRevisionConflict]: 'errors.codes.resource_revision_conflict',
+}
+
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
+  // 跨 IPC 与前端自己的错误都以错误码为准，取到就翻译，不再匹配人类可读文案
+  const code = errorCode(error)
+  const key = code && CODE_KEYS[code]
+  if (key) return t(key)
   const message = errorMessage(error)
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
   if (unsupported) {
@@ -32,9 +66,6 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
     return t('errors.unsupportedThinking', { effort: label(unsupported[1]), supported: unsupported[2].split(',').map(value => label(value.trim())).join(t('errors.listSeparator')) })
   }
   if (['session_running', 'Session is busy; cannot change thinking while running'].includes(message)) return t('errors.sessionRunning')
-  // 前端 ACP 请求超时与宿主的运行时熔断都用固定标识，展示时翻译
-  if (message === 'acp_timeout') return t('errors.timeout')
-  if (message === 'runtime_failed') return t('errors.runtimeFailed')
   if (/^(Internal error|Unknown error)$/i.test(message)) return t('errors.unknown')
   return message
 }

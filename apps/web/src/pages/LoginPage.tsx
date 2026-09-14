@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import type { ServerKind } from '@monkeyai/host-bridge'
@@ -12,7 +12,8 @@ import { OFFICIAL_SERVER, OFFICIAL_SERVER_URL, PRIVACY_URL, TERMS_URL, normalize
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
-import { errorMessage } from '@/shared/errors'
+import { ErrorCode, errorCode } from '@monkeyai/protocol'
+import { friendlyError } from '@/shared/errors'
 
 export function LoginPage() {
   const { t } = useTranslation()
@@ -26,8 +27,6 @@ export function LoginPage() {
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // 用户自己点了取消：本地记住，不依赖宿主错误文案
-  const cancelled = useRef(false)
 
   const normalizedPrivate = normalizeServerUrl(privateUrl)
   const privateInvalid = kind === 'private' && privateUrl.trim() !== '' && normalizedPrivate === null
@@ -37,22 +36,18 @@ export function LoginPage() {
     if (!canLogin) return
     setBusy(true)
     setError(null)
-    cancelled.current = false
     try {
       await login(kind === 'official' ? OFFICIAL_SERVER : { kind: 'private', url: normalizedPrivate! })
       void navigate('/', { replace: true })
     } catch (err) {
-      const message = errorMessage(err)
-      // 用户自己点的取消不算错误。宿主那边被新登录顶掉时 OAuthError 的 code 是 cancelled，
-      // 但 IPC 只传 message，这里只能匹配 message 里的稳定英文标识；宿主改成传错误码后可去掉。
-      if (!cancelled.current && !/\bcancelled\b/i.test(message)) setError(message || t('login.failed'))
+      // 用户自己点的取消和被新登录顶掉都由宿主以 login_cancelled 错误码告知，不算错误
+      if (errorCode(err) !== ErrorCode.loginCancelled) setError(friendlyError(err, t) || t('login.failed'))
     } finally {
       setBusy(false)
     }
   }
 
   const cancel = () => {
-    cancelled.current = true
     void cancelLogin()
   }
 

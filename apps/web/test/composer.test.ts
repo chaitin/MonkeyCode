@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as skillCommands from '../src/features/sessions/skill-commands.ts'
 import * as errors from '../src/shared/errors.ts'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -65,6 +67,7 @@ function fixture() {
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
     (name: string) => {
+      if (name === '@monkeyai/protocol') return protocol
       if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
       return dependencies[name]
     },

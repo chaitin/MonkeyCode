@@ -49,6 +49,17 @@ export default {
     unsupportedThinking: 'This model does not support {{effort}}. Available levels: {{supported}}.',
     sessionRunning: 'A task is running. Change this setting after it finishes.', unknown: 'The operation failed without a specific reason. Please try again.',
     timeout: 'The runtime did not respond in time. Please try again.', runtimeFailed: 'The runtime keeps crashing. It will be retried shortly.',
+    // Messages for cross-process error codes; keys are the codes defined in packages/protocol
+    codes: {
+      runtime_not_ready: 'The runtime did not start in time. Please try again later.', runtime_exited: 'The runtime exited and is being restarted.', runtime_stopped: 'The runtime was stopped.',
+      no_active_account: 'No account is signed in.', login_timeout: 'Signing in timed out. Please try again.', unknown_account: 'This account no longer exists.',
+      credentials_locked: 'Credentials in the system keychain could not be unlocked. Unlock the keychain and try again.', credentials_unreadable: 'The local credential file is damaged. Please sign in again.',
+      update_not_available: 'No update is available to download.', update_not_ready: 'The update has not finished downloading.',
+      workspace_host_unavailable: 'Workspace features are not available in this environment.', browser_unavailable: 'The built-in browser is unavailable.', html_preview_unavailable: 'The preview is unavailable.',
+      terminal_exited: 'The terminal has exited.', terminal_not_found: 'The terminal no longer exists.',
+      attachment_not_local: 'Only local files can be attached.', attachment_unavailable: 'The attachment is missing or cannot be read.', attachment_not_file: 'Only files can be attached, not folders.',
+      attachment_paste_failed: 'The pasted attachment could not be stored.', attachment_host_outdated: 'The desktop app is out of date. Restart it and try again.', logs_open_failed: 'The log folder could not be opened.', resource_revision_conflict: 'This resource was just changed elsewhere. Close and reopen it before editing.',
+    },
   },
   routeError: { title: 'Something went wrong on this page', home: 'Back home', reload: 'Reload' },
   diagram: { title: 'Mermaid diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to window', actualSize: 'Actual size', close: 'Close', hint: 'Scroll to zoom · Drag to pan · + / − to zoom · Arrow keys to pan · 0 to fit' },

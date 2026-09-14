@@ -5,6 +5,8 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+import * as protocol from '@monkeyai/protocol'
 
 const dom = createMarkdownDom()
 after(() => dom.close())
@@ -31,6 +33,7 @@ function loadComponent(name: string) {
   const module = { exports: {} as Record<string, React.ComponentType<any>> }
   new Function('require', 'exports', 'module', code)(
     (name: string) => {
+      if (name === '@monkeyai/protocol') return protocol
       if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
       return dependencies[name]
     },

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
 import { handle, none } from './ipc'
+import { ErrorCode } from '@monkeyai/protocol'
 
 // UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
 // 写入走"临时文件 + 原子替换"，避免半截文件。
@@ -19,7 +20,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
 
 /** 校验 renderer 发来的偏好补丁：未知键或类型不对一律拒绝，不做部分接受 */
 export function validatePrefsPatch(value: unknown): Prefs {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_prefs')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(ErrorCode.invalidPrefs)
   const patch = value as Prefs
   for (const [key, entry] of Object.entries(patch)) {
     const accept = Object.hasOwn(RENDERER_KEYS, key) ? RENDERER_KEYS[key] : undefined

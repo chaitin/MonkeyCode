@@ -253,6 +253,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
       './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
       './ipc': ipc.exports,
+      '@monkeyai/protocol': require('@monkeyai/protocol'),
     }
     const module = { exports: {} }
     new Function('require', 'exports', 'module', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', source)(

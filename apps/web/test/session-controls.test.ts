@@ -50,6 +50,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
     (name: string) => {
+      if (name === '@monkeyai/protocol') return protocol
       if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
       return dependencies[name]
     },

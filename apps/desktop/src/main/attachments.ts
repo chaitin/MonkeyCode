@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { ErrorCode } from '@monkeyai/protocol'
 
 // 文件选择只返回元数据；内容由 runtime 在发送时复制到会话工作区。
 export function fileAttachment(path: string) {
@@ -11,16 +12,16 @@ export function fileAttachment(path: string) {
   try {
     info = statSync(path)
   } catch {
-    throw new Error('attachment_unavailable: ' + name)
+    throw new Error(`${ErrorCode.attachmentUnavailable}: ${name}`)
   }
-  if (!info.isFile()) throw new Error('attachment_not_file: ' + name)
+  if (!info.isFile()) throw new Error(`${ErrorCode.attachmentNotFile}: ${name}`)
   return { name, uri: pathToFileURL(path).href, size: info.size }
 }
 
 /** 文件选择和拖放共用校验；只接受绝对路径，不读取正文。 */
 export function fileAttachments(paths: unknown) {
   if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !isAbsolute(path) || path.includes('\0'))) {
-    throw new Error('attachment_invalid_paths')
+    throw new Error(ErrorCode.attachmentInvalidPaths)
   }
   return [...new Set(paths as string[])].map(fileAttachment)
 }
@@ -37,12 +38,12 @@ export class PastedAttachments {
   constructor(tempRoot: string) { this.tempRoot = tempRoot }
 
   async resolve(sources: unknown) {
-    if (this.closed) throw new Error('attachment_paste_failed')
+    if (this.closed) throw new Error(ErrorCode.attachmentPasteFailed)
     if (!Array.isArray(sources) || sources.some((source) => !source || typeof source !== 'object' || (
       'path' in source
         ? typeof source.path !== 'string' || !isAbsolute(source.path) || source.path.includes('\0')
         : typeof source.name !== 'string' || !source.name || source.name.includes('\0') || !(source.data instanceof Uint8Array)
-    ))) throw new Error('attachment_invalid_paste')
+    ))) throw new Error(ErrorCode.attachmentInvalidPaste)
     // 先校验全部本地路径，避免无效文件导致截图只暂存了一半。
     const local = new Map((sources as PastedSource[]).flatMap((source) => 'path' in source ? [[source.path, fileAttachment(source.path)] as const] : []))
     const files = await Promise.all((sources as PastedSource[]).map(async (source) => 'path' in source ? local.get(source.path)! : this.save(source.name, source.data)))
@@ -72,7 +73,7 @@ export class PastedAttachments {
       return { ...fileAttachment(path), name }
     } catch {
       if (path) await rm(path, { force: true }).catch(() => {})
-      throw new Error('attachment_paste_failed')
+      throw new Error(ErrorCode.attachmentPasteFailed)
     }
   }
 

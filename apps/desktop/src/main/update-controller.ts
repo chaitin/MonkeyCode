@@ -1,6 +1,7 @@
 import type { AppUpdater, UpdaterEvents } from 'electron-updater'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { valid, gt, lte, eq, rcompare } from 'semver'
+import { ErrorCode } from '@monkeyai/protocol'
 
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
 
@@ -123,7 +124,7 @@ export function createUpdateController(
 
   function download(version: string): Promise<UpdateStatus> {
     if (downloading && version === release.version) return downloading
-    if (disposed || version !== release.version || !status.canDownload) return Promise.reject(new Error('update_not_available'))
+    if (disposed || version !== release.version || !status.canDownload) return Promise.reject(new Error(ErrorCode.updateNotAvailable))
     save({ ...prefs, skippedVersion: undefined, remindVersion: undefined, remindAt: undefined })
     prompt = false
     publish({ state: 'downloading', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } })
@@ -155,14 +156,14 @@ export function createUpdateController(
     },
     download,
     skip(version: string) {
-      if (disposed || version !== release.version || !status.canDownload) throw new Error('update_not_available')
+      if (disposed || version !== release.version || !status.canDownload) throw new Error(ErrorCode.updateNotAvailable)
       save({ ...prefs, skippedVersion: version, remindVersion: undefined, remindAt: undefined })
       prompt = false
       publish(status)
       return status
     },
     remindLater(version: string) {
-      if (disposed || version !== release.version || !(status.canDownload || status.state === 'downloaded')) throw new Error('update_not_available')
+      if (disposed || version !== release.version || !(status.canDownload || status.state === 'downloaded')) throw new Error(ErrorCode.updateNotAvailable)
       save({ ...prefs, skippedVersion: undefined, remindVersion: version, remindAt: now() + REMIND_LATER_MS })
       lastOffer = ''
       prompt = false
@@ -170,14 +171,14 @@ export function createUpdateController(
       return status
     },
     setAutoDownload(enabled: boolean) {
-      if (typeof enabled !== 'boolean') throw new Error('invalid_update_preference')
+      if (typeof enabled !== 'boolean') throw new Error(ErrorCode.invalidUpdatePreference)
       save({ ...prefs, autoDownload: enabled })
       publish(status)
       return status
     },
     install() {
       if (status.state === 'installing') return
-      if (status.state !== 'downloaded') throw new Error('update_not_ready')
+      if (status.state !== 'downloaded') throw new Error(ErrorCode.updateNotReady)
       prompt = false
       publish({ state: 'installing' })
       setImmediate(() => {

@@ -6,6 +6,7 @@
 import type { BrowserHost, HtmlPreviewHost, TerminalHost } from './workspace'
 export { browserUrl } from './browser-url'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+import { ErrorCode } from '@monkeyai/protocol'
 
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
@@ -209,7 +210,7 @@ export function isAccountId(value: unknown): value is string {
 }
 
 export function accountIdFor(userId: string): string {
-  if (!isAccountId(userId)) throw new Error('invalid user id')
+  if (!isAccountId(userId)) throw new Error(ErrorCode.invalidAccountId)
   return userId
 }
 
@@ -218,17 +219,17 @@ export function resolveAccountId(accounts: Account[], userId: string, currentId:
   const matches = accounts.filter((account) => account.user.id === userId)
   const existing = matches.find((account) => account.id === currentId) ?? matches[0]
   if (existing) {
-    if (!isAccountId(existing.id)) throw new Error('invalid account id')
+    if (!isAccountId(existing.id)) throw new Error(ErrorCode.invalidAccountId)
     return existing.id
   }
   const id = accountIdFor(userId)
-  if (accounts.some((account) => account.id === id)) throw new Error('account id already belongs to another user')
+  if (accounts.some((account) => account.id === id)) throw new Error(ErrorCode.accountIdConflict)
   return id
 }
 
 /** 浏览器里没有宿主时的降级实现：偏好与账号存 localStorage */
 export function createBrowserHost(): HostApi {
-  const unsupported = async (): Promise<never> => { throw new Error('workspace_host_unavailable') }
+  const unsupported = async (): Promise<never> => { throw new Error(ErrorCode.workspaceHostUnavailable) }
   const readAccounts = (): AccountsFile => readJson<AccountsFile>(ACCOUNTS_KEY, { accounts: [], currentId: null, lastServer: null })
   const writeAccounts = (f: AccountsFile) => localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(f))
   const statusOf = (f: AccountsFile): AuthStatus => {
@@ -307,7 +308,7 @@ export function createBrowserHost(): HostApi {
     switchAccount: async (id) => {
       const f = readAccounts()
       const account = f.accounts.find((a) => a.id === id)
-      if (!account) throw new Error('unknown account')
+      if (!account) throw new Error(ErrorCode.unknownAccount)
       account.lastUsedAt = new Date().toISOString()
       f.currentId = id
       f.lastServer = account.server
@@ -333,7 +334,7 @@ export function createBrowserHost(): HostApi {
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     connectAcp: async () => {
-      throw new Error('no local runtime in the browser host')
+      throw new Error(ErrorCode.runtimeUnavailable)
     },
   }
 }

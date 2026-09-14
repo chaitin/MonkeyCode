@@ -4,6 +4,7 @@ export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourceP
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { TOOL_OUTPUT_PREVIEW_CHARS } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames } from './methods.ts'
+export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
 export type {
   SessionStatus,

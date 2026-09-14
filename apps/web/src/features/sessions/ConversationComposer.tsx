@@ -14,6 +14,7 @@ import { notifyError } from '@/shared/notify-error'
 import { ComposerMenu } from './ComposerMenu'
 import { SkillCommandMenu } from './SkillCommandMenu'
 import { beginSkillCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
+import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
 
 type Draft = { text: string; files: FileAttachment[] }
@@ -204,7 +205,7 @@ function ComposerBody({
     if (isReportedError(err)) return
     const message = errorMessage(err)
     const attachmentError = message.match(/attachment_(not_file|not_local|unavailable|copy_failed): ([\s\S]*)/)
-    const missingHost = message === 'attachment_host_outdated' || message.includes("No handler registered for 'dialog:pickFiles'") || /No handler registered for 'attachments:(resolve|paste)'/.test(message) || /attachment_(unsupported|too_large):/.test(message)
+    const missingHost = message === ErrorCode.attachmentHostOutdated || message.includes("No handler registered for 'dialog:pickFiles'") || /No handler registered for 'attachments:(resolve|paste)'/.test(message) || /attachment_(unsupported|too_large):/.test(message)
     if (mounted.current)
       notifyError(missingHost ? t('composer.attachmentRestart') : attachmentError ? t('composer.attachmentError.' + attachmentError[1], { name: attachmentError[2] }) : /attachment_paste_failed/.test(message) ? t('composer.attachmentError.paste_failed') : message === 'attachment_directory_invalid' ? t('composer.attachmentError.directory_invalid') : err)
   }
@@ -228,7 +229,7 @@ function ComposerBody({
     }
   }
   const pickFiles = () => addFiles(() => {
-    if (typeof host.pickFiles !== 'function') throw new Error('attachment_host_outdated')
+    if (typeof host.pickFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
     return host.pickFiles()
   })
   const canDropFiles = () => host.kind === 'electron' && !pickingRef.current
@@ -261,7 +262,7 @@ function ComposerBody({
       return
     }
     void addFiles(() => {
-      if (typeof host.resolveDroppedFiles !== 'function') throw new Error('attachment_host_outdated')
+      if (typeof host.resolveDroppedFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
       return host.resolveDroppedFiles(files)
     })
   }
@@ -276,7 +277,7 @@ function ComposerBody({
       return
     }
     void addFiles(() => {
-      if (typeof host.resolvePastedFiles !== 'function') throw new Error('attachment_host_outdated')
+      if (typeof host.resolvePastedFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
       return host.resolvePastedFiles(files)
     })
   }

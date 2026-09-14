@@ -183,6 +183,10 @@ importers:
         version: 7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)
 
   packages/host-bridge:
+    dependencies:
+      '@monkeyai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       typescript:
         specifier: ~6.0.3
