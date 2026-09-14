@@ -84,7 +84,11 @@ for (const [os, arch, metadata, suffix] of [['linux', 'x64', 'latest-linux.yml',
       { version: '26.904.2', note: 'Earlier release notes' },
     ] })
     assert.equal(readFileSync(join(out, metadata), 'utf8'), published)
+    // 上次本地打包留下的旧版本产物不能跟着一起上传：再次整理时目录先清空
+    const stale = join(directory, `MonkeyAI-26.908.9-${os}-${suffix}`)
+    writeFileSync(stale, 'previous local build')
     stageUpdateFeed(root, { os, arch })
+    assert.equal(existsSync(stale), false, 'staging clears artifacts from earlier versions')
     assert.equal(readFileSync(join(directory, metadata), 'utf8'), published, 'repeat staging preserves overrides without duplicating history')
     assert.ok(existsSync(join(directory, name + '.blockmap')))
     writeFileSync(join(out, name), 'damaged')

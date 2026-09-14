@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join, resolve } from 'node:path'
 
@@ -73,6 +73,8 @@ export function stageUpdateFeed(project, target) {
   }
   const history = releaseNotesHistory(project, version, info.releaseNotes)
   const directory = join(output, 'updates', target.os, target.arch)
+  // 更新目录是"本次要上传的东西"，先清空再放本版本产物，避免把上次本地打包的旧版本一起传上去
+  rmSync(directory, { recursive: true, force: true })
   mkdirSync(directory, { recursive: true })
   for (const name of selected) copyFileSync(join(output, name), join(directory, name), constants.COPYFILE_FICLONE)
   if (history.length) writeFileSync(metadataFile, dump({ ...info, releaseNotes: history }, { lineWidth: -1, noRefs: true }))
