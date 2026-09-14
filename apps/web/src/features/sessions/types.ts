@@ -72,4 +72,6 @@ export interface SessionView {
   loadingHistory: boolean
   historyError?: string
   newMessages: boolean
+  /** 本客户端发出的 prompt 正在进行：本地已先摆上用户消息，运行时那边可能还没记录，历史页不能覆盖它 */
+  sending: boolean
 }

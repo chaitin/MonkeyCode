@@ -646,3 +646,39 @@ test('switching accounts clears attention and rejects late completion notificati
   assert.deepEqual(f.store.getState().notifications, [])
   assert.equal(f.store.getState().notificationScope, null)
 })
+
+test('opening a new conversation while its first prompt is in flight keeps the local user message until the page is authoritative', async () => {
+  const f = fixture()
+  let finish!: (value: unknown) => void
+  f.setResponder((method) => {
+    if (method === methods.agent.session.new) return { sessionId: 's', modes: { currentModeId: 'auto' } }
+    if (method === methods.agent.session.prompt)
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    return {}
+  })
+  // 运行时还没来得及记录这条用户消息：最新页是空的
+  const empty = (): SessionHistoryPage => ({ ...page('', null), messages: [], hasMore: false, nextCursor: null })
+  f.setReader(async () => empty())
+  const id = await f.store.getState().create('/workspace', 'first question')
+  // 会话页在下一个任务里挂载并打开会话，这时 prompt 仍在进行
+  await new Promise((resolve) => setImmediate(resolve))
+  await f.store.getState().open(id)
+  const view = f.store.getState().views.s
+  assert.equal(view.sending, true)
+  assert.equal(f.requests.filter((r) => r.method === '_monkeyai/session/messages').length, 0, 'no history load while the first prompt is in flight')
+  assert.equal(view.messages[0]?.role, 'user')
+  assert.deepEqual(view.messages[0]?.parts, [{ type: 'text', text: 'first question' }])
+  // 即便发送期间有人拉了最新页，空页也不能覆盖本地消息
+  await f.store.getState().showLatest('s')
+  assert.equal(f.store.getState().views.s.messages[0]?.role, 'user')
+  assert.equal(f.store.getState().views.s.loadingHistory, false)
+  // prompt 结束后运行时已经记录，再拉的页面才是权威的
+  f.setReader(async () => page('answer', null))
+  finish({ stopReason: 'end_turn' })
+  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
+  const final = f.store.getState().views.s
+  assert.equal(final.sending, false)
+  assert.deepEqual(final.messages.map((m) => m.id), ['a'])
+})

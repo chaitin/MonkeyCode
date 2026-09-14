@@ -36,6 +36,7 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
   newerCursors: [],
   loadingHistory: false,
   newMessages: false,
+  sending: false,
 })
 
 export function appendText(message: ViewMessage, type: 'text' | 'thought', text: string): ViewMessage {
@@ -209,8 +210,10 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, cursor: s
     thinking: info.thinking ?? null,
     mode: info.mode,
     status: info.status,
-    messages: page.messages,
-    toolCalls: page.toolCalls,
+    // 本客户端的 prompt 还在进行时，最新页可能还没包含刚发出的用户消息（运行时尚未记录），
+    // 这时保留本地已摆上的消息；prompt 结束后 send 会再拉一次权威的页面
+    messages: view.sending && !cursor ? view.messages : page.messages,
+    toolCalls: view.sending && !cursor ? view.toolCalls : page.toolCalls,
     context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],

@@ -80,7 +80,7 @@ export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpen
           </p>
         )}
 
-        {view.messages.length === 0 && (
+        {view.messages.length === 0 && !view.loadingHistory && (
           <Empty>
             <EmptyHeader>
               <EmptyDescription>{t('session.empty')}</EmptyDescription>

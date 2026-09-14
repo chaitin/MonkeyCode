@@ -143,7 +143,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
           v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loadingHistory: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
+          return [id, { ...v, loadingHistory: false, sending: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
         }),
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
@@ -285,6 +285,11 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     open: async (id) => {
       const view = get().views[id]
+      // 刚发出的 prompt 还在进行：本地消息就是最新状态，不用去拉历史页，prompt 结束后 send 会拉
+      if (view?.sending) {
+        pruneViews(id)
+        return
+      }
       await loadPage(id, view?.historyCursor ?? null, view?.newerCursors ?? [])
       if (get().views[id]) pruneViews(id)
     },
@@ -352,6 +357,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const at = Date.now()
       patchView(id, (v) => ({
         ...v,
+        sending: true,
         title: v.title || (text || attachments[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60),
         error: undefined,
         messages: [
@@ -384,7 +390,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         if (connection.current(current))
           patchView(id, (v) => {
             v.question?.resolve({ cancelled: true })
-            return { ...v, ask: null, question: null }
+            return { ...v, ask: null, question: null, sending: false }
           })
       }
       if (get().views[id] && !get().views[id].historyCursor) await loadPage(id, null, [])
