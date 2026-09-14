@@ -23,6 +23,9 @@ pnpm install
 pnpm dev          # 同时起前端 dev server（5180）和 Electron 壳，带 HMR
 pnpm dev:web      # 只起前端，在浏览器里开 http://localhost:5180（宿主降级为 browser）
 pnpm typecheck
+pnpm lint         # 类型感知的 ESLint，只开 Promise 相关规则
+pnpm check:layers # 包级依赖方向与前端分层规则
+pnpm check        # 提交前跑这一条：类型检查、分层检查、lint、全部测试，与 CI 一致
 pnpm build        # 前端构建到 apps/web/dist，壳构建到 apps/desktop/out
 pnpm package      # 自动编译本机 agent、准备终端模块，再构建并打包到 apps/desktop/dist
 pnpm package:linux # 一条命令打 Linux x64 的 AppImage 和 deb，附带 SHA256 校验文件
