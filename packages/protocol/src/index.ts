@@ -5,6 +5,7 @@ export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourceP
 export { TOOL_OUTPUT_PREVIEW_CHARS } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
+export type { LocalMcpServer, MaskedMcpKeys } from './mcp'
 export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
 export type {
   SessionStatus,

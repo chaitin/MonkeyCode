@@ -63,9 +63,23 @@ export function isActive(s: LiveSession): boolean {
   return s.phase === 'ready' || s.phase === 'running'
 }
 
-/** 阶段转换的唯一入口；非法转换直接抛错，暴露状态机的漏洞而不是静默继续 */
-export function setPhase(s: LiveSession, next: SessionPhase): void {
+/**
+ * 测试里非法转换要抛错，才能抓到状态机的漏洞；生产里只记一条日志并按目标阶段继续，
+ * 不让一个转换表的疏漏放大成整个运行时崩溃。MONKEYAI_STRICT_PHASES=1/0 可强制指定。
+ */
+export function strictPhases(): boolean {
+  const override = process.env.MONKEYAI_STRICT_PHASES
+  if (override !== undefined) return override === '1'
+  return process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT)
+}
+
+/** 阶段转换的唯一入口 */
+export function setPhase(s: LiveSession, next: SessionPhase, log: (line: string) => void = (line) => console.warn(line)): void {
   if (s.phase === next) return
-  if (!TRANSITIONS[s.phase].includes(next)) throw new Error(`session ${s.stored.id}: illegal phase transition ${s.phase} -> ${next}`)
+  if (!TRANSITIONS[s.phase].includes(next)) {
+    const message = `session ${s.stored.id}: illegal phase transition ${s.phase} -> ${next}`
+    if (strictPhases()) throw new Error(message)
+    log(message)
+  }
   s.phase = next
 }

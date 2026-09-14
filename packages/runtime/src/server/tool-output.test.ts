@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
@@ -26,6 +26,8 @@ async function until(check: () => boolean, what: string, ms = 3000): Promise<voi
 
 test('oversized tool output is previewed in updates and pages while tool_output returns the full text', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-tool-output-'))
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       version: 'v1',
@@ -79,7 +81,7 @@ test('oversized tool output is previewed in updates and pages while tool_output 
     rmSync(root, { recursive: true, force: true })
   })
   await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
-  await connection.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  await connection.agent.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [] })
 
   const prompt = connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'list everything' }] })
   await until(() => sent, 'prompt to reach the engine')

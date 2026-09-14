@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
@@ -14,6 +14,8 @@ import { AgentApi } from './api.ts'
 
 test('ACP selections and persisted sessions use ids while every engine configuration uses the gateway model', async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-acp-models-'))
+  const workspace = join(profile, 'workspace')
+  mkdirSync(workspace)
   const entries = ['a', 'b'].map((id) => ({
     id,
     model: `wire-${id}`,
@@ -71,11 +73,11 @@ test('ACP selections and persisted sessions use ids while every engine configura
   const status = await connection.agent.request<{ serverUrl: string }>('_monkeyai/runtime/status', {})
   assert.equal(status.serverUrl, 'https://server.invalid/')
   await assert.rejects(
-    connection.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [], _meta: { model: 'a', thinking: { enabled: true, effort: 'max' } } }),
+    connection.agent.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [], _meta: { model: 'a', thinking: { enabled: true, effort: 'max' } } }),
   )
   await connection.agent.request('_monkeyai/config/models/default', { id: 'b' })
   const created = await connection.agent.request(acp.methods.agent.session.new, {
-    cwd: '/workspace',
+    cwd: workspace,
     mcpServers: [],
     _meta: { model: 'a', thinking: { enabled: true, effort: 'high' } },
   })
@@ -85,7 +87,7 @@ test('ACP selections and persisted sessions use ids while every engine configura
   assert.equal(calls[0].config?.api_key, 'gateway-secret')
   assert.deepEqual(calls[0].config?.thinking, { enabled: true, effort: 'high' })
   const second = await connection.agent.request(acp.methods.agent.session.new, {
-    cwd: '/workspace',
+    cwd: workspace,
     mcpServers: [],
     _meta: { model: 'a', thinking: { enabled: true, effort: 'low' } },
   })
@@ -98,7 +100,7 @@ test('ACP selections and persisted sessions use ids while every engine configura
   const saved = JSON.parse(readFileSync(join(profile, 'runtime', 'sessions', created.sessionId, 'meta.json'), 'utf8'))
   assert.equal(saved.model, 'b')
   assert.deepEqual(saved.thinking, { enabled: false })
-  await connection.agent.request(acp.methods.agent.session.load, { sessionId: created.sessionId, cwd: '/workspace', mcpServers: [] })
+  await connection.agent.request(acp.methods.agent.session.load, { sessionId: created.sessionId, cwd: workspace, mcpServers: [] })
   assert.equal(calls.at(-1)?.config?.model, 'wire-b')
   assert.deepEqual(calls.at(-1)?.config?.thinking, { enabled: false })
   await connection.agent.request('_monkeyai/session/thinking/set', { sessionId: created.sessionId, thinking: { enabled: true, effort: 'xhigh' } })
@@ -113,13 +115,20 @@ test('ACP selections and persisted sessions use ids while every engine configura
   assert.equal('model_thinking' in local.preferences(), false)
 
   await assert.rejects(connection.agent.request('_monkeyai/session/model/set', { sessionId: created.sessionId, model: 'Duplicate' }))
-  assert.equal(local.lastWorkspace(), '/workspace')
+  assert.equal(local.lastWorkspace(), workspace)
   const view = await connection.agent.request('_monkeyai/config/get', {})
   assert.equal(JSON.stringify(view).includes('gateway-secret'), false)
+  // 额外工作目录只在引擎启动时读取：改动后提示需要重启，没改就不提示
+  const changed = await connection.agent.request<{ requiresRestart: boolean }>('_monkeyai/config/workspace/set', { additional_directories: [workspace] })
+  assert.equal(changed.requiresRestart, true)
+  const same = await connection.agent.request<{ requiresRestart: boolean }>('_monkeyai/config/workspace/set', { additional_directories: [workspace] })
+  assert.equal(same.requiresRestart, false)
 })
 
 test('no server model or invocation key prevents the engine from starting with a local fallback', async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-no-model-'))
+  const workspace = join(profile, 'workspace')
+  mkdirSync(workspace)
   let starts = 0
   const engine = Object.assign(new EventEmitter(), {
     info: null,
@@ -136,6 +145,6 @@ test('no server model or invocation key prevents the engine from starting with a
     rmSync(profile, { recursive: true, force: true })
   })
   await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
-  await assert.rejects(connection.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] }))
+  await assert.rejects(connection.agent.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [] }))
   assert.equal(starts, 0)
 })

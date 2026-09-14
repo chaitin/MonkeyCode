@@ -473,3 +473,45 @@ test('a corrupted session directory is skipped by listings instead of hiding eve
   assert.throws(() => store.get('broken'))
   store.release('healthy')
 })
+
+test('prepare rebuilds an outdated replay in chunks that yield to the event loop and matches the synchronous result', async (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  for (let i = 0; i < 600; i++) turn(f.store, `question ${i}`)
+  f.store.flushAll()
+  const expected = f.store.page('session', { limit: 5 }).messages.map(messageText)
+  // 模拟 replay 版本升级：检查点失效，下一次加载必须整体重建
+  const meta = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
+  writeFileSync(f.path('meta.json'), JSON.stringify({ ...meta, replay_version: 0 }))
+  const fresh = new SessionStore(f.root)
+  let ticks = 0
+  const timer = setInterval(() => ticks++, 0)
+  await fresh.prepare('session')
+  clearInterval(timer)
+  assert.ok(ticks > 0, 'the rebuild must yield to the event loop between chunks')
+  assert.deepEqual(fresh.page('session', { limit: 5 }).messages.map(messageText), expected)
+  assert.equal(JSON.parse(readFileSync(f.path('meta.json'), 'utf8')).replay_version, meta.replay_version)
+  // 已缓存后再次 prepare 立即返回；有效检查点的会话也不做后台重建
+  await fresh.prepare('session')
+  await new SessionStore(f.root).prepare('session')
+  fresh.flushAll()
+})
+
+test('a synchronous load during a chunked rebuild wins and the background result is discarded', async (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  for (let i = 0; i < 600; i++) turn(f.store, `question ${i}`)
+  f.store.flushAll()
+  const meta = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
+  writeFileSync(f.path('meta.json'), JSON.stringify({ ...meta, replay_version: 0 }))
+  const fresh = new SessionStore(f.root)
+  const preparing = fresh.prepare('session')
+  // 分块重建让出期间，一个同步调用完整加载并追加了新事件
+  await new Promise((resolve) => setImmediate(resolve))
+  turn(fresh, 'appended while rebuilding')
+  await preparing
+  const texts = fresh.page('session', { limit: 3 }).messages.map(messageText)
+  assert.equal(texts.at(-1), 'reply appended while rebuilding', 'the appended turn survives the background rebuild finishing')
+  assert.equal(readFileSync(f.path('replay.jsonl'), 'utf8').includes('appended while rebuilding'), true)
+  fresh.flushAll()
+})

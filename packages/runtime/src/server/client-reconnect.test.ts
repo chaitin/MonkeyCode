@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
@@ -24,6 +24,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 
 async function fixture(t: any) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-reconnect-'))
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       version: 'v1',
@@ -85,7 +87,7 @@ async function fixture(t: any) {
     t.after(() => connection.close())
     return { connection, received, agent: connection.agent, init: () => connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} }) }
   }
-  return { root, runtime, engine, emitter, permissions, answers, client }
+  return { root, workspace, runtime, engine, emitter, permissions, answers, client }
 }
 
 const hang = <T,>() => new Promise<T>(() => {})
@@ -94,7 +96,7 @@ test('a permission left unanswered by a disconnected client is re-delivered to t
   const f = await fixture(t)
   const a = f.client('ui-a', { permission: () => hang() })
   await a.init()
-  await a.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  await a.agent.request(acp.methods.agent.session.new, { cwd: f.workspace, mcpServers: [] })
   // 轮次进行中：审批本来会优先发给发起轮次的连接
   void a.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Work' }] }).catch(() => {})
   await settle()
@@ -119,7 +121,7 @@ test('questions wait in the queue while no client is connected and are neither d
   const f = await fixture(t)
   const a = f.client('ui-a', {})
   await a.init()
-  await a.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  await a.agent.request(acp.methods.agent.session.new, { cwd: f.workspace, mcpServers: [] })
   a.connection.close()
   await settle()
   f.emitter.emit('question', { sessionId: 'session', requestId: 'question-1', questions: [{ header: 'choice', question: 'Which?', options: [{ label: 'A' }], multiSelect: false }] })
@@ -128,7 +130,7 @@ test('questions wait in the queue while no client is connected and are neither d
 
   const b = f.client('ui-b', { question: async () => ({ answers: [{ header: 'choice', question: 'Which?', selected: ['A'] }] }) })
   await b.init()
-  await b.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: '/workspace', mcpServers: [] })
+  await b.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: f.workspace, mcpServers: [] })
   await until(() => f.answers.length === 1, 'the engine to receive the answer')
   assert.deepEqual(f.answers[0], ['question-1', [{ header: 'choice', question: 'Which?', selected: ['A'] }]])
 })
@@ -137,7 +139,7 @@ test('requests cancelled by the engine leave the queue and are not delivered to 
   const f = await fixture(t)
   const a = f.client('ui-a', {})
   await a.init()
-  await a.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  await a.agent.request(acp.methods.agent.session.new, { cwd: f.workspace, mcpServers: [] })
   a.connection.close()
   await settle()
   f.emitter.emit('permission', { sessionId: 'session', requestId: 'stale', toolCallId: 'stale-tool', tool: 'Bash', input: { command: 'ls' } })
@@ -178,7 +180,7 @@ test('shutdown stays within its budget when the engine stops answering session r
   const f = await fixture(t)
   const a = f.client('ui-a', {})
   await a.init()
-  await a.agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  await a.agent.request(acp.methods.agent.session.new, { cwd: f.workspace, mcpServers: [] })
   f.engine.destroySession = () => new Promise(() => {})
   const started = Date.now()
   await f.runtime.shutdown()

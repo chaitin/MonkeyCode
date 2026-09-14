@@ -60,3 +60,41 @@ test('an unreadable MCP file is reported for runtime use without being replaced 
   assert.equal(owner.mcpError(), null)
   assert.equal(owner.mcpConfig()[0].env?.TOKEN, 'secret')
 })
+
+test('the config view masks MCP header and env values and saving merges blanks with stored secrets', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-local-mcp-mask-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32, 3))
+  local.setMcp([
+    { name: 'http', transport: 'streamable-http', url: 'https://mcp.example', headers: { Authorization: 'Bearer secret', Accept: '' } },
+    { name: 'cli', transport: 'stdio', command: 'tool', env: { TOKEN: 'top-secret', DEBUG: '1' } },
+  ])
+  // 视图：值全为空串，maskedKeys 只列磁盘上有值的键
+  const view = local.mcpView()
+  assert.deepEqual(view[0].headers, { Authorization: '', Accept: '' })
+  assert.deepEqual(view[0].maskedKeys, { headers: ['Authorization'], env: [] })
+  assert.deepEqual(view[1].env, { TOKEN: '', DEBUG: '' })
+  assert.deepEqual(view[1].maskedKeys, { headers: [], env: ['TOKEN', 'DEBUG'] })
+  assert.equal(JSON.stringify(view).includes('secret'), false)
+  // 按视图的形状写回：空串保留旧值，非空覆盖，缺失即删除
+  local.setMcp([
+    { name: 'http', transport: 'streamable-http', url: 'https://mcp.example', headers: { Authorization: '', 'X-Extra': 'new' } },
+    { name: 'cli', transport: 'stdio', command: 'tool', env: { TOKEN: 'rotated' } },
+  ])
+  const saved = local.listMcp()
+  assert.deepEqual(saved[0].headers, { Authorization: 'Bearer secret', 'X-Extra': 'new' })
+  assert.deepEqual(saved[1].env, { TOKEN: 'rotated' })
+  // 改名后的服务器不继承旧值；本来就没有旧值的空串照写
+  local.setMcp([{ name: 'renamed', transport: 'streamable-http', url: 'https://mcp.example', headers: { Authorization: '' } }])
+  assert.deepEqual(local.listMcp()[0].headers, { Authorization: '' })
+  assert.deepEqual(local.mcpView()[0].maskedKeys, { headers: [], env: [] })
+})
+
+test('an ephemeral data key refuses to persist local MCP configuration with a clear message', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-local-mcp-ephemeral-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32, 4), { ephemeralKey: true })
+  assert.throws(() => local.setMcp([{ name: 'cli', transport: 'stdio', command: 'tool', env: { TOKEN: 'x' } }]), /MONKEYAI_DATA_KEY is required/)
+  assert.equal(existsSync(localMcpFile(root)), false)
+  assert.deepEqual(local.mcpView(), [])
+})

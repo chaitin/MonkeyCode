@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -17,8 +17,11 @@ import { AgentApi } from './api.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { LocalConfig } from '../store/local-config.ts'
 
-async function fixture(t: any, options: NewSessionOptions = {}, cwd = '/workspace') {
+async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-session-events-'))
+  // session/new 要求非空 cwd 是已存在的绝对目录
+  cwd ??= join(root, 'workspace')
+  mkdirSync(cwd, { recursive: true })
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       version: 'v1',
@@ -180,6 +183,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd = '/workspac
       .map((line) => JSON.parse(line) as SessionEvent)
   return {
     root,
+    cwd,
     directory,
     runtime,
     engine,
@@ -224,7 +228,7 @@ test('remembered model thinking persists as a selection preference without chang
     created = params
     return { sessionId: params.resume ?? 'remembered-session', model: 'wire-model' }
   }
-  const next = await agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [] })
+  const next = await agent.request(acp.methods.agent.session.new, { cwd: f.cwd, mcpServers: [] })
   assert.deepEqual(next._meta?.thinking, { enabled: true, effort: 'high' })
   assert.deepEqual(created.modelConfig?.thinking, { enabled: true, effort: 'high' })
   await agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
@@ -258,7 +262,7 @@ test('conversations without a project or folder receive isolated workspaces that
   assert.notEqual(firstCwd, secondCwd)
   assert.equal(calls[0].cwd, firstCwd)
   assert.deepEqual(await agent.request('_monkeyai/projects/list', {}), [])
-  assert.equal(JSON.parse(readFileSync(join(f.root, 'prefs.json'), 'utf8')).last_workspace, '/workspace')
+  assert.equal(JSON.parse(readFileSync(join(f.root, 'prefs.json'), 'utf8')).last_workspace, f.cwd)
   await agent.request(acp.methods.agent.session.close, { sessionId: first.sessionId })
   await agent.request(acp.methods.agent.session.load, { sessionId: first.sessionId, cwd: '', mcpServers: [] })
   assert.equal(calls.at(-1)?.cwd, firstCwd)
@@ -549,7 +553,7 @@ test('permission selection is applied at creation, persisted on change, and lock
   assert.equal(f.creationModes.at(-1), 'bypassPermissions')
   assert.equal(await currentMode(), 'default')
   await assert.rejects(agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'invalid' }))
-  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: '/workspace', mcpServers: [], _meta: { mode: 'invalid' } }))
+  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: f.cwd, mcpServers: [], _meta: { mode: 'invalid' } }))
   const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Work' }] })
   await f.messageSent
   await assert.rejects(agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'auto' }))
@@ -693,4 +697,36 @@ test('a failed session thinking change leaves its previous setting effective', a
   assert.deepEqual(f.sentConfigs[0]?.thinking, { enabled: true, effort: 'high' })
   f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
   await prompt
+})
+
+test('session/new rejects relative or missing working directories and accepts existing ones', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const reason = (error: unknown) => JSON.stringify(error).includes('invalid_cwd')
+  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: 'relative/dir', mcpServers: [] }), reason)
+  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: join(f.root, 'missing'), mcpServers: [] }), reason)
+  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: join(f.root, 'prefs.json'), mcpServers: [] }), reason)
+  const another = join(f.root, 'another')
+  mkdirSync(another)
+  f.engine.createSession = async () => ({ sessionId: 'another-session', model: 'wire-model' })
+  const created = await agent.request(acp.methods.agent.session.new, { cwd: another, mcpServers: [] })
+  assert.equal(created._meta?.cwd, another)
+})
+
+test('sub-agent session mappings are forgotten when the turn ends', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Delegate' }] })
+  await f.messageSent
+  // 子代理第一条消息带 parent_session_id，之后只带自己的 session_id，都归到根会话
+  f.raw('event/stream', { session_id: 'child', parent_session_id: 'session', type: 'model_delta', data: { text: 'child-first' } })
+  f.raw('event/stream', { session_id: 'child', type: 'model_delta', data: { text: 'child-second' } })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await prompt
+  // 轮次结束后映射已清理：只带子会话 id 的消息不再归到根会话
+  f.raw('event/stream', { session_id: 'child', type: 'model_delta', data: { text: 'child-after' } })
+  const recorded = JSON.stringify(f.readEvents())
+  assert.equal(recorded.includes('child-first'), true)
+  assert.equal(recorded.includes('child-second'), true)
+  assert.equal(recorded.includes('child-after'), false)
 })

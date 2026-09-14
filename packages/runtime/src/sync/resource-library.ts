@@ -351,6 +351,12 @@ export class ResourceLibrary {
       if (this.owned(path)) rmSync(path, { recursive: true, force: true })
       this.known.delete(path)
     }
-    writeJson(this.ledger, [...this.known].map(path => relative(this.root, path)))
+    // settled / release 每次都会走到这里；账本内容没变就不重写文件
+    const entries = [...this.known].map(path => relative(this.root, path))
+    const serialized = JSON.stringify(entries)
+    if (serialized === this.lastLedger) return
+    writeJson(this.ledger, entries)
+    this.lastLedger = serialized
   }
+  private lastLedger: string | null = null
 }

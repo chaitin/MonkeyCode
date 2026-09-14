@@ -272,7 +272,9 @@ export class ConfigSync extends EventEmitter {
             },
       )
     } catch (error) {
-      if (key && error instanceof ApiError && error.status === 404) {
+      // 404：密钥已被删除；401 / 403：密钥被服务端撤销或无权轮换。都当作本地密钥失效，清掉后重新创建一把。
+      // 递归时 key 为 null，再失败就直接抛给 refresh 记入状态，不会无限重试。
+      if (key && error instanceof ApiError && (error.status === 404 || error.status === 401 || error.status === 403)) {
         this.keyInvalid = true
         await this.o.keys.set(null)
         return this.ensureKey()

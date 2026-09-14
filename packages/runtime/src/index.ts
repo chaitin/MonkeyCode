@@ -68,7 +68,7 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
       gatewayKey = key
     },
   }
-  const l = new LocalConfig(profileDir, dataKey)
+  const l = new LocalConfig(profileDir, dataKey, { ephemeralKey: Boolean(init.ephemeralDataKey) })
   local = l
   if (init.serverUrl && init.userId) {
     const api = new AgentApi(init.serverUrl, token)
@@ -107,19 +107,26 @@ process.on('unhandledRejection', (reason) => crash('unhandled rejection', reason
 if (args.stdio) {
   void (async () => {
     const keyFile = join(profileDir, 'gateway.enc.json')
-    if (!process.env.MONKEYAI_DATA_KEY && (existsSync(keyFile) || existsSync(localMcpFile(profileDir))))
-      throw new Error('MONKEYAI_DATA_KEY is required to unlock this profile')
+    const encrypted = [keyFile, localMcpFile(profileDir)].filter((file) => existsSync(file))
+    if (!process.env.MONKEYAI_DATA_KEY && encrypted.length)
+      throw new Error(`MONKEYAI_DATA_KEY is not set, but this profile already has encrypted data: ${encrypted.join(', ')}. Set it to the base64 32-byte key those files were created with.`)
+    // 没有给数据密钥时用一把只在内存里的临时密钥：什么都解不开也不允许写加密文件，退出即失效
+    const ephemeral = !process.env.MONKEYAI_DATA_KEY
+    if (ephemeral) log('MONKEYAI_DATA_KEY is not set: local MCP configuration cannot be saved and the gateway credential stays in memory only')
     const dataKey = Buffer.from(process.env.MONKEYAI_DATA_KEY ?? randomBytes(32).toString('base64'), 'base64')
     const stored = readJson<{ ciphertext: string; nonce: string }>(keyFile)
     const gatewayKey = stored
       ? (JSON.parse(open(dataKey, { ciphertext: Buffer.from(stored.ciphertext, 'base64'), nonce: Buffer.from(stored.nonce, 'base64') })) as GatewayKey | null)
       : null
     await setup(
-      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey },
+      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey, ephemeralDataKey: ephemeral },
       async () => process.env.MONKEYAI_ACCESS_TOKEN ?? null,
       async (key) => {
-        // stdio 没有系统密钥库宿主；显式提供数据密钥时才持久化调用凭证。
-        if (!process.env.MONKEYAI_DATA_KEY) return
+        // stdio 没有系统密钥库宿主；显式提供数据密钥时才持久化调用凭证，否则明确说明没有保存。
+        if (ephemeral) {
+          if (key) log('gateway credential created but not persisted: set MONKEYAI_DATA_KEY to keep it across restarts')
+          return
+        }
         const value = seal(dataKey, JSON.stringify(key))
         writeJson(keyFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })
       },

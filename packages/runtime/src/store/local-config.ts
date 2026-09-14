@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { open, seal } from '../crypto.ts'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { readJson, writeJson } from './files.ts'
-import type { ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { LocalMcpServer, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { toolFilter } from '../engines/ohmyagent/config.ts'
 import { resourceId } from '../server/resource-client.ts'
 import { localMcpFile, localRulesFile } from './resource-paths.ts'
@@ -69,13 +69,16 @@ export class LocalConfig {
   private readonly prefsFile: string
   private readonly mcpFile: string
   private readonly key: Buffer
+  /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：能解密什么都不会有，也不允许写加密文件 */
+  private readonly ephemeralKey: boolean
 
   readonly profileDir: string
-  constructor(profileDir: string, dataKey: Buffer) {
+  constructor(profileDir: string, dataKey: Buffer, options: { ephemeralKey?: boolean } = {}) {
     this.profileDir = profileDir
     this.prefsFile = join(profileDir, 'prefs.json')
     this.mcpFile = localMcpFile(profileDir)
     this.key = dataKey
+    this.ephemeralKey = Boolean(options.ephemeralKey)
   }
 
   preferences(): ProfilePreferences {
@@ -150,21 +153,55 @@ export class LocalConfig {
   mcpError(): string | null {
     return this.readMcp().error
   }
+  /** 给客户端看的形状：headers/env 的值全部遮蔽，只告诉它哪些键在磁盘上有值。凭据不进 renderer（不变量 5）。 */
+  mcpView(): LocalMcpServer[] {
+    return this.mcpConfig().map((server) => maskMcpServer(server))
+  }
+  /**
+   * 保存本机 MCP。客户端拿到的是遮蔽后的视图，所以同名服务器里值为空串的 header/env 键表示"保留磁盘上的值"，
+   * 非空覆盖，传入里没有的键即删除；改名后的服务器不继承旧值。
+   */
   setMcp(servers: McpServer[]): McpServer[] {
     if (!Array.isArray(servers)) throw new Error('Invalid MCP configuration')
+    if (this.ephemeralKey) throw new Error('MONKEYAI_DATA_KEY is required to save local MCP configuration: without it nothing encrypted can be persisted')
     const failure = this.mcpError()
     if (failure) throw new Error('本机 MCP 配置无法读取，拒绝覆盖已保存的凭证；请恢复数据密钥或删除该文件后重试。' + failure)
+    const stored = new Map(this.listMcp().map((s) => [s.name, s]))
     const names = new Set<string>()
     const clean = servers.map((s) => {
       const name = s.name?.trim()
       if (!name || /[\s/]/.test(name) || name.includes('__') || names.has(name)) throw new Error('MCP names must be nonempty and unique without spaces, slashes or double underscores')
       names.add(name)
       if (s.transport !== 'stdio' && s.transport !== 'streamable-http') throw new Error('Invalid MCP transport')
-      const { scope: _scope, origin: _origin, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown }
-      return { ...definition, name }
+      const { scope: _scope, origin: _origin, maskedKeys: _masked, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown; maskedKeys?: unknown }
+      const previous = stored.get(name)
+      return {
+        ...definition,
+        name,
+        ...(definition.headers ? { headers: mergeSecrets(definition.headers, previous?.headers) } : {}),
+        ...(definition.env ? { env: mergeSecrets(definition.env, previous?.env) } : {}),
+      }
     })
     const value = seal(this.key, JSON.stringify(clean))
     writeJson(this.mcpFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })
     return clean
+  }
+}
+
+/** 空串表示保留旧值；没有旧值的空串照写（新服务器或新键） */
+function mergeSecrets(incoming: Record<string, string>, previous: Record<string, string> | undefined): Record<string, string> {
+  const merged: Record<string, string> = {}
+  for (const [key, value] of Object.entries(incoming)) merged[key] = value === '' && previous?.[key] ? previous[key] : value
+  return merged
+}
+
+export function maskMcpServer(server: McpServer): LocalMcpServer {
+  const blank = (values: Record<string, string> | undefined) => (values ? Object.fromEntries(Object.keys(values).map((key) => [key, ''])) : undefined)
+  const filled = (values: Record<string, string> | undefined) => Object.entries(values ?? {}).filter(([, value]) => value !== '').map(([key]) => key)
+  return {
+    ...server,
+    ...(server.headers ? { headers: blank(server.headers) } : {}),
+    ...(server.env ? { env: blank(server.env) } : {}),
+    maskedKeys: { headers: filled(server.headers), env: filled(server.env) },
   }
 }

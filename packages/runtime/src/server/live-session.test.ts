@@ -35,3 +35,19 @@ test('illegal transitions throw and closing is terminal', () => {
   setPhase(s, 'closing')
   assert.equal(s.phase, 'closing')
 })
+
+test('illegal transitions only throw in strict mode; production logs and continues', (t) => {
+  const previous = process.env.MONKEYAI_STRICT_PHASES
+  t.after(() => {
+    if (previous === undefined) delete process.env.MONKEYAI_STRICT_PHASES
+    else process.env.MONKEYAI_STRICT_PHASES = previous
+  })
+  const s = newLiveSession({ id: 'lenient', cwd: '/w', mode: 'auto', status: 'created', createdAt: '', updatedAt: '' } as never)
+  process.env.MONKEYAI_STRICT_PHASES = '0'
+  const logged: string[] = []
+  setPhase(s, 'running', (line) => logged.push(line))
+  assert.equal(s.phase, 'running', 'production follows the requested phase instead of crashing')
+  assert.match(logged.join('\n'), /session lenient: illegal phase transition created -> running/)
+  process.env.MONKEYAI_STRICT_PHASES = '1'
+  assert.throws(() => setPhase(s, 'activating'), /illegal phase transition running -> activating/)
+})

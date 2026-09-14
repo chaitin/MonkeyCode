@@ -106,10 +106,25 @@ export interface SessionStoreOptions {
   onError?: (id: string, error: Error) => void
 }
 
+type SavedMeta = SessionInfo & Checkpoint & { view_seq?: number }
+interface LoadPlan {
+  id: string
+  path: string
+  eventPath: string
+  eventSize: number
+  replay: string
+  saved: SavedMeta
+  valid: boolean
+}
+/** 分块重建时每处理多少条事件让出一次事件循环 */
+const REBUILD_CHUNK = 200
+
 export class SessionStore {
   private readonly dir: string
   private readonly cache = new Map<string, State>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
+  /** 正在后台分块重建投影的会话 */
+  private readonly preparing = new Map<string, Promise<void>>()
   private readonly onError: (id: string, error: Error) => void
 
   constructor(profileDir: string, options: SessionStoreOptions = {}) {
@@ -219,14 +234,13 @@ export class SessionStore {
     throw new Error('File change not found')
   }
 
-  private state(id: string): State | null {
-    const cached = this.cache.get(id)
-    if (cached) return cached
+  /** 读取会话目录并校验检查点，给同步和分块两种加载方式共用；目录不存在时为 null */
+  private plan(id: string): LoadPlan | null {
     const path = this.path(id)
     if (!existsSync(path)) return null
     const eventPath = join(path, 'events.jsonl')
     if (!existsSync(eventPath)) throw new Error('Session event log is missing')
-    let saved: SessionInfo & Checkpoint & { view_seq?: number }
+    let saved: SavedMeta
     try {
       saved = JSON.parse(readFileSync(join(path, 'meta.json'), 'utf8'))
     } catch (error) {
@@ -251,6 +265,49 @@ export class SessionStore {
       saved.replay_applied_seq >= 0 &&
       Number.isSafeInteger(saved.message_count) &&
       saved.message_count >= 0
+    return { id, path, eventPath, eventSize, replay, saved, valid }
+  }
+
+  private state(id: string): State | null {
+    const cached = this.cache.get(id)
+    if (cached) return cached
+    const plan = this.plan(id)
+    if (!plan) return null
+    // 同步驱动：一口气跑完，不让出事件循环
+    const steps = this.load(plan, 0)
+    let step = steps.next()
+    while (!step.done) step = steps.next()
+    return step.value
+  }
+
+  /**
+   * 打开会话前调用：投影需要整体重建（replay 版本升级、文件缺失或截短）的大会话按批处理事件，
+   * 每批之后让出事件循环，其它会话的请求不会被卡住。检查点有效或已缓存时立即返回；
+   * 让出期间若同步路径已加载了同一会话，以它为准并丢弃这次的结果。
+   */
+  async prepare(id: string): Promise<void> {
+    if (this.cache.has(id)) return
+    const inflight = this.preparing.get(id)
+    if (inflight) return inflight
+    const plan = this.plan(id)
+    if (!plan || plan.valid) return
+    const task = (async () => {
+      const steps = this.load(plan, REBUILD_CHUNK)
+      for (;;) {
+        const step = steps.next()
+        if (step.done) return
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+    })().finally(() => {
+      this.preparing.delete(id)
+    })
+    this.preparing.set(id, task)
+    return task
+  }
+
+  /** 从检查点或从头重放事件日志；chunk 大于 0 时每处理这么多条事件 yield 一次 */
+  private *load(plan: LoadPlan, chunk: number): Generator<void, State> {
+    const { id, path, eventPath, eventSize, replay, saved, valid } = plan
     let state: State
     const rebuild = !valid
     if (valid) {
@@ -285,6 +342,7 @@ export class SessionStore {
     if (rebuild) writeFileSync(rebuiltPath, '', { mode: 0o600 })
     try {
       let completeBytes = state.eventBytes
+      let processed = 0
       for (const line of readJsonLines<SessionEvent>(eventPath, state.eventBytes)) {
         const event = line.value
         if (event.version !== 1 || event.seq !== state.lastSeq + 1 || typeof event.at !== 'string' || event.message?.jsonrpc !== '2.0')
@@ -293,7 +351,11 @@ export class SessionStore {
         state.eventBytes = line.end
         this.project(state, event, rebuiltPath)
         completeBytes = line.end
+        if (chunk && ++processed % chunk === 0) yield
       }
+      // 让出期间同步路径可能已经加载并缓存了这个会话：以它为准，这次的重建结果作废
+      const existing = this.cache.get(id)
+      if (existing) return existing
       // 最后一条没有换行的事件尚未提交。中间的损坏记录会报错，不会跳过。
       if (completeBytes !== eventSize) {
         truncateSync(eventPath, completeBytes)
@@ -315,7 +377,7 @@ export class SessionStore {
       this.persist(state)
       return state
     } catch (error) {
-      this.cache.delete(id)
+      if (this.cache.get(id) === state) this.cache.delete(id)
       throw error
     } finally {
       if (rebuild) rmSync(rebuiltPath, { force: true })

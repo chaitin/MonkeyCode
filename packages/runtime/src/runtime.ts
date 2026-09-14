@@ -221,7 +221,9 @@ export class Runtime {
         // 文件位置游标；只读取需要的 replay 页，不装载整个会话。
         .onRequest(
           ...spec(M.sessionMessages),
-          ({ params, client }) => {
+          async ({ params, client }) => {
+            // 需要重建投影的大会话先在后台分块重建，不让同步加载卡住整个运行时
+            await this.store.prepare(params.sessionId)
             if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
             // 打开会话的客户端接收后续更新，并接手等待中的审批
             this.sessions.touch(params.sessionId, client)
@@ -474,9 +476,12 @@ export class Runtime {
         )
         .onRequest(
           ...spec(M.configWorkspaceSet),
-          ({ params }) => {
-            this.local.setAdditionalDirectories(params.additional_directories ?? [])
-            return this.configView()
+          async ({ params }) => {
+            const next = params.additional_directories ?? []
+            const changed = JSON.stringify([...this.local.additionalDirectories()].sort()) !== JSON.stringify([...next].sort())
+            this.local.setAdditionalDirectories(next)
+            // 引擎只在启动时读取这组目录：已经在跑的引擎要重启才会看到新值，由界面提示用户
+            return { ...(await this.configView()), requiresRestart: changed && Boolean(this.engine.info) }
           },
         )
         .onRequest(
@@ -538,7 +543,8 @@ export class Runtime {
     return {
       viewRevision: ++this.configViewRevision,
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
-      mcp: this.local.mcpConfig().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
+      // 遮蔽后的视图：headers/env 只给键名，值留在加密文件里
+      mcp: this.local.mcpView().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
       mcpError: this.local.mcpError(),
       rules: this.local.myRules(),
       resourcePreferences: prefs,

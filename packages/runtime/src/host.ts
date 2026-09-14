@@ -18,6 +18,8 @@ export interface HostInit {
   gatewayKey: GatewayKey | null
   /** base64 的 32 字节数据密钥，用于本机 MCP 凭据 */
   dataKey: string
+  /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：不允许写任何加密文件 */
+  ephemeralDataKey?: boolean
 }
 
 interface ParentPort {

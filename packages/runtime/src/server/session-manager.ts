@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, rmdirSync, statSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   RequestError,
@@ -28,6 +28,14 @@ import type { ModelRegistry } from '../models.ts'
 import type { LocalConfig } from '../store/local-config.ts'
 import type { ProjectStore } from '../store/projects.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
 import { attachmentMessage, stageAttachments } from '../store/attachments.ts'
 import { ApprovalQueue } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
@@ -487,6 +495,9 @@ export class SessionManager {
       if (!project) throw RequestError.resourceNotFound(projectId)
       if (project.cwd !== cwd) throw RequestError.invalidParams({ reason: 'project_folder_mismatch' })
     }
+    // 非空的 cwd 必须是已存在的绝对目录，否则引擎会按自己的进程目录解析，之后的 realpath 只会给出难懂的 ENOENT；
+    // 空字符串表示普通对话，由运行时创建默认工作区
+    if (cwd.trim() && !(isAbsolute(cwd) && isDirectory(cwd))) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const expertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
@@ -560,6 +571,8 @@ export class SessionManager {
   }
 
   async loadSession(id: string, cx: AgentContext): Promise<LoadSessionResponse> {
+    // 需要重建投影的大会话先分块重建，不让同步加载卡住其它会话
+    await this.deps.store.prepare(id)
     const s = this.must(id)
     this.watch(s, cx)
     try { await this.ensureActive(s) }
@@ -718,6 +731,8 @@ export class SessionManager {
     const turn = s.turn
     turn?.preparing?.abort()
     s.turn = null
+    // 子代理会话只活在一轮里：轮次结束就忘掉它们到根会话的映射，长会话不会越积越多
+    for (const [source, root] of this.sourceSessions) if (root === s.stored.id && source !== root) this.sourceSessions.delete(source)
     if (s.phase === 'running') setPhase(s, 'ready')
     const status = info.stopReason === 'complete' ? 'idle' : info.stopReason === 'interrupted' ? 'interrupted' : info.stopReason === 'error' ? 'error' : 'idle'
     this.writeState(

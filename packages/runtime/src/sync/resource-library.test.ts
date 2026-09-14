@@ -4,7 +4,7 @@ import { localRulesFile } from '../store/resource-paths.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ResourceLibrary } from './resource-library.ts'
@@ -164,4 +164,20 @@ test('unchanged skill packages are not re-read or re-hashed on refresh; edits in
   resources.refresh()
   assert.equal(resources.stats.packageReads, 2)
   assert.equal(resources.skills[0].error, 'skill_package_unavailable', 'a modified package is rejected, not silently accepted from cache')
+})
+
+test('the version ledger is only rewritten when its content changes', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-resource-ledger-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  installSkill(root, '---\nname: review\ndescription: Review\n---\nbody')
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  const ledger = join(resourceRoot(root), '.resource-versions.json')
+  const before = statSync(ledger).mtimeMs
+  await new Promise(resolve => setTimeout(resolve, 20))
+  // settled / release 每次都会走到账本写入；内容没变就不能碰文件
+  resources.release('nobody')
+  resources.settled('nobody', { revision: 1, state_version: 1, items: [] })
+  resources.discard('nobody', 1)
+  assert.equal(statSync(ledger).mtimeMs, before)
 })
