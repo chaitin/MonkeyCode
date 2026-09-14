@@ -35,6 +35,8 @@ export interface OhmyagentOptions {
   readyTimeoutMs?: number
   /** 引擎可访问的额外目录（设置页的工作区授权） */
   additionalDirectories?: () => string[]
+  /** 额外注入引擎子进程的环境变量；测试用假引擎的剧本开关走这里，生产不传 */
+  env?: NodeJS.ProcessEnv
 }
 
 const READY_TIMEOUT_MS = 20_000
@@ -92,7 +94,7 @@ export class OhmyagentEngine implements Engine {
   async start(): Promise<EngineInfo> {
     this.materialize()
     this.snapshots.clear()
-    const env: NodeJS.ProcessEnv = { ...process.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
+    const env: NodeJS.ProcessEnv = { ...process.env, ...this.opts.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
     // 运行时自己的凭据不能进入引擎及它拉起的工具子进程（不变量 5）；stdio 宿主用环境变量传它们。
     for (const name of ['MONKEYAI_DATA_KEY', 'MONKEYAI_ACCESS_TOKEN']) delete env[name]
     const rpc = new NdjsonRpc({ bin: this.bin, args: [...(this.opts.args ?? []), '--stdio'], env })

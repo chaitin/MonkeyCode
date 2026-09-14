@@ -88,6 +88,7 @@ async function fixture(t: TestContext) {
 }
 
 test('latest engine updates MCP during an active tool call, discovers tools on the first turn and rotates credentials', { timeout: 20000 }, async t => {
+  if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const f = await fixture(t)
   const config = empty()
   config.mcp_config.servers = [{ name: 'workspace', transport: 'streamable-http', url: f.url + '/mcp', headers: { Authorization: 'Bearer initial-fixture-secret' } }]
@@ -126,6 +127,7 @@ test('latest engine updates MCP during an active tool call, discovers tools on t
 })
 
 test('compiled expert packages supply rules and skills, use latest tool semantics, and resume with their identity', { timeout: 20000 }, async t => {
+  if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const f = await fixture(t)
   installSkill(f.profile, '---\nname: review\ndescription: Inspect changes carefully\n---\nReview instructions.')
   const local = new LocalConfig(f.profile, Buffer.alloc(32))

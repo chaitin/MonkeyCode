@@ -1,0 +1,229 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { SessionResourceState } from '@monkeyai/protocol'
+import { EngineTimeoutError } from '../engines/ohmyagent/rpc.ts'
+import { EMPTY_RESOURCES, fakeEngine, startRuntime, until } from '../test-helpers/runtime-harness.ts'
+
+// 用假引擎（test-helpers/fake-engine.ts）覆盖运行时的核心路径：不需要 Go 二进制，任何机器都能跑，
+// 并能稳定复现崩溃、假死和超时。真实引擎的协议契约仍由 stdio / resources-integration 等测试在有二进制时验证。
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+test('a new session streams the reply, reports usage and settles idle', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  const response = await c.prompt(sid, 'echo:hello world')
+  assert.equal(response.stopReason, 'end_turn')
+  assert.ok((response.usage?.inputTokens ?? 0) > 0)
+  assert.equal(c.text(sid), 'hello world')
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.status === 'idle' && s.finish), 'the idle state')
+  const created = f.engineLog().find((e) => e.direction === 'in' && e.message.method === 'session/create')
+  assert.ok(created, 'the runtime created the session in the engine')
+  assert.equal((created.message.params as { model_config: { name: string } }).model_config.name, 'model')
+})
+
+test('tool calls go through approval: allow completes, reject fails, allow_always is remembered by the engine', async (t) => {
+  const f = await startRuntime(t)
+  let decision: 'allow' | 'reject' | 'allow_always' = 'allow'
+  const c = f.client('ui', { permission: () => ({ outcome: { outcome: 'selected' as const, optionId: decision } }) })
+  await c.init()
+  const sid = await c.newSession()
+
+  assert.equal((await c.prompt(sid, 'tool:Bash:listing')).stopReason, 'end_turn')
+  assert.equal(c.received.permissions.length, 1)
+  assert.equal(c.received.permissions[0].toolCall.name, 'Bash')
+  let last = c.toolCalls(sid).at(-1)!
+  assert.equal(last.status, 'completed')
+  assert.equal(last.rawOutput, 'listing')
+
+  decision = 'reject'
+  await c.prompt(sid, 'tool:Write:written')
+  assert.equal(c.received.permissions.length, 2)
+  last = c.toolCalls(sid).at(-1)!
+  assert.equal(last.status, 'failed')
+
+  decision = 'allow_always'
+  await c.prompt(sid, 'tool:Grep:one')
+  await c.prompt(sid, 'tool:Grep:two')
+  assert.equal(c.received.permissions.length, 3, 'the second Grep call is allowed by the engine without asking')
+  assert.equal(c.toolCalls(sid).at(-1)!.rawOutput, 'two')
+  const remembered = f.engineLog().filter((e) => e.direction === 'in' && e.message.method === 'permission/respond' && e.message.params?.remember === true)
+  assert.equal(remembered.length, 1)
+})
+
+test('questions reach the client and the answer flows back into the reply', async (t) => {
+  const f = await startRuntime(t)
+  let cancelled = false
+  const c = f.client('ui', { question: (params) => (cancelled ? { cancelled: true } : { answers: [{ header: params.questions[0].header, question: params.questions[0].question, selected: ['B'] }] }) })
+  await c.init()
+  const sid = await c.newSession()
+  await c.prompt(sid, 'question:choice|Which one?|A,B')
+  assert.equal(c.received.questions.length, 1)
+  assert.deepEqual(c.received.questions[0].questions[0].options.map((o) => o.label), ['A', 'B'])
+  assert.equal(c.text(sid), 'answered: B')
+
+  cancelled = true
+  await c.prompt(sid, 'question:choice|Again?|A,B')
+  assert.match(c.text(sid), /question cancelled$/)
+})
+
+test('cancelling a hanging turn ends the prompt as cancelled and marks the session interrupted', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  const pending = c.prompt(sid, 'hang')
+  await until(() => f.engineLog().some((e) => e.direction === 'in' && e.message.method === 'session/sendMessage'), 'the engine to receive the message')
+  await settle()
+  await c.cancel(sid)
+  const response = await pending
+  assert.equal(response.stopReason, 'cancelled')
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.status === 'interrupted'), 'the interrupted state')
+  const stopped = f.engineLog().find((e) => e.direction === 'out' && e.message.method === 'turn/stopped')
+  assert.equal(stopped?.message.params?.stop_reason, 'interrupted')
+})
+
+test('an engine crash mid-turn interrupts the session, and the next prompt restarts the engine and resumes it', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  const response = await c.prompt(sid, 'crash')
+  assert.equal(response.stopReason, 'cancelled')
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.status === 'interrupted'), 'the interrupted state')
+  await until(() => f.logs.some((line) => line.startsWith('engine exited')), 'the runtime to notice the exit')
+
+  assert.equal((await c.prompt(sid, 'echo:again')).stopReason, 'end_turn')
+  assert.match(c.text(sid), /again$/)
+  const resumed = f.engineLog().filter((e) => e.direction === 'in' && e.message.method === 'session/create' && e.message.params?.resume === sid)
+  assert.equal(resumed.length, 1, 'the new engine process resumed the same session')
+  const readies = f.engineLog().filter((e) => e.direction === 'out' && e.message.method === 'system/ready')
+  assert.equal(readies.length, 2)
+})
+
+test('a turn that ends in an engine error rejects the prompt and records the error', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  // ACP 对未分类的错误只回 Internal error；具体原因经 _monkeyai/session/state 的 lastError 到达客户端
+  await assert.rejects(c.prompt(sid, 'error:upstream exploded'))
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.status === 'error' && s.state.lastError === 'upstream exploded'), 'the error state')
+})
+
+test('the resource snapshot from the engine is exposed through the session resource state', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  const state = (await c.agent.request(M.sessionResources.name, { sessionId: sid })) as SessionResourceState
+  assert.ok(state.snapshot, 'the snapshot is present')
+  assert.ok(state.snapshot!.items.some((item) => item.id === 'builtin-tool/Bash' && item.kind === 'tool' && item.available))
+  assert.equal(state.error, null)
+})
+
+test('history survives a runtime restart: session/load replays it and the session resumes in a fresh engine', async (t) => {
+  const first = await startRuntime(t)
+  const a = first.client('ui-a')
+  await a.init()
+  const sid = await a.newSession()
+  await a.prompt(sid, 'echo:first words')
+  a.close()
+  await first.close()
+
+  const second = await startRuntime(t, { root: first.root })
+  const b = second.client('ui-b')
+  await b.init()
+  await b.load(sid)
+  const replayed = b.received.updates.filter((u) => u.sessionId === sid && (u._meta as { replay?: boolean } | undefined)?.replay && u.update.sessionUpdate === 'agent_message_chunk')
+  assert.ok(replayed.length > 0, 'the earlier reply was replayed')
+  assert.equal(replayed.map((u) => (u.update as { content: { text: string } }).content.text).join(''), 'first words')
+  assert.equal((await b.prompt(sid, 'echo:second words')).stopReason, 'end_turn')
+  assert.equal(b.text(sid), 'second words')
+  const resumed = second.engineLog().filter((e) => e.direction === 'in' && e.message.method === 'session/create' && e.message.params?.resume === sid)
+  assert.equal(resumed.length, 1)
+  rmSync(first.root, { recursive: true, force: true })
+})
+
+test('a busy session rejects a second prompt until the first turn ends', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  const slow = c.prompt(sid, 'slow:300')
+  await until(() => f.engineLog().some((e) => e.direction === 'in' && e.message.method === 'session/sendMessage'), 'the engine to receive the message')
+  await assert.rejects(c.prompt(sid, 'echo:too soon'), (error: unknown) => (error as { code?: number }).code === -32600)
+  assert.equal((await slow).stopReason, 'end_turn')
+  assert.equal(c.text(sid), 'slow done')
+})
+
+// ---------- 引擎适配器层：假死、启动失败、关停预算 ----------
+
+function scratch(t: TestContext, prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
+test('a method the engine never answers times out at the quick budget while the channel keeps working', { timeout: 15000 }, async (t) => {
+  const root = scratch(t, 'monkeyai-fake-hang-')
+  const engine = fakeEngine(root, { env: { FAKE_ENGINE_HANG_METHODS: 'cancel' } })
+  t.after(() => engine.stop())
+  await engine.start()
+  const session = await engine.createSession({ cwd: root, resourceConfig: EMPTY_RESOURCES })
+  const started = Date.now()
+  await assert.rejects(engine.cancel(session.sessionId), (error: unknown) => error instanceof EngineTimeoutError && error.method === 'cancel')
+  assert.ok(Date.now() - started >= 4500, 'the quick timeout budget was honoured')
+  assert.equal((await engine.listSessions()).some((s) => s.id === session.sessionId), true, 'later calls still work')
+})
+
+test('an engine that delays ready past the budget is killed, and one that exits before ready fails start', { timeout: 15000 }, async (t) => {
+  const root = scratch(t, 'monkeyai-fake-ready-')
+  const slow = fakeEngine(root, { env: { FAKE_ENGINE_READY_DELAY_MS: '5000' }, readyTimeoutMs: 300 })
+  let pid = 0
+  slow.on('log', (line) => {
+    if (line.startsWith('fake-engine pid ')) pid = Number(line.slice('fake-engine pid '.length))
+  })
+  await assert.rejects(slow.start(), /engine ready timeout/)
+  await until(() => pid > 0, 'the engine pid')
+  await until(() => {
+    try {
+      process.kill(pid, 0)
+      return false
+    } catch {
+      return true
+    }
+  }, 'the stuck engine process to be gone')
+
+  const dead = fakeEngine(root, { env: { FAKE_ENGINE_EXIT_ON_START: '1' } })
+  await assert.rejects(dead.start(), /exited before ready/)
+})
+
+test('stopping an engine that ignores stdin closure still finishes within the stop budget', { timeout: 20000 }, async (t) => {
+  const root = scratch(t, 'monkeyai-fake-stop-')
+  const engine = fakeEngine(root, { env: { FAKE_ENGINE_IGNORE_STDIN_CLOSE: '1' } })
+  let pid = 0
+  engine.on('log', (line) => {
+    if (line.startsWith('fake-engine pid ')) pid = Number(line.slice('fake-engine pid '.length))
+  })
+  await engine.start()
+  await until(() => pid > 0, 'the engine pid')
+  const started = Date.now()
+  await engine.stop()
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 9000, `stop took ${elapsed}ms`)
+  await until(() => {
+    try {
+      process.kill(pid, 0)
+      return false
+    } catch {
+      return true
+    }
+  }, 'the killed engine process to be gone')
+})
