@@ -400,8 +400,9 @@ function ComposerBody({
             </ComposerMenu>
           </div>
           <div className="composer-actions">
-            {/* 权限模式运行中也能切，引擎对后续工具调用立即生效；模型和思考深度仍要等轮次结束 */}
-            <PermissionControl mode={mode} disabled={controlsDisabled || configuring || submitting} onChange={async next => {
+            {/* 权限模式运行中也能切，引擎对后续工具调用立即生效；模型和思考深度仍要等轮次结束。
+                已有会话的 prompt 请求到轮次结束才返回，submitting 会持续整轮，只在新对话创建中才拿它禁用 */}
+            <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || configuring || (newSession && submitting))} onChange={async next => {
               try { await onModeChange(next) }
               catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
             }} />

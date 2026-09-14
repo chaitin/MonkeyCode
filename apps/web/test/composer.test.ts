@@ -188,7 +188,7 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', () => {
+test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', async () => {
   const changes: string[] = []
   const composer = fixture().mount('permission', { mode: 'plan', onModeChange: (mode: string) => changes.push(mode) })
   const button = () => elements(composer.child('PermissionControl')).find((node) => node.type === 'button')
@@ -221,6 +221,21 @@ test('permission clicks toggle auto and full trust, wait for the current mode, a
   assert.equal(control.props.disabled, false)
   control.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions'])
+  // 已有会话发出消息后 prompt 请求到轮次结束才返回，submitting 持续整轮，这期间也要能切
+  const sending = fixture().mount('permission-sending', { mode: 'auto', onSubmit: () => new Promise<void>(() => {}), onModeChange: (mode: string) => changes.push(mode) })
+  sending.text('Work')
+  assert.equal(sending.key(), true)
+  await tick()
+  const inFlight = elements(sending.child('PermissionControl')).find((node) => node.type === 'button')
+  assert.equal(inFlight.props.disabled, false)
+  inFlight.props.onClick()
+  assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions', 'bypassPermissions'])
+  // 新对话创建中还没有会话可切，仍然禁用
+  const creating = fixture().mount('permission-creating', { mode: 'auto', newSession: true, onSubmit: () => new Promise<void>(() => {}), onModeChange: (mode: string) => changes.push(mode) })
+  creating.text('New task')
+  assert.equal(creating.key(), true)
+  await tick()
+  assert.equal(elements(creating.child('PermissionControl')).find((node) => node.type === 'button').props.disabled, true)
 })
 
 test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {
