@@ -30,10 +30,20 @@ let state: LogState | null = null
 // 接管前的控制台方法：运行时输出经日志模块回显时用它们，避免被接管后的 console 再记一次
 const original = { log: console.log, info: console.info, warn: console.warn, error: console.error }
 
-/** macOS 在 ~/Library/Logs/<应用名>，Windows / Linux 在 userData 下；开发版应用名带 Dev，目录自然分开 */
+/** 日志目录：macOS 用 ~/Library/Logs/<应用名>，其它平台放 userData/logs；指定了 MONKEYAI_USER_DATA 的实例把日志也放进那个目录，互不干扰 */
+export function resolveLogsDirectory(input: { platform: string; name: string; home: string; userData: string; isolated: boolean }): string {
+  if (input.isolated || input.platform !== 'darwin') return join(input.userData, 'logs')
+  return join(input.home, 'Library', 'Logs', input.name)
+}
+
+/**
+ * macOS 上 app.setAppLogsPath() 不带参数时取的是 Info.plist 里的 CFBundleName，开发模式下那是 Electron，
+ * 日志会写到 ~/Library/Logs/Electron；所以按 app.getName() 自己算好路径再交给 Electron，让 app.getPath('logs') 与之一致。
+ */
 function defaultLogsDirectory(): string {
-  app.setAppLogsPath()
-  return app.getPath('logs')
+  const directory = resolveLogsDirectory({ platform: process.platform, name: app.getName(), home: app.getPath('home'), userData: app.getPath('userData'), isolated: Boolean(process.env.MONKEYAI_USER_DATA) })
+  app.setAppLogsPath(directory)
+  return directory
 }
 
 export function setupLogging(directory = defaultLogsDirectory(), options: { maxBytes?: number; history?: number } = {}): void {
