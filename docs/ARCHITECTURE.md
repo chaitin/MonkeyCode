@@ -306,7 +306,6 @@ ui, protocol  → 无
 | 2 / 6 | 本地 MCP server、BrowserController + CDP、域名白名单 | 浏览器只由用户操作 |
 | 2 / 7 | Zod 校验的 IPC | 手写校验 |
 | 3 | Scheduler | 无 |
-| 7 | @electron/fuses | 未启用 |
 | 7 | 密钥不进 renderer | 本机 MCP 的 headers/env 回传编辑器 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |

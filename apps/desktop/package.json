@@ -25,16 +25,17 @@
     "semver": "^7.7.4"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
     "@monkeyai/host-bridge": "workspace:*",
+    "@monkeyai/protocol": "workspace:*",
     "@monkeyai/runtime": "workspace:*",
-    "@types/node": "^24",
     "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24",
     "@types/semver": "^7.7.1",
     "electron": "^44.1.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
     "typescript": "~6.0.3",
-    "vite": "^7.3.6",
-    "@monkeyai/protocol": "workspace:*"
+    "vite": "^7.3.6"
   }
 }

@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
 import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
+import { verifyFuses } from './package-fuses.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -59,7 +60,7 @@ export function writePackageChecksums(project, target) {
   writeFileSync(join(output, `SHA256SUMS-${target.os}-${target.arch}.txt`), lines.join('\n') + '\n')
 }
 
-function main() {
+async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
     console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\n产物位于 apps/desktop/dist；只打包，不发布。')
@@ -79,13 +80,15 @@ function main() {
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
+  // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
+  await verifyFuses(root, target)
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
   console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { main() } catch (error) {
+  try { await main() } catch (error) {
     console.error(`[package] ${error.message}`)
     process.exitCode = 1
   }

@@ -51,6 +51,9 @@ importers:
         specifier: ^7.7.4
         version: 7.8.5
     devDependencies:
+      '@electron/fuses':
+        specifier: 1.8.0
+        version: 1.8.0
       '@monkeyai/host-bridge':
         specifier: workspace:*
         version: link:../../packages/host-bridge
