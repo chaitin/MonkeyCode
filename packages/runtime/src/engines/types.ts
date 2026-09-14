@@ -181,6 +181,8 @@ export interface Engine {
   sendMessage(sessionId: string, message: string): Promise<void>
   cancel(sessionId: string): Promise<{ stopped: boolean }>
   destroySession(sessionId: string): Promise<void>
+  /** 永久删除引擎自己的会话数据；引擎没有 sessionDelete 能力时返回 false */
+  deleteSession(sessionId: string): Promise<boolean>
   switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode>
   switchModel(sessionId: string, model: string, modelConfig?: EngineModelConfig): Promise<{ model: string; contextWindow?: number }>
   setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking>

@@ -446,6 +446,25 @@ function handle(req: Request): void {
       reply(id, { status: 'ok' })
       return
     }
+    case 'session/delete': {
+      // 永久删除（对应 stdio.go handleSessionDelete）：活动实例先停掉，再从磁盘会话索引里移除，之后不能 resume
+      const sessionId = String(p.session_id ?? '')
+      if (!sessionId) {
+        fail(id, -32602, 'Invalid params')
+        return
+      }
+      const s = sessions.get(sessionId)
+      if (s) {
+        interrupt(s)
+        sessions.delete(sessionId)
+      }
+      const known = readKnown()
+      delete known[sessionId]
+      mkdirSync(configDir, { recursive: true })
+      writeFileSync(knownFile, JSON.stringify(known))
+      reply(id, { status: 'ok' })
+      return
+    }
     case 'session/switchMode': {
       const s = session(id, p)
       if (!s) return

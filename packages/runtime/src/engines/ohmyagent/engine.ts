@@ -267,6 +267,14 @@ export class OhmyagentEngine implements Engine {
     this.snapshots.delete(sessionId)
   }
 
+  /** 永久删除引擎自己的会话目录（transcript、会话技能、cron 任务和索引）；活动实例由引擎先停再删。请求不记进会话事件，目录马上就没了 */
+  async deleteSession(sessionId: string): Promise<boolean> {
+    if (!this.info?.capabilities.includes('sessionDelete')) return false
+    await this.live.call('session/delete', { session_id: sessionId }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
+    this.snapshots.delete(sessionId)
+    return true
+  }
+
   async switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode> {
     const r = await this.live.call<{ permission_mode: PermissionMode }>('session/switchMode', { session_id: sessionId, permission_mode: mode }, sessionId, { timeoutMs: QUICK_TIMEOUT_MS })
     return r.permission_mode

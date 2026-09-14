@@ -203,7 +203,7 @@ export class Runtime {
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
-          await this.sessions.closeSession(params.sessionId)
+          await this.sessions.deleteSession(params.sessionId)
           this.store.delete(params.sessionId)
           this.onSessionDeleted?.(params.sessionId)
           return {}

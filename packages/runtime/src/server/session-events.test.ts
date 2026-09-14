@@ -117,6 +117,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
       return thinking
     },
     destroySession: async () => {},
+    deleteSession: async () => false,
     listExperts: async () => [],
     sendMessage: async (sessionId: string, message: string) => {
       sentConfigs.push(activeConfig)

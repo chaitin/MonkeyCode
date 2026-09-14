@@ -626,6 +626,18 @@ export class SessionManager {
     for (const [source, root] of this.sourceSessions) if (root === id) this.sourceSessions.delete(source)
   }
 
+  /** 删除会话：先按 closeSession 收尾，再让引擎删掉它自己的持久化目录。引擎不支持、起不来或删除失败只记日志，本地照删；移除账号时会连引擎目录一起清掉兜底 */
+  async deleteSession(id: string): Promise<void> {
+    await this.closeSession(id)
+    if (this.deps.closing()) return
+    try {
+      await this.deps.ensureEngine()
+      if (!(await this.deps.engine.deleteSession(id))) this.deps.log(`session ${id}: engine has no sessionDelete capability, its own session data is kept`)
+    } catch (error) {
+      this.deps.log(`session ${id}: engine-side delete failed: ${(error as Error).message}`)
+    }
+  }
+
   /** 关停：所有会话并发收尾，调用方负责总预算 */
   closeAll(): Promise<unknown> {
     return Promise.allSettled(this.ids().map((id) => this.closeSession(id)))

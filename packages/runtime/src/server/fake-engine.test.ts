@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
@@ -88,6 +88,26 @@ test('the permission mode can change mid-turn; bypassPermissions releases the wa
 
   await c.prompt(sid, 'tool:Grep:two')
   assert.equal(c.received.permissions.length, 1, 'later tools run without asking')
+})
+
+test('deleting a session tears down the engine instance and then removes the engine-side record, leaving other sessions alone', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const first = await c.newSession()
+  const second = await c.newSession()
+  await c.prompt(first, 'echo:before delete')
+  const known = () => JSON.parse(readFileSync(join(f.root, 'runtime', 'ohmyagent', 'fake-sessions.json'), 'utf8')) as Record<string, unknown>
+  assert.ok(known()[first] && known()[second], 'the engine keeps both sessions on disk')
+
+  await c.agent.request(acp.methods.agent.session.delete, { sessionId: first })
+  const calls = f.engineLog().filter((e) => e.direction === 'in' && (e.message.method === 'session/destroy' || e.message.method === 'session/delete'))
+  assert.deepEqual(calls.map((e) => e.message.method), ['session/destroy', 'session/delete'], 'the live instance is released before the stored data is deleted')
+  assert.equal(calls[1].message.params?.session_id, first)
+  assert.equal(known()[first], undefined, 'the engine no longer knows the deleted session')
+  assert.ok(known()[second], 'the other session is untouched')
+  await assert.rejects(c.load(first))
+  assert.equal((await c.prompt(second, 'echo:still here')).stopReason, 'end_turn')
 })
 
 test('questions reach the client and the answer flows back into the reply', async (t) => {
