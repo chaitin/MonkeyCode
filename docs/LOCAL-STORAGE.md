@@ -86,7 +86,7 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 
 ## 会话日志、恢复与长会话
 
-项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。
+项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。侧栏项目的展开与收起通过 `_monkeyai/projects/update` 写回项目记录的 `expanded` 字段，随账号保存；没有记录过的项目只在包含当前页面时默认展开。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。
 
 项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话不会移除工作区中的产物；移除账号时随该账号的本机数据一起删除。
 

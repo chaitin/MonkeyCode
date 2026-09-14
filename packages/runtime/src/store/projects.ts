@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import type { Project, ProjectInput } from '@monkeyai/protocol'
+import type { Project, ProjectInput, ProjectUpdate } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 
 export class ProjectStore {
@@ -34,6 +34,16 @@ export class ProjectStore {
     if (projects.some((project) => project.cwd === cwd)) throw new Error('project_folder_exists')
     const project: Project = { id: randomUUID(), name, cwd, createdAt: new Date().toISOString() }
     writeJson(this.file, [project, ...projects])
+    return project
+  }
+
+  update(input: ProjectUpdate): Project {
+    const projects = this.list()
+    const index = projects.findIndex((project) => project.id === input.id)
+    if (index < 0) throw new Error('project_not_found')
+    const project: Project = { ...projects[index], ...(typeof input.expanded === 'boolean' ? { expanded: input.expanded } : {}) }
+    projects[index] = project
+    writeJson(this.file, projects)
     return project
   }
 }

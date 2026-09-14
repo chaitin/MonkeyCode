@@ -10,6 +10,8 @@ interface ProjectsState {
   reset(): void
   load(): Promise<void>
   create(input: ProjectInput): Promise<Project>
+  /** 记住项目在侧栏是否展开；先改界面再写回本机 */
+  setExpanded(id: string, expanded: boolean): Promise<void>
 }
 
 export const useProjects = create<ProjectsState>((set, get) => {
@@ -45,6 +47,14 @@ export const useProjects = create<ProjectsState>((set, get) => {
       if (current !== generation) throw new Error('Account changed')
       set((state) => ({ projects: [project, ...state.projects.filter((item) => item.id !== project.id)] }))
       return project
+    },
+    setExpanded: async (id, expanded) => {
+      const current = generation
+      set((state) => ({ projects: state.projects.map((project) => (project.id === id ? { ...project, expanded } : project)) }))
+      const agent = await connect()
+      if (current !== generation) return
+      const project = await agent.request<Project>('_monkeyai/projects/update', { id, expanded })
+      if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
     },
   }
 })

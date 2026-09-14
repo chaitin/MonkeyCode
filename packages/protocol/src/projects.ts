@@ -4,9 +4,17 @@ export interface Project {
   name: string
   cwd: string
   createdAt: string
+  /** 侧栏是否展开任务列表；未记录过时由客户端按是否为当前项目决定 */
+  expanded?: boolean
 }
 
 export interface ProjectInput {
   name: string
   cwd: string
+}
+
+/** 修改项目的展示状态；只改给出的字段 */
+export interface ProjectUpdate {
+  id: string
+  expanded?: boolean
 }

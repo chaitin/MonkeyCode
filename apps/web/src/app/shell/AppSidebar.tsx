@@ -89,8 +89,8 @@ export function AppSidebar() {
   const projectsLoaded = useProjects((s) => s.loaded)
   const projectsError = useProjects((s) => s.error)
   const loadProjects = useProjects((s) => s.load)
+  const setExpanded = useProjects((s) => s.setExpanded)
   const [creatingProject, setCreatingProject] = useState(false)
-  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
   useEffect(() => {
     if (ready && !projectsLoaded && !projectsError) void loadProjects()
   }, [ready, projectsLoaded, projectsError, loadProjects])
@@ -183,7 +183,8 @@ export function AppSidebar() {
             <SidebarMenu>
               {visibleProjects.map((project) => {
                 const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
-                const expanded = expandedProjects[project.id] ?? active
+                // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
+                const expanded = project.expanded ?? active
                 const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(query.trim().toLowerCase())
                 const tasks = (nameMatches ? sessions : filtered).filter((session) => session.projectId === project.id)
                 return (
@@ -191,7 +192,7 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       title={project.cwd}
                       aria-expanded={expanded || !!query.trim()}
-                      onClick={() => setExpandedProjects((current) => ({ ...current, [project.id]: !expanded }))}
+                      onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium')}
                     >
                       <HugeiconsIcon icon={expanded || query.trim() ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />

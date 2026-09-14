@@ -1,5 +1,5 @@
 import type { ModelThinking, UserModelInput } from './models'
-import type { ProjectInput } from './projects'
+import type { ProjectInput, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { SessionStateNotification, ToolOutputRequest } from './sessions'
@@ -94,6 +94,7 @@ export const MONKEYAI_METHODS = {
   // ---------- 项目与会话 ----------
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
+  projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '记住本机项目在侧栏是否展开', shape({ ...byId, expanded: 'boolean?' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string }>('_monkeyai/session/messages', '按消息游标分页读取会话历史', shape({ ...session, limit: 'number?', cursor: 'string?' })),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),

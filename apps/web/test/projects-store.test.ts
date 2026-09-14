@@ -57,3 +57,28 @@ test('account changes discard pending project reads and writes', async () => {
   await rejected
   assert.deepEqual(store.getState().projects, [])
 })
+
+test('expanding a project applies immediately and is saved through the runtime', async () => {
+  const calls: { method: string; params: unknown }[] = []
+  const project = { id: 'project', name: 'Project', cwd: '/workspace', createdAt: '' }
+  const store = fixture(async (method, params) => {
+    calls.push({ method, params })
+    return method === '_monkeyai/projects/list' ? [project] : { ...project, ...(params as object), createdAt: 'saved' }
+  })
+  await store.getState().load()
+  const saving = store.getState().setExpanded('project', false)
+  assert.equal(store.getState().projects[0].expanded, false, 'the sidebar toggles before the runtime answers')
+  await saving
+  assert.deepEqual(calls.at(-1), { method: '_monkeyai/projects/update', params: { id: 'project', expanded: false } })
+  assert.deepEqual(store.getState().projects, [{ ...project, expanded: false, createdAt: 'saved' }])
+
+  let resolve!: (value: unknown) => void
+  const switching = fixture(async (method) => (method === '_monkeyai/projects/list' ? [project] : new Promise((done) => { resolve = done })))
+  await switching.getState().load()
+  const pending = switching.getState().setExpanded('project', true)
+  await tick()
+  switching.getState().reset()
+  resolve({ ...project, expanded: true })
+  await pending
+  assert.deepEqual(switching.getState().projects, [], 'a save from the previous account never lands in the new one')
+})

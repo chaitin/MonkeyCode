@@ -187,6 +187,10 @@ export class Runtime {
           ...spec(M.projectsCreate),
           ({ params }) => this.projects.create(params),
         )
+        .onRequest(
+          ...spec(M.projectsUpdate),
+          ({ params }) => this.projects.update(params),
+        )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
         .onRequest(methods.agent.session.list, () => ({

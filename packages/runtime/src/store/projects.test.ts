@@ -41,3 +41,16 @@ test('invalid or duplicate folders cannot create ambiguous projects', (t) => {
   assert.throws(() => f.store.create({ name: 'Duplicate', cwd: alias }), /project_folder_exists/)
   assert.equal(f.store.list().length, 1)
 })
+
+test('a project remembers whether its sidebar tasks are expanded', (t) => {
+  const f = fixture(t)
+  const project = f.store.create({ name: 'Project', cwd: f.cwd })
+  assert.equal(project.expanded, undefined, 'new projects leave the default to the client')
+  assert.equal(f.store.update({ id: project.id, expanded: false }).expanded, false)
+  assert.equal(new ProjectStore(join(f.root, 'account-a')).get(project.id)?.expanded, false, 'the choice survives a reload')
+  const expanded = f.store.update({ id: project.id, expanded: true })
+  assert.deepEqual(expanded, { ...project, expanded: true })
+  assert.deepEqual(f.store.update({ id: project.id }), expanded, 'omitted fields stay unchanged')
+  assert.throws(() => f.store.update({ id: 'missing', expanded: true }), /project_not_found/)
+  assert.deepEqual(f.store.list(), [expanded])
+})
