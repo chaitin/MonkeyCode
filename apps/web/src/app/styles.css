@@ -83,6 +83,16 @@
   font-weight: inherit;
   color: inherit;
 }
+/* 库默认把引用块做成 Tailwind Typography 的摘句样式（500 + 斜体），在 350 正文和中文字体下反而像加粗。
+   按常规做法改成字重跟随正文、颜色降为次级灰，只靠左边框和颜色区分。 */
+.markstream-react .blockquote-node {
+  font-weight: inherit;
+  font-style: normal;
+  color: var(--mk-muted-fg);
+}
+.markstream-react .blockquote-node .strong-node {
+  color: inherit;
+}
 /* outside marker 也必须落在渲染容器内，避免被 content-visibility 的绘制边界裁切。 */
 .markstream-react .markdown-list > ol.list-node {
   padding-inline-start: var(--markdown-list-gutter, calc(3ch + 0.5em));
