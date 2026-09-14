@@ -262,7 +262,7 @@ export function AppSidebar() {
                 if (!s) return
                 remove(s.id)
                   .then(() => {
-                    if (pathname === `/sessions/${s.id}`) navigate('/', { replace: true })
+                    if (pathname === `/sessions/${s.id}`) void navigate('/', { replace: true })
                   })
                   .catch((err: unknown) => notifyError(err, t('nav.deleteFailed')))
               }}

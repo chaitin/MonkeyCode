@@ -40,7 +40,7 @@ export function LoginPage() {
     cancelled.current = false
     try {
       await login(kind === 'official' ? OFFICIAL_SERVER : { kind: 'private', url: normalizedPrivate! })
-      navigate('/', { replace: true })
+      void navigate('/', { replace: true })
     } catch (err) {
       const message = errorMessage(err)
       // 用户自己点的取消不算错误。宿主那边被新登录顶掉时 OAuthError 的 code 是 cancelled，

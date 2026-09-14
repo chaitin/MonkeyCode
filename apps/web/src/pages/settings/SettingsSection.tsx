@@ -93,7 +93,7 @@ function AccountSection() {
                   onClick={() => {
                     removeAccount(a.id)
                       .then(() => {
-                        if (isCurrent) navigate('/login', { replace: true })
+                        if (isCurrent) void navigate('/login', { replace: true })
                       })
                       .catch(report)
                   }}

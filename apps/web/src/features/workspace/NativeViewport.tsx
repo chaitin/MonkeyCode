@@ -56,7 +56,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
         capturing = null
         if (current && live && last !== 'obscured') {
           clearTimeout(captureTimer)
-          captureTimer = setTimeout(refreshSnapshot, 1000)
+          captureTimer = setTimeout(() => { void refreshSnapshot() }, 1000)
         }
       })
       return capturing
@@ -87,7 +87,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
             // 给首次展示/缩放后的原生页面留出绘制时间，之后最多每秒采集一次。
             if (snapshotKey !== null) {
               clearTimeout(captureTimer)
-              captureTimer = setTimeout(refreshSnapshot, 100)
+              captureTimer = setTimeout(() => { void refreshSnapshot() }, 100)
             }
           }
         }).catch(() => { if (valid(operation)) api.onError() })

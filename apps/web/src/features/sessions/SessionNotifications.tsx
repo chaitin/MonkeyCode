@@ -28,7 +28,7 @@ export function SessionNotifications() {
   const open = (target: SessionNotificationTarget) => {
     const state = useSessions.getState()
     if (!currentScope(target) || (!state.views[target.sessionId] && !state.sessions.some(session => session.id === target.sessionId))) return
-    navigate(`/sessions/${encodeURIComponent(target.sessionId)}`)
+    void navigate(`/sessions/${encodeURIComponent(target.sessionId)}`)
     state.acknowledge(target.sessionId)
     toast.dismiss(target.id)
   }

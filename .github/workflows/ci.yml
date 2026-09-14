@@ -54,6 +54,9 @@ jobs:
       - name: Check layer rules
         run: pnpm check:layers
 
+      - name: Lint
+        run: pnpm lint
+
       - name: Test packaging scripts
         run: pnpm test:package
 

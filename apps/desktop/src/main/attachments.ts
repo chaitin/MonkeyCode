@@ -45,7 +45,7 @@ export class PastedAttachments {
     ))) throw new Error('attachment_invalid_paste')
     // 先校验全部本地路径，避免无效文件导致截图只暂存了一半。
     const local = new Map((sources as PastedSource[]).flatMap((source) => 'path' in source ? [[source.path, fileAttachment(source.path)] as const] : []))
-    const files = await Promise.all((sources as PastedSource[]).map((source) => 'path' in source ? local.get(source.path)! : this.save(source.name, source.data)))
+    const files = await Promise.all((sources as PastedSource[]).map(async (source) => 'path' in source ? local.get(source.path)! : this.save(source.name, source.data)))
     return [...new Map(files.map((file) => [file.uri, file])).values()]
   }
 

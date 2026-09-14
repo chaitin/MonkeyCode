@@ -16,7 +16,7 @@ export function useSettingsDialog() {
     else params.set('settings', nextSection)
 
     // 打开时允许浏览器后退关闭；切换选项和关闭时不累积历史记录。
-    navigate(
+    void navigate(
       { pathname: location.pathname, search: params.toString(), hash: location.hash },
       { replace: isOpen, state: location.state, preventScrollReset: true },
     )

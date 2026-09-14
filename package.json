@@ -13,6 +13,8 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "check:layers": "node scripts/check-layers.mjs",
+    "lint": "eslint .",
+    "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm --filter @monkeyai/runtime test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test",
     "engine": "node scripts/engine.mjs",
     "package": "node scripts/package.mjs",
     "package:linux": "node scripts/package.mjs --linux --x64",
@@ -24,9 +26,11 @@
   },
   "devDependencies": {
     "concurrently": "^10.0.5",
+    "eslint": "^10.10.0",
     "sharp": "^0.35.4",
     "turbo": "^2.10.12",
     "typescript": "~6.0.3",
+    "typescript-eslint": "^8.70.0",
     "wait-on": "^9.1.0"
   }
 }
