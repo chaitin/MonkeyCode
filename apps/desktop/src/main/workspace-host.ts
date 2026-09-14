@@ -150,6 +150,12 @@ export function setupWorkspaceHost() {
   return {
     attach(owner: BrowserWindow) {
       const id = owner.id
+      // 主页面重新加载（Cmd+R、开发时整页刷新）后，新页面不认识之前显示的原生视图，也没人再去藏它们：
+      // 浏览器页面先藏起来等工作区再打开，预览视图的地址已经丢了，直接释放。终端按会话保留，不受影响。
+      owner.webContents.on('did-navigate', () => {
+        browser.hideAll(id)
+        previews.release(undefined, undefined, id)
+      })
       owner.on('closed', () => {
         browser.release(undefined, undefined, id)
         terminal.release(undefined, undefined, id)
