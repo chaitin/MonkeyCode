@@ -208,7 +208,7 @@ MONKEYAI_RUNTIME_INSPECT_PORT=9230 corepack pnpm dev
 
 服务端资源公开归属统一为 `user: {id, name, email}`，客户端不读取旧归属字段或 Provider 模板接口。专家编辑数据使用 `connectors: [{connector_id, required, tool_allowlist, tool_denylist}]`；编译为引擎包时，以 Connector ID 映射 OhMyAgent 的内部依赖标识。
 
-每个会话在 `resourcePreferences.connector_bindings` 保存独立连接 ID 到凭证 ID 的映射。只有一份有效凭证时自动选定并持久化，多份时由用户选择；失效后不回退到另一份。切换凭证会清除该连接原先的工具开关，避免把另一认证上下文的选择带入。新建、恢复及资源更新通过 `/api/v1/resources/resolve` 确认连接、凭证和专家工具范围，使用返回的专属网关及全局调用 Key。失败的连接从挂载配置移除，并阻止依赖它的新输入；历史仍可查看和重新配置。可选连接默认只启用可直接使用或恰有一份有效凭证的项目。
+每个会话在 `resourcePreferences.connector_bindings` 保存独立连接 ID 到凭证 ID 的映射。只有一份有效凭证时自动选定并持久化，多份时由用户选择；失效后不回退到另一份。切换凭证会清除该连接原先的工具开关，避免把另一认证上下文的选择带入。新建、恢复及资源更新通过 `/api/v1/resources/resolve` 确认连接、凭证和专家工具范围，使用返回的专属网关及全局调用 Key。新建和恢复时若被服务端以 404 拒绝（本地目录里的资源已在服务端删除或重建），运行时立即同步一次目录并按新目录重试一次，仍失败才报错。失败的连接从挂载配置移除，并阻止依赖它的新输入；历史仍可查看和重新配置。可选连接默认只启用可直接使用或恰有一份有效凭证的项目。
 
 目录工具集合与专家限制共同收窄引擎工具，空集合不会被解释为无限制。非秘密的目录摘要通过 `X-MonkeyAI-Resource-Version` 下发给 MCP 客户端，使同地址的凭证重新授权或工具 schema 更新触发重新连接和发现。摘要包括凭证元数据修订号与公开工具版本，不包含 Header/Token 原文。
 

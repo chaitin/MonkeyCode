@@ -515,10 +515,10 @@ export class SessionManager {
     const configuration = this.sessionConfig(modelId, (selectedThinking ?? null) as ModelThinking | null)
     const thinking = configuration.modelConfig.thinking
     await this.deps.ensureEngine()
-    const prepared = this.resources.prepareNew(expertId, meta?.resourceChanges)
+    const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges)
+    const { resolved, config: resourceConfig, preferences: resourcePreferences } = prepared
     let activatedId: string | undefined
     try {
-      const { resolved, config: resourceConfig, preferences: resourcePreferences } = await this.resources.resolveNew(prepared.preparationId, prepared.expert, prepared.preferences)
       const isDefaultWorkspace = !cwd.trim()
       if (isDefaultWorkspace) {
         const workspaces = join(profileDir, 'workspaces')

@@ -14,6 +14,7 @@ import { writeResourceCatalog } from '../store/resource-catalog.ts'
 import { localMcpFile } from '../store/resource-paths.ts'
 import { ruleFilePath } from '../store/rule-files.ts'
 import { isActive, setPhase, type LiveSession } from './live-session.ts'
+import { ApiError } from './api.ts'
 
 // 会话资源协调：把账号资源目录、会话的资源选择和连接器解析组合成引擎的 resource_config，
 // 负责激活时下发、变化时热更新、状态快照合并，以及把实际生效状态广播给客户端。
@@ -21,6 +22,10 @@ import { isActive, setPhase, type LiveSession } from './live-session.ts'
 
 type Resolved = Awaited<ReturnType<ResourceLibrary['resolveConnectors']>>
 type Configuration = { model: string; modelConfig: EngineModelConfig & { thinking: ModelThinking } }
+type Prepared = { expert: CompiledExpert | undefined; preferences: ResourcePreferences; preparationId: string }
+type PreparedSession = Prepared & { resolved: Resolved; config: EngineResourceConfig }
+/** 服务端对解析请求回 404：本地目录里某个 id 已在服务端删除或重建。目录只在启动时和每 5 分钟刷新，这期间就是过期的 */
+const staleCatalog = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 404
 
 export interface SessionResourcesDeps {
   engine: Engine
@@ -53,6 +58,12 @@ export class SessionResources {
 
   private get library(): ResourceLibrary {
     return this.deps.library
+  }
+
+  /** 解析被 404 拒绝后立即同步一次服务端目录（正常只有启动时和每 5 分钟一次），再把内存视图和账号目录刷到最新 */
+  private async syncCatalogs(): Promise<void> {
+    await this.deps.configSync?.refresh()
+    this.refreshCatalogs()
   }
 
   /** 让账号目录里的资源清单与内存视图一致 */
@@ -139,8 +150,28 @@ export class SessionResources {
 
   // ---------- 新建会话的资源准备 ----------
 
-  /** 新建会话前：确定专家、初始选择，并登记一份准备期引用 */
-  prepareNew(expertId: string | undefined, changes: unknown): { expert: CompiledExpert | undefined; preferences: ResourcePreferences; preparationId: string } {
+  /** 新建会话前：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
+   * 解析被服务端 404 拒绝说明目录过期：立即同步一次、按新目录重新准备再试一次；仍失败给可读提示。失败时这里自己释放引用 */
+  async prepareNew(expertId: string | undefined, changes: unknown): Promise<PreparedSession> {
+    let prepared = this.prepare(expertId, changes)
+    try {
+      return await this.resolvePrepared(prepared)
+    } catch (error) {
+      this.library.release(prepared.preparationId)
+      if (!staleCatalog(error)) throw error
+      await this.syncCatalogs()
+      prepared = this.prepare(expertId, changes)
+      try {
+        return await this.resolvePrepared(prepared)
+      } catch (retryError) {
+        this.library.release(prepared.preparationId)
+        if (!staleCatalog(retryError)) throw retryError
+        throw new Error(`所选资源已在服务端删除或变更（HTTP ${retryError.status}），请重新选择专家、技能、规则或工具凭证后再试`)
+      }
+    }
+  }
+
+  private prepare(expertId: string | undefined, changes: unknown): Prepared {
     this.refreshCatalogs()
     const expert = this.library.expert(expertId)
     let preferences = this.library.capturePreferences(expert)
@@ -157,14 +188,15 @@ export class SessionResources {
   }
 
   /** 解析连接器并生成首个 resource_config；阻塞性问题直接抛错 */
-  async resolveNew(preparationId: string, expert: CompiledExpert | undefined, preferences: ResourcePreferences): Promise<{ resolved: Resolved; config: EngineResourceConfig; preferences: ResourcePreferences }> {
+  private async resolvePrepared(prepared: Prepared): Promise<PreparedSession> {
+    const { preparationId, expert, preferences } = prepared
     const resolved = await this.library.resolveConnectors(preferences, expert)
     const connectionError = this.connectorProblem(resolved.issues)
     if (connectionError) throw new Error(connectionError)
     const bound = { ...preferences, connector_bindings: resolved.bindings }
     const config = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
     this.library.retain(preparationId, config, expert)
-    return { resolved, config, preferences: bound }
+    return { ...prepared, preferences: bound, resolved, config }
   }
 
   /** 新建成功：登记会话的资源字段并接收引擎返回的首个快照 */
@@ -209,13 +241,24 @@ export class SessionResources {
   private async activateInEngine(s: LiveSession, configuration: Configuration): Promise<EngineSession> {
     const { engine } = this.deps
     this.refreshCatalogs()
-    const preferences = this.preferences(s)
-    const expert = this.library.expert(s.stored.expertId)
+    let preferences = this.preferences(s)
+    let expert = this.library.expert(s.stored.expertId)
     s.resourceExpert = expert
     this.library.retain(s.stored.id, this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences), expert)
     let resolved: Resolved
-    try { resolved = await this.library.resolveConnectors(preferences, expert) }
-    catch {
+    try {
+      try { resolved = await this.library.resolveConnectors(preferences, expert) }
+      catch (error) {
+        if (!staleCatalog(error)) throw error
+        // 目录过期：同步后按新目录再试一次，别急着把会话标成连接不可用
+        await this.syncCatalogs()
+        preferences = this.preferences(s)
+        expert = this.library.expert(s.stored.expertId)
+        s.resourceExpert = expert
+        this.library.retain(s.stored.id, this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences), expert)
+        resolved = await this.library.resolveConnectors(preferences, expert)
+      }
+    } catch {
       this.library.release(s.stored.id)
       s.connectorError = '连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置'
       s.connectorIssues = [{ code: 'resolution_failed', blocking: true }]
