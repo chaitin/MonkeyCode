@@ -117,3 +117,13 @@ export function prepareNative({ root, os, arch, cacheRoot = join(root, '.cache/p
   }
   return destination
 }
+
+/** electron-builder 每个平台 files 里的排除项：electron-builder 对 node_modules 只采纳排除模式，
+ *  所以先去掉其它平台的 node-pty 预编译，再去掉本平台其它架构的；目录名用 Node 的 platform-arch */
+export function prebuildFilePatterns(os) {
+  const platforms = { mac: 'darwin', win: 'win32', linux: 'linux' }
+  const platform = platforms[os]
+  if (!platform) throw new Error(`未知平台：${os}`)
+  const others = Object.values(platforms).filter(name => name !== platform).join(',')
+  return [`!node_modules/node-pty/prebuilds/{${others}}-*/**/*`, `!node_modules/node-pty/prebuilds/${platform}-!(\${arch})/**/*`]
+}

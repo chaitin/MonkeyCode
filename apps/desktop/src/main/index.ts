@@ -24,7 +24,9 @@ import { setupWorkspaceHost } from './workspace-host'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
-import { setupPrefs } from './prefs'
+import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
+import { resolveLocale } from './locale'
+import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 
@@ -118,18 +120,21 @@ function createWindow(): void {
   void win.loadURL(webDevUrl ?? WEB_URL)
 }
 
+/** 托盘菜单按当前语言生成；语言在设置页改了就重建 */
+function applyTrayMenu(): void {
+  const locale = resolveLocale(readPrefs().locale, app.getLocale())
+  tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, { show: showMainWindow, quit: () => app.quit() })))
+}
+
 function createTray(): void {
   // 三平台统一用彩色图（不走 macOS template 的单色反色）；createFromPath 会自动带上 @2x
   const icon = nativeImage.createFromPath(join(resourcesDir, 'tray', 'tray.png'))
   tray = new Tray(icon)
   tray.setToolTip('MonkeyAI')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: '显示 MonkeyAI', click: showMainWindow },
-      { type: 'separator' },
-      { label: '退出', click: () => app.quit() },
-    ]),
-  )
+  applyTrayMenu()
+  onPrefsChanged((_next, patch) => {
+    if (Object.hasOwn(patch, 'locale')) applyTrayMenu()
+  })
   // Windows / Linux 左键点击直接唤起窗口；macOS 左键弹出菜单
   tray.on('click', () => {
     if (process.platform !== 'darwin') showMainWindow()

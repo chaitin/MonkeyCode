@@ -38,6 +38,7 @@ function fixture(t, saved) {
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : require(name), module.exports, module)
   module.exports.setupPrefs()
   return {
+    api: module.exports,
     nativeTheme, nativeChanges,
     get: () => handlers.get('prefs:get')(),
     set: patch => handlers.get('prefs:set')({}, patch),
@@ -101,4 +102,17 @@ test('renderer preference patches accept only known keys with the right types', 
   assert.deepEqual(f.read(), { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } }, 'rejected patches leave the file untouched')
   f.set({ theme: 'light', locale: 'en-US', sidebarOpen: false })
   assert.deepEqual(f.read(), { theme: 'light', locale: 'en-US', sidebarOpen: false, updates: { autoDownload: true } }, 'main-only keys survive renderer patches')
+})
+
+test('preference listeners receive the merged preferences and the patch that changed them', t => {
+  const f = fixture(t, { locale: 'zh-CN', theme: 'system' })
+  const seen = []
+  const stop = f.api.onPrefsChanged((next, patch) => seen.push({ next, patch }))
+  f.set({ locale: 'en-US' })
+  assert.equal(seen.length, 1)
+  assert.deepEqual(seen[0].patch, { locale: 'en-US' })
+  assert.deepEqual(seen[0].next, { locale: 'en-US', theme: 'system' })
+  stop()
+  f.set({ sidebarOpen: true })
+  assert.equal(seen.length, 1, 'unsubscribed listeners are not called')
 })

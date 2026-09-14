@@ -39,9 +39,16 @@ extraResources:
   - from: resources/bin/${os}-${arch}
     to: bin
 npmRebuild: false
+# node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
+# 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，
+# 所以这里只能写排除：去掉其它平台，再去掉本平台的其它架构。目录名是 Node 的 platform-arch（darwin/win32/linux），
+# 与 ${os} 不同，所以分平台写；scripts/package-native.mjs 的 prebuildFilePatterns 与这里保持一致并有测试核对。
 mac:
   icon: resources/icon-mac.png
   category: public.app-category.productivity
+  files:
+    - '!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*'
+    - '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'
   target:
     - dmg
     - zip
@@ -50,6 +57,9 @@ mac:
     - Contents/Resources/bin/ohmyagent
 win:
   icon: resources/icon.png
+  files:
+    - '!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*'
+    - '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'
   target:
     - nsis
 nsis:
@@ -58,6 +68,9 @@ nsis:
   allowToChangeInstallationDirectory: true
 linux:
   icon: resources/icon.png
+  files:
+    - '!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*'
+    - '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'
   # Linux 默认用 package 名推导可执行文件名，@monkeyai/desktop 会变成非法的 @monkeyaidesktop
   executableName: monkeyai
   # .desktop 文件名与 executableName / WM_CLASS 对齐（package.json 的 desktopName）

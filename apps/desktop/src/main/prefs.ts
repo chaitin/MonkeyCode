@@ -33,10 +33,22 @@ export function readPrefs(): Prefs {
   return read()
 }
 
+type PrefsListener = (next: Prefs, patch: Prefs) => void
+const listeners = new Set<PrefsListener>()
+
+/** 偏好写入之后的通知：托盘菜单这类原生界面按新的 locale 重建 */
+export function onPrefsChanged(listener: PrefsListener): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 export function writePrefsPatch(patch: Prefs): Prefs {
   const next = { ...read(), ...patch }
   write(next)
   if (Object.hasOwn(patch, 'theme')) applyNativeTheme(next.theme)
+  for (const listener of listeners) listener(next, patch)
   return next
 }
 

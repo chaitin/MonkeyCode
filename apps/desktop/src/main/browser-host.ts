@@ -1,6 +1,10 @@
-import { WebContentsView, session, type BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
+import { basename, extname, join } from 'node:path'
+import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session } from 'electron'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
+import { resolveLocale, type Locale } from './locale'
+import { readPrefs } from './prefs'
 
 interface Page {
   scope: WorkspaceScope
@@ -10,10 +14,68 @@ interface Page {
   visible: boolean
 }
 
+/** 下载相关的宿主能力，测试里用替身注入 */
+export interface BrowserHostOptions {
+  downloadsDir(): string
+  fileExists(path: string): boolean
+  notify(title: string, body: string, onClick?: () => void): void
+  reveal(path: string): void
+  locale(): Locale
+}
+
+const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
+  'zh-CN': { done: '下载完成', failed: '下载失败' },
+  'en-US': { done: 'Download complete', failed: 'Download failed' },
+}
+
+const defaultOptions: BrowserHostOptions = {
+  downloadsDir: () => app.getPath('downloads'),
+  fileExists: existsSync,
+  notify: (title, body, onClick) => {
+    if (!Notification.isSupported()) return
+    const notification = new Notification({ title, body })
+    if (onClick) notification.on('click', onClick)
+    notification.show()
+  },
+  reveal: path => shell.showItemInFolder(path),
+  locale: () => resolveLocale(readPrefs().locale, app.getLocale()),
+}
+
+/** 下载目录里已有同名文件时加序号：report.pdf → report (1).pdf；文件名只取 basename，防止网页给出的名字带路径 */
+export function uniqueDownloadPath(directory: string, filename: string, exists: (path: string) => boolean = existsSync): string {
+  const name = basename(filename.replace(/[\\/]+/g, '_')) || 'download'
+  const ext = extname(name)
+  const stem = name.slice(0, name.length - ext.length)
+  let candidate = join(directory, name)
+  for (let index = 1; exists(candidate); index++) candidate = join(directory, `${stem} (${index})${ext}`)
+  return candidate
+}
+
 export class BrowserHost {
   private pages = new Map<string, Page>()
+  private readonly options: BrowserHostOptions
+  private downloadSessions = new Set<string>()
+  constructor(options: Partial<BrowserHostOptions> = {}) {
+    this.options = { ...defaultOptions, ...options }
+  }
   private key(owner: BrowserWindow, scope: WorkspaceScope) {
     return `${owner.id}:${scope.accountId}:${scope.sessionId}`
+  }
+
+  /** 内嵌浏览器里的下载不弹保存对话框：直接存到下载目录，完成后系统通知，点击定位文件；每个分区只挂一次 */
+  private installDownloads(isolated: Session, partition: string): void {
+    if (this.downloadSessions.has(partition)) return
+    this.downloadSessions.add(partition)
+    isolated.on('will-download', (_event, item) => {
+      const target = uniqueDownloadPath(this.options.downloadsDir(), item.getFilename(), this.options.fileExists)
+      item.setSavePath(target)
+      item.once('done', (_done, state) => {
+        const labels = DOWNLOAD_LABELS[this.options.locale()]
+        if (state === 'completed') this.options.notify(labels.done, basename(target), () => this.options.reveal(target))
+        else if (state === 'interrupted') this.options.notify(labels.failed, basename(target))
+        // cancelled 是用户自己取消的，不提示
+      })
+    })
   }
   has(owner: BrowserWindow, scope: WorkspaceScope): boolean {
     const page = this.pages.get(this.key(owner, scope))
@@ -29,6 +91,7 @@ export class BrowserHost {
     const isolated = session.fromPartition(partition)
     isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
     isolated.setPermissionCheckHandler(() => false)
+    this.installDownloads(isolated, partition)
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
     const page: Page = { scope, owner, view, visible: false, state: { ...scope, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
@@ -127,6 +190,15 @@ export class BrowserHost {
     if (!page) return
     page.visible = false
     page.view.setVisible(false)
+  }
+
+  /** 窗口主页面重新加载后，新页面不知道哪些浏览器视图正显示着：全部藏起来，页面本身保留，重新打开工作区时继续用。 */
+  hideAll(ownerId: number): void {
+    for (const page of this.pages.values()) {
+      if (page.owner.id !== ownerId) continue
+      page.visible = false
+      page.view.setVisible(false)
+    }
   }
 
   async capture(owner: BrowserWindow, scope: WorkspaceScope): Promise<string> {

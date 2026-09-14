@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePackageArgs, packageCommands, packageEnvironment } from './package.mjs'
-import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
+import { binaryMatchesTarget, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
 
@@ -164,4 +164,17 @@ test('failed Docker builds do not leave a valid cache or replace the installed p
   assert.throws(() => prepareNative({ ...f.options, run }), /compiler failed/)
   assert.equal(existsSync(f.destination), false)
   assert.equal(existsSync(work), false)
+})
+
+test('electron-builder keeps only the target platform prebuilds of node-pty and the yml matches the script', () => {
+  const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
+  assert.deepEqual(prebuildFilePatterns('mac'), ['!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*', '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'])
+  assert.deepEqual(prebuildFilePatterns('win'), ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*', '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'])
+  assert.deepEqual(prebuildFilePatterns('linux'), ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*', '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'])
+  for (const os of ['mac', 'win', 'linux']) {
+    // 每个平台段落里都要有这两条排除；electron-builder 对 node_modules 只认排除项，所以不能写成先排除再包含
+    const section = yml.slice(yml.indexOf(`\n${os}:\n`))
+    for (const pattern of prebuildFilePatterns(os)) assert.ok(section.includes(`- '${pattern}'`), `${os} 的 files 缺少 ${pattern}`)
+  }
+  assert.throws(() => prebuildFilePatterns('bsd'), /未知平台/)
 })
