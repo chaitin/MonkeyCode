@@ -1,5 +1,5 @@
 import { memo, useCallback, useId, type MouseEvent } from 'react'
-import MarkdownRender, { setCustomComponents, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
+import MarkdownRender, { setCustomComponents, withMarkstreamComponentDisplay, type NodeComponentProps, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
@@ -13,7 +13,24 @@ import { MermaidBlock } from './MermaidBlock'
 
 /** 本应用的组件注册命名空间，MarkdownRender 通过 customId 取用 */
 const CUSTOM_ID = 'monkeyai'
-setCustomComponents(CUSTOM_ID, { code_block: StreamingCodeBlock, list: MarkdownList, mermaid: MermaidBlock })
+
+// 模型和工具输出是不受信内容：原始 HTML 一律按原文显示，不进 DOM。
+// markstream 自己会从文本里识别 HTML 标签生成 html_block / html_inline 节点（不经 markdown-it 的 html 开关），
+// 默认渲染走 dangerouslySetInnerHTML 加它自带的 sanitizer；这里用自定义组件接管这两种节点，只输出 node.raw 的文字。
+type RawHtmlNode = { raw?: string; content?: string }
+function RawHtmlBlock({ node }: NodeComponentProps<RawHtmlNode>) {
+  return <p className="whitespace-pre-wrap break-words">{node.raw ?? node.content ?? ''}</p>
+}
+function RawHtmlInline({ node }: NodeComponentProps<RawHtmlNode>) {
+  return <span className="whitespace-pre-wrap break-words">{node.raw ?? node.content ?? ''}</span>
+}
+setCustomComponents(CUSTOM_ID, {
+  code_block: StreamingCodeBlock,
+  list: MarkdownList,
+  mermaid: MermaidBlock,
+  html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
+  html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
+})
 
 /** 代码块 shiki 主题，顺序固定为 [dark, light] */
 const CODE_THEMES = ['github-dark', 'github-light'] as const
@@ -68,7 +85,10 @@ const inlineMath: InlineRule = (state, silent) => {
   return true
 }
 
-function configureMath(md: MarkdownIt): MarkdownIt {
+function configureParser(md: MarkdownIt): MarkdownIt {
+  // 关掉 markdown-it 自己的 html 规则：块级 HTML 不再作为 html_block token 进入解析结果；
+  // 行内标签由 markstream 另行识别，靠上面注册的自定义组件按原文显示。
+  ;(md as unknown as { set(options: { html: boolean }): unknown }).set({ html: false })
   const ruler = md.inline.ruler as unknown as { at(name: string, fn: InlineRule): void }
   ruler.at('math', inlineMath)
   return md
@@ -108,7 +128,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
       <MarkdownRender
         customId={CUSTOM_ID}
         indexKey={indexKey}
-        customMarkdownIt={configureMath}
+        customMarkdownIt={configureParser}
         content={text}
         final={!streaming}
         fade={false}

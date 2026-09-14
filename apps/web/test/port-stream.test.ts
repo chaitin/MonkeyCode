@@ -77,6 +77,7 @@ test('cancelling while a delivery is queued detaches the port and rejects later 
   assert.equal(f.port.closed, true)
   assert.equal(f.port.onmessage, null)
   assert.equal(f.port.onmessageerror, null)
+  // @ts-expect-error 故意写入不合法的消息，只关心通道已关闭的拒绝
   await assert.rejects(f.stream.writable.getWriter().write({}), /acp port closed/)
 })
 

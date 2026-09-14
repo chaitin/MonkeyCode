@@ -25,7 +25,7 @@ test('adjacent thoughts and tools form one process block while prose keeps its c
     ],
   )
   assert.deepEqual(
-    blocks.flatMap((block) => (block.type === 'process' ? block.steps.map((step) => step.part) : [{ type: 'text', text: block.text }])),
+    blocks.flatMap((block): unknown[] => (block.type === 'process' ? block.steps.map((step) => step.part) : [{ type: 'text', text: block.text }])),
     parts,
   )
   assert.deepEqual(parts, before)

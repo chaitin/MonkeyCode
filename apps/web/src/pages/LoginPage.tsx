@@ -30,6 +30,8 @@ export function LoginPage() {
 
   const normalizedPrivate = normalizeServerUrl(privateUrl)
   const privateInvalid = kind === 'private' && privateUrl.trim() !== '' && normalizedPrivate === null
+  // http 地址下 OAuth 令牌明文传输，只适合内网的私有化部署
+  const insecure = kind === 'private' && normalizedPrivate !== null && normalizedPrivate.startsWith('http://')
   const canLogin = agreed && !busy && (kind === 'official' || normalizedPrivate !== null)
 
   const submit = async () => {
@@ -119,7 +121,9 @@ export function LoginPage() {
                 aria-invalid={privateInvalid || undefined}
                 aria-label={t('login.privateUrl')}
               />
-              <p className="text-xs text-muted-foreground">{privateInvalid ? t('login.invalidUrl') : t('login.privateHint')}</p>
+              <p className={insecure ? 'text-xs text-amber-600 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
+                {privateInvalid ? t('login.invalidUrl') : insecure ? t('login.insecureHint') : t('login.privateHint')}
+              </p>
             </div>
           )}
         </div>

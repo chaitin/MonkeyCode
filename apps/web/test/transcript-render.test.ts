@@ -70,7 +70,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     return React.createElement(TranscriptView, { view, onOpenFile })
   }
   await React.act(async () => root.render(React.createElement(Page)))
-  assert.deepEqual(renders, { first: 1, second: 1 })
+  assert.deepEqual({ ...renders }, { first: 1, second: 1 })
   assert.equal(container.querySelector('p')?.getAttribute('data-tools'), 't1', 'each message receives only the tool calls it references')
 
   // 追加到第二条消息：第一条的 AssistantMessage 不重渲染

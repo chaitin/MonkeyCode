@@ -15,6 +15,12 @@ const kvToText = (o?: Record<string, string>, sep = '=') =>
   Object.entries(o ?? {})
     .map(([k, v]) => `${k}${sep}${v}`)
     .join('\n')
+/** 运行时不回传已保存的值，只列出有值的键：预填成空值行，留空表示保留原值，删掉整行表示删除 */
+const maskedText = (values: Record<string, string> | undefined, masked: string[] | undefined, sep: string) => {
+  const merged: Record<string, string> = { ...(values ?? {}) }
+  for (const key of masked ?? []) if (!(key in merged)) merged[key] = ''
+  return kvToText(merged, sep)
+}
 const textToKv = (text: string, sep: '=' | ':'): Record<string, string> | undefined => {
   const out: Record<string, string> = {}
   for (const line of text.split('\n')) {
@@ -80,9 +86,10 @@ function ServerDialog({ server, onClose, onSave }: { server: McpServer | null; o
   const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'stdio')
   const [command, setCommand] = useState(server?.command ?? '')
   const [args, setArgs] = useState((server?.args ?? []).join(' '))
-  const [env, setEnv] = useState(kvToText(server?.env)),
+  const [env, setEnv] = useState(maskedText(server?.env, server?.maskedKeys?.env, '=')),
     [url, setUrl] = useState(server?.url ?? ''),
-    [headers, setHeaders] = useState(kvToText(server?.headers, ': '))
+    [headers, setHeaders] = useState(maskedText(server?.headers, server?.maskedKeys?.headers, ': '))
+  const maskedEnv = Boolean(server?.maskedKeys?.env?.length), maskedHeaders = Boolean(server?.maskedKeys?.headers?.length)
   const TRANSPORTS = { stdio: t('settings.tools.stdio'), 'streamable-http': t('settings.tools.http') }
   const nameValid = Boolean(name.trim()) && !/[\s/]/.test(name.trim()) && !name.includes('__')
   const valid = nameValid && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()))
@@ -134,6 +141,7 @@ function ServerDialog({ server, onClose, onSave }: { server: McpServer | null; o
             <FieldLabel htmlFor="s-env">{t('settings.tools.env')}</FieldLabel>
             <Textarea id="s-env" value={env} className="font-mono text-xs" rows={3} onChange={(e) => setEnv(e.target.value)} />
             <FieldDescription>{t('settings.tools.envHint')}</FieldDescription>
+            {maskedEnv && <FieldDescription data-testid="masked-env-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
           </Field>
         </>
       ) : (
@@ -146,6 +154,7 @@ function ServerDialog({ server, onClose, onSave }: { server: McpServer | null; o
             <FieldLabel htmlFor="s-headers">{t('settings.tools.headers')}</FieldLabel>
             <Textarea id="s-headers" value={headers} className="font-mono text-xs" rows={3} onChange={(e) => setHeaders(e.target.value)} />
             <FieldDescription>{t('settings.tools.headersHint')}</FieldDescription>
+            {maskedHeaders && <FieldDescription data-testid="masked-headers-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
           </Field>
         </>
       )}

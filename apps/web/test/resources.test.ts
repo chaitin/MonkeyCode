@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { ResourceOwnership } from '@monkeyai/protocol'
 import { groupResources, resourceCategory } from '../src/features/settings/resources.ts'
 
 test('ownership separates team, personal and incoming shares without treating recipients as owners', () => {
   const owner = 'current-user'
-  const resources = [
+  const resources: (ResourceOwnership & { id: string; source?: string })[] = [
     { id: 'team', ownership_type: 'system' as const, user: { id: owner, name: 'Owner' } },
-    { id: 'mine', ownership_type: 'user' as const, user: { id: owner, name: 'Owner' }, shared_users: [{ id: 'recipient' }] },
+    { id: 'mine', ownership_type: 'user' as const, user: { id: owner, name: 'Owner' }, shared_users: [{ id: 'recipient', name: 'Recipient' }] },
     { id: 'incoming', ownership_type: 'user' as const, user: { id: 'another-user', name: 'Owner' }, source: 'server' },
     { id: 'builtin', origin: 'builtin' as const },
     { id: 'local', origin: 'local' as const },

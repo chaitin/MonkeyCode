@@ -213,6 +213,7 @@ async function settleMath() {
   await React.act(async () => {
     // Exercise the real KaTeX fallback used when no math worker is installed.
     await import('katex')
+    // @ts-expect-error mhchem 没有类型声明，运行时用的是真实模块
     await import('katex/contrib/mhchem')
     await new Promise(resolve => setImmediate(resolve))
   })
@@ -274,4 +275,24 @@ test('streamed single-dollar math renders once closed and survives finishing aft
   await settleMath()
   assert.deepEqual(mathSources(view.container), [String.raw`\frac{v}{c}`])
   assert.equal(view.container.querySelectorAll('.math-inline__loading, .katex-error').length, 0)
+})
+
+test('raw HTML from the model is shown as text and never becomes DOM nodes', async t => {
+  const hostile = [
+    '<style>body{display:none}</style>',
+    '<img src=x onerror="alert(1)">',
+    '<div style="color:red">styled</div>',
+    'inline <b onclick="alert(2)">bold</b> text',
+    '[click](javascript:alert(3))',
+    '<script>alert(4)</script>',
+  ].join('\n\n')
+  for (const streaming of [false, true]) {
+    const { container } = await mount(t, hostile, streaming)
+    assert.equal(container.querySelector('style, img, script, b'), null, `streaming=${streaming}`)
+    assert.equal([...container.querySelectorAll('[style]')].some(node => (node.getAttribute('style') ?? '').includes('color:red')), false)
+    assert.equal(container.querySelector('a[href^="javascript:"]'), null)
+    assert.match(container.textContent!, /<style>body\{display:none\}<\/style>/)
+    assert.match(container.textContent!, /<img src=x onerror="alert\(1\)">/)
+    assert.match(container.textContent!, /<b onclick="alert\(2\)">bold<\/b>/)
+  }
 })

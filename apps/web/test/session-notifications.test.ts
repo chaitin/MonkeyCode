@@ -102,7 +102,7 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   for (const hidden of [false, true]) {
     focused = hidden
     visibility = hidden ? 'hidden' : 'visible'
-    const count = toasts.length
+    const count: number = toasts.length
     await state('one', 'running')
     await state('one', 'idle')
     assert.equal(toasts.length, count + 1, 'the selected conversation still notifies while the app is in background')
@@ -124,6 +124,28 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   await React.act(async () => useSessions.getState().answerQuestion('one', []))
   await question
   assert.equal(useSessions.getState().attention.one, undefined, 'answering clears the marker')
+
+  // 正在查看时到达的提问没有提醒；窗口随后收进托盘，要补发一次系统通知，回到前台后仍保留未回答的标记
+  let hiddenQuestion: any
+  const beforeHidden = { toasts: toasts.length, native: native.length }
+  await React.act(async () => { hiddenQuestion = handlers.onQuestion({ sessionId: 'one', requestId: 'q-hidden', questions: [] }) })
+  assert.equal(native.length, beforeHidden.native, 'still viewing: no notification yet')
+  focused = false
+  visibility = 'hidden'
+  await React.act(async () => document.dispatchEvent(new window.Event('visibilitychange')))
+  assert.equal(native.length, beforeHidden.native + 1, 'hiding the window announces the pending question')
+  assert.equal(native.at(-1).kind, 'request')
+  assert.equal(toasts.length, beforeHidden.toasts + 1)
+  await React.act(async () => window.dispatchEvent(new window.Event('blur')))
+  assert.equal(native.length, beforeHidden.native + 1, 'announced only once')
+  focused = true
+  visibility = 'visible'
+  await React.act(async () => window.dispatchEvent(new window.Event('focus')))
+  assert.equal(useSessions.getState().attention.one.kind, 'request', 'returning keeps the unanswered request')
+  await React.act(async () => useSessions.getState().answerQuestion('one', []))
+  await hiddenQuestion
+  assert.equal(useSessions.getState().attention.one, undefined)
+  assert.ok(dismissed.some(item => item.id === native.at(-1).id), 'answering dismisses the native notification')
   await state('one', 'error')
   assert.equal(toasts.at(-1).kind, 'error', 'errors must still notify in the active conversation')
   assert.equal(toasts.at(-1).action, undefined)

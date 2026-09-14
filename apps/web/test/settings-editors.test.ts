@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
-import { create } from 'zustand'
+import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import type { ModelListing } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -48,7 +48,7 @@ after(() => {
 const ts = require('typescript')
 const source = fileURLToPath(new URL('../src/', import.meta.url))
 const modules = new Map<string, any>()
-let settings: ReturnType<typeof create<any>>
+let settings: UseBoundStore<StoreApi<any>>
 const messages: string[] = []
 const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[]> => [], pickFolders: async (): Promise<string[]> => [] }
 const dependencies: Record<string, unknown> = {
@@ -108,7 +108,8 @@ const ConversationCapabilities = (props: any) => React.createElement(ComposerMen
   children: (close: () => void) => React.createElement(CapabilityItems, { ...props, onCloseMenu: close }),
 })
 
-const config = () => ({
+// 各用例往这些数组里塞不同形状的夹具，故意不约束类型
+const config = (): any => ({
   resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} },
   resourceSkills: [],
   resourceRules: [],
@@ -198,13 +199,13 @@ test('capability tools group service operations and show permission restrictions
   const dialog = activeSubmenu()!
   assert.doesNotMatch(dialog.textContent!, /Meeting notes|Report writer|Review checklist/)
   assert.equal(dialog.querySelectorAll('[role="menuitemcheckbox"]').length, 0, 'details start collapsed')
-  await click([...dialog.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('Team documents'))!)
+  await click([...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.includes('Team documents'))!)
   let choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal(choices.length, 1)
   await click(choices[0] as HTMLElement)
   assert.deepEqual(calls, [['session', 'team', 'write', true]])
   assert.equal(choices[0].getAttribute('aria-checked'), 'true')
-  await click([...dialog.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('capabilities.tools.builtin'))!)
+  await click([...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.includes('capabilities.tools.builtin'))!)
   choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal(choices.length, 3, 'internal skill loading is not exposed as a tool toggle')
   assert.match(dialog.textContent!, /capabilities.issues.restricted/)
@@ -978,4 +979,37 @@ test('skills menu offers a use path without static draft saving text', async t =
   assert.doesNotMatch(menu.textContent!, /capabilities.draftSave|capabilities.sessionSave/)
   await click([...menu.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.startsWith('capabilities.skills.use'))! as HTMLElement)
   assert.equal(used, 1)
+})
+
+test('local MCP editor prefills masked environment keys with blank values and sends them back blank', async (t) => {
+  const data: any = config()
+  data.mcp = [{ name: 'Filesystem', transport: 'stdio', command: 'npx', env: { ROOT: '/project', TOKEN: '' }, maskedKeys: { env: ['TOKEN', 'API_KEY'] } }]
+  const writes: any[] = []
+  const view = await mount(t, LocalToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  await click(button('Filesystem', view))
+  const env = document.getElementById('s-env') as HTMLTextAreaElement
+  assert.equal(env.value, 'ROOT=/project\nTOKEN=\nAPI_KEY=', 'masked keys appear as blank lines after the visible values')
+  assert.match(document.body.textContent!, /settings\.tools\.maskedHint/)
+  await submit()
+  // 空值行原样提交：运行时把空值当作“保留已保存的值”
+  assert.deepEqual(writes.at(-1)[0].env, { ROOT: '/project', TOKEN: '', API_KEY: '' })
+})
+
+test('local MCP editor prefills masked request headers and omits the hint when nothing is masked', async (t) => {
+  const data: any = config()
+  data.mcp = [
+    { name: 'Remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: {}, maskedKeys: { headers: ['Authorization'] } },
+    { name: 'Plain', transport: 'streamable-http', url: 'https://plain.invalid' },
+  ]
+  const writes: any[] = []
+  const view = await mount(t, LocalToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  await click(button('Remote', view))
+  const headers = document.getElementById('s-headers') as HTMLTextAreaElement
+  assert.equal(headers.value, 'Authorization: ')
+  assert.match(document.body.textContent!, /settings\.tools\.maskedHint/)
+  await submit()
+  assert.deepEqual(writes.at(-1)[0].headers, { Authorization: '' })
+  await click(button('Plain', view))
+  assert.equal((document.getElementById('s-headers') as HTMLTextAreaElement).value, '')
+  assert.doesNotMatch(document.body.textContent!, /settings\.tools\.maskedHint/)
 })

@@ -9,6 +9,7 @@ import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
+import { clearDrafts } from './drafts'
 import type { SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -124,7 +125,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     const view = get().views[sessionId]
     if (finish && view) {
       if (view.historyCursor) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
-      else void loadPage(sessionId, null, [])
+      // 本客户端发起的轮次由 send 在 prompt 返回后拉一次权威页面，这里不再重复拉
+      else if (!view.sending) void loadPage(sessionId, null, [])
     }
   }
 
@@ -255,6 +257,8 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     reset: () => {
       connection.dispose()
+      // 账号切换或删除：上一个账号的输入草稿不能留在内存里
+      clearDrafts()
       historyBuffers.clear()
       historyLoads.clear()
       recentViews.length = 0

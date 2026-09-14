@@ -38,6 +38,8 @@ export interface McpServer extends ResourceOwnership {
   enabled?: boolean
   tool_states?: Record<string, boolean>
   tool_filter?: ToolFilter
+  /** 运行时不回传已保存的 headers / env 值，只列出磁盘上有值的键；保存时空值表示保留、缺失表示删除 */
+  maskedKeys?: { headers?: string[]; env?: string[] }
 }
 
 export interface Expert extends LocalExpertDefinition, ResourceOwnership {

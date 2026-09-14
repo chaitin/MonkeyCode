@@ -30,7 +30,7 @@ test('text and thought chunks append in order and only merge with the adjacent b
   // 没带消息 id 的增量落到当前生成中的消息上；换了 id 就另起一条
   view = applyUpdate(view, text('next', { messageId: 'a2' }), i)
   assert.equal(view.messages.length, 2)
-  assert.equal(view.messages[1].parts[0].text, 'next')
+  assert.deepEqual(view.messages[1].parts[0], { type: 'text', text: 'next' })
   // 空文本不产生块
   assert.deepEqual(applyUpdate(view, text('', { messageId: 'a2' }), i).messages, view.messages)
 })

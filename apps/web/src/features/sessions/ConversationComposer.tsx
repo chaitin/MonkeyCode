@@ -17,9 +17,7 @@ import { beginSkillCommand, completeSkillCommand, matchSkillCommands, slashQuery
 import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
 
-type Draft = { text: string; files: FileAttachment[] }
-const drafts = new Map<string, Draft>()
-const emptyDraft = (): Draft => ({ text: '', files: [] })
+import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
 
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
@@ -85,7 +83,7 @@ function ComposerBody({
   onCancel,
 }: ComposerProps) {
   const { t } = useTranslation()
-  const [draft, setDraft] = useState(() => drafts.get(draftKey) ?? emptyDraft())
+  const [draft, setDraft] = useState(() => getDraft(draftKey))
   const currentDraft = useRef(draft)
   const [picking, setPicking] = useState(false)
   const pickingRef = useRef(false)
@@ -151,8 +149,7 @@ function ComposerBody({
 
   const updateDraft = (next: Draft) => {
     currentDraft.current = next
-    if (next.text || next.files.length) drafts.set(draftKey, next)
-    else drafts.delete(draftKey)
+    saveDraft(draftKey, next)
     if (mounted.current) setDraft(next)
   }
   const positionInput = (next: { text: string; caret: number }) => {
@@ -293,7 +290,7 @@ function ComposerBody({
       await onSubmit(sent.text.trim(), sent.files)
     } catch (err) {
       // 请求失败时恢复原稿，但不覆盖用户在等待期间新写的内容。
-      const latest = drafts.get(draftKey)
+      const latest = peekDraft(draftKey)
       if (!latest?.text && !latest?.files.length) updateDraft(sent)
       showError(err)
     } finally {

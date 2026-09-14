@@ -72,7 +72,7 @@ for (const dark of [false, true]) test(`Mermaid preserves explicit and automatic
   }
   assert.ok(lines(svg, 'LOGIN').length >= 3, 'the long second line also wraps to the label width')
   assert.ok(lines(svg, 'SESS').length >= 3, 'mixed Chinese and English labels wrap after explicit breaks')
-  for (const row of svg.querySelectorAll<SVGElement>('.text-outer-tspan')) assert.ok(row.getComputedTextLength() <= 200, 'automatic wrapping respects the measured label width')
+  for (const row of svg.querySelectorAll<SVGTextContentElement>('.text-outer-tspan')) assert.ok(row.getComputedTextLength() <= 200, 'automatic wrapping respects the measured label width')
   const modal = document.createElement('div')
   modal.innerHTML = snapshotDiagram(svg, 'modal').svg
   for (const id of ['LOGIN', 'SIDEBAR', 'WS', 'SESS']) assert.deepEqual(lines(modal, id), lines(svg, id), 'opening the diagram must preserve line positions')

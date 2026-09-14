@@ -32,6 +32,23 @@ export function SessionNotifications() {
     state.acknowledge(target.sessionId)
     toast.dismiss(target.id)
   }
+  const announce = (notice: SessionNotice, target: SessionNotificationTarget, viewing: boolean) => {
+    shown.current.set(notice.sessionId, { notice })
+    const state = useSessions.getState()
+    const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]
+    const title = t(`notifications.${notice.kind === 'request' ? notice.request === 'approval' ? 'approval' : 'input' : notice.kind}`)
+    const body = session?.title || t('nav.newSession')
+    const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
+    show(title, {
+      id: notice.id,
+      className: 'session-toast',
+      description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
+      duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
+      closeButton: true,
+      action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
+    })
+    void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
+  }
 
   useEffect(() => {
     // Drain synchronously: React StrictMode and prompt/state duplicate events must
@@ -53,23 +70,25 @@ export function SessionNotifications() {
         if (notice.kind === 'success') useSessions.getState().acknowledge(notice.sessionId)
         continue
       }
-      shown.current.set(notice.sessionId, { notice })
-      const state = useSessions.getState()
-      const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]
-      const title = t(`notifications.${notice.kind === 'request' ? notice.request === 'approval' ? 'approval' : 'input' : notice.kind}`)
-      const body = session?.title || t('nav.newSession')
-      const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
-      show(title, {
-        id: notice.id,
-        className: 'session-toast',
-        description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
-        duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
-        closeButton: true,
-        action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
-      })
-      void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
+      announce(notice, target, viewing)
     }
   }, [notifications, t, navigate, pathname])
+
+  useEffect(() => {
+    // 正在查看的会话收到审批或提问时不提醒；窗口随后收进托盘或失去焦点，就补发一次提醒，
+    // 点系统通知仍走上面的唤起窗口逻辑；回到前台后由现有规则收掉
+    const hidden = () => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) return
+      const id = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
+      const notice = id ? useSessions.getState().attention[id] : undefined
+      if (!id || !notice || notice.kind !== 'request' || shown.current.has(id)) return
+      const target = targetOf(notice)
+      if (target && currentScope(target)) announce(notice, target, false)
+    }
+    window.addEventListener('blur', hidden)
+    document.addEventListener('visibilitychange', hidden)
+    return () => { window.removeEventListener('blur', hidden); document.removeEventListener('visibilitychange', hidden) }
+  }, [pathname, attention])
 
   useEffect(() => {
     for (const [id, entry] of shown.current) {

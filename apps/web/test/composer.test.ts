@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import * as drafts from '../src/features/sessions/drafts.ts'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import * as skillCommands from '../src/features/sessions/skill-commands.ts'
 import * as errors from '../src/shared/errors.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
@@ -20,6 +20,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 
 // 驱动真实组件的输入/选择/提交回调；提示浮层和原生文件对话框作为宿主边界。
 function fixture() {
+  // 草稿现在是模块级共享状态，每个夹具从干净状态开始
+  drafts.clearDrafts()
   const notifications: string[] = []
   let hooks: any[] = []
   let cursor = 0
@@ -60,9 +62,8 @@ function fixture() {
     './composer.css': {},
     './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
     './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
-    './skill-commands': skillCommands,
-    './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
     './skill-commands': skillModule.exports,
+    './drafts': drafts,
   }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
@@ -91,7 +92,7 @@ function fixture() {
     },
     mount: (draftKey: string, extra: Record<string, unknown> = {}) => {
       const values: unknown[] = []
-      const props = { draftKey, mode: 'auto', workspace: '/workspace', modelControl: null, onModeChange: () => {}, onSubmit: async () => {}, ...extra }
+      const props: Record<string, any> = { draftKey, mode: 'auto', workspace: '/workspace', modelControl: null, onModeChange: () => {}, onSubmit: async () => {}, ...extra }
       const render = () => {
         hooks = values
         cursor = 0
@@ -191,27 +192,29 @@ test('permission clicks toggle auto and full trust, wait for the current mode, a
   const changes: string[] = []
   const composer = fixture().mount('permission', { mode: 'plan', onModeChange: (mode: string) => changes.push(mode) })
   const button = () => elements(composer.child('PermissionControl')).find((node) => node.type === 'button')
-  assert.deepEqual(changes, [])
+  assert.deepEqual([...changes], [])
   assert.equal(button().props['data-mode'], 'plan')
   button().props.onClick()
-  assert.deepEqual(changes, ['auto'])
+  assert.deepEqual([...changes], ['auto'])
   assert.equal(button().props['data-mode'], 'plan', 'the displayed mode waits for acknowledgement')
   composer.props.mode = 'auto'
   assert.match(button().props['aria-label'], /mode.auto/)
   assert.match(textContent(composer.child('PermissionControl')), /composer.modeHelp.bypassPermissions/)
   button().props.onClick()
-  assert.deepEqual(changes, ['auto', 'bypassPermissions'])
+  assert.deepEqual([...changes], ['auto', 'bypassPermissions'])
   composer.props.mode = 'bypassPermissions'
   assert.match(button().props['aria-label'], /mode.bypassPermissions/)
   button().props.onClick()
-  assert.deepEqual(changes, ['auto', 'bypassPermissions', 'auto'])
+  assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
   for (const state of ['controlsDisabled', 'configuring', 'running']) {
-    const locked = fixture().mount('permission-' + state, { [state]: true, onModeChange: (mode: string) => changes.push(mode) })
+    const extra: Record<string, unknown> = { onModeChange: (mode: string) => changes.push(mode) }
+    extra[state] = true
+    const locked = fixture().mount('permission-' + state, extra)
     const control = elements(locked.child('PermissionControl')).find((node) => node.type === 'button')
     assert.equal(control.props.disabled, true)
     control.props.onClick()
   }
-  assert.deepEqual(changes, ['auto', 'bypassPermissions', 'auto'])
+  assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
 })
 
 test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {

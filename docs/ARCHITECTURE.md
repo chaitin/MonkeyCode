@@ -24,7 +24,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 | 2 | 目标 | 策略在引擎 OhMyAgent 的 permission 模块里；运行时只转发审批并把原始 RPC 记入事件日志，没有组织策略输入，也没有独立的决策事件 |
 | 3 | 现状 | renderer 只有内存投影；偏好经 IPC 由 main 落盘 |
 | 4 | 现状 | 生效配置由服务端计算，运行时按 ETag 轮询并热应用 |
-| 5 | 现状，有例外 | 数据密钥与网关密钥不进 renderer，也不进引擎环境；例外是本机 MCP 的 headers 和 env 会回传设置页编辑器 |
+| 5 | 现状 | 数据密钥与网关密钥不进 renderer，也不进引擎环境；本机 MCP 的 headers 和 env 只回传键名，编辑时留空表示保留已保存的值 |
 | 6 | 现状 | 运行时不 import Electron，`scripts/check-layers.mjs` 在 CI 里守着；宿主能力经 parentPort 上的 HostLink 交互，本地 MCP server 尚未实现 |
 
 本文其余各节凡与代码不符的地方都标了【目标】，未标注的按现状描述；差异汇总见第 12 节。
@@ -232,9 +232,9 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 ## 7. 安全模型
 
 - renderer：contextIsolation、sandbox 开，nodeIntegration 关；preload 只暴露一个 HostApi 对象，main 侧 `ipcMain.handle` 统一做 sender 与参数的手写校验；CSP 为 `script-src 'self'`，内联样式与本地开发地址放行。
-- 壳：不用 remote、webview 标签、BrowserView。【目标】@electron/fuses 关 RunAsNode、开 ASAR 完整性校验。
+- 壳：不用 remote、webview 标签、BrowserView。打包产物由 electron-builder 改写 Electron fuses：关 RunAsNode、NODE_OPTIONS 与 `--inspect`，开 asar 完整性校验与 OnlyLoadAppFromAsar；打包脚本读回产物核对，不符即失败。
 - loopback 服务：OAuth 回调只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。【目标】本地 MCP server 的每次启动换 token。
-- 密钥：只在宿主密钥库（safeStorage）和运行时内存；不进 renderer、不进模型上下文、不进引擎环境、不进任何 JSON。例外：本机 MCP 的 headers 与 env 会回传设置页编辑器。
+- 密钥：只在宿主密钥库（safeStorage）和运行时内存；不进 renderer、不进模型上下文、不进引擎环境、不进任何 JSON。本机 MCP 的 headers 与 env 经 `_monkeyai/config/get` 只回传键名（`maskedKeys`），保存时空值表示保留。
 - 内嵌浏览器：禁 file 协议；setPermissionRequestHandler 默认拒绝。
 - 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。
 - 审计：工具调用与审批的原始 RPC 进事件日志。【目标】独立的决策事件；上报只含元数据与用量。
@@ -306,7 +306,6 @@ ui, protocol  → 无
 | 2 / 6 | 本地 MCP server、BrowserController + CDP、域名白名单 | 浏览器只由用户操作 |
 | 2 / 7 | Zod 校验的 IPC | 手写校验 |
 | 3 | Scheduler | 无 |
-| 7 | 密钥不进 renderer | 本机 MCP 的 headers/env 回传编辑器 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |

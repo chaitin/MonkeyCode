@@ -680,5 +680,30 @@ test('opening a new conversation while its first prompt is in flight keeps the l
   for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
   const final = f.store.getState().views.s
   assert.equal(final.sending, false)
-  assert.deepEqual(final.messages.map((m) => m.id), ['a'])
+  assert.deepEqual(final.messages.map((m: { id: string }) => m.id), ['a'])
+})
+
+test('a turn started here reloads history once after the prompt resolves, not again on the finish notification', async () => {
+  const f = fixture()
+  let finish!: (value: unknown) => void
+  f.setResponder((method) => {
+    if (method === methods.agent.session.new) return { sessionId: 's', modes: { currentModeId: 'auto' } }
+    if (method === methods.agent.session.prompt)
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    return {}
+  })
+  f.setReader(async () => page('answer', null))
+  await f.store.getState().create('/workspace', 'question')
+  await new Promise((resolve) => setImmediate(resolve))
+  const loads = () => f.requests.filter((r) => r.method === '_monkeyai/session/messages').length
+  const before = loads()
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, finish: true, eventSeq: 5 })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(loads(), before, 'the finish notification defers to the reload done when the prompt returns')
+  finish({ stopReason: 'end_turn' })
+  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(loads(), before + 1)
+  assert.deepEqual(f.store.getState().views.s.messages.map((m: { id: string }) => m.id), ['a'])
 })
