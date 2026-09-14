@@ -400,7 +400,8 @@ function ComposerBody({
             </ComposerMenu>
           </div>
           <div className="composer-actions">
-            <PermissionControl mode={mode} disabled={controlsDisabled || configuring || running || submitting} onChange={async next => {
+            {/* 权限模式运行中也能切，引擎对后续工具调用立即生效；模型和思考深度仍要等轮次结束 */}
+            <PermissionControl mode={mode} disabled={controlsDisabled || configuring || submitting} onChange={async next => {
               try { await onModeChange(next) }
               catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
             }} />

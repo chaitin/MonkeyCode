@@ -39,6 +39,8 @@ export interface QuestionResponse {
 export interface RequestCancelled {
   sessionId: string
   requestId: string
+  /** 审批附带对应的工具调用 ID，客户端按它匹配卡片 */
+  toolCallId?: string
   reason: string
 }
 export type QuestionHandler = (req: QuestionRequest) => Promise<QuestionResponse>

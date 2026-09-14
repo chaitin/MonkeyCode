@@ -206,7 +206,7 @@ test('permission clicks toggle auto and full trust, wait for the current mode, a
   assert.match(button().props['aria-label'], /mode.bypassPermissions/)
   button().props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
-  for (const state of ['controlsDisabled', 'configuring', 'running']) {
+  for (const state of ['controlsDisabled', 'configuring']) {
     const extra: Record<string, unknown> = { onModeChange: (mode: string) => changes.push(mode) }
     extra[state] = true
     const locked = fixture().mount('permission-' + state, extra)
@@ -215,6 +215,12 @@ test('permission clicks toggle auto and full trust, wait for the current mode, a
     control.props.onClick()
   }
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
+  // 运行中也能切换：引擎对后续工具调用立即生效，不用等轮次结束
+  const running = fixture().mount('permission-running', { mode: 'auto', running: true, onModeChange: (mode: string) => changes.push(mode) })
+  const control = elements(running.child('PermissionControl')).find((node) => node.type === 'button')
+  assert.equal(control.props.disabled, false)
+  control.props.onClick()
+  assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions'])
 })
 
 test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {

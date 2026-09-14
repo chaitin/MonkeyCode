@@ -37,7 +37,7 @@ const isDirectory = (path: string): boolean => {
   }
 }
 import { attachmentMessage, stageAttachments } from '../store/attachments.ts'
-import { ApprovalQueue } from './approvals.ts'
+import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
 import { previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession } from './live-session.ts'
@@ -174,7 +174,7 @@ export class SessionManager {
   // ---------- 引擎事件 ----------
 
   private bindEngine(): void {
-    const { engine, store, clients } = this.deps
+    const { engine, store } = this.deps
     engine.on('message', (exchange) => this.onEngineMessage(exchange))
     engine.on('event', (ev) => this.onEngineEvent(ev))
     engine.on('permission', (req) => void this.onPermission(req))
@@ -182,8 +182,7 @@ export class SessionManager {
     engine.on('requestCancelled', (info) => {
       // 引擎那边的审批/提问已作废（轮次取消或超时），让 UI 把卡片收掉
       if (!this.sessions.has(info.sessionId)) return
-      this.approvals.cancel(info.sessionId, info.requestId)
-      for (const cx of clients.targets(info.sessionId)) void cx.notify(M.sessionRequestCancelled.name, { sessionId: info.sessionId, requestId: info.requestId, reason: info.reason }).catch(() => {})
+      this.notifyRequestClosed(info.sessionId, info.requestId, this.approvals.cancel(info.sessionId, info.requestId), info.reason)
     })
     engine.on('turnStarted', ({ sessionId }) => {
       const s = this.sessions.get(sessionId)
@@ -207,6 +206,12 @@ export class SessionManager {
         }
       }
     })
+  }
+
+  /** 审批或提问不再需要用户回答（引擎撤回或运行时代答）：让客户端收掉卡片；审批附带工具调用 ID，客户端按它匹配卡片 */
+  private notifyRequestClosed(sessionId: string, requestId: string, entry: PendingInteraction | undefined, reason: string): void {
+    const toolCallId = entry?.kind === 'permission' ? (entry.params as { toolCall: { toolCallId: string } }).toolCall.toolCallId : undefined
+    for (const cx of this.deps.clients.targets(sessionId)) void cx.notify(M.sessionRequestCancelled.name, { sessionId, requestId, ...(toolCallId ? { toolCallId } : {}), reason }).catch(() => {})
   }
 
   /** 引擎将被重启：内存里的实例全部作废，下次使用时重新激活 */
@@ -340,13 +345,13 @@ export class SessionManager {
     if (s.modelConfigStale) await this.applySessionConfig(s)
   }
 
-  /** 会话配置与新输入串行；引擎成功后才提交该会话的设置。 */
-  private configureSession<T>(s: LiveSession, operation: () => Promise<T>): Promise<T> {
+  /** 会话配置与新输入串行；引擎成功后才提交该会话的设置。whileRunning：引擎支持轮次进行中应用的设置（目前只有权限模式），不用等会话空闲 */
+  private configureSession<T>(s: LiveSession, operation: () => Promise<T>, whileRunning = false): Promise<T> {
     const previous = s.configuring ?? Promise.resolve()
     const task = previous.then(async () => {
       await s.activating
       if (this.sessions.get(s.stored.id) !== s) throw RequestError.resourceNotFound(s.stored.id)
-      if (s.turn || s.stored.status === 'running' || this.deps.store.hasPending(s.stored.id)) throw RequestError.invalidParams({ reason: 'session_running' })
+      if (!whileRunning && (s.turn || s.stored.status === 'running' || this.deps.store.hasPending(s.stored.id))) throw RequestError.invalidParams({ reason: 'session_running' })
       try {
         return await operation()
       } catch (error) {
@@ -403,6 +408,7 @@ export class SessionManager {
     this.deps.clients.broadcast(M.configChanged.name, {})
   }
 
+  /** 引擎支持轮次进行中切换权限模式，对后续工具调用立即生效，所以不等会话空闲；切到免审批时把还在等用户点的审批一并放行 */
   async setMode(id: string, modeId: string, client: AgentContext): Promise<void> {
     const s = this.must(id)
     return this.configureSession(s, async () => {
@@ -413,7 +419,9 @@ export class SessionManager {
       const update: SessionUpdate = { sessionUpdate: 'current_mode_update', currentModeId: mode }
       const eventSeq = this.deps.store.setState(s.stored.id, { mode })
       await client.notify(methods.client.session.update, { sessionId: s.stored.id, update, _meta: { eventSeq } })
-    })
+      if (mode !== 'bypassPermissions') return
+      for (const entry of await this.approvals.approvePermissions(s.stored.id)) this.notifyRequestClosed(s.stored.id, entry.requestId, entry, 'approved')
+    }, true)
   }
 
   /** 给会话换模型：内联新配置，引擎不用重启。thinking 未给出时用该模型记住的深度。 */

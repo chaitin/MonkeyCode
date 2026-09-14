@@ -37,12 +37,16 @@ export function createInteractions(options: InteractionOptions) {
       syncRequest(req.sessionId)
     })
 
-  /** 引擎那边的审批/提问已作废（轮次取消或超时）：把卡片收掉 */
+  /** 审批/提问不再需要回答（引擎撤回，或切到免审批后运行时代为放行）：把卡片收掉，不算用户回答 */
   const onRequestCancelled = (info: RequestCancelled) => {
     patchView(info.sessionId, (v) => {
       if (v.question?.requestId === info.requestId) {
         v.question.resolve({ cancelled: true })
         return { ...v, question: null }
+      }
+      if (v.ask && v.ask.toolCall.toolCallId === (info.toolCallId ?? info.requestId)) {
+        v.ask.resolve({ outcome: { outcome: 'cancelled' } })
+        return { ...v, ask: null }
       }
       return v
     })

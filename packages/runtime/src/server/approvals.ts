@@ -60,9 +60,24 @@ export class ApprovalQueue {
     }
   }
 
-  /** 引擎已取消（轮次取消或超时）：不再投递也不答复 */
-  cancel(sessionId: string, requestId: string): void {
-    this.pending.get(sessionId)?.delete(requestId)
+  /** 引擎已取消（轮次取消或超时）：不再投递也不答复；返回被撤回的项，供通知客户端 */
+  cancel(sessionId: string, requestId: string): PendingInteraction | undefined {
+    const entries = this.pending.get(sessionId)
+    const entry = entries?.get(requestId)
+    entries?.delete(requestId)
+    return entry
+  }
+
+  /** 切到免审批：等待中的审批全部放行（不记住），提问照旧等用户；返回放行的项，供通知客户端收掉卡片 */
+  async approvePermissions(sessionId: string): Promise<PendingInteraction[]> {
+    const entries = this.pending.get(sessionId)
+    if (!entries) return []
+    const approved = [...entries.values()].filter((entry) => entry.kind === 'permission')
+    if (!approved.length) return []
+    for (const entry of approved) entries.delete(entry.requestId)
+    this.deps.flush(sessionId)
+    await Promise.all(approved.map((entry) => this.deps.respondPermission(entry.requestId, true).catch((error: Error) => this.deps.log(`could not approve permission ${entry.requestId}: ${error.message}`))))
+    return approved
   }
 
   /** 引擎退出：请求全部作废 */

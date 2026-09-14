@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as acp from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { SessionResourceState } from '@monkeyai/protocol'
 import { EngineTimeoutError } from '../engines/ohmyagent/rpc.ts'
@@ -55,6 +56,38 @@ test('tool calls go through approval: allow completes, reject fails, allow_alway
   assert.equal(c.toolCalls(sid).at(-1)!.rawOutput, 'two')
   const remembered = f.engineLog().filter((e) => e.direction === 'in' && e.message.method === 'permission/respond' && e.message.params?.remember === true)
   assert.equal(remembered.length, 1)
+})
+
+test('the permission mode can change mid-turn; bypassPermissions releases the waiting approval, other modes leave it to the user', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui', { permission: () => new Promise<acp.RequestPermissionResponse>(() => {}) })
+  await c.init()
+  const sid = await c.newSession()
+  const turn = c.prompt(sid, 'tool:Bash:listing')
+  await until(() => c.received.permissions.length === 1, 'the approval request')
+  const setMode = (modeId: string) => c.agent.request(acp.methods.agent.session.setMode, { sessionId: sid, modeId })
+  const responded = () => f.engineLog().filter((e) => e.direction === 'in' && e.message.method === 'permission/respond')
+
+  await setMode('plan')
+  await settle()
+  assert.equal(c.received.closed.length, 0, 'a stricter mode keeps waiting for the user')
+  assert.equal(responded().length, 0)
+  assert.ok(c.received.updates.some((u) => u.sessionId === sid && u.update.sessionUpdate === 'current_mode_update' && u.update.currentModeId === 'plan'), 'the switch is acknowledged while the turn runs')
+
+  await setMode('bypassPermissions')
+  assert.equal((await turn).stopReason, 'end_turn')
+  const toolCallId = c.received.permissions[0].toolCall.toolCallId
+  await until(() => c.received.closed.length === 1, 'the client to be told the card is settled')
+  assert.deepEqual(c.received.closed.map((info) => ({ toolCallId: info.toolCallId, reason: info.reason })), [{ toolCallId, reason: 'approved' }])
+  const last = c.toolCalls(sid).at(-1)!
+  assert.equal(last.status, 'completed')
+  assert.equal(last.rawOutput, 'listing')
+  assert.equal(responded().length, 1)
+  assert.equal(responded()[0].message.params?.approved, true)
+  assert.equal(responded()[0].message.params?.remember, undefined, 'a mode switch does not remember the tool')
+
+  await c.prompt(sid, 'tool:Grep:two')
+  assert.equal(c.received.permissions.length, 1, 'later tools run without asking')
 })
 
 test('questions reach the client and the answer flows back into the reply', async (t) => {

@@ -42,6 +42,13 @@ export interface QuestionRequest {
   questions: EngineQuestion[]
 }
 
+export interface RequestClosed {
+  sessionId: string
+  requestId: string
+  toolCallId?: string
+  reason?: string
+}
+
 export interface ClientHandlers {
   permission?: (params: PermissionRequest) => acp.RequestPermissionResponse | Promise<acp.RequestPermissionResponse>
   question?: (params: QuestionRequest) => { answers?: EngineAnswer[]; cancelled?: boolean } | Promise<{ answers?: EngineAnswer[]; cancelled?: boolean }>
@@ -115,7 +122,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry) : []
 
   const client = (name: string, handlers: ClientHandlers = {}) => {
-    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[] }
+    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[] }
     const connection = acp
       .client({ name })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
@@ -126,6 +133,13 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
         (p) => p as SessionStateNotification,
         ({ params }) => {
           received.states.push(params)
+        },
+      )
+      .onNotification(
+        M.sessionRequestCancelled.name,
+        (p) => p as RequestClosed,
+        ({ params }) => {
+          received.closed.push(params)
         },
       )
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {

@@ -539,7 +539,7 @@ test('attachment preparation errors retain their reason in the ACP response and 
   assert.equal((await retry).stopReason, 'end_turn')
 })
 
-test('permission selection is applied at creation, persisted on change, and locked during a turn', async (t) => {
+test('permission selection is applied at creation, persisted on change, and can change during a turn', async (t) => {
   const f = await fixture(t, { mode: 'plan' })
   const agent = f.connection.agent
   assert.deepEqual(f.creationModes, ['plan'])
@@ -556,15 +556,17 @@ test('permission selection is applied at creation, persisted on change, and lock
   await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: f.cwd, mcpServers: [], _meta: { mode: 'invalid' } }))
   const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Work' }] })
   await f.messageSent
-  await assert.rejects(agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'auto' }))
-  assert.equal(await currentMode(), 'default')
+  // 引擎支持轮次进行中切换权限模式：不用等空闲，切换立即持久化
+  await agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'auto' })
+  assert.equal(await currentMode(), 'auto')
+  assert.equal(f.modeChanges.at(-1), 'auto')
   f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
   await prompt
   f.engine.switchMode = async () => {
     throw new Error('mode rejected')
   }
-  await assert.rejects(agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'auto' }))
-  assert.equal(await currentMode(), 'default')
+  await assert.rejects(agent.request(acp.methods.agent.session.setMode, { sessionId: 'session', modeId: 'default' }))
+  assert.equal(await currentMode(), 'auto')
 })
 
 test('cancel records its incoming notification and commits partial output as an interrupted replay', async (t) => {

@@ -156,7 +156,7 @@ export const MONKEYAI_METHODS = {
   // ---------- 运行时 → 客户端 ----------
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
-  sessionRequestCancelled: notify<{ sessionId: string; requestId: string; reason?: string }>('_monkeyai/session/request_cancelled', '引擎撤回了审批或提问'),
+  sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),
   sessionQuestion: method<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', 'runtime→client', '引擎向用户提问（请求，需要回答）', passthrough()),
   configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),
 } as const

@@ -145,7 +145,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 
 ### 3.3 策略引擎
 
-【现状】策略只在引擎的 permission 模块里：用户选的模式、专家配置带来的工具白名单，以及内置的危险命令与越界保护。运行时把引擎的 `permission/request` 转成 ACP 的 `session/request_permission`，用户在界面决策，"总是允许"以 remember 标记交回引擎记忆；`session/set_mode` 对任何客户端开放，没有管理端管控点；决策只以原始 RPC 的形式留在 events.jsonl。
+【现状】策略只在引擎的 permission 模块里：用户选的模式、专家配置带来的工具白名单，以及内置的危险命令与越界保护。运行时把引擎的 `permission/request` 转成 ACP 的 `session/request_permission`，用户在界面决策，"总是允许"以 remember 标记交回引擎记忆；`session/set_mode` 对任何客户端开放，轮次进行中也可调用；切到免审批时运行时放行等待中的审批（不记住）并通知客户端收掉卡片；没有管理端管控点；决策只以原始 RPC 的形式留在 events.jsonl。
 
 【目标】下面这一节。实现路径是策略变成服务端下发的数据、引擎按来源分优先级评估、运行时只做模式门禁与结构化审计，不在运行时再建一套策略引擎。
 

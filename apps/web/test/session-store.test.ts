@@ -615,6 +615,15 @@ test('requests work before opening a session and remain pending until answered o
   assert.deepEqual(await answer, { cancelled: true })
   assert.equal(f.store.getState().attention.s, undefined)
   assert.equal(f.store.getState().views.s.question, null)
+  // 切到免审批后运行时代为放行：按工具调用 ID 收掉审批卡片，不算用户回答
+  const released = f.handlers.onPermission({ sessionId: 's', toolCall: { toolCallId: 'tool-2' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] })
+  assert.equal(f.store.getState().attention.s.request, 'approval')
+  f.handlers.onRequestCancelled({ sessionId: 's', requestId: 'permission-2', toolCallId: 'other', reason: 'approved' })
+  assert.ok(f.store.getState().views.s.ask, 'another tool call leaves the card alone')
+  f.handlers.onRequestCancelled({ sessionId: 's', requestId: 'permission-2', toolCallId: 'tool-2', reason: 'approved' })
+  assert.deepEqual(await released, { outcome: { outcome: 'cancelled' } })
+  assert.equal(f.store.getState().views.s.ask, null)
+  assert.equal(f.store.getState().attention.s, undefined)
 })
 
 test('interrupted tasks never report success and terminal errors replace pending requests once', async () => {
