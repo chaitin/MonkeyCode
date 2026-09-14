@@ -110,15 +110,16 @@ test('diagnostics IPC reports versions with the log location and opens the log f
   await assert.rejects(f.handlers.get('diagnostics:openLogs')(), error => error.message === 'logs_open_failed' && error.cause === 'no file manager')
 })
 
-test('the logs directory follows the app name on macOS and the data directory elsewhere or when isolated', t => {
-  const { logging } = fixture(t)
-  const base = { name: 'MonkeyAI Dev', home: '/Users/me', userData: '/Users/me/Library/Application Support/MonkeyAI Dev', isolated: false }
-  // macOS 按应用名放在 ~/Library/Logs 下，开发版和正式版因名字不同而分开；不能依赖 CFBundleName（开发模式下是 Electron）
-  assert.equal(logging.resolveLogsDirectory({ ...base, platform: 'darwin' }), '/Users/me/Library/Logs/MonkeyAI Dev')
-  assert.equal(logging.resolveLogsDirectory({ ...base, platform: 'darwin', name: 'MonkeyAI' }), '/Users/me/Library/Logs/MonkeyAI')
-  // Windows / Linux 放在数据目录下
-  assert.equal(logging.resolveLogsDirectory({ ...base, platform: 'win32', userData: 'C:\\Users\\me\\AppData\\Roaming\\MonkeyAI' }), join('C:\\Users\\me\\AppData\\Roaming\\MonkeyAI', 'logs'))
-  assert.equal(logging.resolveLogsDirectory({ ...base, platform: 'linux', userData: '/home/me/.config/MonkeyAI' }), '/home/me/.config/MonkeyAI/logs')
-  // 指定了独立数据目录的实例（测试、多开）日志也跟着走，不和正常实例混在一起
-  assert.equal(logging.resolveLogsDirectory({ ...base, platform: 'darwin', userData: '/tmp/monkeyai-test', isolated: true }), '/tmp/monkeyai-test/logs')
+test('logs live under the data directory with owner-only permissions', t => {
+  const { dir, logging } = fixture(t)
+  // 三个平台统一放在数据目录下，不进系统日志收集范围；指定了独立数据目录的实例自然各自一份
+  assert.equal(logging.resolveLogsDirectory('/Users/me/Library/Application Support/MonkeyAI'), '/Users/me/Library/Application Support/MonkeyAI/logs')
+  assert.equal(logging.resolveLogsDirectory('/tmp/monkeyai-test'), '/tmp/monkeyai-test/logs')
+  const directory = join(dir, 'nested', 'logs')
+  logging.setupLogging(directory)
+  logging.writeLog('info', 'main', 'hello')
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(directory).mode & 0o777, 0o700)
+    assert.equal(statSync(join(directory, 'main.log')).mode & 0o777, 0o600)
+  }
 })

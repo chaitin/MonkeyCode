@@ -248,7 +248,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 | 运行时 | @agentclientprotocol/sdk，js-yaml；引擎为 Go 写的 OhMyAgent，经 NDJSON JSON-RPC 驱动，命令沙箱、ripgrep、MCP 客户端都在引擎里 | 无 |
 | 契约 | `packages/protocol` 里的 TS 类型与手写校验函数，不用 zod | OpenAPI 生成 api-client |
 | 控制面 | 服务端另仓（MonkeyCode），经 HTTP JSON 与 ETag 轮询 | 从 OpenAPI 生成类型 |
-| 日志 | 主进程写 `main.log`，按大小轮转（5 MB，保留 3 份），收集 main、运行时、引擎三个来源；设置页诊断分区可打开日志目录 | renderer 的 console 汇入同一日志 |
+| 日志 | 主进程写数据目录下 `logs/main.log`（目录 700、文件 600，不进系统日志收集范围），按大小轮转（5 MB，保留 3 份），收集 main、运行时、引擎三个来源；设置页诊断分区可打开日志目录 | renderer 的 console 汇入同一日志；默认只记生命周期与错误、详细日志按需开启 |
 | 测试 | Node.js test runner；JSDOM 组件测试；真实引擎的集成测试；原生 Electron 冒烟脚本；PR 与 main 跑全量检查，tag 触发四个平台与架构的构建 | 无 |
 
 ## 9. 仓库结构与依赖方向

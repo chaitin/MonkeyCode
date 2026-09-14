@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { format } from 'node:util'
 import { app, shell } from 'electron'
@@ -30,25 +30,29 @@ let state: LogState | null = null
 // 接管前的控制台方法：运行时输出经日志模块回显时用它们，避免被接管后的 console 再记一次
 const original = { log: console.log, info: console.info, warn: console.warn, error: console.error }
 
-/** 日志目录：macOS 用 ~/Library/Logs/<应用名>，其它平台放 userData/logs；指定了 MONKEYAI_USER_DATA 的实例把日志也放进那个目录，互不干扰 */
-export function resolveLogsDirectory(input: { platform: string; name: string; home: string; userData: string; isolated: boolean }): string {
-  if (input.isolated || input.platform !== 'darwin') return join(input.userData, 'logs')
-  return join(input.home, 'Library', 'Logs', input.name)
+/**
+ * 日志放在应用数据目录下的 logs/，三个平台一致，也不进 ~/Library/Logs 这类系统日志收集范围：
+ * 日志里有会话 id、路径等信息，不该跟着 Console.app 或诊断打包被顺手带走。
+ * 指定了 MONKEYAI_USER_DATA 的实例（测试、多开）自然也各自一份。
+ */
+export function resolveLogsDirectory(userData: string): string {
+  return join(userData, 'logs')
 }
 
-/**
- * macOS 上 app.setAppLogsPath() 不带参数时取的是 Info.plist 里的 CFBundleName，开发模式下那是 Electron，
- * 日志会写到 ~/Library/Logs/Electron；所以按 app.getName() 自己算好路径再交给 Electron，让 app.getPath('logs') 与之一致。
- */
 function defaultLogsDirectory(): string {
-  const directory = resolveLogsDirectory({ platform: process.platform, name: app.getName(), home: app.getPath('home'), userData: app.getPath('userData'), isolated: Boolean(process.env.MONKEYAI_USER_DATA) })
+  // 不能用 app.setAppLogsPath() 的默认值：macOS 上它取 Info.plist 的 CFBundleName，开发模式下是 Electron
+  const directory = resolveLogsDirectory(app.getPath('userData'))
   app.setAppLogsPath(directory)
   return directory
 }
 
 export function setupLogging(directory = defaultLogsDirectory(), options: { maxBytes?: number; history?: number } = {}): void {
-  mkdirSync(directory, { recursive: true })
+  // 目录 700、文件 600：只有当前用户能读
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
   const file = join(directory, LOG_FILE)
+  for (const existing of [file, ...Array.from({ length: options.history ?? LOG_HISTORY }, (_, index) => `${file}.${index + 1}`)]) {
+    try { if (existsSync(existing)) chmodSync(existing, 0o600) } catch { /* 权限收紧失败不影响写日志 */ }
+  }
   let size = 0
   try { size = statSync(file).size } catch { /* 还没有日志文件 */ }
   state = { directory, file, size, maxBytes: options.maxBytes ?? MAX_LOG_BYTES, history: options.history ?? LOG_HISTORY, failed: false }
@@ -88,7 +92,7 @@ export function writeLog(level: LogLevel, source: LogSource, message: string): v
   const bytes = Buffer.byteLength(line)
   if (state.size > 0 && state.size + bytes > state.maxBytes) rotate()
   try {
-    appendFileSync(state.file, line)
+    appendFileSync(state.file, line, { mode: 0o600 })
     state.size += bytes
     state.failed = false
   } catch (error) {
