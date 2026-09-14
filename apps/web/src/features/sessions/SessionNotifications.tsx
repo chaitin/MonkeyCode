@@ -46,9 +46,11 @@ export function SessionNotifications() {
         if (oldTarget) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
       }
       const viewing = viewingSession(pathname, notice.sessionId)
-      if (notice.kind === 'success' && viewing) {
+      // The visible conversation already shows completion inline and requests as
+      // a card plus the header status, so only errors still toast there.
+      if (viewing && notice.kind !== 'error') {
         shown.current.delete(notice.sessionId)
-        useSessions.getState().acknowledge(notice.sessionId)
+        if (notice.kind === 'success') useSessions.getState().acknowledge(notice.sessionId)
         continue
       }
       shown.current.set(notice.sessionId, { notice })

@@ -116,11 +116,14 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   }
 
   let question: any
+  const beforeQuestion = { toasts: toasts.length, native: native.length }
   await React.act(async () => { question = handlers.onQuestion({ sessionId: 'one', requestId: 'q', questions: [] }) })
-  assert.equal(toasts.at(-1).kind, 'warning', 'requests must still notify in the active conversation')
-  assert.equal(toasts.at(-1).action, undefined, 'the current conversation needs no View conversation button')
+  assert.equal(toasts.length, beforeQuestion.toasts, 'the visible conversation shows its question inline, no toast')
+  assert.equal(native.length, beforeQuestion.native)
+  assert.equal(useSessions.getState().attention.one.kind, 'request', 'the pending question keeps its attention marker')
   await React.act(async () => useSessions.getState().answerQuestion('one', []))
   await question
+  assert.equal(useSessions.getState().attention.one, undefined, 'answering clears the marker')
   await state('one', 'error')
   assert.equal(toasts.at(-1).kind, 'error', 'errors must still notify in the active conversation')
   assert.equal(toasts.at(-1).action, undefined)
