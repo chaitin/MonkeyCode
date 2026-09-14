@@ -13,6 +13,8 @@ const host: HostApi = {
   kind: 'electron',
   platform: process.platform as HostPlatform,
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
+  openLogsDirectory: () => ipcRenderer.invoke('diagnostics:openLogs'),
   getPrefs: () => ipcRenderer.invoke('prefs:get'),
   setPrefs: (patch: Prefs) => ipcRenderer.invoke('prefs:set', patch),
   getAuthStatus: () => ipcRenderer.invoke('auth:status'),

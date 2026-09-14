@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Copy01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
-import type { AppInfo } from '@monkeyai/host-bridge'
+import type { Diagnostics } from '@monkeyai/host-bridge'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -13,6 +13,13 @@ import { useSettings } from '@/features/settings/store'
 import { host } from '@/services/host'
 import { PathRow } from '../shared'
 import { errorMessage } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
+
+function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
 
 function StatusRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -31,14 +38,14 @@ export function DiagnosticsSection() {
   const error = useSettings((s) => s.error)
   const load = useSettings((s) => s.load)
   const restart = useSettings((s) => s.restartEngine)
-  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [info, setInfo] = useState<Diagnostics | null>(null)
   const [infoError, setInfoError] = useState<string | null>(null)
   const [action, setAction] = useState<'refresh' | 'restart' | null>(null)
 
   useEffect(() => {
     let active = true
     void host
-      .getAppInfo()
+      .getDiagnostics()
       .then((value) => {
         if (active) {
           setInfo(value)
@@ -57,7 +64,7 @@ export function DiagnosticsSection() {
   const refresh = async () => {
     setAction('refresh')
     try {
-      const [value] = await Promise.all([host.getAppInfo(), ready ? load() : Promise.resolve()])
+      const [value] = await Promise.all([host.getDiagnostics(), ready ? load() : Promise.resolve()])
       setInfo(value)
       setInfoError(null)
     } catch (err) {
@@ -70,13 +77,20 @@ export function DiagnosticsSection() {
     setAction('restart')
     try {
       await restart()
-      setInfo(await host.getAppInfo())
+      setInfo(await host.getDiagnostics())
       setInfoError(null)
       toast.success(t('settings.restart.done'))
     } catch (err) {
       toast.error(/sessions_running/.test((err as Error).message) ? t('settings.restart.blocked') : errorMessage(err))
     } finally {
       setAction(null)
+    }
+  }
+  const openLogs = async () => {
+    try {
+      await host.openLogsDirectory()
+    } catch (err) {
+      notifyError(err, t('settings.diagnostics.openLogsFailed'))
     }
   }
   const copy = async () => {
@@ -92,6 +106,7 @@ export function DiagnosticsSection() {
       `engine data ${status?.engineDir ?? '-'}`,
       `profile ${status?.profileDir ?? '-'}`,
       `userData ${info?.userDataDir ?? '-'}`,
+      `logs ${info?.logsDirectory || '-'}`,
     ]
     try {
       await navigator.clipboard.writeText(lines.join('\n'))
@@ -157,6 +172,14 @@ export function DiagnosticsSection() {
               )}
             </div>
           </StatusRow>
+          <StatusRow label={t('settings.diagnostics.logs')}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{info?.logsDirectory ? t('settings.diagnostics.logSize', { size: formatBytes(info.logFileSize) }) : '-'}</span>
+              <Button size="sm" variant="outline" disabled={!info?.logsDirectory} onClick={() => void openLogs()}>
+                {t('settings.diagnostics.openLogs')}
+              </Button>
+            </div>
+          </StatusRow>
         </dl>
       </section>
 
@@ -188,6 +211,7 @@ export function DiagnosticsSection() {
           <div className="space-y-2 border-t pt-4">
             <PathRow label={t('settings.diagnostics.profileDir')} path={status?.profileDir ?? ''} />
             <PathRow label={t('settings.diagnostics.userDataDir')} path={info?.userDataDir ?? ''} />
+            <PathRow label={t('settings.diagnostics.logsDir')} path={info?.logsDirectory ?? ''} />
             <PathRow label={t('settings.diagnostics.engineDir')} path={status?.engineDir ?? ''} />
             <PathRow label={t('settings.diagnostics.engineBin')} path={status?.engineBin ?? ''} />
           </div>

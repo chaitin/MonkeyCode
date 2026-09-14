@@ -696,6 +696,11 @@ export default {
       refresh: 'Refresh',
       teamConfig: 'Team configuration',
       noTeam: 'No team configuration available',
+      logs: 'Logs',
+      logsDir: 'Log folder',
+      logSize: 'Current log {{size}}',
+      openLogs: 'Open log folder',
+      openLogsFailed: 'Could not open the log folder',
     },
   },
   login: {

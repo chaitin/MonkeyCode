@@ -677,6 +677,11 @@ export default {
       refresh: '刷新',
       teamConfig: '团队配置',
       noTeam: '暂无团队配置',
+      logs: '日志',
+      logsDir: '日志文件夹',
+      logSize: '当前日志 {{size}}',
+      openLogs: '打开日志目录',
+      openLogsFailed: '无法打开日志目录',
     },
   },
   login: {

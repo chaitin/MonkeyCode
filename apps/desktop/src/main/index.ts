@@ -17,6 +17,7 @@ import {
 import { fileAttachments, PastedAttachments } from './attachments'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, none, trustedWindow } from './ipc'
+import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
 import { isTrustedNavigation, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
 import { setupWorkspaceHost } from './workspace-host'
@@ -143,10 +144,13 @@ if (process.env.MONKEYAI_USER_DATA) {
 } else if (!app.isPackaged) {
   app.setPath('userData', join(app.getPath('appData'), app.getName()))
 }
+// 应用名和数据目录定好之后再开文件日志：日志目录跟着应用名走，之后的 console 输出都进文件
+setupLogging()
 
 // 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时。
 // 拿不到锁的实例只退出，不注册协议、不拉起运行时；quit 是异步的，ready 可能先到。
 if (!app.requestSingleInstanceLock()) {
+  writeLog('info', 'main', 'another instance is already running, quitting')
   app.quit()
 } else {
   app.on('second-instance', showMainWindow)
@@ -164,6 +168,7 @@ function onReady(): void {
     packaged: app.isPackaged,
     userDataDir: app.getPath('userData'),
   }))
+  setupDiagnosticsIpc(runtimeStatus)
 
   registerWebProtocol()
   setupPrefs()
@@ -203,6 +208,7 @@ function onReady(): void {
 app.on('before-quit', () => {
   quitting = true
 })
+app.on('will-quit', () => flushLogs())
 // Squirrel 可能先关窗口再发 before-quit；更新退出不能被“收进托盘”拦下。
 nativeAutoUpdater.on('before-quit-for-update', () => { quitting = true })
 

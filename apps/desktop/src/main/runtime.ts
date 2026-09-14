@@ -5,6 +5,7 @@ import { app, BrowserWindow, MessageChannelMain, utilityProcess, type UtilityPro
 import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { currentAccount, ensureAccessToken, getDataKey, getGatewayKey, saveGatewayKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook } from './accounts'
 import { handle, text } from './ipc'
+import { runtimeOutputLogger } from './logging'
 import { resourcesDir } from './paths'
 import { runtimeDebugArguments } from './runtime-debug'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
@@ -75,8 +76,11 @@ function start(account: Account): void {
   })
   child = proc
   if (execArgv.length) console.log('[main] runtime inspector enabled; connect through chrome://inspect')
-  proc.stdout?.on('data', (d: Buffer) => console.log(`[runtime] ${String(d).trimEnd()}`))
-  proc.stderr?.on('data', (d: Buffer) => console.log(String(d).trimEnd()))
+  // 运行时与引擎的输出按行进日志文件并回显到控制台；init 消息里的密钥不走这条路
+  const stdout = runtimeOutputLogger('stdout')
+  const stderr = runtimeOutputLogger('stderr')
+  proc.stdout?.on('data', (d: Buffer) => stdout.write(d))
+  proc.stderr?.on('data', (d: Buffer) => stderr.write(d))
   proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string }) => {
     if (child === proc && message?.type === 'session/deleted' && typeof message.sessionId === 'string') onSessionDeleted(account.id, message.sessionId)
     // 同一账号改地址时旧进程可能仍在退出，不能把新登录态交给旧连接。
@@ -108,6 +112,8 @@ function start(account: Account): void {
   // 启动参数经消息给，不走环境变量：数据密钥不能泄漏给引擎和它拉起的子进程
   proc.postMessage(init)
   proc.on('exit', (code) => {
+    stdout.flush()
+    stderr.flush()
     console.log(`[main] runtime exited with code ${code}`)
     if (child !== proc) return
     child = null

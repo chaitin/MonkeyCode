@@ -37,6 +37,14 @@ export interface AppInfo {
   userDataDir: string
 }
 
+/** 设置页诊断分区的信息：应用信息加日志位置；浏览器版没有日志文件，路径为空 */
+export interface Diagnostics extends AppInfo {
+  arch: string
+  logsDirectory: string
+  logFile: string
+  logFileSize: number
+}
+
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'none' | 'error' | 'unsupported' | 'unconfigured'
   version?: string
@@ -105,6 +113,10 @@ export interface HostApi {
   readonly kind: HostKind
   readonly platform: HostPlatform
   getAppInfo(): Promise<AppInfo>
+  /** 应用信息加主进程日志的位置与大小 */
+  getDiagnostics(): Promise<Diagnostics>
+  /** 在系统文件管理器里打开日志目录；浏览器版 reject */
+  openLogsDirectory(): Promise<void>
   getPrefs(): Promise<Prefs>
   /** 浅合并写入，返回合并后的全量 */
   setPrefs(patch: Prefs): Promise<Prefs>
@@ -236,6 +248,21 @@ export function createBrowserHost(): HostApi {
       packaged: false,
       userDataDir: '',
     }),
+    getDiagnostics: async () => ({
+      name: 'MonkeyAI',
+      version: 'web',
+      electron: '-',
+      chrome: navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '-',
+      node: '-',
+      runtime: 'exited',
+      packaged: false,
+      userDataDir: '',
+      arch: '-',
+      logsDirectory: '',
+      logFile: '',
+      logFileSize: 0,
+    }),
+    openLogsDirectory: unsupported,
     getPrefs: async () => readJson<Prefs>(PREFS_KEY, {}),
     setPrefs: async (patch) => {
       const next = { ...readJson<Prefs>(PREFS_KEY, {}), ...patch }
