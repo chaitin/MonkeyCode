@@ -135,4 +135,11 @@
   html {
     @apply font-sans;
     }
+  /* 滚动条统一为细滑块、无轨道，颜色跟随前景色，深浅色自动适配。
+     Chromium 认到标准属性后会忽略 ::-webkit-scrollbar，所以只写标准属性；
+     不设 hover 变化是标准属性做不到，接受。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+  }
 }
