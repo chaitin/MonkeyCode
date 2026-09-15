@@ -171,8 +171,8 @@ test('byte cursors page through a long conversation exactly once and remain stab
   let page = f.store.page('session', { limit: 32 })
   const ids = new Set(page.messages.map((m) => m.id))
   turn(f.store, 'appended-after-first-page')
-  while (page.nextCursor) {
-    page = f.store.page('session', { limit: 32, cursor: page.nextCursor })
+  while (page.olderCursor) {
+    page = f.store.page('session', { limit: 32, cursor: page.olderCursor })
     for (const message of page.messages) {
       assert.equal(ids.has(message.id), false)
       ids.add(message.id)
@@ -180,6 +180,76 @@ test('byte cursors page through a long conversation exactly once and remain stab
   }
   assert.equal(ids.size, 800)
   assert.equal(f.store.list()[0].id, 'session')
+})
+
+test('the outline lists every user turn with a cursor that loads that turn and its reply, grows incrementally and survives rebuilds', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  for (let i = 0; i < 30; i++) turn(f.store, `question-${i}  with   spaces`)
+  const outline = f.store.outline('session')
+  assert.equal(outline.entries.length, 30)
+  assert.deepEqual(outline.entries.map((entry) => entry.text), Array.from({ length: 30 }, (_, i) => `question-${i} with spaces`), 'text is whitespace-collapsed')
+  for (const [i, entry] of outline.entries.entries()) {
+    const page = f.store.page('session', { limit: 4, cursor: entry.cursor!, direction: 'newer' })
+    assert.equal(page.messages[0].id, entry.id, 'reading forward from the cursor starts with the turn itself')
+    assert.equal(messageText(page.messages[1]), `reply question-${i}  with   spaces`, 'followed by its reply')
+    assert.equal(page.newerCursor === null, i >= 28, 'a page of four messages reaches the end only from the last two turns')
+    if (i > 0) assert.equal(f.store.page('session', { limit: 2, cursor: entry.cursor! }).messages.at(-1)!.id, outline.entries[i - 1].id.replace('u-', 'a-'), 'reading backward from the cursor ends with the previous reply')
+  }
+  // 追加一轮后它也有自己的游标；进行中的轮次还没写进 replay，没有游标
+  turn(f.store, 'appended')
+  startTurn(f.store, 'live')
+  const grown = f.store.outline('session')
+  assert.deepEqual(grown.entries.slice(-2).map((entry) => [entry.text, entry.cursor === null]), [['appended', false], ['live', true]])
+  assert.equal(grown.entries.length, 32)
+  assert.equal(messageText(f.store.page('session', { limit: 4 }).messages[0]), 'appended', 'the latest page still shows the previous turn')
+  stop(f.store)
+  // 投影重建后游标换代，索引重新扫描，条目和定位都仍然成立
+  f.store.release('session')
+  rmSync(f.path('replay.jsonl'))
+  const rebuilt = new SessionStore(f.root)
+  const again = rebuilt.outline('session')
+  assert.deepEqual(again.entries.map((entry) => entry.id), grown.entries.map((entry) => entry.id))
+  assert.equal(rebuilt.page('session', { limit: 2, cursor: again.entries[5].cursor!, direction: 'newer' }).messages[0].id, again.entries[5].id)
+  assert.throws(() => rebuilt.page('session', { cursor: grown.entries[5].cursor! }), /expired/)
+  rebuilt.release('session')
+})
+
+test('pages read forward from a cursor line up with backward pages, reach the pending turn and reject mid-record offsets', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  for (let i = 0; i < 30; i++) turn(f.store, `message-${i}`)
+  startTurn(f.store, 'live')
+  const latest = f.store.page('session', { limit: 6 })
+  assert.equal(latest.newerCursor, null, 'the latest page is at the end')
+  assert.equal(messageText(latest.messages.at(-2)), 'live', 'and includes the pending turn')
+  const older = f.store.page('session', { limit: 6, cursor: latest.olderCursor! })
+  assert.equal(older.newerCursor, latest.olderCursor, 'a backward page hands back the boundary it started from')
+  const forward = f.store.page('session', { limit: 6, cursor: older.olderCursor!, direction: 'newer' })
+  assert.deepEqual(forward.messages.map((m) => m.id), older.messages.map((m) => m.id), 'reading forward from the older boundary yields the same page')
+  assert.equal(forward.newerCursor, older.newerCursor)
+  assert.equal(forward.olderCursor, older.olderCursor)
+  // 顺着读到底：最后一页带上进行中的轮次，游标结束
+  const ids = new Set(forward.messages.map((m) => m.id))
+  let cursor = forward.newerCursor
+  let last = forward
+  while (cursor) {
+    last = f.store.page('session', { limit: 4, cursor, direction: 'newer' })
+    for (const message of last.messages) {
+      assert.equal(ids.has(message.id), false, 'no message is served twice')
+      ids.add(message.id)
+    }
+    cursor = last.newerCursor
+  }
+  assert.equal(messageText(last.messages.at(-2)), 'live')
+  assert.equal(ids.size, older.messages.length + latest.messages.length)
+  // 游标落在文件尾时只有进行中的轮次；起点不是记录边界的游标被拒绝
+  const tail = f.store.page('session', { limit: 2 })
+  assert.deepEqual(f.store.page('session', { cursor: tail.olderCursor!, direction: 'newer' }).messages.map((m) => messageText(m)), ['live', ''])
+  const raw = JSON.parse(Buffer.from(older.olderCursor!, 'base64url').toString('utf8'))
+  const mid = Buffer.from(JSON.stringify({ ...raw, offset: raw.offset + 1 })).toString('base64url')
+  assert.throws(() => f.store.page('session', { cursor: mid, direction: 'newer' }), /boundary/)
+  assert.throws(() => f.store.page('session', { direction: 'sideways' as never }), /direction/)
 })
 
 test('an active turn is included once and does not reappear after being finalized between pages', (t) => {
@@ -192,9 +262,9 @@ test('an active turn is included once and does not reappear after being finalize
   assert.equal(page.messages.length, 2)
   assert.equal(messageText(page.messages[0]), 'live')
   stop(f.store)
-  const older = f.store.page('session', { limit: 2, cursor: page.nextCursor! })
+  const older = f.store.page('session', { limit: 2, cursor: page.olderCursor! })
   assert.equal(messageText(older.messages[0]), 'old')
-  assert.equal(older.hasMore, false)
+  assert.equal(older.olderCursor, null)
 })
 
 test('replay is rebuilt from raw messages when missing or truncated', (t) => {
@@ -379,15 +449,15 @@ test('the page budget stops before decoding an oversized older record, without l
     page = f.store.page('session', { limit: 100 })
     assert.deepEqual(page.messages.map(messageText), ['recent', 'reply recent'])
     assert.ok(largestParsed < 64 * 1024, `Decoded ${largestParsed} bytes for two small messages`)
-    assert.ok(page.nextCursor)
+    assert.ok(page.olderCursor)
   } finally {
     t.mock.restoreAll()
   }
-  const older = f.store.page('session', { cursor: page!.nextCursor! })
+  const older = f.store.page('session', { cursor: page!.olderCursor! })
   assert.equal(messageText(older.messages[0]), 'reply ' + large, 'an oversized first record remains reachable')
-  const oldest = f.store.page('session', { cursor: older.nextCursor! })
+  const oldest = f.store.page('session', { cursor: older.olderCursor! })
   assert.equal(messageText(oldest.messages[0]), large)
-  assert.equal(oldest.hasMore, false)
+  assert.equal(oldest.olderCursor, null)
 })
 
 test('a killed writer recovers events that were not yet checkpointed', (t) => {

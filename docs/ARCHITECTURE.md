@@ -113,7 +113,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 
 每个 `runtime/sessions/<id>/` 保存三个文件：`events.jsonl` 保留原始引擎 JSON-RPC 消息，只在外层附加顺序、时间和收发方向；`replay.jsonl` 直接从原始消息生成有序 `parts`，保留正文、思考和工具的交替顺序；`meta.json` 保存会话身份、本机配置、派生状态和检查点。运行时与恢复过程共用同一个 reducer。ACP 只在对客户端输出时生成，元信息修改、内部状态与历史回读不写回原始日志。
 
-运行时只保留元信息和当前轮次，已完成消息通过文件位置游标倒读分页。UI 每次保留一页，通过 `eventSeq` 衔接实时增量。重启后重做未提交事件、将未完成轮次标为中断。执行上下文仍由 OhMyAgent 的独立历史恢复，详见 [本地存储](LOCAL-STORAGE.md#会话日志恢复与长会话)。
+运行时只保留元信息和当前轮次，已完成消息通过文件位置游标分页读取，游标是 replay 的记录边界，可以往前也可以往后读。UI 把读到的页累积成一段连续区间（最多八页，超出从另一端整页丢弃），区间到最新时通过 `eventSeq` 衔接实时增量。重启后重做未提交事件、将未完成轮次标为中断。执行上下文仍由 OhMyAgent 的独立历史恢复，详见 [本地存储](LOCAL-STORAGE.md#会话日志恢复与长会话)。
 
 ### 3.2 ACP 扩展方法（`_monkeyai/` 前缀）
 
@@ -122,7 +122,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | 方向 | 方法族 | 用途 |
 |---|---|---|
 | client → runtime | `session/new` `session/load` `session/prompt` `session/cancel` `session/list` `session/delete` `session/set_mode`（标准） | 会话生命周期与权限模式 |
-| client → runtime | `_monkeyai/session/messages` `_monkeyai/session/tool_output` | 消息游标分页；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
+| client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
 | client → runtime | `_monkeyai/session/*`（rename、model、thinking、resources、skills、files、question） | 会话内的模型、思考深度、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*` `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |

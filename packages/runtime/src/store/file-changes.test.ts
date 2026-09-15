@@ -46,13 +46,13 @@ test('file changes remain complete across pages, restart and replay rebuilding, 
   f.event('event/stream', { type: 'tool_call', data: { id: 'pending', name: 'Write', input: { file_path: 'pending.ts' } } })
   f.stop()
   const page = f.store.page('s', { limit: 2 })
-  assert.equal(page.hasMore, true)
+  assert.notEqual(page.olderCursor, null)
   assert.deepEqual(
     page.session.files?.map((file) => file.path),
     [join(f.cwd, 'a.ts'), join(f.cwd, 'b.ts')],
   )
   assert.equal(page.session.files?.[0].toolCallId, latest)
-  const older = f.store.page('s', { limit: 2, cursor: page.nextCursor! })
+  const older = f.store.page('s', { limit: 2, cursor: page.olderCursor! })
   assert.deepEqual(older.session.files, page.session.files)
   assert.deepEqual(older.messages.at(-1)?.files, firstMessage.files)
   assert.equal(older.messages.at(-1)?.files?.[0].toolCallId, first)

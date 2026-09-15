@@ -9,18 +9,21 @@ import { createSourceLoader } from './helpers/load-source.ts'
 const require = createRequire(import.meta.url)
 const { create } = require('zustand')
 const { methods } = require('@agentclientprotocol/sdk')
-const page = (text: string, nextCursor: string | null, eventSeq = 10): SessionHistoryPage => ({
+// 一页只有一条以正文命名的助手消息；olderCursor 为 null 表示已到开头，newerCursor 为 null 表示已到最新
+const page = (text: string, olderCursor: string | null, eventSeq = 10, newerCursor: string | null = null, id = 'a'): SessionHistoryPage => ({
   session: { id: 's', cwd: '/workspace', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' },
-  messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text }], at: 0 }],
+  messages: [{ id, role: 'assistant', parts: [{ type: 'text', text }], at: 0 }],
   toolCalls: {},
-  hasMore: !!nextCursor,
-  nextCursor,
+  olderCursor,
+  newerCursor,
   eventSeq,
 })
 
 function fixture() {
   let handlers: any
-  let readPage: (params: any) => Promise<SessionHistoryPage> = async (params) => page(params.cursor ?? 'latest', params.cursor ? null : 'older')
+  // 默认：最新页后面还有一页 'older'；带游标往前读到的页是开头，往后读到的页直接到最新
+  let readPage: (params: any) => Promise<SessionHistoryPage> = async (params) =>
+    params.cursor ? page(params.cursor, null, 10, params.direction === 'newer' ? null : 'back', params.cursor) : page('latest', 'older')
   const requests: any[] = []
   let respond: (method: string, params: any) => unknown = () => ({})
   const agent = {
@@ -57,7 +60,7 @@ test('session file summaries survive paging and live changes update the summary 
   const f = fixture()
   const first = { path: '/workspace/a.ts', operation: 'created', toolCallId: 'write-a', messageId: 'a' }
   const second = { path: '/workspace/b.ts', operation: 'updated', toolCallId: 'edit-b', messageId: 'latest' }
-  f.setReader(async (params) => ({ ...page(params.cursor ?? 'latest', params.cursor ? null : 'older'), session: { ...page('', null).session, files: [first] } }) as any)
+  f.setReader(async (params) => ({ ...page(params.cursor ?? 'latest', params.cursor ? null : 'older', 10, null, params.cursor ?? 'a'), session: { ...page('', null).session, files: [first] } }) as any)
   await f.store.getState().open('s')
   await f.store.getState().loadOlder('s')
   f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'edit-b', status: 'completed' }, _meta: { eventSeq: 11, messageId: 'latest', files: [first, second], messageFiles: [second] } })
@@ -166,18 +169,55 @@ test('newer generated and manual titles win over a history snapshot that is stil
   }
 })
 
-test('history navigation replaces bounded pages and returns through cursors to the latest page', async () => {
+test('history accumulates older pages in front of the live tail, stops at the beginning, and jumps by turn cursor', async () => {
   const f = fixture()
   const store = f.store.getState()
   await store.open('s')
-  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'latest' }])
+  const view = () => f.store.getState().views.s
+  assert.deepEqual(view().messages.map((m: any) => m.id), ['a'])
+  assert.equal(view().olderCursor, 'older')
+  assert.equal(view().newerCursor, null, 'the first page is the live tail')
   await store.loadOlder('s')
-  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'older' }])
-  assert.equal(f.store.getState().views.s.messages.length, 1)
-  assert.deepEqual(f.store.getState().views.s.newerCursors, [null])
+  assert.deepEqual(view().messages.map((m: any) => m.id), ['older', 'a'], 'older pages are prepended, the tail stays')
+  assert.equal(view().newerCursor, null)
+  assert.equal(view().olderCursor, null)
+  assert.deepEqual(f.requests.at(-1).params, { sessionId: 's', limit: 20, cursor: 'older', direction: 'older' })
+  const loads = f.requests.length
+  await store.loadOlder('s')
   await store.loadNewer('s')
-  assert.equal(f.store.getState().views.s.historyCursor, null)
-  assert.equal(f.requests.at(-1).params.cursor, undefined)
+  assert.equal(f.requests.length, loads, 'nothing to load at either end')
+  // 跳到某一轮：从它的起点往后读一页，替换整段区间
+  f.setReader(async (params) => page(params.cursor, 'before-turn', 10, 'after-turn', params.cursor))
+  await store.showTurn('s', 'turn')
+  assert.deepEqual(f.requests.at(-1).params, { sessionId: 's', limit: 20, cursor: 'turn', direction: 'newer' })
+  assert.deepEqual(view().messages.map((m: any) => m.id), ['turn'])
+  assert.equal(view().olderCursor, 'before-turn')
+  assert.equal(view().newerCursor, 'after-turn')
+  // 从那里往后拼，读到最新为止
+  f.setReader(async (params) => page(params.cursor, null, 10, null, params.cursor))
+  await store.loadNewer('s')
+  assert.deepEqual(view().messages.map((m: any) => m.id), ['turn', 'after-turn'])
+  assert.equal(view().newerCursor, null)
+  assert.equal(view().olderCursor, 'before-turn', 'appending keeps the older boundary')
+})
+
+test('the loaded range is capped by whole pages: prepending drops the newest page, appending drops the oldest', async () => {
+  const f = fixture()
+  const store = f.store.getState()
+  // 每页一条消息，往前无穷多页
+  f.setReader(async (params) => (params.cursor ? page(params.cursor, `${params.cursor}-`, 10, params.direction === 'older' ? 'back' : null, params.cursor) : page('p0', 'p0-', 10, null, 'p0')))
+  await store.open('s')
+  for (let i = 0; i < 8; i++) await store.loadOlder('s')
+  const view = () => f.store.getState().views.s
+  assert.equal(view().pages.length, 8)
+  assert.equal(view().messages.length, 8)
+  assert.equal(view().messages.at(-1)!.id, 'p0-', 'the live tail page was dropped first')
+  assert.equal(view().newerCursor, 'p0-', 'after dropping the tail the range is no longer at the latest')
+  // 再往后拼一页：丢最早的一页，游标跟着最早剩下的页走
+  await store.loadNewer('s')
+  assert.equal(view().pages.length, 8)
+  assert.equal(view().messages.at(-1)!.id, 'p0-')
+  assert.equal(view().olderCursor, view().pages[0].older)
 })
 
 test('only live deltas newer than the history watermark are applied after loading', async () => {
@@ -259,7 +299,7 @@ test('a buffered text delta after a snapshot tool creates a new part without dup
   ])
 })
 
-test('incoming messages do not overwrite an older page and the user can return to latest', async () => {
+test('live content reaches a range that ends at the latest, is only flagged for a range parked in history, and returning to latest clears the flag', async () => {
   const f = fixture()
   await f.store.getState().open('s')
   await f.store.getState().loadOlder('s')
@@ -268,14 +308,47 @@ test('incoming messages do not overwrite an older page and the user can return t
     _meta: { messageId: 'new', eventSeq: 11 },
     update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'new response' } },
   })
-  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'older' }])
+  assert.deepEqual(f.store.getState().views.s.messages.map((m: any) => m.id), ['older', 'a', 'new'], 'scrolling back within the range does not stop live content')
+  assert.equal(f.store.getState().views.s.newMessages, false)
+  f.setReader(async (params) => page(params.cursor, 'before', 10, 'after', params.cursor))
+  await f.store.getState().showTurn('s', 'turn')
+  f.handlers.onUpdate({
+    sessionId: 's',
+    _meta: { messageId: 'newer', eventSeq: 12 },
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'while parked' } },
+  })
+  assert.deepEqual(f.store.getState().views.s.messages.map((m: any) => m.id), ['turn'], 'a range parked in history is not touched')
   assert.equal(f.store.getState().views.s.newMessages, true)
+  f.setReader(async () => page('latest', 'older'))
   await f.store.getState().showLatest('s')
   assert.equal(f.store.getState().views.s.newMessages, false)
-  assert.equal(f.store.getState().views.s.historyCursor, null)
+  assert.equal(f.store.getState().views.s.newerCursor, null)
 })
 
-test('a live update arriving while an older page loads leaves a new-message indicator', async () => {
+test('a live update arriving while a jump loads a page parked in history leaves a new-message indicator', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  let resolve!: (value: SessionHistoryPage) => void
+  f.setReader(
+    () =>
+      new Promise((r) => {
+        resolve = r
+      }),
+  )
+  const loading = f.store.getState().showTurn('s', 'turn')
+  await new Promise((r) => setImmediate(r))
+  f.handlers.onUpdate({
+    sessionId: 's',
+    _meta: { messageId: 'new', eventSeq: 11 },
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'new response' } },
+  })
+  resolve(page('turn', null, 12, 'after', 'turn'))
+  await loading
+  assert.deepEqual(f.store.getState().views.s.messages.map((m: any) => m.id), ['turn'])
+  assert.equal(f.store.getState().views.s.newMessages, true)
+})
+
+test('prepending while live content streams keeps the tail intact and does not replay buffered events twice', async () => {
   const f = fixture()
   await f.store.getState().open('s')
   let resolve!: (value: SessionHistoryPage) => void
@@ -287,15 +360,13 @@ test('a live update arriving while an older page loads leaves a new-message indi
   )
   const loading = f.store.getState().loadOlder('s')
   await new Promise((r) => setImmediate(r))
-  f.handlers.onUpdate({
-    sessionId: 's',
-    _meta: { messageId: 'new', eventSeq: 11 },
-    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'new response' } },
-  })
-  resolve(page('older', null, 12))
+  f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'a', eventSeq: 11 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } } })
+  resolve(page('older', null, 12, 'back', 'older'))
   await loading
-  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'older' }])
-  assert.equal(f.store.getState().views.s.newMessages, true)
+  const view = f.store.getState().views.s
+  assert.deepEqual(view.messages.map((m: any) => m.parts[0]), [{ type: 'text', text: 'older' }, { type: 'text', text: 'latest!' }])
+  assert.equal(view.newMessages, false)
+  assert.equal(view.newerCursor, null)
 })
 
 test('sending during navigation waits for the pending page and returns to latest before prompting', async () => {
@@ -322,7 +393,7 @@ test('sending during navigation waits for the pending page and returns to latest
   const promptIndex = f.requests.findIndex((r) => r.method === methods.agent.session.prompt)
   assert.equal(f.requests[promptIndex - 1].method, '_monkeyai/session/messages')
   assert.equal(f.requests[promptIndex - 1].params.cursor, undefined)
-  assert.equal(f.store.getState().views.s.historyCursor, null)
+  assert.equal(f.store.getState().views.s.newerCursor, null)
 })
 
 test('stored errors are restored and a new running state clears them', async () => {
@@ -668,7 +739,7 @@ test('opening a new conversation while its first prompt is in flight keeps the l
     return {}
   })
   // 运行时还没来得及记录这条用户消息：最新页是空的
-  const empty = (): SessionHistoryPage => ({ ...page('', null), messages: [], hasMore: false, nextCursor: null })
+  const empty = (): SessionHistoryPage => ({ ...page('', null), messages: [] })
   f.setReader(async () => empty())
   const id = await f.store.getState().create('/workspace', 'first question')
   // 会话页在下一个任务里挂载并打开会话，这时 prompt 仍在进行
@@ -682,7 +753,7 @@ test('opening a new conversation while its first prompt is in flight keeps the l
   // 即便发送期间有人拉了最新页，空页也不能覆盖本地消息
   await f.store.getState().showLatest('s')
   assert.equal(f.store.getState().views.s.messages[0]?.role, 'user')
-  assert.equal(f.store.getState().views.s.loadingHistory, false)
+  assert.equal(f.store.getState().views.s.loading, null)
   // prompt 结束后运行时已经记录，再拉的页面才是权威的
   f.setReader(async () => page('answer', null))
   finish({ stopReason: 'end_turn' })
@@ -715,4 +786,22 @@ test('a turn started here reloads history once after the prompt resolves, not ag
   for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
   assert.equal(loads(), before + 1)
   assert.deepEqual(f.store.getState().views.s.messages.map((m: { id: string }) => m.id), ['a'])
+})
+
+test('the outline loads on demand, refreshes with every history page and jumps to the page of a turn by its cursor', async () => {
+  const f = fixture()
+  let revision = 0
+  const outline = () => ({ eventSeq: ++revision, entries: [{ id: 'u1', at: 1, text: 'first', attachments: 0, cursor: 'turn-cursor' }] })
+  f.setResponder((method) => (method === '_monkeyai/session/outline' ? outline() : {}))
+  await f.store.getState().open('s')
+  assert.equal(f.store.getState().views.s.outline, undefined, 'history pages do not fetch the outline until the session page asks for it')
+  await f.store.getState().loadOutline('s')
+  assert.deepEqual(f.store.getState().views.s.outline, [{ id: 'u1', at: 1, text: 'first', attachments: 0, cursor: 'turn-cursor' }])
+  await f.store.getState().showTurn('s', 'turn-cursor')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(f.requests.filter((r) => r.method === '_monkeyai/session/messages').at(-1).params, { sessionId: 's', limit: 20, cursor: 'turn-cursor', direction: 'newer' })
+  assert.equal(f.requests.filter((r) => r.method === '_monkeyai/session/outline').length, 2, 'each history page refreshes an already loaded outline')
+  f.setResponder(() => { throw new Error('outline unavailable') })
+  await f.store.getState().loadOutline('s')
+  assert.equal(f.store.getState().views.s.outline?.length, 1, 'a failed refresh keeps the previous list')
 })

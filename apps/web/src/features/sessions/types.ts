@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionFileChange } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionFileChange, SessionOutlineEntry } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -31,6 +31,16 @@ export interface SessionSummary {
 export type ViewToolCall = ToolCallView
 
 export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files'>
+
+/** 正在进行的历史加载：latest/jump 替换整段区间，refresh 用最新页刷新尾部，older/newer 在两端拼接 */
+export type HistoryLoad = 'latest' | 'refresh' | 'jump' | 'older' | 'newer'
+
+/** 已加载的一页：两端的记录边界游标，以及第一条消息的 id（区间超长时按它整页丢弃） */
+export interface LoadedPage {
+  older: string | null
+  newer: string | null
+  firstId?: string
+}
 
 export interface PermissionAsk {
   id: string
@@ -65,13 +75,20 @@ export interface SessionView {
   ask: PermissionAsk | null
   question: QuestionAsk | null
   error?: string
-  hasMore: boolean
-  nextCursor: string | null
-  historyCursor: string | null
-  newerCursors: (string | null)[]
-  loadingHistory: boolean
+  /** 已加载区间往更早方向的游标；null 表示已到会话开头 */
+  olderCursor: string | null
+  /** 已加载区间往更新方向的游标；null 表示区间已到最新，实时增量直接进入 messages */
+  newerCursor: string | null
+  /** 已加载的页，从早到晚连续排列 */
+  pages: LoadedPage[]
+  loading: HistoryLoad | null
   historyError?: string
+  /** 区间不在最新时，实时正文到达只记这个标记 */
   newMessages: boolean
+  /** 消息流要滚到的消息：大纲跳转设置，消息流完成滚动后清掉；token 让连续跳同一条也能触发 */
+  scrollTarget?: { messageId: string; token: number }
   /** 本客户端发出的 prompt 正在进行：本地已先摆上用户消息，运行时那边可能还没记录，历史页不能覆盖它 */
   sending: boolean
+  /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
+  outline?: SessionOutlineEntry[]
 }

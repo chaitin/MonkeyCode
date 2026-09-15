@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
@@ -9,6 +9,7 @@ import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationComposer } from '@/features/sessions/ConversationComposer'
+import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
 import { useAuth } from '@/entities/account/store'
 import { useProjects } from '@/features/projects/store'
@@ -23,6 +24,7 @@ const EMPTY_MODELS: ModelListing[] = []
 
 // 会话页只做组装：消息流是 store 里的投影；发送/停止/审批/答题都经 store 走 ACP。
 // 工作区面板由这里接给头部和成果摘要，sessions 与 workspace 两个 feature 互不 import。
+// 对话大纲导航轨浮在消息流左侧，在正文容器里找消息行做跳转与跟随。
 export function SessionPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
@@ -43,6 +45,7 @@ export function SessionPage() {
   const loadConfig = useSettings((s) => s.load)
   const hasConfig = useSettings((s) => s.config !== null)
   const workspace = useContextPanel()
+  const transcriptRef = useRef<HTMLDivElement>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -87,38 +90,43 @@ export function SessionPage() {
       <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} />
 
       <DisconnectedBanner />
-      <TranscriptView view={view} onOpenFile={workspace.openFile} />
+      <div ref={transcriptRef} className="chat-body">
+        <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
+        <div className="chat-main">
+          <TranscriptView view={view} onOpenFile={workspace.openFile} />
 
-      <div className="chat-column shrink-0 pb-4 pt-2">
-        <ConversationComposer
-          draftKey={accountId + ':' + view.id}
-          running={running}
-          activity={activity}
-          activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
-          disabled={!ready}
-          configuring={view.configuring}
-          mode={view.mode}
-          onModeChange={(mode) => setMode(view.id, mode)}
-          context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
-          workspace={view.cwd}
-          onSubmit={(text, files) => send(view.id, text, files)}
-          onCancel={() => cancel(view.id)}
-          skillCommands={skills.commands}
-          skillsLoading={skills.loading}
-          skillsError={skills.error}
-          capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
-            onManage={settingsDialog.show} />}
-          modelControl={
-            <SessionControls
-              models={modelList}
-              modelId={view.model}
-              thinking={view.thinking}
-              disabled={!ready || running || view.configuring}
-              onModelChange={(model, thinking) => setModel(view.id, model, thinking)}
-              onThinkingChange={(thinking) => setThinking(view.id, thinking)}
+          <div className="chat-column shrink-0 pb-4 pt-2">
+            <ConversationComposer
+              draftKey={accountId + ':' + view.id}
+              running={running}
+              activity={activity}
+              activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
+              disabled={!ready}
+              configuring={view.configuring}
+              mode={view.mode}
+              onModeChange={(mode) => setMode(view.id, mode)}
+              context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
+              workspace={view.cwd}
+              onSubmit={(text, files) => send(view.id, text, files)}
+              onCancel={() => cancel(view.id)}
+              skillCommands={skills.commands}
+              skillsLoading={skills.loading}
+              skillsError={skills.error}
+              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
+                onManage={settingsDialog.show} />}
+              modelControl={
+                <SessionControls
+                  models={modelList}
+                  modelId={view.model}
+                  thinking={view.thinking}
+                  disabled={!ready || running || view.configuring}
+                  onModelChange={(model, thinking) => setModel(view.id, model, thinking)}
+                  onThinkingChange={(thinking) => setThinking(view.id, thinking)}
+                />
+              }
             />
-          }
-        />
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -22,8 +22,8 @@ function fixture() {
           session: { id: params.sessionId, cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' },
           messages: [{ id: params.sessionId + '-m', role: 'assistant', parts: [{ type: 'text', text: params.sessionId }], at: 0 }],
           toolCalls: {},
-          hasMore: false,
-          nextCursor: null,
+          olderCursor: null,
+          newerCursor: null,
           eventSeq: 1,
         }
         return page

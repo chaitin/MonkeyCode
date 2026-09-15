@@ -128,14 +128,40 @@ export interface SessionEvent {
   requestMethod?: string
 }
 
+/**
+ * `_monkeyai/session/messages` 的一页。游标是 replay 里的记录边界：older 从边界往回读，newer 从边界往后读。
+ * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
+ */
 export interface SessionHistoryPage {
   session: SessionInfo
   messages: StoredMessage[]
   toolCalls: Record<string, StoredToolCall>
-  hasMore: boolean
-  nextCursor: string | null
+  /** 往更早方向继续读的游标；null 表示已到会话开头 */
+  olderCursor: string | null
+  /** 往更新方向继续读的游标；null 表示这一页已到最新 */
+  newerCursor: string | null
   /** UI 视图修订号，包含原始消息和本机元信息更新。 */
   eventSeq: number
+}
+export type HistoryDirection = 'older' | 'newer'
+
+/** 大纲条目保留的正文开头长度 */
+export const OUTLINE_TEXT_CHARS = 200
+
+/** `_monkeyai/session/outline`：整个会话的用户轮次，供对话大纲列出并定位到某一轮 */
+export interface SessionOutlineEntry {
+  /** 用户消息 id，与历史页里的消息一致 */
+  id: string
+  at: number
+  /** 正文开头，空白折叠后最多 OUTLINE_TEXT_CHARS 个字符 */
+  text: string
+  attachments: number
+  /** 这一轮用户消息记录的起点游标：从它往后读得到这一轮及其后续。进行中的轮次还没写进 replay，为 null，用最新页 */
+  cursor: string | null
+}
+export interface SessionOutline {
+  eventSeq: number
+  entries: SessionOutlineEntry[]
 }
 
 export interface SessionStateNotification {

@@ -1,9 +1,9 @@
-import { Fragment, memo, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
-import { StickToBottom } from 'use-stick-to-bottom'
+import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, File01Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowDown01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -27,8 +27,14 @@ import { ReplyFiles } from './ReplyFiles'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
 // 流式期间一个 chunk 只让正在生成的那条重渲染，其它行的 props 和订阅结果都不变。
+// 历史是一段连续区间：滚到顶部附近自动往前拼一页，滚到底部附近自动往后拼一页，用户看不到分页。
+// 往前拼接时以一条新旧都有的消息为锚，把它在视口里的位置补回去；离开最新位置时底部浮出"回到最新"。
 
 const NO_TOOLS: Record<string, ViewToolCall> = {}
+/** 哨兵离视口这么近就开始拼接下一页 */
+const PREFETCH_PX = 240
+/** 跳转后消息顶部离容器边缘的空隙 */
+const JUMP_OFFSET_PX = 12
 
 /** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
 export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: ViewMessage['parts']): Record<string, ViewToolCall> {
@@ -41,76 +47,198 @@ export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: Vi
   return picked ?? NO_TOOLS
 }
 
+const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id)
+const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
+
 export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
+  // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画。
+  // 读历史时内容是分批长出来的（Markdown 分批、占位换真实高度、代码高亮），每次长高都平滑追底会滑个不停，只在运行中流式输出时才用 smooth。
+  const streaming = view.newerCursor === null && view.status === 'running'
+  return (
+    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
+      <TranscriptContent view={view} onOpenFile={onOpenFile} />
+      <LatestPill view={view} />
+    </StickToBottom>
+  )
+}
+
+function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
   const { t } = useTranslation()
+  const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
   const loadOlder = useSessions((s) => s.loadOlder)
   const loadNewer = useSessions((s) => s.loadNewer)
   const showLatest = useSessions((s) => s.showLatest)
+  const clearScrollTarget = useSessions((s) => s.clearScrollTarget)
   const answerQuestion = useSessions((s) => s.answerQuestion)
   const dismissQuestion = useSessions((s) => s.dismissQuestion)
+  const topRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
   const last = view.messages.length - 1
-  const running = !view.historyCursor && view.status === 'running'
+  const atLatest = view.newerCursor === null
+  const running = atLatest && view.status === 'running'
   const waiting = running && !view.ask && !view.question
 
-  return (
-    <StickToBottom className="min-h-0 flex-1" resize="smooth" initial="instant">
-      <StickToBottom.Content scrollClassName="chat-scroll" className="chat-column flex flex-col gap-4 py-6">
-        <div className="flex items-center justify-center gap-2">
-          {view.hasMore && (
-            <Button variant="outline" size="sm" disabled={view.loadingHistory} onClick={() => void loadOlder(view.id)}>
-              {t('session.older')}
-            </Button>
-          )}
-          {view.newerCursors.length > 0 && (
-            <Button variant="outline" size="sm" disabled={view.loadingHistory} onClick={() => void loadNewer(view.id)}>
-              {t('session.newer')}
-            </Button>
-          )}
-          {(view.historyCursor || view.newMessages || view.historyError) && (
-            <Button variant="ghost" size="sm" disabled={view.loadingHistory} onClick={() => void showLatest(view.id)}>
-              {t(view.newMessages ? 'session.newMessages' : 'session.latest')}
-            </Button>
-          )}
-          {view.loadingHistory && <Spinner />}
-        </div>
-        {view.historyError && (
-          <p role="alert" className="text-sm text-destructive">
-            {friendlyError(view.historyError, t)}
-          </p>
-        )}
+  // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
+  const firstId = view.messages[0]?.id
+  const previousFirst = useRef<string | undefined>(undefined)
+  const anchor = useRef<{ id: string; top: number } | null>(null)
+  if (previousFirst.current !== firstId) {
+    const scroller = scrollRef.current
+    const candidate = previousFirst.current && view.messages.some((m) => m.id === previousFirst.current) ? previousFirst.current : firstId
+    const row = scroller && candidate ? rowOf(scroller, candidate) : null
+    anchor.current = row && candidate ? { id: candidate, top: row.getBoundingClientRect().top } : null
+  }
+  useLayoutEffect(() => {
+    previousFirst.current = firstId
+    const pending = anchor.current
+    anchor.current = null
+    const scroller = scrollRef.current
+    if (!scroller || !pending) return
+    const row = rowOf(scroller, pending.id)
+    if (!row) return
+    const delta = row.getBoundingClientRect().top - pending.top
+    if (delta) scroller.scrollTop += delta
+  }, [firstId, scrollRef])
 
-        {view.messages.length === 0 && !view.loadingHistory && (
-          <Empty>
-            <EmptyHeader>
-              <EmptyDescription>{t('session.empty')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-        {view.messages.map((m, i) => (
-          <MessageRow
-            key={m.id}
-            sessionId={view.id}
-            index={i}
-            messageId={m.id}
-            previousAt={view.messages[i - 1]?.at}
-            streaming={running && i === last}
-            waiting={waiting && i === last}
-            running={running}
-            cwd={view.cwd}
-            onOpenFile={onOpenFile}
-          />
-        ))}
-        {view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-        {view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
-        {view.error && (
-          <Alert variant="destructive" className="mr-12">
-            <HugeiconsIcon icon={Alert02Icon} size={16} />
-            <AlertDescription className="break-all">{view.error}</AlertDescription>
-          </Alert>
-        )}
-      </StickToBottom.Content>
-    </StickToBottom>
+  // 哨兵露出来就拼下一页；IntersectionObserver 只在进出时触发，内容或加载状态变化后再看一眼，哨兵一直露着也能接着拼。
+  // 区间在最新时只有用户主动往上滚过（脱离贴底锁）才往前拼：打开会话时内容先落在顶部、再平滑滚到底，这期间顶部哨兵是露着的。
+  // 内容不够一屏时没法滚，也允许拼。
+  const check = useCallback(() => {
+    const scroller = scrollRef.current
+    if (!scroller || view.loading) return
+    const bounds = scroller.getBoundingClientRect()
+    // 没有布局（隐藏或尚未挂到页面）时哨兵位置没有意义，不拼页
+    if (!bounds.height) return
+    const near = (node: HTMLElement | null) => {
+      if (!node) return false
+      const rect = node.getBoundingClientRect()
+      return rect.bottom >= bounds.top - PREFETCH_PX && rect.top <= bounds.bottom + PREFETCH_PX
+    }
+    const mayLoadOlder = escapedFromLock || view.newerCursor !== null || scroller.scrollHeight <= scroller.clientHeight
+    if (view.olderCursor !== null && mayLoadOlder && near(topRef.current)) void loadOlder(view.id)
+    else if (view.newerCursor !== null && near(bottomRef.current)) void loadNewer(view.id)
+  }, [scrollRef, escapedFromLock, view.id, view.loading, view.olderCursor, view.newerCursor, loadOlder, loadNewer])
+  const checkRef = useRef(check)
+  checkRef.current = check
+  useEffect(() => {
+    check()
+  }, [check, view.messages.length])
+
+  // 大纲要求滚到某条消息：先解除贴底锁，再把它滚到顶部留一点空隙；目标不在区间里就等换页，换页后仍找不到就放弃。
+  // 换区间后内容可能变短，浏览器把滚动位置夹到新的底部，贴底库会在下一帧的 ResizeObserver 回调里判定"在底部"重新上锁；
+  // 解锁和滚动推迟两帧，等它处理完这次尺寸变化再做，否则后面每拼一页都会被拉回底部。
+  // 目标要等滚完再清：清掉会触发重渲染并执行这个 effect 的清理，把还没跑的那两帧一起取消掉。
+  const target = view.scrollTarget
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!target || !scroller || view.loading) return
+    if (!rowOf(scroller, target.messageId)) {
+      clearScrollTarget(view.id)
+      return
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const row = rowOf(scroller, target.messageId)
+        if (row) {
+          stopScroll()
+          const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - JUMP_OFFSET_PX
+          scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
+        }
+        clearScrollTarget(view.id)
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [target, view.loading, view.id, scrollRef, stopScroll, clearScrollTarget])
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller || typeof IntersectionObserver !== 'function') return
+    const observer = new IntersectionObserver(() => checkRef.current(), { root: scroller, rootMargin: `${PREFETCH_PX}px 0px` })
+    if (topRef.current) observer.observe(topRef.current)
+    if (bottomRef.current) observer.observe(bottomRef.current)
+    return () => observer.disconnect()
+  }, [scrollRef])
+
+  return (
+    <StickToBottom.Content scrollClassName="chat-scroll" className="chat-column flex flex-col gap-4 py-6">
+      <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
+      {(view.loading === 'older' || view.loading === 'latest' || view.loading === 'jump') && (
+        <div className="chat-history-status flex justify-center" role="status" aria-label={t('session.loading')}>
+          <Spinner />
+        </div>
+      )}
+      {view.historyError && (
+        <p role="alert" className="flex items-center justify-center gap-2 text-sm text-destructive">
+          {friendlyError(view.historyError, t)}
+          <Button variant="link" size="xs" onClick={() => void showLatest(view.id)}>
+            {t('session.retry')}
+          </Button>
+        </p>
+      )}
+
+      {view.messages.length === 0 && !view.loading && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyDescription>{t('session.empty')}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {view.messages.map((m, i) => (
+        <MessageRow
+          key={m.id}
+          sessionId={view.id}
+          index={i}
+          messageId={m.id}
+          previousAt={view.messages[i - 1]?.at}
+          streaming={running && i === last}
+          waiting={waiting && i === last}
+          running={running}
+          cwd={view.cwd}
+          onOpenFile={onOpenFile}
+        />
+      ))}
+      {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
+      {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.error && (
+        <Alert variant="destructive" className="mr-12">
+          <HugeiconsIcon icon={Alert02Icon} size={16} />
+          <AlertDescription className="break-all">{view.error}</AlertDescription>
+        </Alert>
+      )}
+      {view.loading === 'newer' && (
+        <div className="chat-history-status flex justify-center" role="status" aria-label={t('session.loading')}>
+          <Spinner />
+        </div>
+      )}
+      <div ref={bottomRef} className="chat-sentinel" aria-hidden="true" />
+    </StickToBottom.Content>
+  )
+}
+
+/** 离开最新位置时浮出的入口：滚上去了就滚回底部，区间不在最新或有新消息就先回到最新页 */
+function LatestPill({ view }: { view: SessionView }) {
+  const { t } = useTranslation()
+  const { isAtBottom, scrollToBottom } = useStickToBottomContext()
+  const showLatest = useSessions((s) => s.showLatest)
+  const away = view.newerCursor !== null || view.newMessages
+  if (!away && isAtBottom) return null
+  return (
+    <div className="chat-latest">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="chat-latest-button"
+        onClick={() => {
+          const ready = away ? showLatest(view.id) : Promise.resolve()
+          void ready.then(() => scrollToBottom('smooth'))
+        }}
+      >
+        <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
+        {t(view.newMessages ? 'session.newMessages' : 'session.latest')}
+      </Button>
+    </div>
   )
 }
 
@@ -146,7 +274,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end">
+        <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={message.id} data-role="user">
           <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
             {message.parts.map((part, partIndex) =>
               part.type === 'text' ? (
@@ -162,7 +290,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
           <MessageFooter message={message} />
         </div>
       ) : (
-        <div className="chat-message flex min-w-0 flex-col gap-0.5">
+        <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />

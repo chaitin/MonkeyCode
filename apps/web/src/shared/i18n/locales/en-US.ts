@@ -106,8 +106,6 @@ export default {
     thinkingShort: { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' },
     selectModel: 'Select model',
     modelUnavailable: 'Model unavailable',
-    older: 'Older messages',
-    newer: 'Newer messages',
     latest: 'Latest messages',
     newMessages: 'New messages · Go to latest',
     composer: 'Type a message. Enter to send, Shift+Enter for newline',
@@ -138,6 +136,7 @@ export default {
     thought: 'Reasoning',
     thoughtStreaming: 'Thinking',
   },
+  outline: { title: 'Outline', attachments_one: '{{count}} attachment', attachments_other: '{{count}} attachments' },
   tools: {
     actions: {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',

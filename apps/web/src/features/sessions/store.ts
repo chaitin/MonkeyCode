@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionHistoryPage, SessionStateNotification, ModelThinking, NewSessionOptions } from '@monkeyai/protocol'
+import type { SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PromptRequest, SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -10,11 +10,12 @@ import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
 import { clearDrafts } from './drafts'
-import type { SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
+import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
 // 这里只做编排：连接纪元与重连在 connection.ts，view 的变换是 transcript.ts 里的纯函数，
-// 提醒在 attention.ts，审批与提问的 Promise 管道在 interactions.ts。历史按消息分页读取。
+// 提醒在 attention.ts，审批与提问的 Promise 管道在 interactions.ts。
+// 历史按记录边界游标读取，前端累积成一段连续区间：往上滚拼更早的页，往下滚拼更新的页，区间到最新时实时增量直接进入。
 
 export type { SessionNotice, SessionStatus, SessionSummary, SessionView, ViewMessage, ViewToolCall, PermissionAsk, QuestionAsk } from './types'
 export { RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
@@ -37,9 +38,19 @@ interface SessionsState {
   reset(): void
   refresh(): Promise<void>
   open(id: string): Promise<void>
+  /** 往前拼一页更早的消息；已到开头或正在加载时什么都不做 */
   loadOlder(id: string): Promise<void>
+  /** 往后拼一页更新的消息；已到最新或正在加载时什么都不做 */
   loadNewer(id: string): Promise<void>
+  /** 丢掉已加载区间，回到最新页 */
   showLatest(id: string): Promise<void>
+  /** 跳到某一轮：从大纲条目的游标往后读一页作为新的区间；cursor 为 null 表示最新页 */
+  showTurn(id: string, cursor: string | null): Promise<void>
+  /** 让消息流滚到某条消息；不在已加载区间里就先按游标换区间，滚动由消息流完成后清掉目标 */
+  revealMessage(id: string, messageId: string, cursor: string | null): void
+  clearScrollTarget(id: string): void
+  /** 加载整个会话的用户轮次；失败保留上一次的列表 */
+  loadOutline(id: string): Promise<void>
   create(cwd: string, text: string, options?: NewSessionOptions, attachments?: FileAttachment[]): Promise<string>
   send(id: string, text: string, attachments?: FileAttachment[]): Promise<void>
   cancel(id: string): Promise<void>
@@ -60,7 +71,7 @@ export const MAX_INACTIVE_VIEWS = 6
 
 export const useSessions = create<SessionsState>((set, get) => {
   const historyBuffers = new Map<string, BufferedEvent[]>()
-  const historyLoads = new Map<string, { cursor: string | null; promise: Promise<void> }>()
+  const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
   /** 最近打开的会话，越靠后越新 */
   const recentViews: string[] = []
   const patchView = (id: string, fn: (v: SessionView) => SessionView) =>
@@ -97,7 +108,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   const pruneViews = (current: string) => {
     touchView(current)
     const keep = new Set(recentViews.slice(-(MAX_INACTIVE_VIEWS + 1)))
-    const evicted = Object.values(get().views).filter((v) => !keep.has(v.id) && !v.ask && !v.question && !v.loadingHistory).map((v) => v.id)
+    const evicted = Object.values(get().views).filter((v) => !keep.has(v.id) && !v.ask && !v.question && !v.loading).map((v) => v.id)
     if (!evicted.length) return
     for (const id of evicted) forgetView(id)
     set((st) => {
@@ -124,9 +135,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (state.status && !replay) attention.trackStatus(sessionId, state.status)
     const view = get().views[sessionId]
     if (finish && view) {
-      if (view.historyCursor) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
-      // 本客户端发起的轮次由 send 在 prompt 返回后拉一次权威页面，这里不再重复拉
-      else if (!view.sending) void loadPage(sessionId, null, [])
+      if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
+      // 区间在最新：用权威的最新页刷新尾部。本客户端发起的轮次由 send 在 prompt 返回后刷新，这里不再重复
+      else if (!view.sending) void loadHistory(sessionId, 'refresh', null)
     }
   }
 
@@ -145,7 +156,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
           v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loadingHistory: false, sending: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
+          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
         }),
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
@@ -176,43 +187,70 @@ export const useSessions = create<SessionsState>((set, get) => {
     }
   }
 
-  const loadPage = async (id: string, cursor: string | null, newerCursors: (string | null)[]) => {
+  /**
+   * 读一页历史并落进 view。单个会话同一时间只有一个历史请求：滚动触发的拼接在忙时直接放弃（哨兵还会再触发），
+   * 换页、刷新和回到最新等前一个结束再做。只有会替换尾部的加载需要缓冲实时事件：往前拼接时区间仍在最新，实时事件直接落进 view。
+   */
+  const loadHistory = async (id: string, mode: HistoryLoad, cursor: string | null): Promise<void> => {
     const current = connection.epoch()
     const pending = historyLoads.get(id)
     if (pending) {
+      if (mode === 'older' || mode === 'newer') return
       await pending.promise
-      if (connection.current(current) && get().views[id] && pending.cursor !== cursor) await loadPage(id, cursor, newerCursors)
-      return
+      if (!connection.current(current) || !get().views[id]) return
+      return loadHistory(id, mode, cursor)
     }
-    const loading = { cursor, promise: Promise.resolve() }
+    const loading = { mode, promise: Promise.resolve() }
     historyLoads.set(id, loading)
     set((st) => ({
-      views: { ...st.views, [id]: { ...(st.views[id] ?? emptyView(id, st.sessions.find((s) => s.id === id)?.cwd ?? '')), loadingHistory: true, historyError: undefined } },
+      views: { ...st.views, [id]: { ...(st.views[id] ?? emptyView(id, st.sessions.find((s) => s.id === id)?.cwd ?? '')), loading: mode, historyError: undefined } },
     }))
     // 加载期间到达的实时事件先缓冲，页面落地后只回放序号在页面之后的那些
     const buffered: BufferedEvent[] = []
-    historyBuffers.set(id, buffered)
+    if (mode !== 'older') historyBuffers.set(id, buffered)
     loading.promise = (async () => {
       try {
         const agent = await connect()
-        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, ...(cursor ? { cursor } : {}) })
+        const direction = mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined
+        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', {
+          sessionId: id,
+          limit: HISTORY_PAGE_SIZE,
+          ...(cursor ? { cursor } : {}),
+          ...(direction ? { direction } : {}),
+        })
         if (!connection.current(current) || !get().views[id]) return
-        patchView(id, (v) => applyPage(v, page, cursor, newerCursors, buffered))
+        patchView(id, (v) => applyPage(v, page, mode, buffered))
         patchSummary(id, summaryFromPage(page))
         historyBuffers.delete(id)
         historyLoads.delete(id)
-        for (const event of replayable(buffered, page.eventSeq)) {
-          if (event.type === 'update') onUpdate(event.value)
-          else onSessionState(event.value, true)
-        }
+        if (get().views[id]?.newerCursor === null)
+          for (const event of replayable(buffered, page.eventSeq)) {
+            if (event.type === 'update') onUpdate(event.value)
+            else onSessionState(event.value, true)
+          }
+        // 会话页打开过大纲的，历史每变一次就同步刷新，新一轮的条目才会带上运行时的 id 和游标
+        if (get().views[id]?.outline) void loadOutline(id)
       } catch (error) {
-        if (connection.current(current)) patchView(id, (v) => ({ ...v, loadingHistory: false, historyError: (error as Error).message }))
+        if (connection.current(current)) patchView(id, (v) => ({ ...v, loading: null, historyError: (error as Error).message }))
       } finally {
         if (historyBuffers.get(id) === buffered) historyBuffers.delete(id)
         if (historyLoads.get(id) === loading) historyLoads.delete(id)
       }
     })()
     await loading.promise
+  }
+
+  const loadOutline = async (id: string) => {
+    const current = connection.epoch()
+    try {
+      const agent = await connect()
+      if (!connection.current(current) || !get().views[id]) return
+      const outline = await agent.request<SessionOutline>('_monkeyai/session/outline', { sessionId: id })
+      if (!connection.current(current) || !Array.isArray(outline?.entries)) return
+      patchView(id, (v) => ({ ...v, outline: outline.entries }))
+    } catch {
+      // 大纲是辅助导航：拿不到就保留上一次的列表，历史页照常可用
+    }
   }
 
   return {
@@ -289,23 +327,33 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     open: async (id) => {
       const view = get().views[id]
-      // 刚发出的 prompt 还在进行：本地消息就是最新状态，不用去拉历史页，prompt 结束后 send 会拉
-      if (view?.sending) {
+      // 刚发出的 prompt 还在进行：本地消息就是最新状态，不用去拉历史页，prompt 结束后 send 会刷新。
+      // 停在历史中间的区间是不变的，回来时原样保留；区间在最新的用最新页刷新尾部，没有区间的拉最新页
+      if (view?.sending || (view && view.newerCursor !== null && view.messages.length)) {
         pruneViews(id)
         return
       }
-      await loadPage(id, view?.historyCursor ?? null, view?.newerCursors ?? [])
+      await loadHistory(id, view?.messages.length ? 'refresh' : 'latest', null)
       if (get().views[id]) pruneViews(id)
     },
     loadOlder: async (id) => {
       const view = get().views[id]
-      if (view?.nextCursor) await loadPage(id, view.nextCursor, [...view.newerCursors, view.historyCursor])
+      if (view && view.olderCursor !== null && !view.loading) await loadHistory(id, 'older', view.olderCursor)
     },
     loadNewer: async (id) => {
       const view = get().views[id]
-      if (view?.newerCursors.length) await loadPage(id, view.newerCursors.at(-1) ?? null, view.newerCursors.slice(0, -1))
+      if (view && view.newerCursor !== null && !view.loading) await loadHistory(id, 'newer', view.newerCursor)
     },
-    showLatest: (id) => loadPage(id, null, []),
+    showLatest: (id) => loadHistory(id, 'latest', null),
+    showTurn: (id, cursor) => loadHistory(id, cursor === null ? 'latest' : 'jump', cursor),
+    revealMessage: (id, messageId, cursor) => {
+      const view = get().views[id]
+      if (!view) return
+      patchView(id, (v) => ({ ...v, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1 } }))
+      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, cursor === null ? 'latest' : 'jump', cursor)
+    },
+    clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
+    loadOutline,
 
     create: async (cwd, text, options = {}, attachments = []) => {
       const current = connection.epoch()
@@ -351,7 +399,8 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     send: async (id, text, attachments = []) => {
       const current = connection.epoch()
-      if (get().views[id]?.historyCursor || get().views[id]?.loadingHistory) await loadPage(id, null, [])
+      // 停在历史中间或正在加载时先回到最新，新消息要接在最新内容后面
+      if (get().views[id]?.newerCursor !== null || get().views[id]?.loading) await loadHistory(id, 'latest', null)
       if (!connection.current(current)) throw new Error('Account changed')
       if (!get().views[id]) throw new Error('Session not found')
       if (get().views[id].historyError) throw new Error(get().views[id].historyError)
@@ -397,7 +446,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             return { ...v, ask: null, question: null, sending: false }
           })
       }
-      if (get().views[id] && !get().views[id].historyCursor) await loadPage(id, null, [])
+      if (get().views[id] && get().views[id].newerCursor === null) await loadHistory(id, 'refresh', null)
       if (connection.current(current) && promptError) {
         patchView(id, (v) => ({ ...v, error: promptError }))
         throw new ReportedError(promptError)

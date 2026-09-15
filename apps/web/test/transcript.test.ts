@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
-import { applyPage, applyState, applyUpdate, emptyView, mergeToolCall, replayable, summaryFromState, summaryFromUpdate, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
+import { applyPage, applyState, applyUpdate, emptyView, mergeToolCall, replayable, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
 
@@ -84,9 +84,9 @@ test('user chunks start a message per id, append to the same id and collect atta
   assert.equal(view.messages[1].id, 'u2')
 })
 
-test('while an older page is shown, content updates only raise the new-message flag but metadata still applies', () => {
+test('while the range is parked in history, content updates only raise the new-message flag but metadata still applies', () => {
   const i = ids()
-  const view = { ...applyUpdate(emptyView('s', '/w'), text('old', { messageId: 'a1' }), i), historyCursor: 'page-2' }
+  const view = { ...applyUpdate(emptyView('s', '/w'), text('old', { messageId: 'a1' }), i), newerCursor: 'page-2' }
   const gated = applyUpdate(view, text('live', { messageId: 'a2' }), i)
   assert.equal(gated.newMessages, true)
   assert.equal(gated.messages.length, 1, 'the live message must not be appended to an older page')
@@ -129,24 +129,57 @@ test('buffered live events replay only past the page watermark, in arrival order
   assert.equal(replayable(events, 12).length, 0)
 })
 
-test('a loaded page replaces the projection and flags new messages only when live content arrived during an older page load', () => {
-  const page: SessionHistoryPage = {
+test('pages replace, prepend, append, refresh the tail by overlap and are capped by whole pages', () => {
+  const message = (id: string) => ({ id, role: 'assistant' as const, parts: [{ type: 'text' as const, text: id }], at: 0 })
+  const page = (ids: string[], older: string | null, newer: string | null, extra: Partial<SessionHistoryPage> = {}): SessionHistoryPage => ({
     session: { id: 's', cwd: '/w', mode: 'plan', status: 'idle', createdAt: '', updatedAt: '2026-03-03', title: 'Title', model: 'm', lastError: 'boom' },
-    messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'stored' }], at: 0 }],
-    toolCalls: { t: { id: 't', name: 'Bash', title: 'Run', kind: 'execute', status: 'completed', output: 'head', outputTruncated: true, outputLength: 99, startedAt: 0 } },
-    hasMore: true,
-    nextCursor: 'older',
+    messages: ids.map(message),
+    toolCalls: {},
+    olderCursor: older,
+    newerCursor: newer,
     eventSeq: 20,
-  }
-  const latest = applyPage(emptyView('s', '/w'), page, null, [], [{ type: 'update', value: text('x'), seq: 21 }])
-  assert.equal(latest.newMessages, false, 'the latest page shows live content directly')
+    ...extra,
+  })
+  const ids = (view: { messages: { id: string }[] }) => view.messages.map((m) => m.id)
+  const tool = { t: { id: 't', name: 'Bash', title: 'Run', kind: 'execute', status: 'completed', output: 'head', outputTruncated: true, outputLength: 99, startedAt: 0 } } as SessionHistoryPage['toolCalls']
+  const latest = applyPage(emptyView('s', '/w'), page(['m3', 'm4'], 'c3', null, { toolCalls: tool }), 'latest', [{ type: 'update', value: text('x'), seq: 21 }])
+  assert.equal(latest.newMessages, false, 'a range that ends at the latest shows live content directly')
   assert.equal(latest.mode, 'plan')
   assert.equal(latest.error, 'boom')
   assert.equal(latest.toolCalls.t.outputTruncated, true)
-  assert.equal(latest.historyCursor, null)
-  const older = applyPage(emptyView('s', '/w'), page, 'older', [null], [{ type: 'update', value: text('x'), seq: 21 }])
-  assert.equal(older.newMessages, true)
-  assert.deepEqual(older.newerCursors, [null])
-  const quiet = applyPage(emptyView('s', '/w'), page, 'older', [null], [{ type: 'state', value: { sessionId: 's', state: { model: 'm' }, finish: false, eventSeq: 21 }, seq: 21 }])
+  assert.deepEqual(latest.pages, [{ older: 'c3', newer: null, firstId: 'm3' }])
+  // 往前拼：加在前面，尾部和 newerCursor 不变
+  const older = applyPage(latest, page(['m1', 'm2'], 'c1', 'c3'), 'older', [])
+  assert.deepEqual(ids(older), ['m1', 'm2', 'm3', 'm4'])
+  assert.equal(older.olderCursor, 'c1')
+  assert.equal(older.newerCursor, null)
+  // 跳转：整段替换，停在历史中间；加载期间来的正文只留标记
+  const jumped = applyPage(older, page(['m7'], 'c7', 'c8'), 'jump', [{ type: 'update', value: text('x'), seq: 21 }])
+  assert.deepEqual(ids(jumped), ['m7'])
+  assert.equal(jumped.newMessages, true)
+  const quiet = applyPage(older, page(['m7'], 'c7', 'c8'), 'jump', [{ type: 'state', value: { sessionId: 's', state: { model: 'm' }, finish: false, eventSeq: 21 }, seq: 21 }])
   assert.equal(quiet.newMessages, false, 'metadata-only state changes do not count as new messages')
+  // 往后拼：加在后面，到最新后标记清掉
+  const appended = applyPage(jumped, page(['m8', 'm9'], 'c8', null), 'newer', [])
+  assert.deepEqual(ids(appended), ['m7', 'm8', 'm9'])
+  assert.equal(appended.newerCursor, null)
+  assert.equal(appended.olderCursor, 'c7')
+  assert.equal(appended.newMessages, false)
+  // 刷新尾部：从第一条重合的消息截断，后面换成最新页；对不上就整段替换
+  const withLocal = { ...older, messages: [...older.messages, { id: 'u-local', role: 'user' as const, parts: [], at: 0 }] }
+  const refreshed = applyPage(withLocal, page(['m4', 'u5', 'a5'], 'c4', null), 'refresh', [])
+  assert.deepEqual(ids(refreshed), ['m1', 'm2', 'm3', 'm4', 'u5', 'a5'], 'local placeholders after the overlap are replaced by the authoritative tail')
+  assert.equal(refreshed.olderCursor, 'c1', 'earlier pages stay')
+  assert.deepEqual(ids(applyPage(older, page(['z1'], 'cz', null), 'refresh', [])), ['z1'], 'no overlap: replace')
+  assert.deepEqual(ids(applyPage({ ...older, sending: true }, page(['m4'], 'c4', null), 'refresh', [])), ['m1', 'm2', 'm3', 'm4'], 'while sending, local messages are kept')
+  // 上限：往前拼超过页数就丢最新的页，区间不再在最新；往后拼超过就丢最早的页
+  let view = latest
+  for (let i = 1; i <= MAX_HISTORY_PAGES; i++) view = applyPage(view, page([`p${i}`], `c${i}`, `c${i - 1}`), 'older', [])
+  assert.equal(view.pages.length, MAX_HISTORY_PAGES)
+  assert.equal(ids(view).includes('m3'), false, 'the live tail page was dropped')
+  assert.equal(view.newerCursor, 'c3', 'the boundary of the dropped page becomes the newer cursor')
+  const forward = applyPage(view, page(['n1'], 'c3', 'cn'), 'newer', [])
+  assert.equal(forward.pages.length, MAX_HISTORY_PAGES)
+  assert.equal(ids(forward).includes(`p${MAX_HISTORY_PAGES}`), false, 'the oldest page was dropped')
+  assert.equal(forward.olderCursor, forward.pages[0].older)
 })

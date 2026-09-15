@@ -137,7 +137,7 @@ test('history and configuration loading reset their busy flags when a request ti
   const store = loader.load(loader.source('features/sessions/store.ts')).useSessions
   store.setState({ sessions: [{ id: 's', cwd: '/w', title: '', status: 'idle', updatedAt: '' }] })
   await store.getState().open('s')
-  assert.equal(store.getState().views.s.loadingHistory, false)
+  assert.equal(store.getState().views.s.loading, null)
   assert.equal(store.getState().views.s.historyError, 'acp_timeout')
   await assert.rejects(store.getState().setMode('s', 'plan'), /acp_timeout/)
   assert.equal(store.getState().views.s.configuring, false)

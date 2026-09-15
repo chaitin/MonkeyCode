@@ -1,6 +1,6 @@
 import type { SessionHistoryPage, SessionStateNotification, SessionFileChange } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
-import type { SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
+import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
 // 正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块；工具后续更新只改工具数据，不改块的位置。
@@ -30,14 +30,16 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
   files: [],
   ask: null,
   question: null,
-  hasMore: false,
-  nextCursor: null,
-  historyCursor: null,
-  newerCursors: [],
-  loadingHistory: false,
+  olderCursor: null,
+  newerCursor: null,
+  pages: [],
+  loading: null,
   newMessages: false,
   sending: false,
 })
+
+/** 前端最多累积这么多页历史；再往一端拼就从另一端整页丢弃 */
+export const MAX_HISTORY_PAGES = 8
 
 export function appendText(message: ViewMessage, type: 'text' | 'thought', text: string): ViewMessage {
   if (!text) return message
@@ -56,7 +58,7 @@ function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids:
   return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [] })] }
 }
 
-/** 回看历史时这些更新照常生效，其它更新只标记"有新消息"，等用户回到最新页再加载 */
+/** 区间不在最新时这些更新照常生效，其它更新只标记"有新消息"，等用户回到最新再加载 */
 const PASSIVE_UPDATES = new Set(['session_info_update', 'current_mode_update', 'usage_update', 'plan'])
 
 type ToolUpdate = Extract<SessionNotification['update'], { sessionUpdate: 'tool_call' | 'tool_call_update' }>
@@ -94,7 +96,7 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
   const { update: u, _meta } = notification
   let v = view
   if (Array.isArray(_meta?.files)) v = { ...v, files: _meta.files as unknown as SessionFileChange[] }
-  if (v.historyCursor && !PASSIVE_UPDATES.has(u.sessionUpdate)) return { ...v, newMessages: true }
+  if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return { ...v, newMessages: true }
   const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
   const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
   const assistant = (fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, ids, messageId, messageAt)
@@ -196,9 +198,78 @@ export function replayable(events: BufferedEvent[], pageEventSeq: number): Buffe
   return events.filter((event) => event.seq > pageEventSeq)
 }
 
-/** 一页历史落进 view：保留分页游标，实时缓冲里有正文更新时标记"有新消息" */
-export function applyPage(view: SessionView, page: SessionHistoryPage, cursor: string | null, newerCursors: (string | null)[], buffered: BufferedEvent[]): SessionView {
+const sliceFrom = (messages: ViewMessage[], id: string | undefined) => {
+  const index = id ? messages.findIndex((m) => m.id === id) : -1
+  return index >= 0 ? messages.slice(index) : messages
+}
+const sliceBefore = (messages: ViewMessage[], id: string | undefined) => {
+  const index = id ? messages.findIndex((m) => m.id === id) : -1
+  return index >= 0 ? messages.slice(0, index) : messages
+}
+
+/**
+ * 一页历史落进 view。latest/jump 替换整段区间；older/newer 拼在两端，超过上限时从另一端整页丢弃；
+ * refresh 用最新页刷新尾部：从第一条重合的消息处截断，后面换成运行时的权威内容，对不上就整段替换。
+ * 只有区间到最新时实时增量才直接进入 messages，其它情况下加载期间到达的正文只记"有新消息"。
+ */
+export function applyPage(view: SessionView, page: SessionHistoryPage, mode: HistoryLoad, buffered: BufferedEvent[]): SessionView {
   const info = page.session
+  const loaded: LoadedPage = { older: page.olderCursor, newer: page.newerCursor, firstId: page.messages[0]?.id }
+  const known = new Set(view.messages.map((m) => m.id))
+  let messages: ViewMessage[]
+  let toolCalls: Record<string, ViewToolCall>
+  let pages: LoadedPage[]
+  let olderCursor: string | null
+  let newerCursor: string | null
+  const replace = () => {
+    // 本客户端的 prompt 还在进行时，最新页可能还没包含刚发出的用户消息（运行时尚未记录），
+    // 这时保留本地已摆上的消息；prompt 结束后 send 会再刷新一次尾部
+    const keepLocal = mode !== 'jump' && view.sending
+    messages = keepLocal ? view.messages : page.messages
+    toolCalls = keepLocal ? view.toolCalls : page.toolCalls
+    pages = [loaded]
+    olderCursor = page.olderCursor
+    newerCursor = page.newerCursor
+  }
+  if (mode === 'older') {
+    messages = [...page.messages.filter((m) => !known.has(m.id)), ...view.messages]
+    toolCalls = { ...page.toolCalls, ...view.toolCalls }
+    pages = [loaded, ...view.pages]
+    olderCursor = page.olderCursor
+    newerCursor = view.newerCursor
+  } else if (mode === 'newer') {
+    messages = [...view.messages, ...page.messages.filter((m) => !known.has(m.id))]
+    toolCalls = { ...view.toolCalls, ...page.toolCalls }
+    pages = [...view.pages, loaded]
+    olderCursor = view.olderCursor
+    newerCursor = page.newerCursor
+  } else if (mode === 'refresh' && !view.sending) {
+    const fresh = new Set(page.messages.map((m) => m.id))
+    const cut = view.messages.findIndex((m) => fresh.has(m.id))
+    if (cut < 0) replace()
+    else {
+      messages = [...view.messages.slice(0, cut), ...page.messages]
+      toolCalls = { ...view.toolCalls, ...page.toolCalls }
+      const cutId = view.messages[cut].id
+      const kept = view.pages.filter((item) => item.firstId !== undefined && messages.slice(0, cut).some((m) => m.id === item.firstId))
+      pages = [...kept, { ...loaded, firstId: page.messages[0]?.id ?? cutId }]
+      olderCursor = kept.length ? view.olderCursor : page.olderCursor
+      newerCursor = page.newerCursor
+    }
+  } else replace()
+  // 区间过长时整页丢弃：往前拼丢最新的页，往后拼丢最早的页；丢掉的一端用它的边界作为新的游标
+  while (pages!.length > MAX_HISTORY_PAGES) {
+    if (mode === 'older') {
+      const dropped = pages!.pop()!
+      messages = sliceBefore(messages!, dropped.firstId)
+      newerCursor = dropped.older
+    } else {
+      pages!.shift()
+      messages = sliceFrom(messages!, pages![0].firstId)
+      olderCursor = pages![0].older
+    }
+  }
+  const atLatest = newerCursor! === null
   return {
     ...view,
     title: info.title ?? '',
@@ -210,21 +281,18 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, cursor: s
     thinking: info.thinking ?? null,
     mode: info.mode,
     status: info.status,
-    // 本客户端的 prompt 还在进行时，最新页可能还没包含刚发出的用户消息（运行时尚未记录），
-    // 这时保留本地已摆上的消息；prompt 结束后 send 会再拉一次权威的页面
-    messages: view.sending && !cursor ? view.messages : page.messages,
-    toolCalls: view.sending && !cursor ? view.toolCalls : page.toolCalls,
+    messages: messages!,
+    toolCalls: toolCalls!,
+    pages: pages!,
+    olderCursor: olderCursor!,
+    newerCursor: newerCursor!,
     context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],
-    hasMore: page.hasMore,
-    nextCursor: page.nextCursor,
-    historyCursor: cursor,
-    newerCursors,
     error: info.lastError,
-    loadingHistory: false,
+    loading: null,
     historyError: undefined,
-    newMessages: Boolean(cursor && (view.newMessages || buffered.some((event) => event.type === 'update' || event.value.finish))),
+    newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type === 'update' || event.value.finish)),
   }
 }
 

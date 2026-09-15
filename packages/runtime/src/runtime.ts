@@ -225,11 +225,18 @@ export class Runtime {
             // 需要重建投影的大会话先在后台分块重建，不让同步加载卡住整个运行时
             await this.store.prepare(params.sessionId)
             if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+            if (params.direction !== undefined && params.direction !== 'older' && params.direction !== 'newer') throw RequestError.invalidParams({ reason: 'invalid_direction' })
             // 打开会话的客户端接收后续更新，并接手等待中的审批
             this.sessions.touch(params.sessionId, client)
-            return this.sessions.page(params.sessionId, { limit: params.limit, cursor: params.cursor })
+            return this.sessions.page(params.sessionId, { limit: params.limit, cursor: params.cursor, direction: params.direction })
           },
         )
+        // 整个会话的用户轮次，每一轮自带定位到那一轮的历史游标
+        .onRequest(...spec(M.sessionOutline), async ({ params }) => {
+          await this.store.prepare(params.sessionId)
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          return this.store.outline(params.sessionId)
+        })
         // 工具输出全文；分页与实时更新里只有头部
         .onRequest(...spec(M.sessionToolOutput), ({ params }) => this.sessions.toolOutput(params.sessionId, params.toolCallId))
         .onRequest(

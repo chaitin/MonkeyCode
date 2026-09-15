@@ -2,7 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import type { ProjectInput, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
-import type { SessionStateNotification, ToolOutputRequest } from './sessions'
+import type { HistoryDirection, SessionStateNotification, ToolOutputRequest } from './sessions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -95,7 +95,8 @@ export const MONKEYAI_METHODS = {
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '记住本机项目在侧栏是否展开', shape({ ...byId, expanded: 'boolean?' })),
-  sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string }>('_monkeyai/session/messages', '按消息游标分页读取会话历史', shape({ ...session, limit: 'number?', cursor: 'string?' })),
+  sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),
+  sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),

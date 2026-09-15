@@ -88,8 +88,6 @@ export default {
     thinkingShort: { on: '开启', off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' },
     selectModel: '选择模型',
     modelUnavailable: '模型不可用',
-    older: '更早的消息',
-    newer: '较新的消息',
     latest: '回到最新',
     newMessages: '有新消息 · 回到最新',
     composer: '输入消息，Enter 发送，Shift+Enter 换行',
@@ -120,6 +118,7 @@ export default {
     thought: '思考过程',
     thoughtStreaming: '正在思考',
   },
+  outline: { title: '对话大纲', attachments: '{{count}} 个附件' },
   tools: {
     actions: {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',

@@ -14,7 +14,7 @@
     ├── 左栏 Sidebar                项目与会话列表（按时间分组、搜索）、新建、设置
     ├── 中栏 Main（路由出口）
     │   ├── /                      首页：选专家画像、选工作区目录、选模型，快捷任务模板，最近会话
-    │   └── /sessions/:id          会话视图：消息流、计划与待办、工具调用卡、审批卡、Composer
+    │   └── /sessions/:id          会话视图：消息流（连续区间、滚动拼接）、计划与待办、工具调用卡、审批卡、Composer、对话大纲
     └── 工作区 WorkspacePanel       文件变动 / 文件 / 终端 / 浏览器四个入口
 
 叠加层
@@ -52,6 +52,7 @@
 
 - 三栏用 `react-resizable-panels`，尺寸只在内存里（【目标】落到偏好，经 IPC 由 main 持久化）。左栏用 shadcn 的 Sidebar 组件，支持折叠成图标栏。
 - 标题栏用系统原生的，不自绘。导航折叠后在会话 header 左侧显示展开按钮；工作区收起时在右侧显示“工作区”入口，展开后由右栏工具栏末尾的面板图标收起。右栏四个入口按内容宽度靠左排列，选中项使用浅灰底；“变更”的数量跟随当前会话或 Git 列表。窄面板优先保留当前入口文字，其余显示图标，全部保留可访问名称和提示。
+- 消息流左侧固定留出一条 14px 宽的对话大纲导航轨，阅读列按去掉导航轨后的正文区宽度计算：整个会话每条用户消息一个圆点，超过 12 轮时均匀抽样（轮次来自 `_monkeyai/session/outline`，本地刚发出的消息追加在末尾），当前轮的圆点高亮并跟随滚动位置；悬停或键盘聚焦时在右侧弹出完整的大纲列表并定位到当前轮，每行带消息时间，当前轮加粗，底部有“回到最新”；点击圆点或条目滚到对应消息，不在已加载区间里的先从条目自带的游标（那一轮的起点）往后读一页作为新区间再滚。没有用户消息时只占位不显示。
 - 计划和每轮文件改动摘要保留在对话主流程。右栏依次提供变更、文件、终端、浏览器，首次打开默认显示变更；每个账号、会话分别记住上次入口和文件选择。展开时聊天区占 40%、工作区占 60%，可拖动调整；收起后聊天区恢复全部宽度。
 - 浏览器通过 WebContentsView 加载网页和本地服务，不受网页的 iframe 嵌入限制。ResizeObserver 同步布局；浮层通过矩形相交及 DOM 命中测试判断遮挡，排除祖先弹窗和 Base UI 透明点击层。视图可见时最多每秒更新一张占位画面，解码成功后原子替换并保留；实际遮挡时尝试获取当前帧，最多等待 250ms 后使用最近成功画面，完全没有画面时显示临时提示。隐藏后停止采集，关闭所有重叠浮层后恢复同一页面；切换页面、刷新或卸载时清理缓存与回调。主页面整页重新加载后，主进程隐藏该窗口的浏览器视图并释放其预览视图，工作区再打开时重新显示，不留下新页面无法控制的原生视图。网站没有应用 preload 或 Node 权限，cookie 按账号分区。
 - 桌面 HTML 文件预览使用 WebContentsView 和独立的 `monkeyai-preview://` 来源，内联脚本、Canvas 与 Web Storage 可运行。文件仍经 ACP 读取，宿主仅暂存已读取的 HTML 并分配可撤销地址，不提供文件系统或网络资源访问。预览无应用 preload 或 Node 权限，按账号使用专用存储分区，来源按会话和文件进一步隔离；刷新保留该文件的存储，删除账号清空其预览分区。与浏览器共用浮层重叠检测及画面占位，面板不可见时直接隐藏原生视图。主界面 CSP 保持不变。引用外部 JS/CSS 的项目入口仍通过项目服务预览。
@@ -87,14 +88,14 @@ main ─────────────────────────
 
 ### 3.3 历史由运行时物化，UI 只拼实时尾部
 
-- 打开会话：`_monkeyai/session/messages`（按**消息**分页，不是按事件）返回已经折叠好的消息列表，工具调用带状态与截到 `TOOL_OUTPUT_PREVIEW_CHARS` 的输出头。运行时按 replay.jsonl 倒读分页，折叠在它那里做一次。
+- 打开会话：`_monkeyai/session/messages`（按**消息**分页，不是按事件）返回已经折叠好的消息列表，工具调用带状态与截到 `TOOL_OUTPUT_PREVIEW_CHARS` 的输出头。游标是 replay.jsonl 的记录边界，可以往前也可以往后读一页；前端把页累积成一段连续区间，滚到顶部附近自动往前拼、滚到底部附近自动往后拼，最多保留八页，超出从另一端整页丢弃。区间到最新时实时增量直接进入，停在历史中间时只记“有新消息”，消息流底部浮出“回到最新”。一轮结束时用最新页刷新区间尾部，从第一条重合的消息处接上，用户不会感知分页。
 - 实时：ACP `session/update` 的增量只作用于尾部那条正在生成的消息。renderer 的 reducer 是 `features/sessions/transcript.ts` 里的纯函数，负责 eventSeq 衔接与缓冲回放。
 - 大字段：工具输出超过上限时投影里只有头部与 `outputTruncated` / `outputLength` 标记，卡片展开时经 `_monkeyai/session/tool_output` 取全文，不写回 store。
 - 不存在"回放"：UI 永远不看原始事件，也就没有回放等价性这回事。
 
 ### 3.4 渲染性能
 
-不做任何预先的批量层。文本增量直接进 store，React 19 自动批处理；每条助手消息 memo 并只订阅自己的数据，Markdown 只重渲正在生成的那条；非当前会话的投影按 LRU 只保留少量。【目标】消息流虚拟化，量到问题再做；不在传输层动手。
+不做任何预先的批量层。文本增量直接进 store，React 19 自动批处理；每条助手消息 memo 并只订阅自己的数据，Markdown 只重渲正在生成的那条；非当前会话的投影按 LRU 只保留少量。消息正文关掉了 markstream 的 `content-visibility: auto`：它按写死的占位尺寸估算离开视口的块，滚动高度会随视口位置抖动，连续区间的拼接锚定和跳转定位都做不准；区间本身有八页上限。【目标】消息流虚拟化，量到问题再做；不在传输层动手。
 
 技能使用与可用范围配置分开：技能菜单中的勾选控制当前会话可以使用哪些技能；输入框开头的 `/` 补全以及菜单的“使用技能…”用于指定本次使用的技能。补全按名称和描述搜索，Enter/Tab 只插入命令，补充需求后再发送；路径和消息中间的斜杠不触发。菜单跳转保留已有草稿并把焦点交回输入框。运行中的会话从引擎 `skill/list` 取得实际可调用名称，新对话从包元数据取得命令名并应用草稿选择；内部技能与不可用技能不出现在补全中。入口、主菜单和子菜单共用模型选择器的按钮及菜单样式，不常驻显示保存说明。
 
@@ -111,13 +112,14 @@ Composer 底部工具栏保持单行，模型名称按剩余空间省略，发�
 ```
 SessionView
 ├── SessionHeader        标题、项目 / 工作区、运行状态、工作区入口
-├── Transcript           分页历史 + use-stick-to-bottom，按消息分块渲染
+├── Transcript           连续历史区间（两端哨兵自动拼接、锚定视口）+ use-stick-to-bottom，按消息分块渲染；离开最新时浮出“回到最新”
 │   ├── UserMessage      文本 + 附件缩略
 │   ├── AssistantMessage Markdown（markstream-react，流式安全）+ 代码块（stream-diffs，流结束后再高亮）+ 数学（KaTeX，懒加载）+ Mermaid（懒加载）
 │   ├── ExecutionTrace   连续工具与思考默认折叠，工具详情按类型适配
 │   ├── ReplyFiles       本轮成功改动摘要，展开文件列表，成果可直接预览
 │   ├── PermissionCard   内联审批（与 PermissionSheet 同一数据源：投影里的 pendingAsks）
 │   └── QuestionCard     引擎提问与回答
+├── ConversationOutline  对话大纲导航轨：圆点标记轮次并跟随滚动，悬停弹出列表，点击跳转
 ├── Composer             TaskProgress 当前步骤、输入与附件、模型 / 思考、权限、发送与取消
 └── WorkspacePanel       BrowserPane / TerminalPane / FilesPane / ChangesPane
 ```
@@ -174,7 +176,8 @@ apps/web/src/
 | 方法 | 用途 |
 |---|---|
 | `session/new` `session/prompt` `session/cancel` `session/request_permission` | 标准 |
-| `session/list` `session/delete`（标准）`_monkeyai/session/messages` | 会话索引与按消息分页的历史 |
+| `session/list` `session/delete`（标准）`_monkeyai/session/messages` | 会话索引与按记录边界游标向前或向后读的历史页 |
+| `_monkeyai/session/outline` | 整个会话的用户轮次与定位游标，供对话大纲使用 |
 | `_monkeyai/session/tool_output` | 工具输出全文 |
 | `_monkeyai/config/get` `_monkeyai/resources/*` | 生效配置快照（模型、技能、专家、工具）与资源编辑 |
 | 通知：`session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 完整方法表见 `packages/protocol/src/methods.ts` |

@@ -33,8 +33,12 @@
   container-type: inline-size;
 }
 
-/* 滚动到中间时正文会被输入框顶部硬切，底部留一段渐变作为过渡；py-6 的底部留白保证滚到底时正文不落在渐变里。 */
+/* 滚动到中间时正文会被输入框顶部硬切，底部留一段渐变作为过渡；py-6 的底部留白保证滚到底时正文不落在渐变里。
+   滚动容器自己做绝对定位的基准：消息里的读屏文案、Base UI 的隐藏 input 这类 position: absolute 的隐藏元素
+   才会跟着内容滚动并被裁切，不然它们会以外层的 SidebarInset 为基准，把滚动内容深处的位置变成外层的隐藏溢出，
+   任何 scrollIntoView 或程序化滚动都可能把整个工作台顶上去。 */
 .chat-scroll {
+  position: relative;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
 }
 
@@ -45,6 +49,51 @@
   max-width: clamp(48rem, 75cqw, 72rem);
   margin-inline: auto;
   padding-inline: clamp(8px, 1.25cqw, 16px);
+}
+
+/* 消息流两端的拼接哨兵：不占高度，露出来就触发加载。
+   哨兵和加载指示都不能当浏览器滚动锚定的锚点：它们在内容末尾，往后拼接是插在它们前面，
+   锚在它们上会让浏览器把视口一路推到底。 */
+.chat-sentinel,
+.chat-history-status {
+  overflow-anchor: none;
+}
+.chat-sentinel {
+  height: 1px;
+  margin-block: -1px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+/* 离开最新位置时浮在消息流底部的入口 */
+.chat-latest {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+}
+.chat-latest-button {
+  gap: 6px;
+  border-radius: 999px;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
+  font-size: 12px;
+}
+
+/* 会话页正文区：左边是 14px 宽的大纲导航轨，右边是消息流与输入框。这里不能加 position，
+   否则消息流里的绝对定位元素会以它为基准，把它们在滚动内容深处的位置变成外层容器的溢出。
+   正文区自己是阅读列的容器，阅读列按去掉导航轨之后的宽度计算。 */
+.chat-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.chat-main {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .markstream-react,
@@ -97,6 +146,12 @@
 }
 .markstream-react .blockquote-node .strong-node {
   color: inherit;
+}
+/* markstream 给正文块开了 content-visibility: auto，离开视口的块按写死的 600px 占位：滚动高度随视口位置抖动，
+   往前拼接时的锚定和跳转定位都做不准。消息流的区间有上限（八页），直接让正文块真实布局。 */
+.markstream-react.markdown-renderer {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
 }
 /* outside marker 也必须落在渲染容器内，避免被 content-visibility 的绘制边界裁切。 */
 .markstream-react .markdown-list > ol.list-node {

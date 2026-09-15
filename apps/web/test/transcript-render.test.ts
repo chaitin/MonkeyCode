@@ -25,7 +25,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     '@hugeicons/react': await import('@hugeicons/react'),
     zustand: { create },
     'zustand/react/shallow': await import('zustand/react/shallow'),
-    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }) },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: () => true }) },
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers: (value: any) => { handlers = value } },
     '@/shared/errors': errors,
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
@@ -94,4 +94,78 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   const empty = pickToolCalls({ t1: tool('t1') }, [{ type: 'text', text: 'x' }])
   assert.equal(pickToolCalls({ t1: tool('t1') }, [{ type: 'thought', text: 'y' }]), empty)
   assert.deepEqual(Object.keys(pickToolCalls({ t1: tool('t1'), t2: tool('t2') }, [{ type: 'tool_call', toolCallId: 't2' }])), ['t2'])
+})
+
+// 大纲要求滚到某条消息：消息流先解除贴底锁，再把它滚到顶部留一点空隙，然后清掉目标；目标不在区间里就先按游标换区间
+
+test('a scroll target is honoured by the transcript after unlocking stick-to-bottom, and a missing target loads its page first', async (t) => {
+  const dom = createMarkdownDom()
+  const require = createRequire(import.meta.url)
+  const { create } = require('zustand')
+  const { methods } = require('@agentclientprotocol/sdk')
+  const { createRoot } = await import('react-dom/client')
+  const requests: any[] = []
+  const stops: number[] = []
+  const scrollRef: { current: HTMLElement | null } = { current: null }
+  const Scroller = ({ children }: { children?: React.ReactNode }) => React.createElement('div', { className: 'chat-scroll', ref: (el: HTMLElement | null) => { scrollRef.current = el } }, children)
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    react: React,
+    'react/jsx-runtime': await import('react/jsx-runtime'),
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    '@hugeicons/react': await import('@hugeicons/react'),
+    zustand: { create },
+    'zustand/react/shallow': await import('zustand/react/shallow'),
+    'use-stick-to-bottom': {
+      StickToBottom: Object.assign(Scroller, { Content: Passthrough }),
+      useStickToBottomContext: () => ({ scrollRef, isAtBottom: true, escapedFromLock: false, scrollToBottom: () => true, stopScroll: () => { stops.push(Date.now()) } }),
+    },
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: unknown) => { requests.push({ method, params }); return { session: { id: 's', cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' }, messages: [], toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 1 } } }), disconnect() {}, methods, setHandlers() {} },
+    '@/shared/errors': errors,
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './ReplyFiles': { ReplyFiles: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+  })
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  useSessions.setState({
+    views: { s: { ...emptyView('s', '/w'), messages: [{ id: 'u1', role: 'user', at: 1, parts: [{ type: 'text', text: 'hi' }] }, { id: 'a1', role: 'assistant', at: 1, parts: [{ type: 'text', text: 'yo' }] }] } },
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    container.remove()
+    dom.close()
+  })
+  const Page = () => {
+    const view = useSessions((s: any) => s.views.s)
+    return React.createElement(TranscriptView, { view, onOpenFile: () => {} })
+  }
+  await React.act(async () => root.render(React.createElement(Page)))
+  const scroller = scrollRef.current!
+  const scrolled: ScrollToOptions[] = []
+  scroller.scrollTo = ((options: ScrollToOptions) => { scrolled.push(options) }) as typeof scroller.scrollTo
+  ;(scroller.querySelector('[data-message-id="u1"]') as HTMLElement).getBoundingClientRect = () => ({ top: 300, bottom: 340, left: 0, right: 0, width: 0, height: 40, x: 0, y: 300, toJSON: () => ({}) })
+
+  // 目标在区间里：不发请求，解锁后滚到消息顶部上方 12px
+  await React.act(async () => useSessions.getState().revealMessage('s', 'u1', 'c1'))
+  await dom.settle()
+  assert.equal(requests.length, 0)
+  assert.equal(stops.length, 1)
+  assert.deepEqual(scrolled, [{ top: 288, behavior: 'smooth' }])
+  assert.equal(useSessions.getState().views.s.scrollTarget, undefined, 'the target is cleared once handled')
+
+  // 目标不在区间里：先从游标往后读一页；页里没有它就放弃
+  await React.act(async () => useSessions.getState().revealMessage('s', 'u9', 'c9'))
+  await React.act(async () => { for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve)) })
+  await dom.settle()
+  assert.deepEqual(requests.at(-1).params, { sessionId: 's', limit: 20, cursor: 'c9', direction: 'newer' })
+  assert.equal(scrolled.length, 1, 'no scroll when the loaded page does not hold the target')
+  assert.equal(useSessions.getState().views.s.scrollTarget, undefined)
 })

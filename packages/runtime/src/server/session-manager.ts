@@ -15,7 +15,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import type { ModelThinking, ResourcePreferenceChange, SessionHistoryPage, SessionResourceState, ToolOutputResponse } from '@monkeyai/protocol'
+import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionHistoryPage, SessionResourceState, ToolOutputResponse } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -463,7 +463,7 @@ export class SessionManager {
   // ---------- 历史 ----------
 
   /** 分页历史：工具输出只带头部，全文按需读取 */
-  page(id: string, options: { limit?: number; cursor?: string }): SessionHistoryPage {
+  page(id: string, options: { limit?: number; cursor?: string; direction?: HistoryDirection }): SessionHistoryPage {
     const page = this.deps.store.page(id, options)
     return { ...page, toolCalls: Object.fromEntries(Object.entries(page.toolCalls).map(([key, tool]) => [key, previewToolCall(tool)])) }
   }
@@ -603,7 +603,7 @@ export class SessionManager {
         }
       }
     }
-    return { modes: this.modeState(s.stored.mode), _meta: { eventSeq: page.eventSeq, history: { hasMore: page.hasMore, nextCursor: page.nextCursor } } }
+    return { modes: this.modeState(s.stored.mode), _meta: { eventSeq: page.eventSeq, history: { hasMore: page.olderCursor !== null, nextCursor: page.olderCursor } } }
   }
 
   async closeSession(id: string): Promise<void> {

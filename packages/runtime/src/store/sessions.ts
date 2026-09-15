@@ -7,6 +7,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import type { SessionEvent, SessionHistoryPage, SessionInfo, StoredMessage, StoredToolCall, SessionStatus, ToolStatus } from '@monkeyai/protocol'
+import { OUTLINE_TEXT_CHARS, type HistoryDirection, type SessionEvent, type SessionHistoryPage, type SessionInfo, type SessionOutline, type SessionOutlineEntry, type StoredMessage, type StoredToolCall, type SessionStatus, type ToolStatus } from '@monkeyai/protocol'
 import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
 import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
@@ -43,6 +44,13 @@ interface Checkpoint {
   replay_bytes: number
   message_count: number
 }
+/** 用户轮次索引：按 replay 增量扫描，只记每条用户消息的摘要和记录起始字节 */
+interface OutlineIndex {
+  generation: string
+  /** 已扫描到的 replay 字节位置 */
+  bytes: number
+  entries: (Omit<SessionOutlineEntry, 'cursor'> & { start: number })[]
+}
 interface State extends ProjectionState {
   path: string
   checkpoint: Checkpoint
@@ -54,12 +62,33 @@ interface State extends ProjectionState {
   lastAt: string
   lastMessageId?: string
   dirty: boolean
+  outline?: OutlineIndex
 }
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
+
+/** 大纲条目：正文空白折叠后取开头一段，另计附件数 */
+function outlineEntry(message: StoredMessage): Omit<SessionOutlineEntry, 'cursor'> {
+  const text = message.parts
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return { id: message.id, at: message.at, text: text.slice(0, OUTLINE_TEXT_CHARS), attachments: message.parts.filter((part) => part.type === 'file').length }
+}
 const MAX_PAGE_BYTES = 8 * 1024 * 1024
 
 function validateId(id: string): void {
   if (!ID.test(id)) throw new Error('Invalid session id')
+}
+/** 顺读的起点必须落在记录边界上：前一个字节是换行 */
+function isRecordBoundary(path: string, offset: number): boolean {
+  const fd = openSync(path, 'r')
+  try {
+    const byte = Buffer.alloc(1)
+    return readSync(fd, byte, 0, 1, offset - 1) === 1 && byte[0] === 10
+  } finally {
+    closeSync(fd)
+  }
 }
 function syncFile(path: string): void {
   const fd = openSync(path, 'r+')
@@ -479,14 +508,22 @@ export class SessionStore {
     this.cache.delete(id)
   }
 
-  page(id: string, options: { limit?: number; cursor?: string } = {}): SessionHistoryPage {
+  /**
+   * 读一页历史。游标是 replay 里的记录边界（字节位置）：older 从边界往回读，newer 从边界往后读。
+   * 不带游标的 older 就是最新页；newer 读到文件尾也算到最新。到最新的页带上进行中的轮次，newerCursor 为 null。
+   * append 已可读；刷盘由写入方的定时检查点和轮次结束负责，浏览历史不强制 fsync。
+   * 游标只定位已完成的 replay，追加新轮次不会移动旧游标。
+   */
+  page(id: string, options: { limit?: number; cursor?: string; direction?: HistoryDirection } = {}): SessionHistoryPage {
     const state = this.state(id)
     if (!state) throw new Error('Session not found')
-    // append 已可读；刷盘由写入方的定时检查点和轮次结束负责，浏览历史不强制 fsync。
-    // 当前轮次最多两条消息，一起返回，游标只定位已完成的 replay，追加新轮次不会移动旧游标。
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 2), 200)
     if (!Number.isFinite(limit)) throw new Error('Invalid history limit')
-    let offset = state.replayBytes
+    const direction = options.direction ?? 'older'
+    if (direction !== 'older' && direction !== 'newer') throw new Error('Invalid history direction')
+    const generation = state.checkpoint.replay_generation
+    const encode = (offset: number) => Buffer.from(JSON.stringify({ session: id, generation, offset })).toString('base64url')
+    let boundary = state.replayBytes
     if (options.cursor) {
       let cursor: { session: string; generation: string; offset: number }
       try {
@@ -494,47 +531,97 @@ export class SessionStore {
       } catch {
         throw new Error('Invalid history cursor')
       }
-      if (
-        cursor.session !== id ||
-        cursor.generation !== state.checkpoint.replay_generation ||
-        !Number.isSafeInteger(cursor.offset) ||
-        cursor.offset < 0 ||
-        cursor.offset > state.replayBytes
-      )
+      if (cursor.session !== id || cursor.generation !== generation || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0 || cursor.offset > state.replayBytes)
         throw new Error('Invalid or expired history cursor')
-      offset = cursor.offset
+      boundary = cursor.offset
     }
-    const messages: StoredMessage[] = options.cursor ? [] : (state.pending?.messages ?? []).map((m) => ({ ...m, parts: m.parts.map((part) => ({ ...part })) }))
-    const tools: Record<string, StoredToolCall> = options.cursor ? {} : Object.fromEntries(Object.entries(state.pending?.toolCalls ?? {}).map(([id, tool]) => [id, { ...tool }]))
-    let bytes = Buffer.byteLength(JSON.stringify([messages, tools]))
-    const rows = readJsonLinesReverse<ReplayRecord>(join(state.path, 'replay.jsonl'), offset, {
-      maxBytes: Math.max(0, MAX_PAGE_BYTES - bytes),
-      // 单条超大消息仍须可读取，否则游标会永远停在这一条。
-      allowOversizedFirst: messages.length === 0,
-    })
-    try {
-      while (messages.length < limit && (messages.length === 0 || bytes < MAX_PAGE_BYTES)) {
-        const next = rows.next()
-        if (next.done) break
-        const line = next.value
-        if (messages.length && bytes + line.end - line.start > MAX_PAGE_BYTES) break
-        if (line.value.version !== REPLAY_VERSION) throw new Error('Invalid replay version')
-        messages.unshift(line.value.message)
-        for (const [key, tool] of Object.entries(line.value.toolCalls)) tools[key] ??= tool
-        bytes += line.end - line.start
-        offset = line.start
+    const replay = join(state.path, 'replay.jsonl')
+    const messages: StoredMessage[] = []
+    const tools: Record<string, StoredToolCall> = {}
+    const includePending = () => {
+      for (const m of state.pending?.messages ?? []) messages.push({ ...m, parts: m.parts.map((part) => ({ ...part })) })
+      for (const [key, tool] of Object.entries(state.pending?.toolCalls ?? {})) tools[key] = { ...tool }
+    }
+    const result = (olderCursor: string | null, newerCursor: string | null): SessionHistoryPage => ({ session: infoFrom(state.info), eventSeq: state.viewSeq, messages, toolCalls: tools, olderCursor, newerCursor })
+
+    if (direction === 'older') {
+      const latest = !options.cursor
+      if (latest) includePending()
+      let bytes = Buffer.byteLength(JSON.stringify([messages, tools]))
+      let offset = boundary
+      const rows = readJsonLinesReverse<ReplayRecord>(replay, offset, {
+        maxBytes: Math.max(0, MAX_PAGE_BYTES - bytes),
+        // 单条超大消息仍须可读取，否则游标会永远停在这一条。
+        allowOversizedFirst: messages.length === 0,
+      })
+      try {
+        while (messages.length < limit && (messages.length === 0 || bytes < MAX_PAGE_BYTES)) {
+          const next = rows.next()
+          if (next.done) break
+          const line = next.value
+          if (messages.length && bytes + line.end - line.start > MAX_PAGE_BYTES) break
+          if (line.value.version !== REPLAY_VERSION) throw new Error('Invalid replay version')
+          messages.unshift(line.value.message)
+          for (const [key, tool] of Object.entries(line.value.toolCalls)) tools[key] ??= tool
+          bytes += line.end - line.start
+          offset = line.start
+        }
+      } finally {
+        rows.return(undefined)
       }
-    } finally {
-      rows.return(undefined)
+      return result(offset > 0 ? encode(offset) : null, latest ? null : encode(boundary))
     }
-    return {
-      session: infoFrom(state.info),
-      eventSeq: state.viewSeq,
-      messages,
-      toolCalls: tools,
-      hasMore: offset > 0,
-      nextCursor: offset > 0 ? Buffer.from(JSON.stringify({ session: id, generation: state.checkpoint.replay_generation, offset })).toString('base64url') : null,
+
+    if (boundary > 0 && boundary < state.replayBytes && !isRecordBoundary(replay, boundary)) throw new Error('History cursor is not a record boundary')
+    let offset = boundary
+    let bytes = 0
+    if (boundary < state.replayBytes) {
+      const rows = readJsonLines<ReplayRecord>(replay, boundary)
+      try {
+        while (messages.length < limit) {
+          const next = rows.next()
+          if (next.done) break
+          const line = next.value
+          if (line.end > state.replayBytes) break
+          if (messages.length && bytes + line.end - line.start > MAX_PAGE_BYTES) break
+          if (line.value.version !== REPLAY_VERSION) throw new Error('Invalid replay version')
+          messages.push(line.value.message)
+          for (const [key, tool] of Object.entries(line.value.toolCalls)) tools[key] ??= tool
+          bytes += line.end - line.start
+          offset = line.end
+        }
+      } finally {
+        rows.return(offset)
+      }
     }
+    const latest = offset >= state.replayBytes
+    if (latest) includePending()
+    return result(boundary > 0 ? encode(boundary) : null, latest ? null : encode(offset))
+  }
+
+  /**
+   * 整个会话的用户轮次。索引按 replay 增量维护：只扫描上次之后追加的记录，投影重建（generation 变化）后重新扫描。
+   * 每一轮的游标是它自己用户消息的记录起点：从它往后读得到这一轮及其后续，往前读得到之前的内容。
+   * 进行中的轮次还在 pending 里，没有游标，追加在末尾。
+   */
+  outline(id: string): SessionOutline {
+    const state = this.state(id)
+    if (!state) throw new Error('Session not found')
+    const generation = state.checkpoint.replay_generation
+    let index = state.outline
+    if (!index || index.generation !== generation || index.bytes > state.replayBytes) index = state.outline = { generation, bytes: 0, entries: [] }
+    if (index.bytes < state.replayBytes) {
+      for (const line of readJsonLines<ReplayRecord>(join(state.path, 'replay.jsonl'), index.bytes)) {
+        if (line.end > state.replayBytes) break
+        if (line.value.version !== REPLAY_VERSION) throw new Error('Invalid replay version')
+        if (line.value.message.role === 'user') index.entries.push({ ...outlineEntry(line.value.message), start: line.start })
+        index.bytes = line.end
+      }
+    }
+    const cursor = (offset: number) => Buffer.from(JSON.stringify({ session: id, generation, offset })).toString('base64url')
+    const entries: SessionOutlineEntry[] = index.entries.map(({ start, ...entry }) => ({ ...entry, cursor: cursor(start) }))
+    for (const message of state.pending?.messages ?? []) if (message.role === 'user') entries.push({ ...outlineEntry(message), cursor: null })
+    return { eventSeq: state.viewSeq, entries }
   }
 
   /** 一个会话的 meta 损坏只影响它自己：能从事件日志重建就重建，否则跳过并上报。 */
