@@ -33,6 +33,11 @@
   container-type: inline-size;
 }
 
+/* 滚动到中间时正文会被输入框顶部硬切，底部留一段渐变作为过渡；py-6 的底部留白保证滚到底时正文不落在渐变里。 */
+.chat-scroll {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+
 .chat-column {
   /* 按聊天面板计算，避免滚动条占位让消息区和输入框宽度不同。 */
   width: calc(100cqw - clamp(32px, 5cqw, 64px));

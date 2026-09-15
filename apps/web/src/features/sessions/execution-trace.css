@@ -13,7 +13,8 @@
   gap: 7px;
   max-width: 100%;
   min-height: 24px;
-  margin-left: -5px;
+  /* 上方负边距抵消内边距，让段落到执行过程的间距和段落到标题一致；左内边距让箭头落在列表圆点的位置上 */
+  margin: -3px 0 0;
   padding: 3px 7px 3px 5px;
   border: 0;
   border-radius: 6px;
@@ -76,7 +77,8 @@
 .execution-steps {
   list-style: none;
   min-width: 0;
-  margin: 3px 0 6px 6px;
+  /* 左边距 11 + 边线 1 + 内边距 18 = 30px，与列表项文字（ul 1.625em + li 6px）起点对齐；竖线与摘要行的箭头同轴 */
+  margin: 3px 0 2px 11px;
   padding: 0 0 0 18px;
   border-left: 1px solid var(--border);
 }

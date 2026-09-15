@@ -24,7 +24,9 @@
 }
 .app-sidebar .sidebar-content {
   gap: 14px;
-  padding-bottom: 12px;
+  /* 列表超长时会滚到 footer 底下被硬切，底部做一段渐变淡出；底部留白不小于渐变高度，滚到底时最后一项不会落进渐变里 */
+  padding-bottom: 16px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
 }
 .app-sidebar .sidebar-section {
   padding: 0 10px;

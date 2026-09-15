@@ -55,7 +55,7 @@ export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpen
 
   return (
     <StickToBottom className="min-h-0 flex-1" resize="smooth" initial="instant">
-      <StickToBottom.Content className="chat-column flex flex-col gap-4 py-6">
+      <StickToBottom.Content scrollClassName="chat-scroll" className="chat-column flex flex-col gap-4 py-6">
         <div className="flex items-center justify-center gap-2">
           {view.hasMore && (
             <Button variant="outline" size="sm" disabled={view.loadingHistory} onClick={() => void loadOlder(view.id)}>
@@ -162,7 +162,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
           <MessageFooter message={message} />
         </div>
       ) : (
-        <div className="chat-message mr-12 flex min-w-0 flex-col gap-0.5">
+        <div className="chat-message flex min-w-0 flex-col gap-0.5">
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />

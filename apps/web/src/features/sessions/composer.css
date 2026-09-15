@@ -20,6 +20,9 @@
 .composer-options {
   gap: 6px;
 }
+.composer-options-icon {
+  display: none;
+}
 .composer-menu.composer-options-menu {
   width: 188px;
 }
@@ -325,6 +328,8 @@
 .composer-model-context {
   display: flex;
   align-items: center;
+  /* 圆环没有文字，前面放任何分隔符都像黏上去的附属物；按工具栏其它按钮的 4px 间距等距摆放即可 */
+  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
   padding: 0 4px 0 1px;
@@ -332,19 +337,6 @@
 .composer-permission,
 .composer-send {
   flex-shrink: 0;
-}
-.composer-model-context .composer-context {
-  position: relative;
-  margin-left: 2px;
-}
-.composer-model-context .composer-context::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 1px;
-  background: var(--border);
 }
 .composer-menu-model-row {
   display: flex;
@@ -401,6 +393,16 @@
 
 .composer-tool {
   min-width: 0;
+}
+/* 工具栏是次级控件：Button 基类的 500 + 前景色在 12px 上显得又黑又实。统一 400 + 次级灰，
+   hover / 展开时回到前景色，发送按钮保持唯一重点。颜色走变量，完全信任的警示色和上下文用量的告警色照常覆盖。 */
+.composer-toolbar .composer-tool {
+  font-weight: 400;
+  color: var(--composer-tool-fg, var(--muted-foreground));
+}
+.composer-toolbar .composer-tool:hover,
+.composer-toolbar .composer-tool[aria-expanded='true'] {
+  --composer-tool-fg: var(--foreground);
 }
 
 .composer-model {
@@ -636,6 +638,17 @@
     display: none;
   }
   .composer-permission {
+    padding-inline: 6px;
+  }
+  /* 左侧的"更多操作"与右侧的权限标签同一档收起，否则 .composer-tools 不收缩，模型名会先被截到只剩一个字 */
+  .composer-options-icon {
+    display: block;
+  }
+  .composer-options-label,
+  .composer-options-chevron {
+    display: none;
+  }
+  .composer-options {
     padding-inline: 6px;
   }
   .composer-actions {
