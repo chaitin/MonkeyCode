@@ -187,4 +187,11 @@ test('the rail covers the whole session, hands jumps to the transcript, and igno
     await new Promise((resolve) => setTimeout(resolve, 200))
   })
   assert.equal(panel(), null)
+
+  // 只有一两轮时导航轨没有导航价值：只占位不显示；凑到三轮（本地刚发出的也算）才出现
+  await React.act(async () => patch({ outline: outline.slice(0, 2), messages: latestPage.slice(0, 2) }))
+  assert.equal(mount.querySelector('.conversation-outline-dot'), null, 'two turns: no rail')
+  assert.ok(mount.querySelector('.conversation-outline[aria-hidden="true"]'), 'the column still reserves its width')
+  await React.act(async () => patch({ messages: [...latestPage.slice(0, 2), user('u9', 'Third')] }))
+  assert.deepEqual(dots().map(([label]) => label), ['第 0 轮', 'Hello world', 'Third'], 'a third turn, even a local one, brings the rail back')
 })

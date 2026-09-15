@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { useSessions, type ViewMessage } from './store'
-import { activeOutlineIndex, dotFor, dotIndices, nearBottom, outlineEntries, pageOffset, type OutlineEntry } from './outline'
+import { activeOutlineIndex, dotFor, dotIndices, MIN_OUTLINE_TURNS, nearBottom, outlineEntries, pageOffset, type OutlineEntry } from './outline'
 import './conversation-outline.css'
 
 // 对话大纲导航轨：贴在消息流左侧，整个会话每条用户消息一个圆点（超过上限时均匀抽样），当前轮高亮并跟随滚动位置；
@@ -57,9 +57,11 @@ export function ConversationOutline({ sessionId, transcriptRef }: ConversationOu
     if (!outlineLoaded) void loadOutline(sessionId)
   }, [sessionId, outlineLoaded, loadOutline])
 
+  const shown = entries.length >= MIN_OUTLINE_TURNS
+
   useEffect(() => {
     const el = scroller()
-    if (!el) return
+    if (!el || !shown) return
     let frame = 0
     const measure = () => {
       frame = 0
@@ -83,7 +85,7 @@ export function ConversationOutline({ sessionId, transcriptRef }: ConversationOu
       el.removeEventListener('scroll', schedule)
       if (frame) cancelAnimationFrame(frame)
     }
-  }, [transcriptRef, sessionId, entries])
+  }, [transcriptRef, sessionId, entries, shown])
 
   // 弹层打开或当前轮变化时把当前条滚进列表可视区；已经可见时不动
   useEffect(() => {
@@ -103,8 +105,8 @@ export function ConversationOutline({ sessionId, transcriptRef }: ConversationOu
     if (!open) setHovered(null)
   }, [open])
 
-  // 没有轮次时也占住这条列，正文宽度不随第一条消息的出现而变化
-  if (!entries.length) return <div className="conversation-outline" aria-hidden="true" />
+  // 轮次不够时也占住这条列，正文宽度不随导航轨的出现而变化
+  if (!shown) return <div className="conversation-outline" aria-hidden="true" />
 
   const show = () => {
     window.clearTimeout(closeTimer.current)

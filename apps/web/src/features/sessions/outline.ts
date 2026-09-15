@@ -64,6 +64,9 @@ export function outlineEntries(outline: readonly SessionOutlineEntry[] | undefin
   return entries ?? NO_ENTRIES
 }
 
+/** 不到这么多轮不显示导航轨：一两轮时圆点没有导航价值，孤零零挂在那里反而突兀；列本身仍占位 */
+export const MIN_OUTLINE_TURNS = 3
+
 /** 导航轨最多显示这么多圆点；轮次更多时均匀抽样，弹层里仍列出全部 */
 export const MAX_DOTS = 12
 
