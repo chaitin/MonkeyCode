@@ -255,8 +255,29 @@
   color: var(--muted-foreground);
 }
 .composer-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
   margin-bottom: 6px;
+}
+.composer-status-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.composer-stop {
+  flex-shrink: 0;
+  height: 22px;
+  margin-top: 2px;
+  margin-inline-start: auto;
+  padding-inline: 6px;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+}
+.composer-stop:hover {
+  color: var(--foreground);
 }
 
 .composer-activity {
@@ -695,3 +716,5 @@
     display: none;
   }
 }
+
+.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }

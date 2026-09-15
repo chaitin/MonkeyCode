@@ -42,7 +42,7 @@ export function createAttention(options: AttentionOptions) {
     else if (!request && get().attention[id]?.kind === 'request') clear(id)
   }
   /** 状态变化：开始运行时清掉旧提醒，结束时按结果通知 */
-  const trackStatus = (id: string, status: SessionStatus) => {
+  const trackStatus = (id: string, status: SessionStatus, continuing = false) => {
     if (status === 'running') {
       if (!running.has(id)) {
         running.add(id)
@@ -52,7 +52,7 @@ export function createAttention(options: AttentionOptions) {
     }
     if (!running.delete(id)) return
     options.cancelInteractions(id)
-    if (status === 'idle') notify(id, 'success')
+    if (status === 'idle' && !continuing) notify(id, 'success')
     else if (status === 'error') notify(id, 'error')
     else clear(id)
   }

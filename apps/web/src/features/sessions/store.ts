@@ -1,9 +1,9 @@
 import { create } from 'zustand'
-import type { SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions } from '@monkeyai/protocol'
+import type { SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
-import type { PromptRequest, SessionNotification } from '@agentclientprotocol/sdk'
+import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
-import { errorMessage, ReportedError } from '@/shared/errors'
+import { errorMessage } from '@/shared/errors'
 import { createAttention } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
@@ -53,6 +53,7 @@ interface SessionsState {
   loadOutline(id: string): Promise<void>
   create(cwd: string, text: string, options?: NewSessionOptions, attachments?: FileAttachment[]): Promise<string>
   send(id: string, text: string, attachments?: FileAttachment[]): Promise<void>
+  queue(request: SessionQueueRequest): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
   answerQuestion(id: string, answers: Answer[]): void
@@ -72,6 +73,7 @@ export const MAX_INACTIVE_VIEWS = 6
 export const useSessions = create<SessionsState>((set, get) => {
   const historyBuffers = new Map<string, BufferedEvent[]>()
   const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
+  const revealQueued = new Set<string>()
   /** 最近打开的会话，越靠后越新 */
   const recentViews: string[] = []
   const patchView = (id: string, fn: (v: SessionView) => SessionView) =>
@@ -120,10 +122,11 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onUpdate = (notification: SessionNotification) => {
     const { sessionId, _meta } = notification
-    historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
+    if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
     patchView(sessionId, (v) => applyUpdate(v, notification, defaultIds))
     const summary = summaryFromUpdate(notification)
     if (summary) patchSummary(sessionId, summary)
+    if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId)) get().revealMessage(sessionId, _meta.messageId, null)
   }
 
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
@@ -132,17 +135,18 @@ export const useSessions = create<SessionsState>((set, get) => {
     patchView(sessionId, (v) => applyState(v, notification))
     const summary = summaryFromState(notification)
     if (summary) patchSummary(sessionId, summary)
-    if (state.status && !replay) attention.trackStatus(sessionId, state.status)
+    if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues)
+    else if (!replay && notification.queue?.submittingId && !notification.queue.dispatchingId && notification.queue.messages.some(message => message.id === notification.queue!.submittingId)) attention.trackStatus(sessionId, 'running')
     const view = get().views[sessionId]
-    if (finish && view) {
+    if (finish && view && !replay) {
       if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
-      // 区间在最新：用权威的最新页刷新尾部。本客户端发起的轮次由 send 在 prompt 返回后刷新，这里不再重复
-      else if (!view.sending) void loadHistory(sessionId, 'refresh', null)
+      else void loadHistory(sessionId, 'refresh', null)
     }
   }
 
   const onDisconnect = () => {
     connection.lost()
+    revealQueued.clear()
     historyBuffers.clear()
     historyLoads.clear()
     attention.running.clear()
@@ -156,7 +160,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
           v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, status: v.status === 'running' ? 'interrupted' : v.status }]
+          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, status: v.status === 'running' ? 'interrupted' : v.status }]
         }),
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
@@ -207,7 +211,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     }))
     // 加载期间到达的实时事件先缓冲，页面落地后只回放序号在页面之后的那些
     const buffered: BufferedEvent[] = []
-    if (mode !== 'older') historyBuffers.set(id, buffered)
+    historyBuffers.set(id, buffered)
     loading.promise = (async () => {
       try {
         const agent = await connect()
@@ -223,11 +227,10 @@ export const useSessions = create<SessionsState>((set, get) => {
         patchSummary(id, summaryFromPage(page))
         historyBuffers.delete(id)
         historyLoads.delete(id)
-        if (get().views[id]?.newerCursor === null)
-          for (const event of replayable(buffered, page.eventSeq)) {
-            if (event.type === 'update') onUpdate(event.value)
-            else onSessionState(event.value, true)
-          }
+        for (const event of replayable(buffered, page.eventSeq)) {
+          if (event.type === 'update') onUpdate(event.value)
+          else onSessionState(event.value, true)
+        }
         // 会话页打开过大纲的，历史每变一次就同步刷新，新一轮的条目才会带上运行时的 id 和游标
         if (get().views[id]?.outline) void loadOutline(id)
       } catch (error) {
@@ -295,6 +298,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     reset: () => {
       connection.dispose()
+      revealQueued.clear()
       // 账号切换或删除：上一个账号的输入草稿不能留在内存里
       clearDrafts()
       historyBuffers.clear()
@@ -327,9 +331,8 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     open: async (id) => {
       const view = get().views[id]
-      // 刚发出的 prompt 还在进行：本地消息就是最新状态，不用去拉历史页，prompt 结束后 send 会刷新。
       // 停在历史中间的区间是不变的，回来时原样保留；区间在最新的用最新页刷新尾部，没有区间的拉最新页
-      if (view?.sending || (view && view.newerCursor !== null && view.messages.length)) {
+      if (view && view.newerCursor !== null && view.messages.length) {
         pruneViews(id)
         return
       }
@@ -391,66 +394,43 @@ export const useSessions = create<SessionsState>((set, get) => {
         ],
       }))
       pruneViews(id)
-      void get()
-        .send(id, text, attachments)
-        .catch(() => {})
+      await get().send(id, text, attachments)
       return id
     },
 
     send: async (id, text, attachments = []) => {
       const current = connection.epoch()
-      // 停在历史中间或正在加载时先回到最新，新消息要接在最新内容后面
-      if (get().views[id]?.newerCursor !== null || get().views[id]?.loading) await loadHistory(id, 'latest', null)
+      const view = get().views[id]
+      if (view?.status !== 'running' && !view?.queue?.submittingId && (view?.newerCursor !== null || view?.loading)) await loadHistory(id, 'latest', null)
       if (!connection.current(current)) throw new Error('Account changed')
       if (!get().views[id]) throw new Error('Session not found')
       if (get().views[id].historyError) throw new Error(get().views[id].historyError)
-      const agent = await connect()
-      if (!connection.current(current)) throw new Error('Account changed')
-      if (!get().views[id]) throw new Error('Session not found')
-      const at = Date.now()
-      patchView(id, (v) => ({
-        ...v,
-        sending: true,
-        title: v.title || (text || attachments[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60),
-        error: undefined,
-        messages: [
-          ...v.messages,
-          {
-            id: defaultIds.nextId('u'),
-            role: 'user',
-            at,
-            parts: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'file' as const, uri: file.uri, name: file.name }))],
-            local: true,
-          },
-          { id: defaultIds.nextId('a'), role: 'assistant', at, parts: [], local: true },
-        ],
-      }))
-      setStatus(id, 'running')
-      let promptError: string | undefined
+      patchView(id, v => ({ ...v, sending: true }))
       try {
-        const request: PromptRequest = {
-          sessionId: id,
-          prompt: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'resource_link' as const, uri: file.uri, name: file.name }))],
-        }
-        const r = await agent.request(methods.agent.session.prompt, request)
-        if (!connection.current(current)) return
-        setStatus(id, r.stopReason === 'cancelled' ? 'interrupted' : 'idle')
-      } catch (err) {
-        if (!connection.current(current)) return
-        promptError = errorMessage(err)
-        patchView(id, (v) => ({ ...v, error: promptError }))
-        setStatus(id, 'error')
+        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri })), sendIfIdle: true })
       } finally {
-        if (connection.current(current))
-          patchView(id, (v) => {
-            v.question?.resolve({ cancelled: true })
-            return { ...v, ask: null, question: null, sending: false }
-          })
+        if (connection.current(current)) patchView(id, v => ({ ...v, sending: false }))
       }
-      if (get().views[id] && get().views[id].newerCursor === null) await loadHistory(id, 'refresh', null)
-      if (connection.current(current) && promptError) {
-        patchView(id, (v) => ({ ...v, error: promptError }))
-        throw new ReportedError(promptError)
+    },
+
+    queue: async request => {
+      const current = connection.epoch()
+      ensureView(request.sessionId)
+      const revealKey = request.action === 'sendNow' ? request.sessionId + ':' + request.id : undefined
+      if (revealKey) revealQueued.add(revealKey)
+      try {
+        const agent = await connect()
+        if (!connection.current(current)) throw new Error('Account changed')
+        const response = await agent.request<SessionQueueResponse>('_monkeyai/session/queue', request)
+        if (!connection.current(current)) {
+          if ('editId' in request) throw new Error('Connection changed')
+          return
+        }
+        if (response?.queue) patchView(request.sessionId, view => applyState(view, { ...response, state: {}, finish: false }))
+      } catch (error) {
+        if (revealKey) revealQueued.delete(revealKey)
+        if (connection.current(current) && request.action === 'get') patchView(request.sessionId, view => ({ ...view, queueError: errorMessage(error) }))
+        throw error
       }
     },
 

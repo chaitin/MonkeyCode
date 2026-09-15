@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, posix, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -10,6 +10,19 @@ export interface AttachmentSource {
 
 export interface AttachmentReference extends AttachmentSource {
   isImage: boolean
+}
+
+/** 只回收队列独占的未发送副本；不递归删除整个批次，保留同批次仍被引用的附件。 */
+export async function discardQueuedAttachments(workspace: string, files: AttachmentReference[]): Promise<void> {
+  if (!files.length) return
+  const root = await realpath(workspace)
+  for (const file of files) {
+    if (!/^\.monkeyai\/uploads\/attachment-[A-Za-z0-9_-]+\/[^\s/\\]+$/u.test(file.path)) continue
+    const parent = resolve(root, file.path, '..')
+    if (await realpath(parent).catch(() => '') !== parent) continue
+    await rm(resolve(root, file.path), { force: true })
+    await rmdir(parent).catch(() => {})
+  }
 }
 
 const UPLOADS = '.monkeyai/uploads'

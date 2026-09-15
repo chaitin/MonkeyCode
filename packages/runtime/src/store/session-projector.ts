@@ -10,12 +10,15 @@ export interface PendingTurn {
   messages: StoredMessage[]
   toolCalls: Record<string, StoredToolCall>
   streamed: string
+  requestId?: string | number | null
 }
 export interface ProjectionState {
   info: SessionInfo
   pending: PendingTurn | null
+  /** busy 竞争时先保留原轮次；只有明确接受新输入才替换它。 */
+  pendingInput?: { event: SessionEvent; previousAt: string }
 }
-export const REPLAY_VERSION = 7
+export const REPLAY_VERSION = 9
 export interface ReplayRecord {
   version: typeof REPLAY_VERSION
   from_seq: number
@@ -27,7 +30,7 @@ export interface ReplayRecord {
 function pending(state: ProjectionState, event: SessionEvent): PendingTurn {
   if (!state.pending) {
     const id = 'turn-' + event.seq
-    state.pending = { id, from: event.seq, messages: [{ id: 'a-' + id, role: 'assistant', at: Date.parse(event.at), parts: [] }], toolCalls: {}, streamed: '' }
+    state.pending = { id, from: event.seq, messages: [{ id: 'a-' + id, role: 'assistant', at: Date.parse(event.at), parts: [], ...(event.message.params?.source === 'notification' ? { origin: { type: 'notification' as const } } : {}) }], toolCalls: {}, streamed: '' }
   }
   return state.pending
 }
@@ -45,6 +48,9 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
   const turn = state.pending
   state.pending = null
   if (!turn) return []
+  for (const message of turn.messages) {
+    if (message.origin?.type === 'steer' && message.origin.state === 'received') message.origin = { type: 'steer', state: 'deferred' }
+  }
   if (state.info.status === 'interrupted' || state.info.status === 'error') {
     for (const tool of Object.values(turn.toolCalls)) {
       if (tool.status !== 'pending' && tool.status !== 'in_progress') continue
@@ -64,6 +70,25 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
   }))
 }
 
+function beginInput(state: ProjectionState, event: SessionEvent, previousAt: string): ReplayRecord[] {
+  const records: ReplayRecord[] = []
+  if (state.pending) {
+    state.info.status = 'interrupted'
+    records.push(...finishProjection(state, event.seq - 1, previousAt))
+  }
+  const turn = pending(state, event)
+  turn.requestId = event.message.id
+  const { text, files } = splitAttachmentMessage(String(event.message.params?.message ?? ''), state.info.cwd)
+  turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files] })
+  if (!state.info.title) {
+    state.info.title = (text || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60)
+    state.info.titleSource = 'prompt'
+  }
+  state.info.status = 'running'
+  delete state.info.lastError
+  return records
+}
+
 /** 直接消费引擎原始 JSON-RPC；实时持久化和恢复共用，不依赖 ACP 通知。 */
 export function projectEvent(state: ProjectionState, event: SessionEvent): ReplayRecord[] {
   const previousAt = state.info.updatedAt
@@ -75,29 +100,24 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
   if (params.parent_session_id || (typeof params.session_id === 'string' && params.session_id !== state.info.id)) return []
 
   if (method === 'session/sendMessage' && event.direction === 'out') {
-    const records: ReplayRecord[] = []
-    // 前一轮没有结束通知时，在新输入之前收口。
-    if (state.pending) {
-      state.info.status = 'interrupted'
-      records.push(...finishProjection(state, event.seq - 1, previousAt))
+    if (state.pending && state.pending.requestId === undefined) {
+      state.pendingInput = { event, previousAt }
+      return []
     }
-    const turn = pending(state, event)
-    const input = splitAttachmentMessage(String(params.message ?? ''), state.info.cwd)
-    const text = input.text
-    const files = input.files
-    turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files] })
-    if (!state.info.title) {
-      state.info.title = (text || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60)
-      state.info.titleSource = 'prompt'
-    }
-    state.info.status = 'running'
-    delete state.info.lastError
-    return records
+    return beginInput(state, event, previousAt)
   }
-  if (method === 'session/sendMessage' && event.direction === 'in' && message.error) {
-    state.info.status = 'error'
-    state.info.lastError = message.error.message
-    return finishProjection(state, event.seq, event.at)
+  if (method === 'session/sendMessage' && event.direction === 'in') {
+    const proposed = state.pendingInput
+    if (proposed && proposed.event.message.id === message.id) {
+      delete state.pendingInput
+      return message.error ? [] : beginInput(state, proposed.event, proposed.previousAt)
+    }
+    if (message.error && state.pending?.requestId === message.id) {
+      state.pending = null
+      state.info.status = 'error'
+      state.info.lastError = message.error.message
+    }
+    return []
   }
   if (method === 'session/switchMode' && event.direction === 'in' && !message.error) {
     const result = message.result as { permission_mode?: string } | undefined
@@ -119,9 +139,27 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
   if (method !== 'event/stream') return []
   const data = (params.data ?? {}) as Record<string, any>
   const standalone = !state.pending && state.info.status !== 'running'
+  // 原生引擎在下一次模型调用前接收 steer；结束清理也会发 user_message，因此单凭接收事件不能宣称已应用。
+  // 上下文溢出重试没有新的 model_start，用后续模型输出补齐确认。
+  if (['model_start', 'model_delta', 'thinking_delta', 'model_done'].includes(String(params.type))) {
+    for (const message of state.pending?.messages ?? []) {
+      if (message.origin?.type === 'steer' && message.origin.state === 'received') message.origin = { type: 'steer', state: 'applied', appliedAt: Date.parse(event.at) }
+    }
+  }
   switch (params.type) {
     case 'user_message': {
       const turn = pending(state, event)
+      if (data.source === 'steer') {
+        const { text, files } = splitAttachmentMessage(String(data.message ?? ''), state.info.cwd)
+        const last = turn.messages.at(-1)
+        if (last?.role === 'assistant' && !last.parts.length) turn.messages.pop()
+        turn.messages.push(
+          { id: 'u-steer-' + event.seq, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files], origin: { type: 'steer', state: 'received' } },
+          { id: 'a-steer-' + event.seq, role: 'assistant', at: Date.parse(event.at), parts: [] },
+        )
+        turn.streamed = ''
+        return []
+      }
       // session/sendMessage 已记录输入，原始 user_message 回声不重复展示。
       if (!turn.messages.some((m) => m.role === 'user')) {
         const text = String(data.message ?? '')

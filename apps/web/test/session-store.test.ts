@@ -92,35 +92,21 @@ test('late initialization and list responses cannot repopulate a different accou
   }
 })
 
-test('ordinary conversation creation uses the runtime workspace and does not create a project', async () => {
+test('ordinary conversation creation uses the runtime workspace and queues its first message without creating a project', async () => {
   const f = fixture()
   const cwd = '/profile/workspaces/chat-test'
-  let finish!: (value: unknown) => void
-  f.setResponder((method) => {
-    if (method === methods.agent.session.new) return { sessionId: 'plain', _meta: { cwd, isDefaultWorkspace: true, model: 'model' } }
-    if (method === methods.agent.session.prompt)
-      return new Promise((resolve) => {
-        finish = resolve
-      })
-    return {}
-  })
-  const snapshot = page('Reply', null)
-  Object.assign(snapshot.session, { id: 'plain', cwd, isDefaultWorkspace: true, title: 'Hello' })
-  f.setReader(async () => snapshot)
+  f.setResponder(method => method === methods.agent.session.new ? { sessionId: 'plain', _meta: { cwd, isDefaultWorkspace: true, model: 'model' } } : {})
   await f.store.getState().create('', 'Hello', { model: 'model' })
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(f.requests.find((request) => request.method === methods.agent.session.new).params.cwd, '')
+  assert.equal(f.requests.find(request => request.method === methods.agent.session.new).params.cwd, '')
   assert.equal(f.store.getState().views.plain.cwd, cwd)
   assert.equal(f.store.getState().views.plain.isDefaultWorkspace, true)
   assert.equal(f.store.getState().sessions[0].cwd, cwd)
   assert.equal(f.store.getState().sessions[0].projectId, undefined)
-  assert.equal(
-    f.requests.some((request) => request.method === '_monkeyai/projects/create'),
-    false,
-  )
-  finish({ stopReason: 'end_turn' })
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(f.store.getState().views.plain.isDefaultWorkspace, true)
+  assert.equal(f.requests.some(request => request.method === '_monkeyai/projects/create'), false)
+  const added = f.requests.find(request => request.method === '_monkeyai/session/queue')
+  assert.equal(added.params.action, 'add')
+  assert.equal(added.params.text, 'Hello')
+  assert.equal(f.store.getState().views.plain.sending, false)
 })
 
 test('title notifications update sidebar entries even before their conversation is opened', () => {
@@ -369,7 +355,7 @@ test('prepending while live content streams keeps the tail intact and does not r
   assert.equal(view.newerCursor, null)
 })
 
-test('sending during navigation waits for the pending page and returns to latest before prompting', async () => {
+test('sending during navigation waits for the pending page and returns to latest before submitting', async () => {
   const f = fixture()
   await f.store.getState().open('s')
   let resolve!: (value: SessionHistoryPage) => void
@@ -384,13 +370,13 @@ test('sending during navigation waits for the pending page and returns to latest
   await new Promise((r) => setImmediate(r))
   const sending = f.store.getState().send('s', 'new question')
   assert.equal(
-    f.requests.some((r) => r.method === methods.agent.session.prompt),
+    f.requests.some((r) => r.method === '_monkeyai/session/queue'),
     false,
   )
   resolve(page('older', null))
   await loading
   await sending
-  const promptIndex = f.requests.findIndex((r) => r.method === methods.agent.session.prompt)
+  const promptIndex = f.requests.findIndex((r) => r.method === '_monkeyai/session/queue')
   assert.equal(f.requests[promptIndex - 1].method, '_monkeyai/session/messages')
   assert.equal(f.requests[promptIndex - 1].params.cursor, undefined)
   assert.equal(f.store.getState().views.s.newerCursor, null)
@@ -425,16 +411,11 @@ test('an old history response cannot repopulate a reset account', async () => {
   assert.deepEqual(f.store.getState().views, {})
 })
 
-test('creation sends model, expert, thinking and permission mode before the first prompt with attachments', async () => {
+test('creation sends model, expert, thinking and permission mode before queueing the first message with attachments', async () => {
   const f = fixture()
-  let finish!: (value: unknown) => void
   f.setResponder((method) => {
     if (method === methods.agent.session.new)
       return { sessionId: 's', modes: { currentModeId: 'plan' }, _meta: { projectId: 'project', model: 'chosen', expertId: 'expert', thinking: { enabled: true, effort: 'high' } } }
-    if (method === methods.agent.session.prompt)
-      return new Promise((resolve) => {
-        finish = resolve
-      })
     return {}
   })
   const files = [{ name: 'file.md', uri: 'file:///workspace/file.md', size: 120 }]
@@ -457,13 +438,10 @@ test('creation sends model, expert, thinking and permission mode before the firs
   assert.equal(f.store.getState().views.s.projectId, 'project')
   assert.equal(f.store.getState().sessions[0].projectId, 'project')
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(f.requests.filter((r) => r.method === methods.agent.session.prompt).length, 1)
-  assert.deepEqual(f.requests.find((r) => r.method === methods.agent.session.prompt).params.prompt, [
-    { type: 'text', text: 'Question' },
-    { type: 'resource_link', name: files[0].name, uri: files[0].uri },
-  ])
-  finish({ stopReason: 'end_turn' })
-  await new Promise((resolve) => setImmediate(resolve))
+  const added = f.requests.filter(r => r.method === '_monkeyai/session/queue')
+  assert.equal(added.length, 1)
+  assert.equal(added[0].params.text, 'Question')
+  assert.deepEqual(added[0].params.attachments, [{ name: files[0].name, uri: files[0].uri }])
 })
 
 test('project associations survive sidebar refresh and opening task history', async () => {
@@ -478,26 +456,25 @@ test('project associations survive sidebar refresh and opening task history', as
   assert.equal(f.store.getState().views.s.projectId, 'project')
 })
 
-test('a file-only message is sent as a resource link and a failed prompt reports back to the composer', async () => {
+test('file-only queue submissions report failures without changing the running turn or creating a false user message', async () => {
   const f = fixture()
   await f.store.getState().open('s')
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 11, finish: false })
   let reject!: (error: Error) => void
-  f.setResponder(
-    () =>
-      new Promise((_, fail) => {
-        reject = fail
-      }),
-  )
+  f.setResponder(() => new Promise((_, fail) => { reject = fail }))
+  const before = f.store.getState().views.s.messages
   const file = { name: 'notes.md', uri: 'file:///workspace/notes.md' }
   const sent = f.store.getState().send('s', '', [file])
-  const rejected = assert.rejects(sent, error => errors.isReportedError(error) && (error as Error).message === 'prompt failed')
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(f.requests.at(-1).params.prompt, [{ type: 'resource_link', ...file }])
-  assert.deepEqual(f.store.getState().views.s.messages.at(-2).parts, [{ type: 'file', ...file }])
-  reject(Object.assign(new Error('Internal error'), { data: { details: 'prompt failed' } }))
+  const rejected = assert.rejects(sent, error => errors.errorMessage(error) === 'queue failed')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.requests.at(-1).params.action, 'add')
+  assert.deepEqual(f.requests.at(-1).params.attachments, [file])
+  assert.deepEqual(f.store.getState().views.s.messages, before)
+  reject(Object.assign(new Error('Internal error'), { data: { details: 'queue failed' } }))
   await rejected
-  assert.equal(f.store.getState().views.s.error, 'prompt failed')
-  assert.deepEqual(f.store.getState().notifications.map((notice: any) => [notice.kind, notice.message]), [['error', 'prompt failed']])
+  assert.equal(f.store.getState().views.s.status, 'running')
+  assert.equal(f.store.getState().views.s.error, undefined)
+  assert.deepEqual(f.store.getState().notifications, [])
 })
 
 test('replayed attachment chunks append to their user message in order', async () => {
@@ -727,65 +704,40 @@ test('switching accounts clears attention and rejects late completion notificati
   assert.equal(f.store.getState().notificationScope, null)
 })
 
-test('opening a new conversation while its first prompt is in flight keeps the local user message until the page is authoritative', async () => {
+test('a queued first message survives empty history pages and enters the transcript only through runtime updates', async () => {
   const f = fixture()
-  let finish!: (value: unknown) => void
-  f.setResponder((method) => {
-    if (method === methods.agent.session.new) return { sessionId: 's', modes: { currentModeId: 'auto' } }
-    if (method === methods.agent.session.prompt)
-      return new Promise((resolve) => {
-        finish = resolve
-      })
-    return {}
-  })
-  // 运行时还没来得及记录这条用户消息：最新页是空的
-  const empty = (): SessionHistoryPage => ({ ...page('', null), messages: [] })
-  f.setReader(async () => empty())
+  f.setResponder((method, params) => method === methods.agent.session.new
+    ? { sessionId: 's', modes: { currentModeId: 'auto' } }
+    : { sessionId: 's', queue: { paused: false, messages: [{ id: params.id, text: params.text, attachments: [] }] }, eventSeq: 10 })
+  f.setReader(async () => ({ ...page('', null), messages: [] }))
   const id = await f.store.getState().create('/workspace', 'first question')
-  // 会话页在下一个任务里挂载并打开会话，这时 prompt 仍在进行
-  await new Promise((resolve) => setImmediate(resolve))
   await f.store.getState().open(id)
-  const view = f.store.getState().views.s
-  assert.equal(view.sending, true)
-  assert.equal(f.requests.filter((r) => r.method === '_monkeyai/session/messages').length, 0, 'no history load while the first prompt is in flight')
-  assert.equal(view.messages[0]?.role, 'user')
-  assert.deepEqual(view.messages[0]?.parts, [{ type: 'text', text: 'first question' }])
-  // 即便发送期间有人拉了最新页，空页也不能覆盖本地消息
-  await f.store.getState().showLatest('s')
-  assert.equal(f.store.getState().views.s.messages[0]?.role, 'user')
-  assert.equal(f.store.getState().views.s.loading, null)
-  // prompt 结束后运行时已经记录，再拉的页面才是权威的
-  f.setReader(async () => page('answer', null))
-  finish({ stopReason: 'end_turn' })
-  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
-  const final = f.store.getState().views.s
-  assert.equal(final.sending, false)
-  assert.deepEqual(final.messages.map((m: { id: string }) => m.id), ['a'])
+  assert.equal(f.store.getState().views.s.sending, false)
+  assert.deepEqual(f.store.getState().views.s.messages, [])
+  assert.equal(f.store.getState().views.s.queue.messages[0].text, 'first question')
+  await f.store.getState().showLatest(id)
+  assert.equal(f.store.getState().views.s.queue.messages.length, 1)
+  f.handlers.onSessionState({ sessionId: id, state: { status: 'running' }, queue: { paused: false, messages: [] }, eventSeq: 11, finish: false })
+  f.handlers.onUpdate({ sessionId: id, _meta: { messageId: 'user-first', eventSeq: 12 }, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'first question' } } })
+  assert.equal(f.store.getState().views.s.queue.messages.length, 0)
+  assert.deepEqual(f.store.getState().views.s.messages.map((message: { id: string }) => message.id), ['user-first'])
 })
 
-test('a turn started here reloads history once after the prompt resolves, not again on the finish notification', async () => {
+test('turn completion refreshes history even before the queue receipt returns, and the receipt does not refresh again', async () => {
   const f = fixture()
+  await f.store.getState().open('s')
   let finish!: (value: unknown) => void
-  f.setResponder((method) => {
-    if (method === methods.agent.session.new) return { sessionId: 's', modes: { currentModeId: 'auto' } }
-    if (method === methods.agent.session.prompt)
-      return new Promise((resolve) => {
-        finish = resolve
-      })
-    return {}
-  })
-  f.setReader(async () => page('answer', null))
-  await f.store.getState().create('/workspace', 'question')
-  await new Promise((resolve) => setImmediate(resolve))
-  const loads = () => f.requests.filter((r) => r.method === '_monkeyai/session/messages').length
+  f.setResponder(() => new Promise(resolve => { finish = resolve }))
+  const sending = f.store.getState().send('s', 'question')
+  await new Promise(resolve => setImmediate(resolve))
+  const loads = () => f.requests.filter(r => r.method === '_monkeyai/session/messages').length
   const before = loads()
-  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, finish: true, eventSeq: 5 })
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(loads(), before, 'the finish notification defers to the reload done when the prompt returns')
-  finish({ stopReason: 'end_turn' })
-  for (let i = 0; i < 4; i++) await new Promise((resolve) => setImmediate(resolve))
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, finish: true, eventSeq: 11 })
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(loads(), before + 1)
-  assert.deepEqual(f.store.getState().views.s.messages.map((m: { id: string }) => m.id), ['a'])
+  finish({ sessionId: 's', queue: { paused: false, messages: [] }, eventSeq: 10 })
+  await sending
+  assert.equal(loads(), before + 1)
 })
 
 test('the outline loads on demand, refreshes with every history page and jumps to the page of a turn by its cursor', async () => {
@@ -804,4 +756,90 @@ test('the outline loads on demand, refreshes with every history page and jumps t
   f.setResponder(() => { throw new Error('outline unavailable') })
   await f.store.getState().loadOutline('s')
   assert.equal(f.store.getState().views.s.outline?.length, 1, 'a failed refresh keeps the previous list')
+})
+
+test('a late queue receipt never clears the next turn or its question, and older queue snapshots are ignored', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  let finish!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { finish = resolve }))
+  const sending = f.store.getState().send('s', 'queued')
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 30, finish: false, queue: { paused: true, messages: [{ id: 'later', text: 'later', attachments: [] }] } })
+  let answered = false
+  const question = f.handlers.onQuestion({ sessionId: 's', requestId: 'new-turn-question', questions: [] }).then(() => { answered = true })
+  finish({ sessionId: 's', eventSeq: 20, queue: { paused: false, messages: [] } })
+  await sending
+  assert.equal(f.store.getState().views.s.status, 'running')
+  assert.equal(f.store.getState().views.s.question.requestId, 'new-turn-question')
+  assert.equal(answered, false)
+  assert.equal(f.store.getState().views.s.queue.paused, true)
+  assert.equal(f.store.getState().views.s.queue.messages[0].id, 'later')
+  f.store.getState().dismissQuestion('s')
+  await question
+})
+
+test('metadata and queue updates survive an older snapshot while browsing a historical range', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  let finish!: (value: SessionHistoryPage) => void
+  f.setReader(() => new Promise(resolve => { finish = resolve }))
+  const loading = f.store.getState().showTurn('s', 'old-turn')
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running', title: 'New title' }, eventSeq: 22, finish: false, queue: { paused: true, messages: [{ id: 'q', text: 'next', attachments: [] }] } })
+  finish(page('older snapshot', null, 20, 'next-cursor'))
+  await loading
+  const view = f.store.getState().views.s
+  assert.equal(view.status, 'running')
+  assert.equal(view.title, 'New title')
+  assert.equal(view.queue.paused, true)
+  assert.equal(view.queue.messages[0].text, 'next')
+  assert.equal(view.messages[0].parts[0].text, 'older snapshot')
+})
+
+test('automatic continuation suppresses intermediate success notices and still notifies at final completion', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 21, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 22, finish: true, queueContinues: true })
+  assert.deepEqual(f.store.getState().notifications, [])
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 23, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 24, finish: true, queueContinues: false })
+  assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'])
+})
+
+test('steer receipt reveals its real message and a late queue response cannot bring the pending row back', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  let respond!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { respond = resolve }))
+  const send = f.store.getState().queue({ sessionId: 's', action: 'sendNow', id: 'q' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onSessionState({ sessionId: 's', state: {}, finish: false, eventSeq: 30, queue: { paused: false, messages: [] } })
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Use this' } }, _meta: { eventSeq: 29, messageId: 'u-steer-20', queueMessageId: 'q', messageOrigin: { type: 'steer', state: 'received' } } })
+  f.handlers.onSessionState({ sessionId: 's', state: {}, finish: false, eventSeq: 31, messageOrigins: [{ id: 'u-steer-20', origin: { type: 'steer', state: 'applied', appliedAt: 1234 } }] })
+  respond({ sessionId: 's', eventSeq: 28, queue: { paused: false, messages: [{ id: 'q', text: 'Use this', attachments: [], steer: { state: 'pending', order: 27 } }] } })
+  await send
+  const view = f.store.getState().views.s
+  assert.deepEqual(view.queue.messages, [])
+  assert.equal(view.scrollTarget.messageId, 'u-steer-20')
+  assert.deepEqual(view.messages.at(-1).origin, { type: 'steer', state: 'applied', appliedAt: 1234 })
+  f.store.getState().clearScrollTarget('s')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'From another window' } }, _meta: { messageId: 'someone-else', queueMessageId: 'other' } })
+  assert.equal(f.store.getState().views.s.scrollTarget, undefined)
+})
+
+test('composer send requests a new idle turn while leaving the old queue paused', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  const queue = { paused: true, messages: [{ id: 'old', text: 'Old queued message', attachments: [] }] }
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'interrupted' }, eventSeq: 20, finish: false, queue })
+  f.setResponder(() => ({ sessionId: 's', eventSeq: 21, queue }))
+  await f.store.getState().send('s', 'New request')
+  const request = f.requests.filter(request => request.method === '_monkeyai/session/queue').at(-1)
+  assert.equal(request.params.action, 'add')
+  assert.equal(request.params.text, 'New request')
+  assert.equal(request.params.sendIfIdle, true)
+  assert.equal(f.requests.some(request => request.params?.action === 'resume'), false)
+  assert.deepEqual(f.store.getState().views.s.queue, queue)
 })

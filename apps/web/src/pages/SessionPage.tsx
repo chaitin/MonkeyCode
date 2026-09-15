@@ -8,8 +8,9 @@ import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
-import { ConversationComposer } from '@/features/sessions/ConversationComposer'
+import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
+import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
 import { useAuth } from '@/entities/account/store'
 import { useProjects } from '@/features/projects/store'
@@ -37,6 +38,7 @@ export function SessionPage() {
   const skills = useSessionSkillCommands(id, ready && Boolean(view))
   const open = useSessions((s) => s.open)
   const send = useSessions((s) => s.send)
+  const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
   const setMode = useSessions((s) => s.setMode)
   const setModel = useSessions((s) => s.setModel)
@@ -46,6 +48,7 @@ export function SessionPage() {
   const hasConfig = useSettings((s) => s.config !== null)
   const workspace = useContextPanel()
   const transcriptRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,7 +59,8 @@ export function SessionPage() {
     if (!ready || !id) return
     setLoadError(null)
     open(id).catch((err: Error) => setLoadError(err.message))
-  }, [ready, id, open])
+    void queue({ sessionId: id, action: 'get' }).catch(() => {})
+  }, [ready, id, open, queue])
 
   if (!view) {
     return (
@@ -71,7 +75,7 @@ export function SessionPage() {
     )
   }
 
-  const running = view.status === 'running'
+  const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const activity =
     view.status === 'error'
       ? 'error'
@@ -97,6 +101,10 @@ export function SessionPage() {
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             <ConversationComposer
+              ref={composerRef}
+              queueEditingIds={view.queue?.editingIds}
+              queueEventSeq={view.queueSeq}
+              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={accountId + ':' + view.id}
               running={running}
               activity={activity}
@@ -108,6 +116,25 @@ export function SessionPage() {
               context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
               workspace={view.cwd}
               onSubmit={(text, files) => send(view.id, text, files)}
+              onBeginQueuedEdit={async (id, editId) => {
+                if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
+                await queue({ sessionId: view.id, action: 'beginEdit', id, editId })
+                const current = useSessions.getState().views[view.id]?.queue?.messages.find(message => message.id === id)
+                if (!current) throw new Error(t('session.queue.editUnavailable'))
+                return current
+              }}
+              onCancelQueuedEdit={async (id, editId) => {
+                if (useAuth.getState().account?.id !== accountId) return
+                await queue({ sessionId: view.id, action: 'endEdit', id, editId })
+              }}
+              onSaveQueuedMessage={async (id, text, files, keepAttachments, editId) => {
+                if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
+                try {
+                  await queue({ sessionId: view.id, action: 'beginEdit', id, editId })
+                  await queue({ sessionId: view.id, action: 'update', id, editId, text, keepAttachments, attachments: files.map(file => ({ uri: file.uri, name: file.name })) })
+                }
+                catch (error) { void queue({ sessionId: view.id, action: 'get' }).catch(() => {}); throw error }
+              }}
               onCancel={() => cancel(view.id)}
               skillCommands={skills.commands}
               skillsLoading={skills.loading}

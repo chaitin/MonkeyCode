@@ -292,6 +292,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
         </div>
       ) : (
         <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">
+          {message.origin?.type === 'notification' && <div className="message-origin" title={t('session.backgroundHint')}>{t('session.backgroundContinuation')}</div>}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />

@@ -210,3 +210,16 @@ test('refreshing after the first prompt lets the recorded user message replace t
   const withHistory = { ...sent, messages: [{ id: 'u-turn-0', role: 'user' as const, at: 0, parts: [{ type: 'text' as const, text: 'earlier' }] }, ...sent.messages] }
   assert.deepEqual(applyPage(withHistory, page, 'refresh', []).messages.map((m) => m.id), ['u-turn-0', 'u-turn-1', 'a-turn-1'])
 })
+
+test('steer application updates the existing user message while background replies retain their origin', () => {
+  let view = applyUpdate(emptyView('s', '/w'), text('Background work', { messageId: 'background', messageOrigin: { type: 'notification' } }))
+  view = applyUpdate(view, update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Please change direction' } }, { messageId: 'steer', messageAt: 1000, messageOrigin: { type: 'steer', state: 'received' } }))
+  view = applyUpdate(view, text('Following your change', { messageId: 'reply' }))
+  const before = view.messages[1]
+  view = applyState(view, { sessionId: 's', state: {}, finish: false, eventSeq: 20, messageOrigins: [{ id: 'steer', origin: { type: 'steer', state: 'applied', appliedAt: 1500 } }] })
+  assert.equal(view.messages.length, 3)
+  assert.deepEqual(view.messages[0].origin, { type: 'notification' })
+  assert.deepEqual(view.messages[1].origin, { type: 'steer', state: 'applied', appliedAt: 1500 })
+  assert.deepEqual(before.origin, { type: 'steer', state: 'received' })
+  assert.equal(view.messages[2].origin, undefined)
+})

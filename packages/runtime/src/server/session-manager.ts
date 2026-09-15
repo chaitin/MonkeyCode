@@ -15,7 +15,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionHistoryPage, SessionResourceState, ToolOutputResponse } from '@monkeyai/protocol'
+import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionHistoryPage, SessionResourceState, ToolOutputResponse, QueuedAttachment, QueueInputAttachment, SessionQueue, SessionQueueRequest, SessionQueueResponse, SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -36,11 +36,11 @@ const isDirectory = (path: string): boolean => {
     return false
   }
 }
-import { attachmentMessage, stageAttachments } from '../store/attachments.ts'
+import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
 import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
 import { previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
-import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession } from './live-session.ts'
+import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
@@ -134,7 +134,7 @@ export class SessionManager {
   }
 
   hasRunning(): number {
-    return [...this.sessions.values()].filter((s) => s.turn).length
+    return [...this.sessions.values()].filter((s) => s.turn || s.submission || s.stored.status === 'running').length
   }
 
   modeState(mode: string): SessionModeState {
@@ -144,6 +144,20 @@ export class SessionManager {
   /** 连接断开时由注册表回调：它手里的审批改投他处 */
   onClientClosed(): void {
     this.approvals.retarget()
+    for (const s of this.sessions.values()) {
+      const abandoned = [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner && !this.deps.clients.alive(edit.owner))
+      if (!abandoned.length) continue
+      try {
+        // 先持久化暂停，再释放断线编辑，避免旧版本在无人编辑时悄悄发出。
+        this.pauseQueue(s, true)
+        for (const [id, edit] of abandoned) {
+          if (edit.saving) delete edit.owner
+          else s.queueEdits!.delete(id)
+        }
+        this.deps.store.setState(s.stored.id, {})
+        this.notifyQueue(s)
+      } catch (error) { this.deps.log('queue editor disconnected: ' + String(error)) }
+    }
   }
 
   /** 客户端打开会话（分页读历史）：接收后续更新并接手等待中的审批 */
@@ -198,6 +212,8 @@ export class SessionManager {
       // 本地和解：运行中的会话标为中断，挂起的 prompt 结束
       for (const s of this.sessions.values()) {
         if (s.phase === 'closing') continue
+        this.pauseQueue(s)
+        s.submission?.abort.abort()
         setPhase(s, 'created')
         this.approvals.clear(s.stored.id)
         this.resources.onEngineExit(s)
@@ -216,7 +232,10 @@ export class SessionManager {
 
   /** 引擎将被重启：内存里的实例全部作废，下次使用时重新激活 */
   resetForRestart(): void {
-    for (const s of this.sessions.values()) if (s.phase !== 'closing') setPhase(s, 'created')
+    for (const s of this.sessions.values()) if (s.phase !== 'closing') {
+      this.pauseQueue(s)
+      setPhase(s, 'created')
+    }
   }
 
   private onEngineMessage(exchange: EngineExchange): void {
@@ -228,6 +247,11 @@ export class SessionManager {
     if (!s) return
     this.sourceSessions.set(exchange.sessionId, s.stored.id)
     s.lastEvent = this.deps.store.record(s.stored.id, { direction: exchange.direction, message: exchange.message, requestMethod: exchange.requestMethod })
+    if (s.lastEvent.messageOrigins) {
+      for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state: {}, finish: false, eventSeq: s.lastEvent.eventSeq, messageOrigins: s.lastEvent.messageOrigins }).catch(() => {})
+    }
+    // 在处理 ACK 的同一个事件中回显和出队，不能等 Promise 续体：同一批 stdout 里可能紧跟模型输出甚至轮次结束。
+    if (exchange.sessionId === s.stored.id && exchange.direction === 'in' && exchange.requestMethod === 'session/sendMessage' && !exchange.message.error) this.notifyUser(s, s.submission?.id)
   }
 
   private onEngineEvent(ev: EngineEvent): void {
@@ -235,6 +259,14 @@ export class SessionManager {
     if (!s) return
     // 子代理的事件先只记日志，不混进主消息流（第一版）
     if (ev.parent_session_id) return
+    if (ev.type === 'user_message') {
+      const queue = this.deps.store.queue(s.stored.id)
+      const id = ev.data?.source === 'steer'
+        ? queue.messages.filter(message => message.steer && attachmentMessage(message.text, message.attachments) === ev.data?.message).sort((a, b) => a.steer!.order - b.steer!.order)[0]?.id
+        : s.submission?.steer ? undefined : s.submission?.id
+      this.notifyUser(s, id)
+      return
+    }
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
     if (outcome.unhandled) this.deps.log(`unhandled engine event: ${outcome.unhandled}`)
     if (outcome.lastError !== undefined) this.writeState(s, { lastError: outcome.lastError })
@@ -258,7 +290,7 @@ export class SessionManager {
         .notify(methods.client.session.update, {
           sessionId: s.stored.id,
           update,
-          _meta: { eventSeq, messageId, ...(message && message.id === messageId ? { messageAt: message.at } : {}), ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}), ...extra },
+          _meta: { eventSeq, messageId, ...(message && message.id === messageId ? { messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}) } : {}), ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}), ...extra },
         })
         .catch((err: Error) => log('notify failed: ' + err.message))
     if (!s.turn && s.lastEvent?.finished) {
@@ -301,9 +333,31 @@ export class SessionManager {
 
   // ---------- 状态落盘与通知 ----------
 
+  private notifyUser(s: LiveSession, queueMessageId?: string): void {
+    const message = this.deps.store.userMessage(s.stored.id)
+    if (!message || s.announcedUserId === message.id) return
+    if (queueMessageId) {
+      const queue = this.deps.store.queue(s.stored.id)
+      this.saveQueue(s, { ...queue, messages: queue.messages.filter(item => item.id !== queueMessageId), ...(queue.dispatchingId === queueMessageId ? { dispatchingId: undefined } : {}) })
+    }
+    s.announcedUserId = message.id
+    s.streamed = ''
+    for (const part of message.parts) {
+      if (part.type !== 'text' && part.type !== 'file') continue
+      const content = part.type === 'text' ? { type: 'text' as const, text: part.text } : { type: 'resource_link' as const, uri: part.uri, name: part.name }
+      this.notifyClient(s, { sessionUpdate: 'user_message_chunk', content }, { messageId: message.id, messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}), ...(queueMessageId ? { queueMessageId } : {}) })
+    }
+  }
+
   writeState(s: LiveSession, state: Partial<StoredSession>, finish = false): void {
     const eventSeq = this.deps.store.setState(s.stored.id, state, finish)
-    for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state, finish, eventSeq }).catch(() => {})
+    let queue: SessionQueue | undefined
+    if (finish) {
+      try { queue = this.deps.store.queue(s.stored.id) }
+      catch (error) { this.deps.log('queue read: ' + String(error)) }
+    }
+    const next = queue?.messages.find(message => message.id !== s.submission?.id)
+    for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state, finish, eventSeq, ...(queue ? { queueContinues: !queue.paused && Boolean(next && !next.steer && !s.queueEdits?.has(next.id)) } : {}) }).catch(() => {})
   }
 
   private setStatus(s: LiveSession, status: StoredSession['status']): void {
@@ -629,12 +683,13 @@ export class SessionManager {
     if (!s) return
     const { engine, store, clients } = this.deps
     const active = isActive(s)
+    this.pauseQueue(s)
+    s.submission?.abort.abort()
     setPhase(s, 'closing')
     this.resources.onClosing(s)
     // 等待中的审批以拒绝收尾，引擎那边不会永久挂起
     await this.approvals.drain(id)
-    if (s.turn?.preparing) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
-    else if (s.turn) await engine.cancel(id).catch(() => {})
+    if (this.busy(s)) await engine.cancel(id).catch(() => {})
     if (active) await engine.destroySession(id).catch(() => {})
     this.resources.onClosed(s)
     if (store.hasPending(id)) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
@@ -702,76 +757,359 @@ export class SessionManager {
     }
   }
 
-  async prompt(id: string, blocks: ContentBlock[], cx: AgentContext): Promise<PromptResponse> {
-    const { engine, store, resources } = this.deps
-    const s = this.must(id)
-    if (s.turn || store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
-    await this.ensureActive(s)
-    if (s.connectorError) throw new Error(s.connectorError)
+  private queueSnapshot(s: LiveSession): SessionQueueSnapshot {
+    return { ...this.deps.store.queue(s.stored.id), ...(s.submission?.id ? { submittingId: s.submission.id } : {}), editingIds: [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner).map(([id]) => id) }
+  }
+
+  private notifyQueue(s: LiveSession): SessionQueueResponse {
+    const response = { sessionId: s.stored.id, queue: this.queueSnapshot(s), eventSeq: this.deps.store.sequence(s.stored.id) }
+    for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { ...response, state: {}, finish: false }).catch(() => {})
+    return response
+  }
+
+  private saveQueue(s: LiveSession, queue: SessionQueue): void {
+    this.deps.store.setQueue(s.stored.id, queue)
+    this.notifyQueue(s)
+  }
+
+  private setQueueEdit(s: LiveSession, id: string, edit?: QueueEdit): SessionQueueResponse {
+    const edits = s.queueEdits ??= new Map()
+    const previous = edits.get(id)
+    if (edit) edits.set(id, edit)
+    else edits.delete(id)
+    try { this.deps.store.setState(s.stored.id, {}) }
+    catch (error) {
+      if (previous) edits.set(id, previous)
+      else edits.delete(id)
+      throw error
+    }
+    return this.notifyQueue(s)
+  }
+
+  private ownsQueueEdit(edit: QueueEdit | undefined, editId: string | undefined, cx: AgentContext): boolean {
+    return Boolean(edit?.owner && edit.editId === editId && this.deps.clients.keyOf(edit.owner) === this.deps.clients.keyOf(cx))
+  }
+
+  private pauseQueue(s: LiveSession, force = false): void {
+    try {
+      const queue = this.deps.store.queue(s.stored.id)
+      if (!queue.paused && (force || queue.messages.length)) this.saveQueue(s, { ...queue, paused: true })
+    } catch (error) {
+      if (force) throw error
+      this.deps.log('queue pause: ' + String(error))
+    }
+  }
+
+  private busy(s: LiveSession): boolean {
+    return Boolean(s.turn || s.stored.status === 'running' || this.deps.store.hasPending(s.stored.id))
+  }
+
+  private currentSubmission(s: LiveSession, submission: MessageSubmission): void {
+    if (submission.automatic && this.deps.store.queue(s.stored.id).paused) submission.abort.abort()
+    submission.abort.signal.throwIfAborted()
+    if (this.deps.closing() || s.phase === 'closing' || this.sessions.get(s.stored.id) !== s || s.submission !== submission) throw new Error('Session closed')
+  }
+
+  private async preparing<T>(task: Promise<T>, submission: MessageSubmission): Promise<T> {
+    const signal = submission.abort.signal
+    let onAbort: () => void = () => {}
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+      if (signal.aborted) onAbort()
+    })
+    try { return await Promise.race([task, aborted]) }
+    finally { signal.removeEventListener('abort', onAbort) }
+  }
+
+  async queue(request: SessionQueueRequest, cx: AgentContext): Promise<SessionQueueResponse> {
+    await this.deps.store.prepare(request.sessionId)
+    const s = this.must(request.sessionId)
+    if (s.phase === 'closing' || this.deps.closing()) throw RequestError.invalidRequest('Session closed')
     this.watch(s, cx)
-
-    const text = blocks
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'resource_link' && !b.uri.startsWith('file:') ? `@${b.uri}` : ''))
-      .filter(Boolean)
-      .join('\n')
-    const attachments = blocks
-      .filter((b) => b.type === 'resource_link' && b.uri.startsWith('file:'))
-      .map((b) => ({ path: fileURLToPath((b as { uri: string }).uri), name: (b as { name: string }).name }))
-    if (!text.trim() && !attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
-    if (resources && !resources.rulesReady()) throw new Error('规则尚未加载，请刷新配置后重试')
-    const ruleError = this.resources.ruleProblem(s)
-    if (ruleError) throw new Error(ruleError)
-    const invocation = this.requestedSkill(s, text)
-
-    if (s.turn || store.hasPending(id)) throw RequestError.invalidRequest('session is busy')
-    s.streamed = ''
-
-    return new Promise<PromptResponse>((resolve, reject) => {
-      const turn: ActiveTurn = { resolve, reject, preparing: attachments.length || invocation ? new AbortController() : undefined }
-      s.turn = turn
-      if (s.phase === 'ready') setPhase(s, 'running')
-      void (async () => {
-        const signal = turn.preparing?.signal
-        let prepared: Awaited<ReturnType<typeof stageAttachments>> | undefined
-        let submitted = false
-        try {
-          if (attachments.length) prepared = await stageAttachments(s.stored.cwd, attachments, signal!)
-          if (s.turn !== turn || signal?.aborted) return
-          if (invocation) await this.waitForRequestedSkill(s, text, signal!)
-          if (s.resourceTask) await s.resourceTask
-          if (s.turn !== turn || signal?.aborted) return
-          const resourceError = s.resourceError ?? s.connectorError ?? this.resources.ruleProblem(s)
-          if (resourceError) throw new Error(resourceError)
-          delete turn.preparing
-          submitted = true
-          await engine.sendMessage(id, prepared ? attachmentMessage(text, prepared.references) : text)
-        } finally {
-          if (!submitted) await prepared?.discard()
+    const read = () => this.deps.store.queue(s.stored.id)
+    if (request.action === 'get') return this.notifyQueue(s)
+    if (request.action === 'resume' || request.action === 'sendNow' || request.action === 'add' && request.sendIfIdle) {
+      await s.cancelling
+      if (this.sessions.get(s.stored.id) !== s || (s.phase as string) === 'closing' || this.deps.closing()) throw RequestError.invalidRequest('Session closed')
+    }
+    if (request.action === 'resume') {
+      const queue = read()
+      if (queue.dispatchingId && queue.dispatchingId !== s.submission?.id || queue.messages.some(message => message.steer?.state === 'unconfirmed')) throw new RequestError(-32000, '有消息的发送结果待确认，请先核对记录后删除或重发')
+      this.saveQueue(s, { ...queue, paused: false })
+      this.kickQueue(s)
+      return this.notifyQueue(s)
+    }
+    const { id } = request
+    const held = s.queueEdits?.get(id)
+    const owned = this.ownsQueueEdit(held, 'editId' in request ? request.editId : undefined, cx)
+    if (request.action === 'endEdit') {
+      if (!owned) return this.notifyQueue(s)
+      if (held!.saving) throw new RequestError(-32000, '这条消息正在保存，请稍后再试')
+      this.setQueueEdit(s, id)
+      this.kickQueue(s)
+      return this.notifyQueue(s)
+    }
+    const queue = read()
+    const sendIfIdle = request.action === 'add' && request.sendIfIdle && !this.busy(s) && !s.submission && !s.cancelling
+    const message = queue.messages.find(item => item.id === id)
+    if (request.action === 'add' && message) return this.notifyQueue(s)
+    // 空队列的新输入不继承旧暂停；已有消息或仍在准备、取消中的提交继续遵守停止状态。
+    if (request.action === 'add' && queue.paused && !queue.messages.length && !s.submission && !s.cancelling && !s.queueEdits?.size) this.saveQueue(s, { ...queue, paused: false })
+    if (request.action !== 'add' && !message) throw new RequestError(-32000, '这条消息已发送或删除，请刷新列表')
+    if (s.submission?.id === id || held?.saving) throw new RequestError(-32000, '这条消息正在提交，请稍后再试')
+    if (message?.steer?.state === 'pending') throw new RequestError(-32000, '这条补充指令已提交，正在等待本轮接收')
+    if ((queue.dispatchingId === id || message?.steer) && request.action !== 'remove' && request.action !== 'sendNow') throw new RequestError(-32000, '发送结果待确认，请先核对记录后删除或重发')
+    if (request.action === 'beginEdit') {
+      if (!this.deps.clients.alive(cx)) throw RequestError.invalidRequest('Client disconnected')
+      if (owned) return this.notifyQueue(s)
+      if (held) throw new RequestError(-32000, '这条消息正在其他窗口编辑')
+      return this.setQueueEdit(s, id, { owner: this.deps.clients.link(cx), editId: request.editId, saving: false })
+    }
+    if (held && !(request.action === 'update' && owned)) throw new RequestError(-32000, '这条消息正在编辑，请先保存或取消编辑')
+    if (request.action === 'update' && request.editId && !owned) throw new RequestError(-32000, '编辑状态已失效，请重新开始编辑')
+    if (request.action === 'sendNow') {
+      await this.dispatchQueued(s, id, true)
+    } else if (request.action === 'remove') {
+      this.saveQueue(s, { ...queue, messages: queue.messages.filter(item => item.id !== id), ...(queue.dispatchingId === id ? { dispatchingId: undefined } : {}) })
+      // 未知结果的附件可能已进入引擎历史，保留它们。
+      if (queue.dispatchingId !== id && !message!.steer) await discardQueuedAttachments(s.stored.cwd, message!.attachments).catch(error => this.deps.log(String(error)))
+    } else if (request.action === 'move') {
+      if (request.beforeId !== id) {
+        const messages = queue.messages.filter(item => item.id !== id)
+        const index = request.beforeId === null ? messages.length : messages.findIndex(item => item.id === request.beforeId)
+        if (index < 0) throw new RequestError(-32000, '目标消息已发送或删除，请刷新列表')
+        messages.splice(index, 0, message!)
+        this.saveQueue(s, { ...queue, messages })
+      }
+    } else if (request.action === 'add' || request.action === 'update') {
+      const edits = s.queueEdits ??= new Map()
+      const edit = held ?? { saving: true }
+      edit.saving = true
+      edit.cancelled = false
+      edits.set(id, edit)
+      let staged: Awaited<ReturnType<typeof stageAttachments>> | undefined
+      let saved = false
+      try {
+        staged = await stageAttachments(s.stored.cwd, this.attachmentSources(request.attachments ?? []))
+        if ((s.phase as string) === 'closing' || this.deps.closing() || this.sessions.get(s.stored.id) !== s) throw new Error('Session closed')
+        const current = read()
+        const previous = current.messages.find(item => item.id === id)
+        if (request.action === 'update' && !previous) throw new Error('这条消息已发送或删除')
+        const kept = (previous?.attachments ?? []).filter(file => request.action === 'add' || request.keepAttachments === undefined || request.keepAttachments.includes(file.path))
+        if (request.action === 'update' && request.keepAttachments?.some(path => !previous!.attachments.some(file => file.path === path))) throw RequestError.invalidParams({ reason: 'invalid_attachment' })
+        const next = { id, text: request.text.trim(), attachments: [...kept, ...staged.references] }
+        if (!next.text && !next.attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
+        this.saveQueue(s, { ...current, messages: previous ? current.messages.map(item => item.id === id ? next : item) : [...current.messages, next] })
+        saved = true
+        await discardQueuedAttachments(s.stored.cwd, (previous?.attachments ?? []).filter(file => !kept.includes(file))).catch(error => this.deps.log(String(error)))
+      } finally {
+        if (!saved) await staged?.discard().catch(error => this.deps.log('queue attachment cleanup: ' + String(error)))
+        if (edits.get(id) === edit) {
+          edit.saving = false
+          if (saved || !edit.owner) edits.delete(id)
+          if (held && this.sessions.get(s.stored.id) === s && (s.phase as string) !== 'closing') {
+            this.deps.store.setState(s.stored.id, {})
+            this.notifyQueue(s)
+          }
         }
-      })().catch((err: Error) => {
-        if (s.turn === turn) this.finishTurn(s, { sessionId: id, stopReason: 'error', error: err.message })
-      })
+        this.kickQueue(s, saved && sendIfIdle && !edit.cancelled ? id : undefined)
+      }
+    }
+    this.kickQueue(s)
+    return this.notifyQueue(s)
+  }
+
+  private attachmentSources(files: QueueInputAttachment[]): { name: string; path: string }[] {
+    return files.map(file => {
+      if (!file.uri.startsWith('file:')) throw new RequestError(-32000, 'attachment_not_local: ' + file.name)
+      try { return { name: file.name, path: fileURLToPath(file.uri) } }
+      catch { throw new RequestError(-32000, 'attachment_not_local: ' + file.name) }
     })
   }
 
+  private kickQueue(s: LiveSession, sendIfPaused?: string): void {
+    if (this.deps.closing() || s.phase === 'closing' || this.sessions.get(s.stored.id) !== s || s.submission || s.cancelling || this.busy(s)) return
+    try {
+      const queue = this.deps.store.queue(s.stored.id)
+      // 用户在停止后明确发送新输入时，只发这条；旧队列继续暂停。忙碌检查在上方，不能转成 steer。
+      const immediate = Boolean(queue.paused && sendIfPaused)
+      const first = immediate ? queue.messages.find(message => message.id === sendIfPaused) : queue.messages[0]
+      if (queue.paused && !immediate || queue.dispatchingId || !first || first.steer || s.queueEdits?.has(first.id)) return
+      void this.dispatchQueued(s, first.id, immediate).catch(error => this.deps.log('queue send: ' + String(error)))
+    } catch (error) { this.deps.log('queue read: ' + String(error)) }
+  }
+
+  private async dispatchQueued(s: LiveSession, id: string, immediate: boolean): Promise<void> {
+    if (s.submission) throw new RequestError(-32000, '正在提交另一条消息，请稍后再试')
+    const queue = this.deps.store.queue(s.stored.id)
+    const message = queue.messages.find(item => item.id === id)
+    if (!message || s.queueEdits?.has(id)) throw new RequestError(-32000, '消息已变化，请刷新列表')
+    if (queue.dispatchingId && queue.dispatchingId !== id) throw new RequestError(-32000, '有消息的发送结果待确认')
+    const submission: MessageSubmission = { id, abort: new AbortController(), submitted: false, automatic: !immediate }
+    const steering = immediate && this.busy(s)
+    s.submission = submission
+    let continueQueue = false
+    try {
+      // 先公布准备中的条目；落盘失败也必须释放本次提交占位。
+      this.saveQueue(s, queue)
+      if (steering) {
+        await this.prepareInput(s, message.text, message.attachments, submission)
+        this.currentSubmission(s, submission)
+        if (this.busy(s)) {
+          submission.steer = true
+          this.markDispatching(s, submission)
+          await this.deps.engine.steer(s.stored.id, attachmentMessage(message.text, message.attachments))
+        } else {
+          const turn = await this.startPrompt(s, message.text, [], submission, message.attachments)
+          void turn.completion.catch(() => {})
+        }
+      } else {
+        if (!immediate && queue.paused) return
+        const turn = await this.startPrompt(s, message.text, [], submission, message.attachments)
+        void turn.completion.catch(() => {})
+      }
+      const current = this.deps.store.queue(s.stored.id)
+      this.saveQueue(s, { ...current, messages: submission.steer ? current.messages : current.messages.filter(item => item.id !== id), dispatchingId: undefined })
+      continueQueue = true
+    } catch (error) {
+      if (this.sessions.get(s.stored.id) === s && s.submission === submission) {
+        const current = this.deps.store.queue(s.stored.id)
+        const busy = error instanceof EngineRpcError && /busy/i.test(error.message)
+        const known = !submission.submitted || error instanceof EngineRpcError
+        const pause = !known || !busy && !immediate && !submission.abort.signal.aborted
+        this.saveQueue(s, { ...current, paused: pause ? true : current.paused, messages: current.messages.map(item => item.id === id ? { ...item, steer: known ? message.steer : item.steer ? { ...item.steer, state: 'unconfirmed' } : undefined } : item), ...(known ? { dispatchingId: undefined } : {}) })
+        continueQueue = busy || submission.abort.signal.aborted
+        if (!busy && !submission.abort.signal.aborted) this.writeState(s, { ...(!steering && !this.busy(s) ? { status: 'error' as const } : {}), lastError: (error as Error).message })
+      }
+      throw error
+    } finally {
+      if (s.submission === submission) {
+        delete s.submission
+        if (this.sessions.get(s.stored.id) === s) {
+          if (!this.busy(s)) this.unconfirmSteers(s)
+          try { this.deps.store.setState(s.stored.id, {}) }
+          catch (error) { this.deps.log('queue submission state: ' + String(error)) }
+          this.notifyQueue(s)
+          if (continueQueue) this.kickQueue(s)
+        }
+      }
+    }
+  }
+
+  private markDispatching(s: LiveSession, submission: MessageSubmission): void {
+    this.currentSubmission(s, submission)
+    if (submission.id) {
+      const queue = this.deps.store.queue(s.stored.id)
+      this.saveQueue(s, { ...queue, dispatchingId: submission.id, messages: queue.messages.map(message => message.id === submission.id ? { ...message, steer: submission.steer ? { state: 'pending', order: this.deps.store.sequence(s.stored.id) } : undefined } : message) })
+    }
+    submission.submitted = true
+  }
+
+  private unconfirmSteers(s: LiveSession): void {
+    const queue = this.deps.store.queue(s.stored.id)
+    if (!queue.messages.some(message => message.steer?.state === 'pending' && message.id !== s.submission?.id)) return
+    this.saveQueue(s, { ...queue, paused: true, messages: queue.messages.map(message => message.steer?.state === 'pending' && message.id !== s.submission?.id ? { ...message, steer: { ...message.steer, state: 'unconfirmed' } } : message) })
+  }
+
+  private async prepareInput(s: LiveSession, text: string, files: QueuedAttachment[], submission: MessageSubmission): Promise<void> {
+    await this.preparing(this.ensureActive(s), submission)
+    this.currentSubmission(s, submission)
+    if (this.deps.resources && !this.deps.resources.rulesReady()) throw new Error('规则尚未加载，请刷新配置后重试')
+    const problem = s.connectorError ?? this.resources.ruleProblem(s)
+    if (problem) throw new Error(problem)
+    for (const file of files) {
+      try { if (!statSync(join(s.stored.cwd, file.path)).isFile()) throw new Error() }
+      catch { throw new Error('attachment_unavailable: ' + file.name) }
+    }
+    if (this.requestedSkill(s, text)) await this.preparing(this.waitForRequestedSkill(s, text, submission.abort.signal), submission)
+    if (s.resourceTask) await this.preparing(s.resourceTask, submission)
+    this.currentSubmission(s, submission)
+    const error = s.resourceError ?? s.connectorError ?? this.resources.ruleProblem(s)
+    if (error) throw new Error(error)
+  }
+
+  private async startPrompt(s: LiveSession, text: string, files: QueueInputAttachment[], submission: MessageSubmission, savedFiles?: QueuedAttachment[]): Promise<{ completion: Promise<PromptResponse> }> {
+    let staged: Awaited<ReturnType<typeof stageAttachments>> | undefined
+    let turn: ActiveTurn | undefined
+    try {
+      if (this.busy(s)) throw new EngineRpcError(-32000, 'Session is busy')
+      if (!savedFiles) staged = await this.preparing(stageAttachments(s.stored.cwd, this.attachmentSources(files), submission.abort.signal), submission)
+      const attachments = savedFiles ?? staged!.references
+      await this.prepareInput(s, text, attachments, submission)
+      if (this.busy(s)) throw new EngineRpcError(-32000, 'Session is busy')
+      const completion = new Promise<PromptResponse>((resolve, reject) => { turn = { resolve, reject } })
+      void completion.catch(() => {})
+      s.turn = turn!
+      s.streamed = ''
+      if (s.phase === 'ready') setPhase(s, 'running')
+      this.setStatus(s, 'running')
+      this.markDispatching(s, submission)
+      await this.deps.engine.sendMessage(s.stored.id, attachmentMessage(text, attachments))
+      this.notifyUser(s, submission.id)
+      return { completion }
+    } catch (error) {
+      if (turn && s.turn === turn) {
+        if (error instanceof EngineRpcError && /busy/i.test(error.message)) {
+          s.turn = null
+          turn.reject(error)
+          this.setStatus(s, 'running')
+        } else this.finishTurn(s, { sessionId: s.stored.id, stopReason: submission.abort.signal.aborted ? 'interrupted' : 'error', error: (error as Error).message })
+      }
+      throw error
+    } finally {
+      if (!submission.submitted) await staged?.discard()
+    }
+  }
+
+  async prompt(id: string, blocks: ContentBlock[], cx: AgentContext): Promise<PromptResponse> {
+    const s = this.must(id)
+    const queue = this.deps.store.queue(id)
+    if (s.submission || this.busy(s) || !queue.paused && queue.messages.length) throw RequestError.invalidRequest('session is busy')
+    this.watch(s, cx)
+    const text = blocks.map(b => b.type === 'text' ? b.text : b.type === 'resource_link' && !b.uri.startsWith('file:') ? `@${b.uri}` : '').filter(Boolean).join('\n')
+    const files = blocks.filter((b): b is Extract<ContentBlock, { type: 'resource_link' }> => b.type === 'resource_link' && b.uri.startsWith('file:'))
+    if (!text.trim() && !files.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
+    const submission: MessageSubmission = { abort: new AbortController(), submitted: false }
+    s.submission = submission
+    let result: { completion: Promise<PromptResponse> }
+    try { result = await this.startPrompt(s, text, files, submission) }
+    catch (error) {
+      if (submission.abort.signal.aborted) return { stopReason: 'cancelled' }
+      if ((error as Error).message.startsWith('attachment_')) throw new RequestError(-32000, (error as Error).message)
+      throw error
+    } finally {
+      if (s.submission === submission) delete s.submission
+    }
+    return result.completion
+  }
+
   async cancel(id: string): Promise<void> {
-    const s = this.sessions.get(id)
-    if (!s?.turn) return
-    if (s.turn.preparing) {
-      this.finishTurn(s, { sessionId: s.stored.id, stopReason: 'interrupted' })
+    const s = this.must(id)
+    this.pauseQueue(s, true)
+    for (const edit of s.queueEdits?.values() ?? []) if (edit.saving) edit.cancelled = true
+    s.submission?.abort.abort()
+    if (s.submission && !s.submission.submitted && !s.turn && !this.busy(s)) {
+      this.writeState(s, { status: 'interrupted' }, true)
       return
     }
-    await this.deps.engine.cancel(s.stored.id)
+    if (s.cancelling) return s.cancelling
+    if (this.busy(s)) {
+      const task = this.deps.engine.cancel(s.stored.id).then(() => {}).finally(() => { if (s.cancelling === task) delete s.cancelling })
+      s.cancelling = task
+      await task
+    }
   }
 
   private finishTurn(s: LiveSession, info: EngineTurnStopped): void {
     if (this.restartPending) queueMicrotask(() => void this.applyConfigChange())
     const turn = s.turn
-    turn?.preparing?.abort()
     s.turn = null
     // 子代理会话只活在一轮里：轮次结束就忘掉它们到根会话的映射，长会话不会越积越多
     for (const [source, root] of this.sourceSessions) if (root === s.stored.id && source !== root) this.sourceSessions.delete(source)
     if (s.phase === 'running') setPhase(s, 'ready')
+    this.unconfirmSteers(s)
+    if (info.stopReason !== 'complete') this.pauseQueue(s)
     const status = info.stopReason === 'complete' ? 'idle' : info.stopReason === 'interrupted' ? 'interrupted' : info.stopReason === 'error' ? 'error' : 'idle'
     this.writeState(
       s,
@@ -784,6 +1122,7 @@ export class SessionManager {
     )
     s.streamed = ''
     this.deps.store.flush(s.stored.id)
+    if (info.stopReason === 'complete') queueMicrotask(() => this.kickQueue(s))
     if (!turn) return
     if (info.stopReason === 'error') {
       const message = info.error ?? 'turn failed'

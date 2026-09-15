@@ -42,6 +42,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       meta.json                         会话摘要、资源选择与投影检查点
       events.jsonl                      原始引擎会话消息
       replay.jsonl                      可重建的 UI 历史
+      queue.json                        待发送内容、暂停状态及在途提交标记（按需创建）
     runtime/ohmyagent/                   账号资源与引擎运行数据
       <类型>/.catalog.json              资源清单：ID、名称、归属、所有者、版本、相对路径
       skills/<归属>/<资源ID>/<版本>/     服务端技能包，直接传给 agent
@@ -98,7 +99,10 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 每个会话由 runtime 单独写入一个目录：
 
+桌面提交通过队列接口确认接收，附件在入队时复制一次并持久保存；后续自动发送和 steer 使用已保存的引用。取消当前轮只暂停已保存的队列，不回收这些附件。标准 ACP prompt 仍接受 `resource_link` 并按上述直接发送流程复制附件。
+
 - `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式，以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表只读取这些摘要。
+- `queue.json` 保存待发送消息的顺序、正文、已复制的附件引用、暂停标志，以及结果待确认时的提交标记，由 `SessionStore` 原子替换写入。历史分页与会话列表不读取队列正文；队列通过 `_monkeyai/session/queue` 独立读取，变更复用 `session/state` 的队列载荷和视图序号。重启、关闭会话后保留并暂停队列；删除会话时随目录删除。文件损坏会报错，不当作空队列覆盖。
 - `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封只添加本机顺序、时间、收发方向，以及响应对应的请求方法。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
 - `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。
 
@@ -116,7 +120,7 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 记录点位于引擎适配器、ACP 转换之前。保留原始 `event/stream`、`turn/started`、`turn/stopped`、审批/提问和取消通知，以及实际发送的 `session/sendMessage`、`permission/respond`、`question/respond`、`cancel` 等会话请求及响应。子代理原始消息归入主会话日志，但不混入主会话展示。包含模型调用密钥和 MCP 凭据的 `session/create/session/switchModel` 配置请求不写入。
 
-创建会话时直接写 meta 并创建空日志；改名、切换模型以及 runtime 异常退出只更新 meta 和派生投影，不伪造引擎消息。`_monkeyai/session/state` 仅用于向 UI 同步状态，不写入 events。标准 ACP `session/update`、`session/prompt` 响应和历史回读也不写回原始日志。
+创建会话时直接写 meta 并创建空日志；改名、切换模型以及 runtime 异常退出只更新 meta 和派生投影，不伪造引擎消息。`_monkeyai/session/state` 仅用于向 UI 同步状态，不写入 events。标准 ACP `session/update`、`session/prompt` 响应和历史回读也不写回原始日志。队列变更同样不伪造引擎事件；实际提交的 `session/steer` 与它的回复进入原始日志，v9 投影保留 `source=steer` 用户消息的独立边界、接收/应用状态和应用时间，也保留后台通知触发回复的来源。已提交但未收到原生接收事件的 steer 仍在 queue.json 中，重启转为结果待确认并暂停。
 OhMyAgent 自己保存执行历史，恢复执行仍调用引擎的 resume；这里的三文件负责客户端历史和展示状态。
 
 例如同一轮的展示顺序是 `text → tool_call → text → tool_call → text`，不会将所有工具移到正文前面。实时流、分页历史和标准 `session/load` 都遍历这一顺序。排序依据是事件先后，不用可能相同或回拨的墙钟时间重新排序。

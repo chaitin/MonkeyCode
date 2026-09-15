@@ -21,6 +21,7 @@ import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
 import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
 import { successfulFileChanges } from './file-changes.ts'
+import type { SessionQueue } from '@monkeyai/protocol'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
@@ -30,6 +31,7 @@ export interface RecordedEvent {
   eventSeq: number
   messageId?: string
   finished: boolean
+  messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
 }
 
 interface Checkpoint {
@@ -127,7 +129,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
   }
 }
 
-const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/switchMode', 'session/setThinking', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
+const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/steer', 'session/switchMode', 'session/setThinking', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
 
 /** 原始引擎消息生成 replay；meta 保存会话配置、运行状态和检查点。ACP 只在客户端出口生成。 */
 export interface SessionStoreOptions {
@@ -151,6 +153,7 @@ const REBUILD_CHUNK = 200
 export class SessionStore {
   private readonly dir: string
   private readonly cache = new Map<string, State>()
+  private readonly queues = new Map<string, SessionQueue>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
   /** 正在后台分块重建投影的会话 */
   private readonly preparing = new Map<string, Promise<void>>()
@@ -225,6 +228,53 @@ export class SessionStore {
   }
   activeMessage(id: string): StoredMessage | undefined {
     return this.state(id)?.pending?.messages.at(-1)
+  }
+  userMessage(id: string): StoredMessage | undefined {
+    return this.state(id)?.pending?.messages.filter(message => message.role === 'user').at(-1)
+  }
+
+  /** 独立加载队列，历史与列表不读取它的正文；首次加载是本次 runtime 的恢复边界。 */
+  queue(id: string): SessionQueue {
+    if (!this.get(id)) throw new Error('Session not found')
+    const cached = this.queues.get(id)
+    if (cached) return structuredClone(cached)
+    const path = join(this.path(id), 'queue.json')
+    let queue: SessionQueue = { paused: false, messages: [] }
+    if (existsSync(path)) {
+      const raw = JSON.parse(readFileSync(path, 'utf8')) as SessionQueue
+      if (!raw || typeof raw.paused !== 'boolean' || !Array.isArray(raw.messages) ||
+        raw.messages.some(message => !message || typeof message.id !== 'string' || !ID.test(message.id) || typeof message.text !== 'string' || !Array.isArray(message.attachments) ||
+          message.attachments.some(file => !file || typeof file.name !== 'string' || typeof file.isImage !== 'boolean' || typeof file.path !== 'string' || !/^\.monkeyai\/uploads\/attachment-[A-Za-z0-9_-]+\/[^\s/\\]+$/u.test(file.path) || file.path.endsWith('/..')) ||
+          message.steer !== undefined && (!message.steer || !['pending', 'unconfirmed'].includes(message.steer.state) || !Number.isSafeInteger(message.steer.order) || message.steer.order < 0)) ||
+        new Set(raw.messages.map(message => message.id)).size !== raw.messages.length ||
+        raw.dispatchingId !== undefined && !raw.messages.some(message => message.id === raw.dispatchingId)) throw new Error('待发送列表文件已损坏')
+      queue = raw
+      if (!queue.paused && queue.messages.length || queue.messages.some(message => message.steer?.state === 'pending')) {
+        queue = { ...queue, paused: true, messages: queue.messages.map(message => message.steer ? { ...message, steer: { ...message.steer, state: 'unconfirmed' } } : message) }
+        return this.setQueue(id, queue)
+      }
+    }
+    this.queues.set(id, structuredClone(queue))
+    return structuredClone(queue)
+  }
+
+  setQueue(id: string, queue: SessionQueue): SessionQueue {
+    const state = this.state(id)
+    if (!state) throw new Error('Session not found')
+    const next = structuredClone(queue)
+    const path = join(state.path, 'queue.json')
+    // 序号先预留；发布队列文件之后不再执行可能失败的 meta 写入，避免调用方回收已提交附件。
+    state.viewSeq++
+    state.dirty = true
+    this.flush(id)
+    const temporary = `${path}.${randomUUID()}.tmp`
+    try {
+      writeFileSync(temporary, JSON.stringify(next) + '\n', { mode: 0o600 })
+      syncFile(temporary)
+      renameSync(temporary, path)
+    } finally { rmSync(temporary, { force: true }) }
+    this.queues.set(id, next)
+    return structuredClone(next)
   }
   sequence(id: string): number {
     return this.state(id)?.viewSeq ?? 0
@@ -458,7 +508,9 @@ export class SessionStore {
     appendFileSync(join(state.path, 'events.jsonl'), line, { mode: 0o600 })
     state.lastSeq = event.seq
     state.eventBytes += Buffer.byteLength(line)
+    const waitingSteers = state.pending?.messages.filter(message => message.origin?.type === 'steer' && message.origin.state === 'received') ?? []
     const records = this.project(state, event, join(state.path, 'replay.jsonl'))
+    const messageOrigins = waitingSteers.flatMap(message => message.origin?.type === 'steer' && message.origin.state !== 'received' ? [{ id: message.id, origin: message.origin }] : [])
     if (!state.pending || input.direction === 'out') this.flush(id)
     else if (!this.timers.has(id))
       this.timers.set(
@@ -468,7 +520,7 @@ export class SessionStore {
           this.flush(id)
         }, 300),
       )
-    return { eventSeq: state.viewSeq, messageId: state.lastMessageId, finished: records.length > 0 && !state.pending }
+    return { eventSeq: state.viewSeq, messageId: state.lastMessageId, finished: records.length > 0 && !state.pending, ...(messageOrigins.length ? { messageOrigins } : {}) }
   }
 
   /** 本地配置或异常退出只改 meta/投影，不伪造引擎事件。 */
@@ -506,6 +558,7 @@ export class SessionStore {
   release(id: string): void {
     this.flush(id)
     this.cache.delete(id)
+    this.queues.delete(id)
   }
 
   /**
@@ -539,7 +592,7 @@ export class SessionStore {
     const messages: StoredMessage[] = []
     const tools: Record<string, StoredToolCall> = {}
     const includePending = () => {
-      for (const m of state.pending?.messages ?? []) messages.push({ ...m, parts: m.parts.map((part) => ({ ...part })) })
+      for (const m of state.pending?.messages ?? []) messages.push({ ...m, ...(m.origin ? { origin: { ...m.origin } } : {}), parts: m.parts.map((part) => ({ ...part })) })
       for (const [key, tool] of Object.entries(state.pending?.toolCalls ?? {})) tools[key] = { ...tool }
     }
     const result = (olderCursor: string | null, newerCursor: string | null): SessionHistoryPage => ({ session: infoFrom(state.info), eventSeq: state.viewSeq, messages, toolCalls: tools, olderCursor, newerCursor })
@@ -667,6 +720,7 @@ export class SessionStore {
 
   delete(id: string): void {
     this.release(id)
+    this.queues.delete(id)
     rmSync(this.path(id), { recursive: true, force: true })
   }
 }

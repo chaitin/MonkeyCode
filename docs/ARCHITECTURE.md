@@ -143,6 +143,12 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 
 客户端以 `_monkeyai/session/resources` 补查状态，并接收 `_monkeyai/session/resources/changed`。安全的专家摘要包含当前角色名称、说明及其自带技能，避免用候选目录猜测当前身份。资源通知独立于对话事件日志；当前专家与已开始的 Workflow 继续使用其激活快照。
 
+### 待发送列表
+
+待发送消息由现有 `SessionStore` 写入会话目录的 `queue.json`，`SessionManager` 在顶层轮次正常完成时逐条发送。`_monkeyai/session/queue` 以 action 区分读取、添加、修改、移动、删除、恢复和立即发送；操作确认与整轮执行分开，标准 ACP `session/prompt` 仍等到轮次结束才返回。队列快照复用 `session/state` 和 `eventSeq`，不进入 meta 正文或历史分页。
+
+用户停止先暂停队列再取消，恢复等待尚未完成的取消；主输入框的新消息携带 `sendIfIdle`，空闲时只发该条而不恢复旧队列，运行中仍正常排队；错误、上限、关闭和重启保留并暂停剩余内容。自动发送复用模型、资源、技能和附件准备；引擎后台轮次也占用会话。立即发送使用原生 `session/steer`，同一轮追加的用户消息在日志、实时通知和历史投影中保持独立边界。steer ACK 与真正接收分开：条目保留到原生用户事件，投影按下一次模型调用记录应用时间；后台通知续跑保留来源标记。普通发送在 ACK 事件中同步出队并通知用户消息，避免与紧随其后的模型输出错序。前端只维护投影，切换页面不改变调度。详细行为与验收见 [PENDING-MESSAGES-PLAN.md](PENDING-MESSAGES-PLAN.md)。
+
 ### 3.3 策略引擎
 
 【现状】策略只在引擎的 permission 模块里：用户选的模式、专家配置带来的工具白名单，以及内置的危险命令与越界保护。运行时把引擎的 `permission/request` 转成 ACP 的 `session/request_permission`，用户在界面决策，"总是允许"以 remember 标记交回引擎记忆；`session/set_mode` 对任何客户端开放，轮次进行中也可调用；切到免审批时运行时放行等待中的审批（不记住）并通知客户端收掉卡片；没有管理端管控点；决策只以原始 RPC 的形式留在 events.jsonl。

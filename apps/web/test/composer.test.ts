@@ -23,6 +23,7 @@ function fixture() {
   // 草稿现在是模块级共享状态，每个夹具从干净状态开始
   drafts.clearDrafts()
   const notifications: string[] = []
+  const queuedMessages = new Map<string, protocol.QueuedMessage>()
   let hooks: any[] = []
   let cursor = 0
   let files: unknown[] = []
@@ -47,7 +48,7 @@ function fixture() {
     ]
   }
   const dependencies: Record<string, unknown> = {
-    react: { useState, useId: () => 'skill-menu', useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: () => {} },
+    react: { useState, useId: () => 'skill-menu', useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: (ref: { current: unknown } | undefined, create: () => unknown) => { if (ref) ref.current = create() } },
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
@@ -92,7 +93,7 @@ function fixture() {
     },
     mount: (draftKey: string, extra: Record<string, unknown> = {}) => {
       const values: unknown[] = []
-      const props: Record<string, any> = { draftKey, mode: 'auto', workspace: '/workspace', modelControl: null, onModeChange: () => {}, onSubmit: async () => {}, ...extra }
+      const props: Record<string, any> = { ref: { current: null }, draftKey, mode: 'auto', workspace: '/workspace', modelControl: null, onModeChange: () => {}, onSubmit: async () => {}, onBeginQueuedEdit: async (id: string) => queuedMessages.get(id), onCancelQueuedEdit: async () => {}, ...extra }
       const render = () => {
         hooks = values
         cursor = 0
@@ -102,6 +103,10 @@ function fixture() {
       const nodes = () => elements(render())
       return {
         props,
+        edit: async (message: protocol.QueuedMessage) => { queuedMessages.set(message.id, message); nodes(); await props.ref.current.editQueuedMessage(message) },
+        mainButtons: () => nodes().filter(node => node.type === 'button' && node.props.className === 'composer-send'),
+        statusButtons: () => elements(nodes().find(node => node.props.className === 'composer-status')).filter(node => node.type === 'button'),
+        inputs: () => nodes().filter(node => node.type === 'textarea'),
         useSkill: () => {
           nodes().find(node => node.type === 'ComposerMenu').props.children(() => {})
         },
@@ -348,8 +353,12 @@ test('Enter submits new tasks and existing conversations while respecting compos
   running.text('Next message')
   assert.equal(running.key({ shiftKey: true }), false)
   running.key()
-  assert.equal(running.input().props.value, 'Next message')
-  assert.equal(sent.length, 2)
+  await tick()
+  assert.equal(running.input().props.value, '')
+  assert.equal(sent.length, 3)
+  assert.ok(running.button('session.queue.add'))
+  assert.equal(running.button('session.queue.add').props.disabled, true)
+  assert.equal(running.mainButtons().length, 1)
 })
 
 test('file drops merge path metadata with existing attachments, preserve text, and do not submit', async () => {
@@ -586,4 +595,158 @@ test('the skills menu can open slash selection without losing the existing draft
   assert.ok(composer.suggestions())
   composer.key()
   assert.equal(composer.input().props.value, '/review Keep my existing request')
+})
+
+test('editing a queued message reuses the main input and restores the original draft and files after save', async () => {
+  const f = fixture()
+  const saved: unknown[][] = []
+  const sent: unknown[] = []
+  const composer = f.mount('queue-edit', { running: true, onSubmit: async (text: string) => { sent.push(text) }, onSaveQueuedMessage: async (...args: unknown[]) => { saved.push(args) } })
+  const originalFile = { name: 'original.md', uri: 'file:///original.md' }
+  composer.text('My next message')
+  f.files([originalFile])
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  const queuedFile = { name: 'queued.md', path: '.monkeyai/uploads/attachment-a/queued.md', isImage: false }
+  await composer.edit({ id: 'queued', text: 'Queued text', attachments: [queuedFile] })
+  assert.equal(composer.inputs().length, 1)
+  assert.equal(composer.input().props.value, 'Queued text')
+  assert.deepEqual(composer.filenames(), ['queued.md'])
+  assert.equal(composer.mainButtons().length, 1)
+  assert.ok(composer.button('common.save'))
+  assert.equal(composer.button('session.cancel'), undefined)
+  composer.text('Edited text')
+  const addedFile = { name: 'new.md', uri: 'file:///new.md' }
+  f.files([addedFile])
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  composer.key()
+  await tick()
+  assert.deepEqual(saved.map(args => args.slice(0, 4)), [['queued', 'Edited text', [addedFile], [queuedFile.path]]])
+  assert.equal(typeof saved[0][4], 'string')
+  assert.deepEqual(sent, [])
+  assert.equal(composer.input().props.value, 'My next message')
+  assert.deepEqual(composer.filenames(), ['original.md'])
+  assert.equal(drafts.peekDraft('queue-edit')?.editing, undefined)
+})
+
+test('failed edits survive switching conversations and Escape restores the original draft without stopping the turn', async () => {
+  const f = fixture()
+  let stopped = 0
+  const props = { running: true, onCancel: async () => { stopped++ }, onSaveQueuedMessage: async () => { throw new Error('Message already sent') } }
+  const composer = f.mount('queue-edit-reopen', props)
+  composer.text('Original draft')
+  await composer.edit({ id: 'queued', text: 'Queued text', attachments: [] })
+  composer.text('Keep my edits')
+  composer.key()
+  await tick()
+  assert.equal(composer.input().props.value, 'Keep my edits')
+  assert.equal(composer.error(), 'Message already sent')
+  const reopened = f.mount('queue-edit-reopen', props)
+  assert.equal(reopened.input().props.value, 'Keep my edits')
+  assert.ok(reopened.button('common.save'))
+  reopened.key({ key: 'Escape' })
+  await tick()
+  assert.equal(reopened.input().props.value, 'Original draft')
+  assert.equal(stopped, 0)
+  reopened.key({ key: 'Escape' })
+  await tick()
+  assert.equal(stopped, 1)
+  assert.equal(reopened.input().props.value, 'Original draft')
+})
+
+test('an empty attachment-only edit stays in save mode and cancellation restores the main draft', async () => {
+  const f = fixture()
+  const composer = f.mount('queue-edit-empty', { running: true, onSaveQueuedMessage: async () => {} })
+  composer.text('Original')
+  await composer.edit({ id: 'file', text: '', attachments: [{ path: '.monkeyai/uploads/attachment-a/file.md', name: 'file.md', isImage: false }] })
+  assert.equal(composer.button('common.save').props.disabled, false)
+  composer.button('composer.removeAttachment').props.onClick()
+  assert.equal(composer.button('common.save').props.disabled, true)
+  assert.equal(composer.button('session.cancel'), undefined)
+  composer.button('session.queue.cancelEdit').props.onClick()
+  await tick()
+  assert.equal(composer.input().props.value, 'Original')
+})
+
+test('stop stays in the task status row while the primary button only sends or saves', async () => {
+  const f = fixture()
+  let stopped = 0
+  const composer = f.mount('single-action', { running: true, onCancel: async () => { stopped++ }, onSaveQueuedMessage: async () => {} })
+  assert.equal(composer.mainButtons().length, 1)
+  assert.ok(composer.button('session.cancel'))
+  assert.equal(composer.statusButtons()[0].props['aria-label'], 'session.cancel')
+  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.queue.add')
+  assert.equal(composer.mainButtons()[0].props.disabled, true)
+  composer.text('Next task')
+  assert.equal(composer.mainButtons().length, 1)
+  assert.ok(composer.button('session.queue.add'))
+  assert.equal(composer.statusButtons()[0].props['aria-label'], 'session.cancel')
+  composer.key({ key: 'Escape' })
+  await tick()
+  assert.equal(stopped, 1)
+  assert.equal(composer.input().props.value, 'Next task')
+  await composer.edit({ id: 'q', text: 'Queued', attachments: [] })
+  assert.equal(composer.mainButtons().length, 1)
+  assert.ok(composer.button('common.save'))
+  composer.button('session.cancel').props.onClick()
+  await tick()
+  assert.equal(stopped, 2)
+  assert.equal(composer.input().props.value, 'Queued')
+  composer.props.running = false
+  assert.equal(composer.button('session.cancel'), undefined)
+})
+
+test('the stop action remains outside a custom task progress slot and respects disconnection', async () => {
+  const f = fixture()
+  const progress = jsx.jsx('div', { className: 'custom-progress', children: 'Current step' })
+  const composer = f.mount('progress-stop', { running: true, activitySlot: progress, onCancel: async () => {}, disabled: true })
+  assert.equal(composer.statusButtons().length, 1)
+  assert.equal(composer.button('session.cancel').props.disabled, true)
+  assert.equal(elements(progress).some(node => node.props?.['aria-label'] === 'session.cancel'), false)
+  assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.queue.add')
+})
+
+test('a late edit save cannot restore a cleared account draft', async () => {
+  const f = fixture()
+  let finish!: () => void
+  const composer = f.mount('old-account:s', { onSaveQueuedMessage: () => new Promise<void>(resolve => { finish = resolve }) })
+  composer.text('Private draft')
+  await composer.edit({ id: 'q', text: 'Queued', attachments: [] })
+  composer.key()
+  assert.equal(composer.input().props.disabled, true)
+  drafts.clearDrafts()
+  finish()
+  await tick()
+  assert.equal(drafts.peekDraft('old-account:s'), undefined)
+})
+
+test('editing only opens after runtime confirmation and a rejected begin leaves the original draft intact', async () => {
+  const f = fixture()
+  let accept!: (message: protocol.QueuedMessage) => void
+  const releases: unknown[][] = []
+  const composer = f.mount('confirmed-edit', {
+    onBeginQueuedEdit: () => new Promise<protocol.QueuedMessage>(resolve => { accept = resolve }),
+    onCancelQueuedEdit: async (...args: unknown[]) => { releases.push(args) },
+    onSaveQueuedMessage: async () => {},
+  })
+  composer.text('Original draft')
+  const opening = composer.edit({ id: 'q', text: 'Stale queued content', attachments: [] })
+  assert.equal(composer.input().props.value, 'Original draft')
+  assert.equal(composer.input().props.disabled, true)
+  assert.equal(drafts.peekDraft('confirmed-edit')?.editing, undefined)
+  accept({ id: 'q', text: 'Latest queued content', attachments: [] })
+  await opening
+  assert.equal(composer.input().props.value, 'Latest queued content')
+  assert.equal(typeof drafts.peekDraft('confirmed-edit')?.editing?.editId, 'string')
+  composer.button('session.queue.cancelEdit').props.onClick()
+  await tick()
+  assert.equal(releases.length, 1)
+  assert.equal(releases[0][0], 'q')
+  assert.equal(composer.input().props.value, 'Original draft')
+  composer.props.onBeginQueuedEdit = async () => { throw new Error('Message already submitting') }
+  await composer.edit({ id: 'q', text: 'Old content', attachments: [] })
+  assert.equal(composer.error(), 'Message already submitting')
+  assert.equal(composer.input().props.value, 'Original draft')
+  assert.equal(drafts.peekDraft('confirmed-edit')?.editing, undefined)
 })

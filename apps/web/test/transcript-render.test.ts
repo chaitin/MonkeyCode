@@ -94,6 +94,9 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   const empty = pickToolCalls({ t1: tool('t1') }, [{ type: 'text', text: 'x' }])
   assert.equal(pickToolCalls({ t1: tool('t1') }, [{ type: 'thought', text: 'y' }]), empty)
   assert.deepEqual(Object.keys(pickToolCalls({ t1: tool('t1'), t2: tool('t2') }, [{ type: 'tool_call', toolCallId: 't2' }])), ['t2'])
+
+  await React.act(async () => handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Background continuation' } }, _meta: { messageId: 'background', messageOrigin: { type: 'notification' } } }))
+  assert.equal(container.querySelector('[data-message-id="background"] .message-origin')?.textContent, 'session.backgroundContinuation')
 })
 
 // 大纲要求滚到某条消息：消息流先解除贴底锁，再把它滚到顶部留一点空隙，然后清掉目标；目标不在区间里就先按游标换区间
@@ -168,4 +171,32 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
   assert.deepEqual(requests.at(-1).params, { sessionId: 's', limit: 20, cursor: 'c9', direction: 'newer' })
   assert.equal(scrolled.length, 1, 'no scroll when the loaded page does not hold the target')
   assert.equal(useSessions.getState().views.s.scrollTarget, undefined)
+})
+
+test('steer footer keeps one message time while distinguishing waiting and unapplied messages', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/tooltip': { Tooltip: ({ children }: any) => children, TooltipTrigger: ({ render, children }: any) => React.cloneElement(render, {}, children), TooltipContent: () => null },
+  })
+  const { MessageFooter } = loader.load(loader.source('features/sessions/MessageMetadata.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = async (origin: unknown) => React.act(async () => root.render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: 1000, parts: [{ type: 'text', text: 'Instruction' }], origin } })))
+  await render({ type: 'steer', state: 'received' })
+  assert.match(container.querySelector('.message-steer')!.textContent!, /session.steer.received/)
+  assert.equal(container.querySelector('.message-steer time'), null)
+  await render({ type: 'steer', state: 'applied', appliedAt: 1500 })
+  assert.match(container.querySelector('.message-steer')!.textContent!, /session.steer.applied/)
+  assert.equal(container.querySelectorAll('time').length, 1)
+  assert.equal(container.querySelector('.message-time')!.getAttribute('datetime'), new Date(1000).toISOString())
+  await render({ type: 'steer', state: 'deferred' })
+  assert.match(container.querySelector('.message-steer')!.textContent!, /session.steer.deferred/)
+  assert.equal(container.querySelector('.message-steer time'), null)
 })

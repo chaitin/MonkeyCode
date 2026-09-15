@@ -48,6 +48,7 @@ export function MessageFooter({ message }: { message: ViewMessage }) {
     return () => clearTimeout(timer)
   }, [state])
   const date = messageDate(message.at)
+  const steer = message.origin?.type === 'steer' ? message.origin : undefined
   const text = message.parts.flatMap(part => part.type === 'text' && part.text.trim() ? [part.text] : []).join('\n\n')
   const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
   const fullTime = date?.toLocaleString(i18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
@@ -67,6 +68,9 @@ export function MessageFooter({ message }: { message: ViewMessage }) {
   if (!date && !text) return null
   return (
     <div className="message-footer" data-role={message.role}>
+      {steer && <span className="message-steer" role="status" title={t(`session.steer.${steer.state}Hint`)}>
+        {t(`session.steer.${steer.state}`)}
+      </span>}
       {date && (
         <Tooltip>
           <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>

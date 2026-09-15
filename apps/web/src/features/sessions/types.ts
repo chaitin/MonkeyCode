@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionFileChange, SessionOutlineEntry } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionFileChange, SessionOutlineEntry, SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -30,7 +30,7 @@ export interface SessionSummary {
 
 export type ViewToolCall = ToolCallView
 
-export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files'> & {
+export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files' | 'origin'> & {
   /** 发送时本地先摆上的消息，运行时还没记录；拿到权威页后要让位给记录里的那条 */
   local?: true
 }
@@ -78,6 +78,9 @@ export interface SessionView {
   ask: PermissionAsk | null
   question: QuestionAsk | null
   error?: string
+  queue?: SessionQueueSnapshot
+  queueSeq?: number
+  queueError?: string
   /** 已加载区间往更早方向的游标；null 表示已到会话开头 */
   olderCursor: string | null
   /** 已加载区间往更新方向的游标；null 表示区间已到最新，实时增量直接进入 messages */
@@ -90,7 +93,7 @@ export interface SessionView {
   newMessages: boolean
   /** 消息流要滚到的消息：大纲跳转设置，消息流完成滚动后清掉；token 让连续跳同一条也能触发 */
   scrollTarget?: { messageId: string; token: number }
-  /** 本客户端发出的 prompt 正在进行：本地已先摆上用户消息，运行时那边可能还没记录，历史页不能覆盖它 */
+  /** 本客户端正在等待入队确认。 */
   sending: boolean
   /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
   outline?: SessionOutlineEntry[]

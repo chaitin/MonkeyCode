@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { splitAttachmentMessage } from '../store/attachments.ts'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionEvent, SessionHistoryPage, SessionStateNotification, ModelThinking, NewSessionOptions, Project } from '@monkeyai/protocol'
+import type { SessionEvent, SessionHistoryPage, SessionStateNotification, ModelThinking, NewSessionOptions, Project, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
 import type { Engine, EngineModelConfig, EngineCreateSessionParams, PermissionMode } from '../engines/types.ts'
 import { AgentApi } from './api.ts'
@@ -126,6 +126,12 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
       sentNext?.()
       sentNext = undefined
     },
+    steer: async (sessionId: string, message: string) => {
+      call('session/steer', { session_id: sessionId, message }, { status: 'queued' })
+      const params = { session_id: sessionId, type: 'user_message', data: { message, source: 'steer' } }
+      raw('event/stream', params)
+      emitter.emit('event', params)
+    },
     respondPermission: async (...args: unknown[]) => {
       call('permission/respond', { request_id: args[0], approved: args[1], remember: args[2] })
       permissions.push(args)
@@ -181,6 +187,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
     readFileSync(join(directory, 'events.jsonl'), 'utf8')
       .trim()
       .split('\n')
+      .filter(Boolean)
       .map((line) => JSON.parse(line) as SessionEvent)
   return {
     root,
@@ -200,6 +207,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
     messageSent,
     emit,
     raw,
+    call,
     modelSwitches,
     creationModes,
     modeChanges,
@@ -732,4 +740,487 @@ test('sub-agent session mappings are forgotten when the turn ends', async (t) =>
   assert.equal(recorded.includes('child-first'), true)
   assert.equal(recorded.includes('child-second'), true)
   assert.equal(recorded.includes('child-after'), false)
+})
+
+const queueCall = (f: Awaited<ReturnType<typeof fixture>>, action: Omit<SessionQueueRequest, 'sessionId'> & Record<string, unknown>) =>
+  f.connection.agent.request<SessionQueueResponse>('_monkeyai/session/queue', { sessionId: 'session', ...action })
+async function settledQueue(f: Awaited<ReturnType<typeof fixture>>) {
+  for (let i = 0; i < 200; i++) {
+    const result = await queueCall(f, { action: 'get' })
+    if (!result.queue.submittingId) return result.queue
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  throw new Error('Queue submission did not settle')
+}
+const submittedTexts = (f: Awaited<ReturnType<typeof fixture>>) => f.readEvents().filter(event => event.direction === 'out' && event.message.method === 'session/sendMessage').map(event => event.message.params!.message)
+
+test('queued messages run one per turn, stop pauses before draining, and resume sends the remaining head', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  const first = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'A' }] })
+  await f.messageSent
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'add', id: 'c', text: 'C' })
+  assert.deepEqual(submittedTexts(f), ['A'])
+  const next = f.nextMessage()
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  assert.equal((await first).stopReason, 'end_turn')
+  await next
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.text), ['C'])
+  assert.deepEqual(submittedTexts(f), ['A', 'B'])
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  assert.equal((await settledQueue(f)).paused, true)
+  assert.deepEqual(submittedTexts(f), ['A', 'B'])
+  const last = f.nextMessage()
+  await queueCall(f, { action: 'resume' })
+  await last
+  assert.deepEqual(submittedTexts(f), ['A', 'B', 'C'])
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+test('paused queue supports id-based edits, moves, removal and sending one item without resuming the rest', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  for (const id of ['a', 'b', 'c']) await queueCall(f, { action: 'add', id, text: id })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'add', id: 'a', text: 'a' })
+  await queueCall(f, { action: 'move', id: 'c', beforeId: 'a' })
+  await queueCall(f, { action: 'update', id: 'b', text: 'edited B' })
+  await queueCall(f, { action: 'remove', id: 'a' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.text), ['c', 'edited B'])
+  await queueCall(f, { action: 'sendNow', id: 'b' })
+  assert.deepEqual(submittedTexts(f), ['edited B'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  assert.equal((await settledQueue(f)).paused, true)
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['c'])
+  await assert.rejects(queueCall(f, { action: 'update', id: 'b', text: 'too late' }))
+  await assert.rejects(queueCall(f, { action: 'move', id: 'c', beforeId: 'b' }))
+})
+
+test('steer consumes only its selected item and preserves user/assistant boundaries in notifications and replay', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  f.event('model_delta', { text: 'before steer' })
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'add', id: 'c', text: 'C' })
+  await queueCall(f, { action: 'sendNow', id: 'c' })
+  f.event('model_delta', { text: 'after steer' })
+  assert.deepEqual(submittedTexts(f), ['A'])
+  assert.equal(f.readEvents().filter(event => event.message.method === 'session/steer').length, 1)
+  assert.equal(f.readEvents().some(event => event.message.method === 'cancel'), false)
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(page.messages.map(message => [message.role, message.parts.filter(part => part.type === 'text').map(part => part.text).join('')]), [['user', 'A'], ['assistant', 'before steer'], ['user', 'C'], ['assistant', 'after steer']])
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['b'])
+  const users = f.updates.filter(update => update.update.sessionUpdate === 'user_message_chunk')
+  assert.equal(users.length, 2)
+  assert.notEqual(users[0]._meta?.messageId, users[1]._meta?.messageId)
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  rmSync(join(f.directory, 'replay.jsonl'))
+  const restored = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(restored.messages, page.messages)
+})
+
+test('an unconfirmed queue submission stays paused across close and cannot be automatically resumed', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  const original = f.engine.sendMessage.bind(f.engine)
+  f.engine.sendMessage = async () => { throw new Error('transport disconnected') }
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  const failed = await settledQueue(f)
+  assert.equal(failed.paused, true)
+  assert.equal(failed.dispatchingId, 'a')
+  await assert.rejects(queueCall(f, { action: 'resume' }))
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  const restored = await queueCall(f, { action: 'get' })
+  assert.equal(restored.queue.dispatchingId, 'a')
+  assert.equal(restored.queue.paused, true)
+  f.engine.sendMessage = original
+  await queueCall(f, { action: 'sendNow', id: 'a' })
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  assert.equal((await settledQueue(f)).paused, true)
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+test('busy rejection waits for the autonomous background turn without losing its transcript or dropping the queue head', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  const original = f.engine.sendMessage.bind(f.engine)
+  f.engine.sendMessage = async () => {
+    f.emit('turnStarted', { sessionId: 'session' })
+    f.event('model_delta', { text: 'background work' })
+    throw new EngineRpcError(-32000, 'Session is busy')
+  }
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  const waiting = await settledQueue(f)
+  assert.equal(waiting.paused, false)
+  assert.equal(waiting.messages[0].id, 'a')
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(page.session.status, 'running')
+  assert.deepEqual(page.messages.map(message => message.role), ['assistant'])
+  f.engine.sendMessage = original
+  const next = f.nextMessage()
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await next
+  assert.deepEqual(submittedTexts(f), ['A'])
+  await settledQueue(f)
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+for (const stopReason of ['error', 'max_turns', 'output_limit']) {
+  test(`queue pauses on ${stopReason} instead of interpreting idle as success`, { timeout: 10000 }, async t => {
+    const f = await fixture(t)
+    await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+    await f.messageSent
+    await settledQueue(f)
+    await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+    f.emit('turnStopped', { sessionId: 'session', stopReason })
+    assert.equal((await settledQueue(f)).paused, true)
+    assert.deepEqual(submittedTexts(f), ['A'])
+  })
+}
+
+test('queued attachments survive deletion of their source and reopening, without a second copy on send', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  const path = join(f.cwd, 'paste.png')
+  writeFileSync(path, 'image bytes')
+  await queueCall(f, { action: 'add', id: 'image', text: '', attachments: [{ name: '截图.png', uri: pathToFileURL(path).href }] })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  const stored = (await settledQueue(f)).messages[0].attachments[0]
+  rmSync(path)
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  assert.equal((await queueCall(f, { action: 'get' })).queue.messages[0].attachments[0].path, stored.path)
+  await queueCall(f, { action: 'resume' })
+  await f.messageSent
+  await settledQueue(f)
+  assert.equal(readFileSync(join(f.cwd, stored.path), 'utf8'), 'image bytes')
+  assert.equal(readdirSync(join(f.cwd, '.monkeyai/uploads')).filter(name => name.startsWith('attachment-')).length, 1)
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+test('an editing message waits at the head without pausing earlier messages or letting later ones overtake', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  for (const id of ['a', 'b', 'c']) await queueCall(f, { action: 'add', id, text: id.toUpperCase() })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'edit-b' })
+  const first = f.nextMessage()
+  await queueCall(f, { action: 'resume' })
+  await first
+  await settledQueue(f)
+  assert.deepEqual(submittedTexts(f), ['A'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  const waiting = await settledQueue(f)
+  assert.equal(waiting.paused, false)
+  assert.deepEqual(waiting.editingIds, ['b'])
+  assert.deepEqual(waiting.messages.map(message => message.id), ['b', 'c'])
+  assert.deepEqual(submittedTexts(f), ['A'])
+  await assert.rejects(queueCall(f, { action: 'update', id: 'b', text: 'wrong owner' }))
+  await assert.rejects(queueCall(f, { action: 'sendNow', id: 'b' }))
+  const edited = f.nextMessage()
+  await queueCall(f, { action: 'update', id: 'b', editId: 'edit-b', text: 'Edited B' })
+  await edited
+  assert.deepEqual((await settledQueue(f)).editingIds, [])
+  assert.deepEqual(submittedTexts(f), ['A', 'Edited B'])
+  const last = f.nextMessage()
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await last
+  await settledQueue(f)
+  assert.deepEqual(submittedTexts(f), ['A', 'Edited B', 'C'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+test('a failed save keeps the editing hold, and cancelling it releases the unchanged message', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'edit-b' })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await assert.rejects(queueCall(f, { action: 'update', id: 'b', editId: 'edit-b', text: '' }))
+  assert.deepEqual((await settledQueue(f)).editingIds, ['b'])
+  assert.deepEqual(submittedTexts(f), ['A'])
+  const next = f.nextMessage()
+  await queueCall(f, { action: 'endEdit', id: 'b', editId: 'edit-b' })
+  await next
+  await settledQueue(f)
+  assert.deepEqual(submittedTexts(f), ['A', 'B'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+for (const action of ['update', 'endEdit'] as const) {
+  test(`${action} does not resume a queue the user stopped during editing`, { timeout: 10000 }, async t => {
+    const f = await fixture(t)
+    await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+    await f.messageSent
+    await settledQueue(f)
+    await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+    await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'edit-b' })
+    await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+    await queueCall(f, { action, id: 'b', editId: 'edit-b', ...(action === 'update' ? { text: 'Edited B' } : {}) })
+    const waiting = await settledQueue(f)
+    assert.equal(waiting.paused, true)
+    assert.deepEqual(waiting.editingIds, [])
+    assert.equal(waiting.messages[0].text, action === 'update' ? 'Edited B' : 'B')
+    assert.deepEqual(submittedTexts(f), ['A'])
+  })
+}
+
+test('another client or a stale edit cancellation cannot release an active edit', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'first-edit' })
+  const other = acp.client({ name: 'other-editor' }).connect(f.runtime.app)
+  t.after(() => other.close())
+  await other.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
+  await assert.rejects(other.agent.request('_monkeyai/session/queue', { sessionId: 'session', action: 'beginEdit', id: 'b', editId: 'first-edit' }))
+  await other.agent.request('_monkeyai/session/queue', { sessionId: 'session', action: 'endEdit', id: 'b', editId: 'first-edit' })
+  assert.deepEqual((await settledQueue(f)).editingIds, ['b'])
+  await queueCall(f, { action: 'endEdit', id: 'b', editId: 'first-edit' })
+  await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'second-edit' })
+  await queueCall(f, { action: 'endEdit', id: 'b', editId: 'first-edit' })
+  assert.deepEqual((await settledQueue(f)).editingIds, ['b'])
+  await queueCall(f, { action: 'endEdit', id: 'b', editId: 'second-edit' })
+  assert.deepEqual((await settledQueue(f)).editingIds, [])
+})
+
+test('disconnecting an editor pauses before releasing its hold; reconnect can edit again without sending old content', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'beginEdit', id: 'b', editId: 'edit-b' })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  const other = acp.client({ name: 'reconnected-editor' }).connect(f.runtime.app)
+  t.after(() => other.close())
+  await other.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
+  f.connection.close()
+  let snapshot: SessionQueueResponse | undefined
+  for (let i = 0; i < 100; i++) {
+    snapshot = await other.agent.request<SessionQueueResponse>('_monkeyai/session/queue', { sessionId: 'session', action: 'get' })
+    if (snapshot.queue.paused && !snapshot.queue.editingIds?.length) break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(snapshot?.queue.paused, true)
+  assert.deepEqual(snapshot?.queue.editingIds, [])
+  assert.deepEqual(submittedTexts(f), ['A'])
+  await other.agent.request('_monkeyai/session/queue', { sessionId: 'session', action: 'beginEdit', id: 'b', editId: 'edit-b' })
+  await other.agent.request('_monkeyai/session/queue', { sessionId: 'session', action: 'update', id: 'b', editId: 'edit-b', text: 'Edited after reconnect' })
+  assert.deepEqual(submittedTexts(f), ['A'])
+  snapshot = await other.agent.request<SessionQueueResponse>('_monkeyai/session/queue', { sessionId: 'session', action: 'get' })
+  assert.equal(snapshot.queue.paused, true)
+  assert.equal(snapshot.queue.messages[0].text, 'Edited after reconnect')
+})
+
+test('accepted steers remain visible until consumed and identical messages follow submission order', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  t.mock.method(f.engine, 'steer', async (sessionId: string, message: string) => { f.call('session/steer', { session_id: sessionId, message }, { status: 'queued' }) })
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  for (const id of ['b', 'c']) await queueCall(f, { action: 'add', id, text: 'same steer' })
+  await queueCall(f, { action: 'sendNow', id: 'c' })
+  await queueCall(f, { action: 'sendNow', id: 'b' })
+  const waiting = await settledQueue(f)
+  assert.deepEqual(waiting.messages.map(message => message.steer?.state), ['pending', 'pending'])
+  assert.equal(f.updates.filter(update => update.update.sessionUpdate === 'user_message_chunk').length, 1)
+  for (const action of ['beginEdit', 'remove', 'sendNow', 'move'] as const) await assert.rejects(queueCall(f, { action, id: 'c', editId: 'edit-c', beforeId: null }))
+  f.event('model_delta', { text: 'old answer' })
+  f.event('user_message', { message: 'same steer', source: 'steer' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['b'])
+  const received = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  const first = received.messages.find(message => message.origin?.type === 'steer')!
+  assert.deepEqual(first.origin, { type: 'steer', state: 'received' })
+  const liveUser = f.updates.filter(update => update.update.sessionUpdate === 'user_message_chunk').at(-1)!
+  assert.equal(liveUser._meta?.queueMessageId, 'c')
+  assert.deepEqual(liveUser._meta?.messageOrigin, first.origin)
+  f.event('user_message', { message: 'same steer', source: 'steer' })
+  f.event('model_start', {})
+  const used = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  const steers = used.messages.filter(message => message.origin?.type === 'steer')
+  assert.equal(steers.length, 2)
+  assert.ok(steers.every(message => message.origin?.type === 'steer' && message.origin.state === 'applied' && message.origin.appliedAt! >= message.at))
+  assert.deepEqual(first.origin, { type: 'steer', state: 'received' }, 'history snapshots must not change after the model starts')
+  assert.equal(f.states.flatMap(state => state.messageOrigins ?? []).filter(update => update.origin.type === 'steer' && update.origin.state === 'applied').length, 2)
+  assert.deepEqual((await settledQueue(f)).messages, [])
+})
+
+test('a steer drained on cancellation is retained in history without claiming the model used it', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'sendNow', id: 'b' })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(page.messages.find(message => message.origin?.type === 'steer')?.origin, { type: 'steer', state: 'deferred' })
+  assert.ok(f.states.some(state => state.messageOrigins?.some(update => update.origin.type === 'steer' && update.origin.state === 'deferred')))
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  rmSync(join(f.directory, 'replay.jsonl'))
+  const restored = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(restored.messages, page.messages)
+})
+
+test('a missing steer consumption event pauses the queue instead of silently resending', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  t.mock.method(f.engine, 'steer', async (sessionId: string, message: string) => { f.call('session/steer', { session_id: sessionId, message }) })
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  await queueCall(f, { action: 'sendNow', id: 'b' })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  const queue = await settledQueue(f)
+  assert.equal(queue.paused, true)
+  assert.equal(queue.messages[0].steer?.state, 'unconfirmed')
+  await assert.rejects(queueCall(f, { action: 'resume' }))
+  assert.deepEqual(submittedTexts(f), ['A'])
+})
+
+test('normal send ACK publishes the user and removes the queue item before output in the same event batch', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  t.mock.method(f.engine, 'sendMessage', async (sessionId: string, message: string) => {
+    f.call('session/sendMessage', { session_id: sessionId, message })
+    f.event('model_delta', { text: 'instant answer' })
+    f.emit('turnStopped', { sessionId, stopReason: 'complete' })
+  })
+  await queueCall(f, { action: 'add', id: 'q', text: '?' })
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  const chunks = f.updates.filter(update => ['user_message_chunk', 'agent_message_chunk'].includes(update.update.sessionUpdate))
+  assert.deepEqual(chunks.map(update => update.update.sessionUpdate), ['user_message_chunk', 'agent_message_chunk'])
+  assert.equal(chunks[0]._meta?.queueMessageId, 'q')
+  assert.notEqual(chunks[0]._meta?.messageId, chunks[1]._meta?.messageId)
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(page.messages.map(message => message.parts), [[{ type: 'text', text: '?' }], [{ type: 'text', text: 'instant answer' }]])
+})
+
+test('background continuation keeps a new question queued and identifies its own reply source', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'q', text: '?' })
+  f.event('task_notification', { description: 'Development server', status: 'stopped' })
+  f.event('model_delta', { text: 'Restarting the server' })
+  const background = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(submittedTexts(f), [])
+  assert.deepEqual(background.messages.map(message => message.role), ['assistant'])
+  assert.deepEqual(background.messages[0].origin, { type: 'notification' })
+  assert.deepEqual(f.updates.at(-1)?._meta?.messageOrigin, { type: 'notification' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.text), ['?'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await f.messageSent
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  assert.deepEqual(submittedTexts(f), ['?'])
+  const sent = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(sent.messages.find(message => message.role === 'user')?.parts, [{ type: 'text', text: '?' }])
+})
+
+for (const emptyBy of ['stop', 'remove'] as const) {
+  test(`new input starts normally after ${emptyBy} leaves an empty paused queue`, { timeout: 10000 }, async t => {
+    const f = await fixture(t)
+    if (emptyBy === 'remove') {
+      f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+      await queueCall(f, { action: 'add', id: 'old', text: 'Old queued input' })
+    }
+    await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+    if (emptyBy === 'remove') await queueCall(f, { action: 'remove', id: 'old' })
+    assert.deepEqual((await settledQueue(f)).messages, [])
+    await queueCall(f, { action: 'add', id: 'new', text: 'Fresh input' })
+    await f.messageSent
+    const queue = await settledQueue(f)
+    assert.equal(queue.paused, false)
+    assert.deepEqual(queue.messages, [])
+    assert.deepEqual(submittedTexts(f), ['Fresh input'])
+  })
+}
+
+test('new input cannot release a stopped message that is still copying attachments into an empty queue', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  const file = join(f.cwd, 'note.txt')
+  writeFileSync(file, 'Attachment')
+  let begin!: () => void, release!: () => void
+  const started = new Promise<void>(resolve => { begin = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const originalCopy = fsPromises.copyFile
+  const copying = t.mock.method(fsPromises, 'copyFile', async (...args: Parameters<typeof originalCopy>) => {
+    begin()
+    await gate
+    return originalCopy(...args)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { release(); copying.mock.restore(); syncBuiltinESMExports() })
+  const adding = queueCall(f, { action: 'add', id: 'old', text: 'Stopped input', attachments: [{ uri: pathToFileURL(file).href, name: 'note.txt' }], sendIfIdle: true })
+  await started
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'add', id: 'new', text: 'New input' })
+  release()
+  await adding
+  const queue = await settledQueue(f)
+  assert.equal(queue.paused, true)
+  assert.deepEqual(queue.messages.map(message => message.id).sort(), ['new', 'old'])
+  assert.deepEqual(submittedTexts(f), [])
+})
+
+test('sending after stop starts only the new input and leaves the old queue paused until explicit resume', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'old', text: 'Old queued input' })
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'add', id: 'new', text: 'Fresh input', sendIfIdle: true })
+  await f.messageSent
+  const queue = await settledQueue(f)
+  assert.equal(queue.paused, true)
+  assert.deepEqual(queue.messages.map(message => message.id), ['old'])
+  assert.deepEqual(submittedTexts(f), ['Fresh input'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['old'])
+  assert.deepEqual(submittedTexts(f), ['Fresh input'])
+  await queueCall(f, { action: 'resume' })
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  assert.deepEqual(submittedTexts(f), ['Fresh input', 'Old queued input'])
+})
+
+test('fresh sends wait for a pending stop acknowledgement without requiring queue resume', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'old', text: 'Old queued input' })
+  let begin!: () => void, release!: () => void
+  const started = new Promise<void>(resolve => { begin = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  t.after(() => release())
+  t.mock.method(f.engine, 'cancel', async () => {
+    f.emit('turnStopped', { sessionId: 'session', stopReason: 'interrupted' })
+    begin()
+    await gate
+    return { stopped: true }
+  })
+  const stopping = f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await started
+  const adding = queueCall(f, { action: 'add', id: 'new', text: 'After stop', sendIfIdle: true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(submittedTexts(f), [])
+  release()
+  await stopping
+  await adding
+  await f.messageSent
+  assert.deepEqual(submittedTexts(f), ['After stop'])
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['old'])
+})
+
+test('send-if-idle still queues during a running turn and never steers implicitly', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'q', text: 'Wait for this turn', sendIfIdle: true })
+  assert.deepEqual(submittedTexts(f), [])
+  assert.equal(f.readEvents().some(event => event.message.method === 'session/steer'), false)
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['q'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await f.messageSent
+  assert.deepEqual((await settledQueue(f)).messages, [])
+  assert.deepEqual(submittedTexts(f), ['Wait for this turn'])
 })

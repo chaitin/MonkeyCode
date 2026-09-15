@@ -16,6 +16,39 @@ export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermiss
 export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
+/** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
+export interface QueuedAttachment { name: string; path: string; isImage: boolean }
+export interface QueuedMessage {
+  id: string
+  text: string
+  attachments: QueuedAttachment[]
+  /** 原生 steer 已提交，收到引擎的 user_message 后才移出；order 保留相同内容的提交顺序。 */
+  steer?: { state: 'pending' | 'unconfirmed'; order: number }
+}
+export interface SessionQueue {
+  paused: boolean
+  messages: QueuedMessage[]
+  /** 发往引擎之前落盘；没有对应在途操作时，表示发送结果待确认。 */
+  dispatchingId?: string
+}
+export interface SessionQueueSnapshot extends SessionQueue {
+  /** 仅用于展示当前正在准备或提交的条目，不落盘。 */
+  submittingId?: string
+  /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */
+  editingIds?: string[]
+}
+export interface QueueInputAttachment { uri: string; name: string }
+export type SessionQueueRequest = { sessionId: string } & (
+  | { action: 'get' }
+  | { action: 'resume' }
+  | { action: 'add'; id: string; text: string; attachments?: QueueInputAttachment[]; sendIfIdle?: boolean }
+  | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
+  | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: QueueInputAttachment[]; editId?: string }
+  | { action: 'move'; id: string; beforeId: string | null }
+  | { action: 'remove' | 'sendNow'; id: string }
+)
+export interface SessionQueueResponse { sessionId: string; queue: SessionQueueSnapshot; eventSeq: number }
+
 /** 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。 */
 export interface SessionFileChange {
   path: string
@@ -75,6 +108,9 @@ export interface StoredMessage {
   at: number
   parts: MessagePart[]
   files?: SessionFileChange[]
+  origin?:
+    | { type: 'notification' }
+    | { type: 'steer'; state: 'received' | 'applied' | 'deferred'; appliedAt?: number }
 }
 
 export interface SessionInfo {
@@ -169,4 +205,9 @@ export interface SessionStateNotification {
   state: Partial<SessionInfo>
   finish: boolean
   eventSeq: number
+  queue?: SessionQueueSnapshot
+  /** 结束通知的队列摘要，供未缓存会话的客户端决定是否提示完成。 */
+  queueContinues?: boolean
+  /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
+  messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
 }

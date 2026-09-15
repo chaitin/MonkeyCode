@@ -20,6 +20,9 @@
   transition: opacity 120ms ease;
 }
 
+.message-steer { color: var(--muted-foreground); }
+.message-origin { padding-block: 4px; color: var(--muted-foreground); font-size: 11px; }
+
 .message-footer .message-copy {
   width: 22px;
   height: 22px;

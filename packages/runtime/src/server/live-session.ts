@@ -1,4 +1,4 @@
-import type { PromptResponse } from '@agentclientprotocol/sdk'
+import type { AgentContext, PromptResponse } from '@agentclientprotocol/sdk'
 import type { AgentConnector, ResourceIssue, ResourceSnapshot } from '@monkeyai/protocol'
 import type { EngineResourceConfig, EngineSession } from '../engines/types.ts'
 import type { CompiledExpert } from '../sync/resource-library.ts'
@@ -27,7 +27,22 @@ const TRANSITIONS: Record<SessionPhase, readonly SessionPhase[]> = {
 export interface ActiveTurn {
   resolve: (r: PromptResponse) => void
   reject: (e: Error) => void
-  preparing?: AbortController
+}
+
+export interface MessageSubmission {
+  id?: string
+  abort: AbortController
+  submitted: boolean
+  automatic?: boolean
+  steer?: boolean
+}
+
+export interface QueueEdit {
+  owner?: AgentContext
+  editId?: string
+  saving: boolean
+  /** 输入准备期间收到停止，保存后只入队，不开始新一轮。 */
+  cancelled?: boolean
 }
 
 export interface LiveSession {
@@ -40,6 +55,10 @@ export interface LiveSession {
   configuring?: Promise<void> | null
   activating?: Promise<EngineSession>
   turn: ActiveTurn | null
+  submission?: MessageSubmission
+  cancelling?: Promise<void>
+  queueEdits?: Map<string, QueueEdit>
+  announcedUserId?: string
   /** 资源协调器维护的字段（SessionResources） */
   resourceExpert?: CompiledExpert
   connectors?: AgentConnector[]

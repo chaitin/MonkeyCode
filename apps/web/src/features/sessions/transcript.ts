@@ -51,11 +51,11 @@ export function appendText(message: ViewMessage, type: 'text' | 'thought', text:
 }
 
 /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
-function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids: TranscriptIds, messageId?: string, at?: number): SessionView {
+function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids: TranscriptIds, messageId?: string, at?: number, origin?: ViewMessage['origin']): SessionView {
   const last = v.messages.at(-1)
   if (last?.role === 'assistant' && (!messageId || last.id === messageId || last.parts.length === 0))
-    return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id, at: at ?? last.at })] }
-  return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [] })] }
+    return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id, at: at ?? last.at, ...(origin ? { origin } : {}) })] }
+  return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [], ...(origin ? { origin } : {}) })] }
 }
 
 /** 区间不在最新时这些更新照常生效，其它更新只标记"有新消息"，等用户回到最新再加载 */
@@ -99,7 +99,8 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
   if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return { ...v, newMessages: true }
   const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
   const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
-  const assistant = (fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, ids, messageId, messageAt)
+  const origin = _meta?.messageOrigin as unknown as ViewMessage['origin']
+  const assistant = (fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, ids, messageId, messageAt, origin)
   switch (u.sessionUpdate) {
     case 'agent_message_chunk': {
       if (u.content.type !== 'text') return v
@@ -118,13 +119,13 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
         const text = u.content.text
         return sameMessage
           ? { ...v, messages: [...v.messages.slice(0, -1), appendText(last, 'text', text)] }
-          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [{ type: 'text', text }] }] }
+          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [{ type: 'text', text }], ...(origin ? { origin } : {}) }] }
       }
       if (u.content.type === 'resource_link') {
         const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri }
         return sameMessage
           ? { ...v, messages: [...v.messages.slice(0, -1), { ...last, parts: [...last.parts, file] }] }
-          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [file] }] }
+          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [file], ...(origin ? { origin } : {}) }] }
       }
       return v
     }
@@ -133,7 +134,7 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
       const next = mergeToolCall(v.toolCalls[u.toolCallId], u, _meta as Record<string, unknown> | undefined)
       const attached = v.messages.some((m) => m.parts.some((part) => part.type === 'tool_call' && part.toolCallId === next.id))
       const base = { ...v, toolCalls: { ...v.toolCalls, [next.id]: next } }
-      const result = attached ? base : withAssistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }), ids, messageId, messageAt)
+      const result = attached ? base : withAssistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }), ids, messageId, messageAt, origin)
       return Array.isArray(_meta?.messageFiles) && messageId
         ? { ...result, messages: result.messages.map((message) => (message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message)) }
         : result
@@ -161,11 +162,16 @@ export function summaryFromUpdate(notification: SessionNotification): Partial<Se
   }
 }
 
-/** 运行时的会话状态通知：只改 view 的元信息，不动消息 */
+/** 运行时的会话状态通知：更新元信息、队列和消息来源状态。 */
 export function applyState(view: SessionView, notification: SessionStateNotification): SessionView {
-  const { state } = notification
+  const { state, queue, eventSeq, messageOrigins } = notification
   return {
     ...view,
+    ...(messageOrigins?.length ? { messages: view.messages.map(message => {
+      const update = messageOrigins.find(item => item.id === message.id)
+      return update ? { ...message, origin: update.origin } : message
+    }) } : {}),
+    ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(state.status ? { status: state.status } : {}),
     ...(state.title === undefined ? {} : { title: state.title }),
     ...(state.model ? { model: state.model } : {}),
@@ -222,11 +228,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
   let olderCursor: string | null
   let newerCursor: string | null
   const replace = () => {
-    // 本客户端的 prompt 还在进行时，最新页可能还没包含刚发出的用户消息（运行时尚未记录），
-    // 这时保留本地已摆上的消息；prompt 结束后 send 会再刷新一次尾部
-    const keepLocal = mode !== 'jump' && view.sending
-    messages = keepLocal ? view.messages : page.messages
-    toolCalls = keepLocal ? view.toolCalls : page.toolCalls
+    messages = page.messages
+    toolCalls = page.toolCalls
     pages = [loaded]
     olderCursor = page.olderCursor
     newerCursor = page.newerCursor
@@ -243,7 +246,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     pages = [...view.pages, loaded]
     olderCursor = view.olderCursor
     newerCursor = page.newerCursor
-  } else if (mode === 'refresh' && !view.sending) {
+  } else if (mode === 'refresh') {
     const fresh = new Set(page.messages.map((m) => m.id))
     const cut = view.messages.findIndex((m) => fresh.has(m.id))
     if (cut < 0) replace()

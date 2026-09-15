@@ -218,6 +218,7 @@ export class Runtime {
         })
         .onRequest(methods.agent.session.prompt, async ({ params, client }) => this.sessions.prompt(params.sessionId, params.prompt, client))
         .onNotification(methods.agent.session.cancel, async ({ params }) => this.sessions.cancel(params.sessionId))
+        .onRequest(...spec(M.sessionQueue), ({ params, client }) => this.sessions.queue(params, client))
         // 文件位置游标；只读取需要的 replay 页，不装载整个会话。
         .onRequest(
           ...spec(M.sessionMessages),

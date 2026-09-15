@@ -18,7 +18,7 @@ import type {
   EngineExchange,
   EngineResourceConfig,
 } from '../types.ts'
-import { NdjsonRpc } from './rpc.ts'
+import { EngineRpcError, NdjsonRpc } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
 
 // ohmyagent 引擎适配器：拉起 `ohmyagent --stdio`，把它的 JSON-RPC 方法和通知映射到 Engine 接口。
@@ -255,6 +255,11 @@ export class OhmyagentEngine implements Engine {
 
   async sendMessage(sessionId: string, message: string): Promise<void> {
     await this.live.call('session/sendMessage', { session_id: sessionId, message }, sessionId)
+  }
+
+  async steer(sessionId: string, message: string): Promise<void> {
+    if (!this.info?.capabilities.includes('session/steer')) throw new EngineRpcError(-32601, '引擎不支持立即发送，请更新引擎')
+    await this.live.call('session/steer', { session_id: sessionId, message }, sessionId)
   }
 
   async cancel(sessionId: string): Promise<{ stopped: boolean }> {

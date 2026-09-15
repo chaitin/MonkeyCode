@@ -1,9 +1,14 @@
 import type { FileAttachment } from '@monkeyai/host-bridge'
+import type { QueuedAttachment } from '@monkeyai/protocol'
 
 // 输入框草稿：按 draftKey（含账号与会话）暂存在内存，切换会话时保留，
 // 账号切换或删除时由 sessions store 的 reset 清空，不让上一个账号的文字留在内存里。
 
-export type Draft = { text: string; files: FileAttachment[] }
+type DraftContent = { text: string; files: FileAttachment[] }
+export type Draft = DraftContent & {
+  /** 编辑借用主输入框；原草稿随本会话保留，保存或取消后恢复。 */
+  editing?: { id: string; editId?: string; original: DraftContent; attachments: QueuedAttachment[] }
+}
 
 const drafts = new Map<string, Draft>()
 
@@ -19,7 +24,7 @@ export function peekDraft(key: string): Draft | undefined {
 }
 
 export function saveDraft(key: string, draft: Draft): void {
-  if (draft.text || draft.files.length) drafts.set(key, draft)
+  if (draft.text || draft.files.length || draft.editing) drafts.set(key, draft)
   else drafts.delete(key)
 }
 

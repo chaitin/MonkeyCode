@@ -1,0 +1,34 @@
+.pending-messages {
+  width: 100%; min-width: 0; padding: 9px 10px 7px;
+  border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground); font-size: 12px; font-weight: 400; cursor: default; user-select: text;
+}
+.pending-header { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 0 4px 3px; }
+.pending-title { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; }
+.pending-title:hover { color: var(--foreground); }
+.pending-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 3px; }
+.pending-title svg { opacity: .55; transition: transform .15s; }
+.pending-count { color: var(--muted-foreground); font-size: 10px; opacity: .7; font-variant-numeric: tabular-nums; }
+.pending-state { color: var(--muted-foreground); font-size: 11px; }
+.pending-resume { height: 21px; padding-inline: 5px; font-weight: 400; color: var(--muted-foreground); }
+.pending-list { max-height: 132px; overflow-y: auto; padding: 0; margin: 0; list-style: none; }
+.pending-item { display: flex; align-items: flex-start; gap: 6px; padding: 3px 3px 3px 1px; border-radius: 5px; outline: none; }
+.pending-item:hover, .pending-item:focus-within { background: color-mix(in oklch, var(--foreground) 3%, transparent); }
+.pending-item:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
+.pending-item[data-dragging] { opacity: .4; }
+.pending-grip { display: flex; flex-shrink: 0; justify-content: center; align-items: center; width: 15px; height: 22px; color: var(--muted-foreground); opacity: .35; cursor: grab; }
+.pending-item:hover .pending-grip, .pending-item:focus-within .pending-grip { opacity: .75; }
+.pending-content { flex: 1; min-width: 0; padding-top: 2px; }
+.pending-text { overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
+.pending-files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.pending-files > span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: 10px; }
+.pending-actions { display: flex; flex-shrink: 0; align-items: center; gap: 1px; }
+.pending-actions button { width: 22px; height: 22px; color: var(--muted-foreground); }
+.pending-actions button:hover { color: var(--foreground); }
+.pending-secondary-action { opacity: 0; }
+.pending-item:hover .pending-secondary-action, .pending-item:focus-within .pending-secondary-action { opacity: 1; }
+.pending-send-now { opacity: .5; }
+.pending-item:hover .pending-send-now, .pending-item:focus-within .pending-send-now { opacity: 1; }
+.pending-warning { margin: 0; padding: 5px 4px; color: var(--muted-foreground); font-size: 11px; }
+@media (hover: none) { .pending-secondary-action { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .pending-title svg { transition: none; } }

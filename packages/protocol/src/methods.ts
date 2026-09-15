@@ -2,7 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import type { ProjectInput, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
-import type { HistoryDirection, SessionStateNotification, ToolOutputRequest } from './sessions'
+import type { HistoryDirection, SessionQueueRequest, SessionStateNotification, ToolOutputRequest } from './sessions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -90,12 +90,29 @@ const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name,
 const session = { sessionId: 'string' } as const
 const byId = { id: 'string' } as const
 
+function queueParams(value: unknown): SessionQueueRequest {
+  const input = shape<SessionQueueRequest>({ ...session, action: ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] })(value)
+  if (input.action === 'get' || input.action === 'resume') return input
+  shape({ id: 'string' })(input)
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new InvalidParams('invalid_id')
+  if (input.action === 'move') shape({ beforeId: 'string|null' })(input)
+  if (input.action === 'add') shape({ sendIfIdle: 'boolean?' })(input)
+  if (input.action === 'beginEdit' || input.action === 'endEdit') shape({ editId: 'string' })(input)
+  if (input.action === 'add' || input.action === 'update') {
+    shape({ text: 'string', attachments: 'array?', keepAttachments: 'string[]?', editId: 'string?' })(input)
+    for (const attachment of input.attachments ?? []) shape({ uri: 'string', name: 'string' })(attachment)
+  }
+  if ('editId' in input && input.editId !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.editId)) throw new InvalidParams('invalid_editId')
+  return input
+}
+
 export const MONKEYAI_METHODS = {
   // ---------- 项目与会话 ----------
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '记住本机项目在侧栏是否展开', shape({ ...byId, expanded: 'boolean?' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),
+  sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),

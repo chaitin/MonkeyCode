@@ -1,9 +1,9 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { SessionPermissionMode, SkillCommand } from '@monkeyai/protocol'
+import type { QueuedMessage, SessionPermissionMode, SkillCommand } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -26,6 +26,7 @@ export type ComposerActivity = 'running' | 'awaitingApproval' | 'awaitingInput' 
 
 export interface ComposerHandle {
   setText(text: string): void
+  editQueuedMessage(message: QueuedMessage): Promise<void>
 }
 
 interface ComposerProps {
@@ -48,8 +49,14 @@ interface ComposerProps {
   running?: boolean
   activity?: ComposerActivity
   activitySlot?: ReactNode
+  pendingSlot?: ReactNode
+  queueEditingIds?: string[]
+  queueEventSeq?: number
   error?: string | null
   onSubmit(text: string, files: FileAttachment[]): Promise<void>
+  onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
+  onCancelQueuedEdit?(id: string, editId: string): Promise<void>
+  onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string): Promise<void>
   onCancel?(): Promise<void>
 }
 
@@ -78,8 +85,14 @@ function ComposerBody({
   running,
   activity,
   activitySlot,
+  pendingSlot,
+  queueEditingIds,
+  queueEventSeq,
   error,
   onSubmit,
+  onSaveQueuedMessage,
+  onBeginQueuedEdit,
+  onCancelQueuedEdit,
   onCancel,
 }: ComposerProps) {
   const { t } = useTranslation()
@@ -91,6 +104,10 @@ function ComposerBody({
   const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
   const inFlight = useRef(false)
+  const beginningEdit = useRef(false)
+  const acceptedEdit = useRef<string | undefined>(undefined)
+  const acquiringEdit = useRef<Promise<QueuedMessage> | null>(null)
+  const [editReady, setEditReady] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const skillMenuId = useId()
   const [caret, setCaret] = useState(() => draft.text.length)
@@ -152,6 +169,29 @@ function ComposerBody({
     saveDraft(draftKey, next)
     if (mounted.current) setDraft(next)
   }
+  const focusInput = (text: string) => {
+    setCaret(text.length)
+    setSelectionEnd(text.length)
+    queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(text.length, text.length) })
+  }
+  const cancelEditing = async () => {
+    const sent = currentDraft.current
+    const editing = sent.editing
+    if (!editing || inFlight.current || pickingRef.current) return
+    inFlight.current = true
+    setSubmitting(true)
+    try {
+      // 重连确认仍在进行时，先等它收尾再释放，避免先取消、后占位。
+      await acquiringEdit.current?.catch(() => {})
+      if (editing.editId) await onCancelQueuedEdit?.(editing.id, editing.editId)
+      if (peekDraft(draftKey) === sent) {
+        updateDraft(editing.original)
+        acceptedEdit.current = undefined
+        if (mounted.current) { setEditReady(false); focusInput(editing.original.text) }
+      }
+    } catch (error) { showError(error) }
+    finally { inFlight.current = false; if (mounted.current) setSubmitting(false) }
+  }
   const positionInput = (next: { text: string; caret: number }) => {
     updateDraft({ ...currentDraft.current, text: next.text })
     setCaret(next.caret)
@@ -190,6 +230,36 @@ function ComposerBody({
     setText(text) {
       positionInput({ text, caret: text.length })
     },
+    async editQueuedMessage(message) {
+      if (!onSaveQueuedMessage || !onBeginQueuedEdit || !onCancelQueuedEdit || disabled || inFlight.current || pickingRef.current) return
+      const previous = currentDraft.current
+      if (previous.editing) {
+        if (previous.editing.id !== message.id) notifyError(t('session.queue.finishEditing'))
+        focusInput(previous.text)
+        return
+      }
+      const editId = crypto.randomUUID()
+      inFlight.current = true
+      beginningEdit.current = true
+      setSubmitting(true)
+      try {
+        const current = await onBeginQueuedEdit(message.id, editId)
+        if (!mounted.current) { await onCancelQueuedEdit(message.id, editId); return }
+        updateDraft({ text: current.text, files: [], editing: { id: current.id, editId, original: currentDraft.current, attachments: [...current.attachments] } })
+        acceptedEdit.current = editId
+        setEditReady(true)
+        setDismissedSlash(null)
+        focusInput(current.text)
+      } catch (error) {
+        // 开始编辑未获确认时保留原稿；只释放本次请求，不能释放后来开始的编辑。
+        await onCancelQueuedEdit(message.id, editId).catch(() => {})
+        showError(error)
+      } finally {
+        beginningEdit.current = false
+        inFlight.current = false
+        if (mounted.current) setSubmitting(false)
+      }
+    },
   }))
   useLayoutEffect(() => {
     const el = input.current
@@ -206,8 +276,33 @@ function ComposerBody({
     if (mounted.current)
       notifyError(missingHost ? t('composer.attachmentRestart') : attachmentError ? t('composer.attachmentError.' + attachmentError[1], { name: attachmentError[2] }) : /attachment_paste_failed/.test(message) ? t('composer.attachmentError.paste_failed') : message === 'attachment_directory_invalid' ? t('composer.attachmentError.directory_invalid') : err)
   }
+  const editing = draft.editing
+  const editingHeld = editing ? (queueEditingIds?.includes(editing.id) ?? true) : false
+  useEffect(() => {
+    if (!editing || disabled) {
+      acceptedEdit.current = undefined
+      setEditReady(false)
+      return
+    }
+    if (inFlight.current || !onBeginQueuedEdit) return
+    const editId = editing.editId ?? crypto.randomUUID()
+    if (!editing.editId) { updateDraft({ ...currentDraft.current, editing: { ...editing, editId } }); return }
+    if (acceptedEdit.current === editId && editingHeld) { setEditReady(true); return }
+    let active = true
+    setEditReady(false)
+    const task = acquiringEdit.current ?? onBeginQueuedEdit(editing.id, editId)
+    acquiringEdit.current = task
+    void task.then(() => {
+      if (mounted.current && currentDraft.current.editing?.editId === editId) {
+        acceptedEdit.current = editId
+        if (active) setEditReady(true)
+      }
+    }).catch(error => { if (active) showError(error) }).finally(() => { if (acquiringEdit.current === task) acquiringEdit.current = null })
+    return () => { active = false }
+    // 编辑内容变化不重新占位；重连或 runtime 丢失占位时重新确认，保留本地修改。
+  }, [editing?.id, editing?.editId, disabled, editingHeld, queueEventSeq, submitting])
   const addFiles = async (resolve: () => Promise<FileAttachment[]>) => {
-    if (pickingRef.current) return
+    if (pickingRef.current || beginningEdit.current || inFlight.current && currentDraft.current.editing) return
     pickingRef.current = true
     setPicking(true)
     try {
@@ -229,7 +324,7 @@ function ComposerBody({
     if (typeof host.pickFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
     return host.pickFiles()
   })
-  const canDropFiles = () => host.kind === 'electron' && !pickingRef.current
+  const canDropFiles = () => host.kind === 'electron' && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!hasFiles(event.dataTransfer)) return
     event.preventDefault()
@@ -278,12 +373,31 @@ function ComposerBody({
       return host.resolvePastedFiles(files)
     })
   }
-  const canSend = !disabled && !configuring && !running && !submitting && !picking && Boolean(draft.text.trim() || draft.files.length)
+  const visibleFiles: (FileAttachment & { queued?: boolean })[] = [
+    ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true })),
+    ...draft.files,
+  ]
+  const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
     inFlight.current = true
     setSubmitting(true)
+    if (sent.editing) {
+      try {
+        await onSaveQueuedMessage!(sent.editing.id, sent.text.trim(), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!)
+        // 账号切换会清空草稿；迟到的保存不能把上个账号的原稿重新写回来。
+        if (peekDraft(draftKey) === sent) {
+          updateDraft(sent.editing.original)
+          if (mounted.current) focusInput(sent.editing.original.text)
+        }
+      } catch (err) { showError(err) }
+      finally {
+        inFlight.current = false
+        if (mounted.current) setSubmitting(false)
+      }
+      return
+    }
     updateDraft(emptyDraft())
     input.current?.focus()
     try {
@@ -300,6 +414,7 @@ function ComposerBody({
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape' && dragDepth.current) { event.preventDefault(); resetDrag(); return }
     if (skillMenuOpen) {
       if (event.key === 'Escape') { event.preventDefault(); setDismissedSlash(queryKey); return }
       if (commands.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -313,6 +428,8 @@ function ComposerBody({
         return
       }
     }
+    if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
+    if (event.key === 'Escape' && running && onCancel && !disabled) { event.preventDefault(); void onCancel().catch(showError); return }
     if (event.key !== 'Enter') return
     if (!event.shiftKey) {
       event.preventDefault()
@@ -326,10 +443,14 @@ function ComposerBody({
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
-        {activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
+        <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
           <span className="composer-activity-label">{t('composer.activity.' + currentActivity)}</span>
-        </div>}
+        </div>}</div>
+        {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={disabled}
+          aria-label={t('session.cancel')} title={t('session.cancel') + ' · Esc'} onClick={() => void onCancel().catch(showError)}>
+          <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
+        </Button>}
       </div>}
       <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
         {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
@@ -345,11 +466,12 @@ function ComposerBody({
           className="composer-input"
           rows={2}
           placeholder={t(skillCommands.length ? 'composer.skillPlaceholder' : newSession ? 'home.prompt' : 'composer.placeholder')}
-          aria-label={t(newSession ? 'home.prompt' : 'composer.placeholder')}
+          aria-label={t(draft.editing ? 'session.queue.editMessage' : newSession ? 'home.prompt' : 'composer.placeholder')}
           aria-autocomplete="list"
           aria-controls={skillMenuOpen ? skillMenuId : undefined}
           aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}
           value={draft.text}
+          disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
           onChange={(event) => {
             updateDraft({ ...currentDraft.current, text: event.target.value })
             setCaret(event.target.selectionStart ?? event.target.value.length)
@@ -363,17 +485,22 @@ function ComposerBody({
           onPaste={onPaste}
           autoFocus
         />
-        {(newSession || draft.files.length > 0) && (
+        {(pendingSlot || draft.editing || newSession || visibleFiles.length > 0) && (
           <InputGroupAddon align="block-start" className="flex-col items-stretch gap-0 p-0">
+            {pendingSlot}
+            {draft.editing && <div className="composer-editing" role="status">
+              <span>{t('session.queue.editMessage')}</span>
+              <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
+            </div>}
             {newSession && (
               <div className="composer-project">
                 {workspaceControl}
                 {!workspace && <span className="composer-project-hint">{t('composer.projectFolderHint')}</span>}
               </div>
             )}
-            {draft.files.length > 0 && (
+            {visibleFiles.length > 0 && (
               <ul className="composer-attachments" aria-label={t('composer.attachments')}>
-                {draft.files.map((file) => (
+                {visibleFiles.map((file) => (
                   <li key={file.uri} className="composer-file" title={file.name}>
                     <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.6} />
                     <span className="composer-file-name">{file.name}</span>
@@ -383,7 +510,12 @@ function ComposerBody({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={t('composer.removeAttachment', { name: file.name })}
-                      onClick={() => updateDraft({ ...currentDraft.current, files: currentDraft.current.files.filter((item) => item.uri !== file.uri) })}
+                      disabled={Boolean(draft.editing && submitting)}
+                      onClick={() => {
+                        const current = currentDraft.current
+                        if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+                        else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+                      }}
                     >
                       <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
                     </Button>
@@ -395,13 +527,12 @@ function ComposerBody({
         )}
         <InputGroupAddon align="block-end" className="composer-toolbar">
           <div className="composer-tools">
-            <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || host.kind !== 'electron'} picking={picking}>
+            <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}>
               {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
             </ComposerMenu>
           </div>
           <div className="composer-actions">
-            {/* 权限模式运行中也能切，引擎对后续工具调用立即生效；模型和思考深度仍要等轮次结束。
-                已有会话的 prompt 请求到轮次结束才返回，submitting 会持续整轮，只在新对话创建中才拿它禁用 */}
+            {/* 权限模式运行中也能切；模型和思考深度仍要等轮次结束。 */}
             <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || configuring || (newSession && submitting))} onChange={async next => {
               try { await onModeChange(next) }
               catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
@@ -410,38 +541,22 @@ function ComposerBody({
               {modelControl}
               <ContextUsage context={context} />
             </div>
-            {running ? (
-              <Button
-                type="button"
-                size="icon-sm"
-                className="composer-send"
-                aria-label={t('session.cancel')}
-                title={t('session.cancel')}
-                disabled={disabled}
-                onClick={() => {
-                  if (onCancel) void onCancel().catch(showError)
-                }}
-              >
-                <HugeiconsIcon icon={StopIcon} size={17} strokeWidth={2} />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="icon-sm"
-                className="composer-send"
-                disabled={!canSend}
-                aria-label={t(newSession ? 'home.start' : 'session.send')}
-                title={t('session.send') + ' · ' + shortcut}
-                onClick={() => void submit()}
-              >
-                {submitting || configuring ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} />}
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="icon-sm"
+              className="composer-send"
+              disabled={!canSend}
+              aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
+              title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+              onClick={() => void submit()}
+            >
+              {submitting || configuring ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
+            </Button>
           </div>
         </InputGroupAddon>
       </InputGroup>
       <div className="composer-footnote">
-        <span className="composer-key-hint">{running ? t('composer.nextMessage') : t('composer.keyboardHint', { shortcut })}</span>
+        <span className="composer-key-hint">{draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
       </div>
     </div>
   )

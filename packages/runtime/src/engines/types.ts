@@ -100,7 +100,7 @@ export interface EngineCreateSessionParams {
 
 export interface EngineTurnStopped {
   sessionId: string
-  stopReason: 'complete' | 'interrupted' | 'error' | 'max_turns'
+  stopReason: 'complete' | 'interrupted' | 'error' | 'max_turns' | 'output_limit'
   error?: string
   usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
   contextUsed?: number
@@ -179,6 +179,7 @@ export interface Engine {
   updateResources(sessionId: string, config: EngineResourceConfig): Promise<void>
   listResources(sessionId: string): Promise<ResourceSnapshot>
   sendMessage(sessionId: string, message: string): Promise<void>
+  steer(sessionId: string, message: string): Promise<void>
   cancel(sessionId: string): Promise<{ stopped: boolean }>
   destroySession(sessionId: string): Promise<void>
   /** 永久删除引擎自己的会话数据；引擎没有 sessionDelete 能力时返回 false */

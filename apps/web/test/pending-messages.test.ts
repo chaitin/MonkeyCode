@@ -1,0 +1,157 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createElement, act } from 'react'
+import type { QueuedMessage, SessionQueueSnapshot, SessionQueueRequest } from '@monkeyai/protocol'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import * as drafts from '../src/features/sessions/drafts.ts'
+
+async function fixture(t: any) {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const errors: unknown[] = []
+  const calls: SessionQueueRequest[] = []
+  const edits: QueuedMessage[] = []
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@/services/host': { host: { kind: 'web' } },
+    '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
+  })
+  const { PendingMessages } = loader.load(loader.source('features/sessions/PendingMessages.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  let queue: SessionQueueSnapshot = { paused: false, messages: ['A', 'B', 'C'].map(text => ({ id: text.toLowerCase(), text, attachments: [] })) }
+  let responder = async (_request: SessionQueueRequest) => {}
+  const render = () => act(async () => root.render(createElement(PendingMessages, { sessionId: 's', queue, disabled: false, onEdit: (message: QueuedMessage) => edits.push(message), onAction: async (request: SessionQueueRequest) => { calls.push(request); await responder(request) } })))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  await render()
+  const click = async (element: Element | null) => { assert.ok(element); await act(async () => { (element as HTMLElement).click() }) }
+  return { container, calls, edits, errors, click, render, setQueue: async (value: SessionQueueSnapshot) => { queue = value; await render() }, respond: (fn: typeof responder) => { responder = fn }, rows: () => Array.from(container.querySelectorAll('.pending-item')) }
+}
+
+test('compact queue supports keyboard movement, native dragging, sending and collapsing', async t => {
+  const f = await fixture(t)
+  await act(async () => { f.rows()[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'a', beforeId: 'c' })
+  const transfer = { setData() {}, effectAllowed: '', dropEffect: '' }
+  await act(async () => { f.rows()[2].dispatchEvent(Object.assign(new window.Event('dragstart', { bubbles: true }), { dataTransfer: transfer })) })
+  await act(async () => { f.rows()[0].dispatchEvent(Object.assign(new window.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: transfer })) })
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'c', beforeId: 'a' })
+  await f.click(f.rows()[1].querySelector('[aria-label="session.queue.sendNow"]'))
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'sendNow', id: 'b' })
+  await f.click(f.container.querySelector('.pending-title'))
+  assert.equal(f.rows().length, 0)
+  assert.equal(f.container.querySelector('.pending-title')?.getAttribute('aria-expanded'), 'false')
+  await f.setQueue({ paused: true, messages: [] })
+  assert.equal(f.container.querySelector('.pending-messages'), null, 'an empty paused queue has no header or resume controls')
+  await f.setQueue({ paused: true, messages: [{ id: 'next', text: 'Still waiting', attachments: [] }] })
+  assert.ok(f.container.querySelector('.pending-resume'), 'a queue with remaining messages still offers manual resume')
+})
+
+test('edit delegates to the main composer without creating another input', async t => {
+  const f = await fixture(t)
+  await f.click(f.rows()[0].querySelector('[aria-label="session.queue.edit"]'))
+  assert.deepEqual(f.edits, [{ id: 'a', text: 'A', attachments: [] }])
+  assert.equal(f.container.querySelectorAll('textarea').length, 0)
+  assert.deepEqual(f.calls, [])
+})
+
+test('unconfirmed delivery disables resume and edit while retaining explicit resend and removal', async t => {
+  const f = await fixture(t)
+  await f.setQueue({ paused: true, dispatchingId: 'a', messages: [{ id: 'a', text: 'A', attachments: [] }] })
+  assert.match(f.container.textContent!, /session.queue.uncertainHint/)
+  const resume = Array.from(f.container.querySelectorAll('button')).find(button => button.textContent === 'session.queue.resume')!
+  assert.equal(resume.disabled, true)
+  assert.equal((f.rows()[0].querySelector('[aria-label="session.queue.edit"]') as HTMLButtonElement).disabled, true)
+  await f.click(f.rows()[0].querySelector('[aria-label="session.queue.resend"]'))
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'sendNow', id: 'a' })
+  await f.click(f.rows()[0].querySelector('[aria-label="session.queue.remove"]'))
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'remove', id: 'a' })
+})
+
+test('an editing row indicates why the queue waits and does not offer actions that send its old content', async t => {
+  const f = await fixture(t)
+  await f.setQueue({ paused: false, editingIds: ['a'], messages: [{ id: 'a', text: 'A', attachments: [] }, { id: 'b', text: 'B', attachments: [] }] })
+  assert.match(f.rows()[0].textContent!, /session.queue.editing/)
+  assert.equal(f.rows()[0].querySelectorAll('button').length, 0)
+  await act(async () => { f.rows()[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })
+  assert.deepEqual(f.calls, [])
+  assert.ok(f.rows()[1].querySelector('[aria-label="session.queue.sendNow"]'))
+})
+
+test('restored edits reacquire their hold before saving, and cancellation waits for reconnect confirmation', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  drafts.clearDrafts()
+  const errors: unknown[] = []
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/input-group': { InputGroup: 'div', InputGroupAddon: 'div', InputGroupTextarea: 'textarea' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/tooltip': { Tooltip: ({ children }: any) => children, TooltipTrigger: ({ render }: any) => render, TooltipContent: () => null },
+    './ComposerMenu': { ComposerMenu: () => null },
+    './SkillCommandMenu': { SkillCommandMenu: () => null },
+    './drafts': drafts,
+    '@/services/host': { host: { kind: 'web' } },
+    '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
+  })
+  const { ConversationComposer } = loader.load(loader.source('features/sessions/ConversationComposer.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); drafts.clearDrafts(); dom.close() })
+  drafts.saveDraft('restored-edit', { text: 'Unsaved edits', files: [], editing: { id: 'q', editId: 'edit-q', original: { text: 'Original draft', files: [] }, attachments: [] } })
+  const message = { id: 'q', text: 'Stored content', attachments: [] }
+  let disabled = false, confirmed = false
+  let version = 0
+  let held: string[] = []
+  let accept!: (message: QueuedMessage) => void
+  let rejectBegin!: (error: Error) => void
+  const begins: string[][] = [], ends: string[][] = []
+  const props = {
+    draftKey: 'restored-edit', mode: 'auto', workspace: '', modelControl: null, onModeChange() {}, onSubmit: async () => {}, onSaveQueuedMessage: async () => {},
+    onBeginQueuedEdit: async (id: string, editId: string) => { begins.push([id, editId]); return confirmed ? message : new Promise<QueuedMessage>((resolve, reject) => { accept = resolve; rejectBegin = reject }) },
+    onCancelQueuedEdit: async (id: string, editId: string) => { ends.push([id, editId]) },
+  }
+  const render = () => root.render(createElement(ConversationComposer, { ...props, disabled, queueEditingIds: held, queueEventSeq: version }))
+  const save = () => container.querySelector<HTMLButtonElement>('[aria-label="common.save"]')!
+  await act(async () => { render() })
+  assert.equal(save().disabled, true)
+  assert.deepEqual(begins[0], ['q', 'edit-q'])
+  await act(async () => { confirmed = true; held = ['q']; accept(message); render() })
+  assert.equal(save().disabled, false)
+  assert.equal(container.querySelector('textarea')!.value, 'Unsaved edits')
+  await act(async () => { disabled = true; confirmed = false; held = []; render() })
+  await act(async () => { disabled = false; render() })
+  assert.equal(save().disabled, true)
+  await act(async () => { rejectBegin(new Error('previous save is still finishing')) })
+  const beforeRetry = begins.length
+  await act(async () => { version++; render() })
+  assert.ok(begins.length > beforeRetry, 'a new queue state retries confirmation even when editingIds stays empty')
+  await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="session.queue.cancelEdit"]')!.click() })
+  assert.deepEqual(ends, [], 'release must follow the in-flight acquisition')
+  await act(async () => { confirmed = true; accept(message) })
+  assert.deepEqual(ends, [['q', 'edit-q']])
+  assert.equal(container.querySelector('textarea')!.value, 'Original draft')
+  assert.equal(errors.length, 1)
+})
+
+test('a submitted steer remains readable with a waiting status and no duplicate send or edit actions', async t => {
+  const f = await fixture(t)
+  await f.setQueue({ paused: false, messages: [{ id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'pending', order: 12 } }] })
+  assert.match(f.container.textContent!, /Apply this change/)
+  assert.match(f.container.textContent!, /session.queue.steering/)
+  assert.equal(f.rows()[0].querySelectorAll('button').length, 0)
+  assert.equal(f.rows()[0].getAttribute('draggable'), 'false')
+  await f.setQueue({ paused: true, messages: [{ id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'unconfirmed', order: 12 } }] })
+  assert.match(f.container.textContent!, /session.queue.uncertain/)
+  assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.resend"]'))
+})
