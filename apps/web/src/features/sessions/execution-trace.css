@@ -2,6 +2,8 @@
   min-width: 0;
   font-family: var(--font-sans);
   font-size: var(--chat-text-detail);
+  /* 与 .markdown 正文同字重，避免次要信息比主回答更重 */
+  font-weight: 350;
   color: var(--muted-foreground);
   letter-spacing: normal;
 }
@@ -29,7 +31,6 @@
   background: color-mix(in oklab, var(--muted) 65%, transparent);
 }
 .execution-summary-label {
-  font-weight: 500;
   white-space: nowrap;
 }
 .execution-summary-count {
@@ -111,7 +112,6 @@
 }
 .execution-thought-label {
   font-size: inherit;
-  font-weight: 400;
 }
 .execution-thought-text {
   padding: 2px 0 5px;
@@ -146,8 +146,6 @@
 .execution-tool-name {
   flex-shrink: 0;
   font-size: inherit;
-  font-weight: 400;
-  color: var(--foreground);
   font-family: inherit;
 }
 .execution-tool-summary {
