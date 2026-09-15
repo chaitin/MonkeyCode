@@ -36,7 +36,6 @@ interface ComposerProps {
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
   skillCommands?: SkillCommand[]
   skillsLoading?: boolean
-  skillsError?: string
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
   context?: { used?: number; size?: number }
@@ -72,7 +71,6 @@ function ComposerBody({
   capabilityControl,
   skillCommands = [],
   skillsLoading,
-  skillsError,
   mode,
   onModeChange,
   context,
@@ -454,7 +452,7 @@ function ComposerBody({
       </div>}
       <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
         {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
-          loading={skillsLoading} error={skillsError} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+          loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
         {draggingFiles && (
           <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
             <HugeiconsIcon icon={Attachment01Icon} size={20} />
@@ -465,8 +463,8 @@ function ComposerBody({
           ref={input}
           className="composer-input"
           rows={2}
-          placeholder={t(skillCommands.length ? 'composer.skillPlaceholder' : newSession ? 'home.prompt' : 'composer.placeholder')}
-          aria-label={t(draft.editing ? 'session.queue.editMessage' : newSession ? 'home.prompt' : 'composer.placeholder')}
+          placeholder={t('composer.placeholder')}
+          aria-label={draft.editing ? t('session.queue.editMessage') : undefined}
           aria-autocomplete="list"
           aria-controls={skillMenuOpen ? skillMenuId : undefined}
           aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}

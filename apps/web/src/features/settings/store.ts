@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 
-import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, SkillCommand, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -122,7 +122,6 @@ export interface SkillImportResult {
 }
 
 interface SettingsState {
-  getSkillCommands(sessionId: string): Promise<SkillCommand[]>
   setSessionResourceEnabled(sessionId: string, id: string, enabled: boolean): Promise<void>
   setSessionToolEnabled(sessionId: string, server: string, name: string, enabled: boolean): Promise<void>
   setSessionBuiltinToolEnabled(sessionId: string, name: string, enabled: boolean): Promise<void>
@@ -238,7 +237,6 @@ export const useSettings = create<SettingsState>((set, get) => {
     return task
   }
   return {
-    getSkillCommands: (sessionId) => scoped((agent) => agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId })),
     setSessionResourceEnabled: (sessionId, id, enabled) => changeSessionResource(sessionId, { kind: 'resource', id, enabled }),
     setSessionToolEnabled: (sessionId, server, name, enabled) => changeSessionResource(sessionId, { kind: 'mcp_tool', server, name, enabled }),
     setSessionBuiltinToolEnabled: (sessionId, name, enabled) => changeSessionResource(sessionId, { kind: 'builtin_tool', name, enabled }),

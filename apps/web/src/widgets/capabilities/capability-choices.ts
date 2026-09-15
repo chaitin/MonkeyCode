@@ -132,15 +132,33 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
   return { builtin, connections }
 }
 
+/**
+ * 能用 `/` 调用的技能。专家自带的固定技能优先；其余按启用偏好从技能库取已下载包的命令名，没有命令名的不猜。
+ * 名字忽略大小写比较：与固定技能同名的可选技能不再列出，可选技能之间同名视为歧义，需要先在配置里解决。
+ */
+export function skillCommands(expert: ExpertSummary | undefined, enabled: Record<string, boolean>, library: ConfigView['resourceSkills']): SkillCommand[] {
+  const key = (name: string) => name.toLowerCase()
+  const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name)).map(({ name, description }) => ({ name, description }))
+  const fixedIds = new Set(expert?.skills.map(s => s.id))
+  const fixedNames = new Set(fixed.map(s => key(s.name)))
+  const optional = library.filter(s => !fixedIds.has(s.id) && enabled[s.id] === true && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
+    .map(s => ({ name: s.commandName!, description: s.description }))
+  const occurrences = new Map<string, number>()
+  for (const s of optional) occurrences.set(key(s.name), (occurrences.get(key(s.name)) ?? 0) + 1)
+  return [...fixed, ...optional.filter(s => !fixedNames.has(key(s.name)) && occurrences.get(key(s.name)) === 1)]
+}
+
+/** 新对话：草稿里的改动叠加在默认偏好上 */
 export function draftSkillCommands(config: ConfigView | null, expertId: string, changes: ResourcePreferenceChange[]): SkillCommand[] {
   if (!config) return []
-  const expert: ExpertSummary | undefined = config.expertSummaries.find(e => e.id === expertId)
-  const preferences = draftPreferences(config, changes, expert)
-  const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name))
-  const fixedIds = new Set(expert?.skills.map(s => s.id))
-  const fixedNames = new Set(fixed.map(s => s.name))
-  const optional = config.resourceSkills.filter(s => !fixedIds.has(s.id) && preferences.enabled[s.id] && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
-    .map(s => ({ name: s.commandName!, description: s.description }))
-  // Ambiguous optional names need to be resolved in configuration before a new session starts.
-  return [...fixed.map(({ name, description }) => ({ name, description })), ...optional.filter(s => !fixedNames.has(s.name) && optional.filter(other => other.name === s.name).length === 1)]
+  const expert = config.expertSummaries.find(e => e.id === expertId)
+  return skillCommands(expert, draftPreferences(config, changes, expert).enabled, config.resourceSkills)
+}
+
+/** 已有会话：用运行时推送的会话状态里的专家和启用偏好；状态还没到时先按默认偏好算，推送到达后自然对齐 */
+export function sessionSkillCommands(config: ConfigView | null, state: SessionResourceState | undefined, expertId?: string): SkillCommand[] {
+  if (!config) return []
+  const expert = state?.expert ?? config.expertSummaries.find(e => e.id === expertId)
+  const enabled = state?.preferences.enabled ?? draftPreferences(config, [], expert).enabled
+  return skillCommands(expert, enabled, config.resourceSkills)
 }

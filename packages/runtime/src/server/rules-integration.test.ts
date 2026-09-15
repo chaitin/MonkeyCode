@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionHistoryPage, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
+import type { SessionHistoryPage, SessionResourceState } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
 import type { EngineResourceConfig } from '../engines/types.ts'
@@ -114,15 +114,19 @@ test('team rules reach every real model turn and personal choices stay optional,
   const other = await create()
   const initial = await call<SessionResourceState>('_monkeyai/session/resources', { sessionId: first.sessionId })
   assert.deepEqual(initial.snapshot!.items.filter(item => item.kind === 'rule').map(item => [item.id, item.enabled, item.available]).sort(), [[personalKey, false, false], ['rule/server/' + teamId, true, true]].sort())
-  const listSkills = (sessionId: string) => call<SkillCommand[]>('_monkeyai/session/skills', { sessionId })
-  let commands: SkillCommand[] = []
+  // 技能命令由前端按会话启用偏好从技能库本地算出，运行时只提供这两样输入：技能库视图标出可调用性和命令名，会话状态带启用偏好
+  type LibrarySkill = { id: string; commandName?: string; invokable?: boolean }
+  const skillEnabled = async (sessionId: string) => (await call<SessionResourceState>('_monkeyai/session/resources', { sessionId })).preferences.enabled['skill/local/slash-proof']
+  let library: LibrarySkill[] = []
   for (let attempt = 0; attempt < 100; attempt++) {
-    commands = await listSkills(first.sessionId)
-    if (commands.some(skill => skill.name === 'slash-proof')) break
+    library = (await call<{ resourceSkills: LibrarySkill[] }>('_monkeyai/config/get', {})).resourceSkills
+    if (library.some(skill => skill.id === 'skill/local/slash-proof')) break
     await new Promise(resolve => setTimeout(resolve, 10))
   }
-  assert.deepEqual(commands.map(skill => skill.name), ['slash-proof'], 'only callable public skills are offered')
-  assert.ok(!JSON.stringify(commands).includes('SLASH_BODY_MARKER'), 'discovery does not expose skill bodies')
+  assert.deepEqual(library.filter(skill => skill.id.startsWith('skill/local/')).map(skill => [skill.id, skill.commandName, skill.invokable]).sort(),
+    [['skill/local/hidden-step', 'hidden-step', false], ['skill/local/slash-proof', 'slash-proof', true]], 'only public skills are marked callable; the frontend hides the rest')
+  assert.ok(!JSON.stringify(library).includes('SLASH_BODY_MARKER'), 'the library view does not expose skill bodies')
+  assert.equal(await skillEnabled(first.sessionId), true, 'library skills start enabled for a new session')
   const attachment = join(profile, 'slash-input.txt')
   writeFileSync(attachment, 'Input for the slash invocation.')
   await call('session/prompt', { sessionId: first.sessionId, prompt: [
@@ -136,8 +140,8 @@ test('team rules reach every real model turn and personal choices stay optional,
   assert.doesNotMatch(lastUser(invocation), /TEAM_RULE_V1|PERSONAL_RULE|conversation-rules/)
   assert.match(lastUser(invocation), /slash-input\.txt/, 'slash expansion retains the attached file reference')
   await call('_monkeyai/session/resources/set', { sessionId: first.sessionId, change: { kind: 'resource', id: 'skill/local/slash-proof', enabled: false } })
-  assert.equal((await listSkills(first.sessionId)).length, 0)
-  assert.ok((await listSkills(other.sessionId)).some(skill => skill.name === 'slash-proof'))
+  assert.equal(await skillEnabled(first.sessionId), false)
+  assert.equal(await skillEnabled(other.sessionId), true, 'disabling a skill only affects that session')
   const ask = async (sessionId: string, text: string) => {
     await prompt(sessionId, text)
     const request = [...requests].reverse().find(r => lastUser(r).startsWith(text))

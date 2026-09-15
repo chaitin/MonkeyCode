@@ -94,7 +94,6 @@ export function requestTimeout(method: string): number | null {
     method === acp.methods.agent.session.new ||
     method === acp.methods.agent.session.load ||
     method === '_monkeyai/runtime/restart' ||
-    method === '_monkeyai/session/skills' ||
     method === '_monkeyai/session/model/set' ||
     method.startsWith('_monkeyai/resources/') ||
     method.startsWith('_monkeyai/session/resources')

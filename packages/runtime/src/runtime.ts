@@ -280,10 +280,6 @@ export class Runtime {
           ({ params }) => this.sessions.resourceState(params.sessionId),
         )
         .onRequest(
-          ...spec(M.sessionSkills),
-          ({ params }) => this.sessions.skills(params.sessionId),
-        )
-        .onRequest(
           ...spec(M.sessionResourcesSet),
           ({ params }) => this.sessions.changeResources(params.sessionId, params.change),
         )

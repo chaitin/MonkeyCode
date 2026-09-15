@@ -35,7 +35,7 @@ export function SessionPage() {
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
   const ready = useSessions((s) => s.ready)
-  const skills = useSessionSkillCommands(id, ready && Boolean(view))
+  const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const open = useSessions((s) => s.open)
   const send = useSessions((s) => s.send)
   const queue = useSessions((s) => s.queue)
@@ -136,9 +136,8 @@ export function SessionPage() {
                 catch (error) { void queue({ sessionId: view.id, action: 'get' }).catch(() => {}); throw error }
               }}
               onCancel={() => cancel(view.id)}
-              skillCommands={skills.commands}
-              skillsLoading={skills.loading}
-              skillsError={skills.error}
+              skillCommands={skillCommands}
+              skillsLoading={!hasConfig}
               capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
                 onManage={settingsDialog.show} />}
               modelControl={

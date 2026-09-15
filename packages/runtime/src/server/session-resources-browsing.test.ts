@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SkillCommand } from '@monkeyai/protocol'
+import type { SessionResourceState } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
 import type { Engine, EngineCreateSessionParams } from '../engines/types.ts'
 import { LocalConfig } from '../store/local-config.ts'
@@ -27,8 +27,9 @@ function stubEngine(counters: { created: number; listed: number }): Engine {
 
 const catalog = () => new ConfigSync({ api: new AgentApi('https://server.invalid', async () => 'access-token'), userId: 'owner', deviceName: 'fixture', keys: { get: () => ({ id: 'key', api_key: 'test-key', key_prefix: 'key', scopes: [], expires_at: null }), set: async () => {} } })
 
-test('listing skills for a stored session comes from the local library and never resumes the engine session', async t => {
-  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-session-skills-'))
+// 前端打开会话时读一次资源状态、从设置视图取技能库，然后在本地算出 / 命令；这两条读取都不能顺带把引擎会话恢复出来。
+test('browsing a stored session reads its resource preferences and the skill library without resuming the engine session', async t => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-session-resources-'))
   const cleanup: (() => Promise<void> | void)[] = []
   t.after(async () => { for (const step of cleanup.reverse()) await step(); rmSync(profile, { recursive: true, force: true }) })
   // 服务端目录只需要一个可用模型，让 session/new 能走通
@@ -52,13 +53,20 @@ test('listing skills for a stored session comes from the local library and never
   const browser = new Runtime({ profileDir: profile, engine: stubEngine(counters), local: new LocalConfig(profile, Buffer.alloc(32)), configSync: second })
   const browserClient = acp.client({ name: 'fixture' }).connect(browser.app)
   cleanup.push(async () => { browserClient.close(); await browser.shutdown() })
-  const commands = await browserClient.agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId: session.sessionId })
-  assert.deepEqual(commands, [{ name: 'browse-proof', description: 'Offered while browsing' }], 'only callable public skills are offered')
+  const resources = () => browserClient.agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId: session.sessionId })
+  const state = await resources()
+  assert.equal(state.preferences.enabled['skill/local/browse-proof'], true, 'library skills are enabled for the session by default')
+  assert.equal(state.preferences.enabled['skill/local/internal-only'], true, 'visibility is not a preference; the library view marks internal skills non-callable')
   assert.equal(counters.created, 1, 'browsing history must not resume the engine session')
   assert.equal(counters.listed, 0, 'the menu no longer needs skill/list from the engine')
-  assert.ok(!JSON.stringify(commands).includes('BROWSE_BODY'), 'discovery does not expose skill bodies')
+
+  const config = await browserClient.agent.request<{ resourceSkills: { id: string; commandName?: string; invokable?: boolean }[] }>('_monkeyai/config/get', {})
+  assert.deepEqual(config.resourceSkills.map(skill => [skill.id, skill.commandName, skill.invokable]).sort(),
+    [['skill/local/browse-proof', 'browse-proof', true], ['skill/local/internal-only', 'internal-only', false]], 'the library view carries command names and callability')
+  const exposed = JSON.stringify([state, config])
+  assert.ok(!exposed.includes('BROWSE_BODY') && !exposed.includes('INTERNAL_BODY'), 'neither view exposes skill bodies')
 
   await browserClient.agent.request('_monkeyai/session/resources/set', { sessionId: session.sessionId, change: { kind: 'resource', id: 'skill/local/browse-proof', enabled: false } })
-  assert.deepEqual(await browserClient.agent.request<SkillCommand[]>('_monkeyai/session/skills', { sessionId: session.sessionId }), [], 'disabling a skill removes it without touching the engine')
+  assert.equal((await resources()).preferences.enabled['skill/local/browse-proof'], false, 'disabling a skill is recorded without touching the engine')
   assert.equal(counters.created, 1)
 })

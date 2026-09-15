@@ -2,14 +2,13 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SkillCommand } from '@monkeyai/protocol'
 
-export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, onChoose, loading, error, style }: {
+export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, onChoose, loading, style }: {
   id: string
   commands: SkillCommand[]
   activeIndex: number
   onActiveChange(index: number): void
   onChoose(command: SkillCommand): void
   loading?: boolean
-  error?: string
   style?: CSSProperties
 }) {
   const { t } = useTranslation()
@@ -23,7 +22,7 @@ export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, on
         className="composer-skill-option" title={command.description} onMouseMove={() => onActiveChange(index)} onClick={() => onChoose(command)}>
         <span className="capability-name">/{command.name}</span><span className="capability-description">{command.description}</span>
       </button>)}
-      {(loading || error || !commands.length) && <p className="capability-empty" role="status">{loading ? t('session.loading') : error || t('capabilities.skills.noCommands')}</p>}
+      {(loading || !commands.length) && <p className="capability-empty" role="status">{loading ? t('session.loading') : t('capabilities.skills.noCommands')}</p>}
     </div>
   </div>
 }
