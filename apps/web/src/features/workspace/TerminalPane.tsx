@@ -2,13 +2,40 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
+import type { ITheme, Terminal } from '@xterm/xterm'
 import { Button } from '@monkeyai/ui/components/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from '@monkeyai/ui/components/context-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { browserUrl, type TerminalEvent, type TerminalState, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { useWorkspacePanel } from './store'
+import { terminalShortcut, terminalShortcutLabel, type TerminalClipboardAction } from './terminal-clipboard'
 import '@xterm/xterm/css/xterm.css'
+
+// 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
+function terminalTheme(dark: boolean): ITheme {
+  return dark
+    ? { background: '#151515', foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
+    : { background: '#fcfcfc', foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }
+}
+
+/** 快捷键和右键菜单共用。粘贴经 term.paste 走 xterm 自己的换行归一和括号粘贴处理。 */
+function clipboardAction(term: Terminal, action: TerminalClipboardAction | 'clear'): void {
+  switch (action) {
+    case 'copy':
+      if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => {})
+      return
+    case 'paste':
+      void navigator.clipboard.readText().then((text) => { if (text) term.paste(text) }).catch(() => {})
+      return
+    case 'selectAll':
+      term.selectAll()
+      return
+    case 'clear':
+      term.clear()
+  }
+}
 
 export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active: boolean }) {
   const { t } = useTranslation()
@@ -18,9 +45,10 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
   const [error, setError] = useState(false)
   const [revision, setRevision] = useState(0)
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden')
+  const [hasSelection, setHasSelection] = useState(false)
   const dark = useIsDark()
   const theme = useRef(dark)
-  const terminal = useRef<import('@xterm/xterm').Terminal | null>(null)
+  const terminal = useRef<Terminal | null>(null)
   useEffect(() => {
     const change = () => setVisible(document.visibilityState !== 'hidden')
     document.addEventListener('visibilitychange', change)
@@ -28,8 +56,7 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
   }, [])
   useEffect(() => {
     theme.current = dark
-    if (terminal.current)
-      terminal.current.options.theme = dark ? { background: '#151515', foreground: '#ddd', cursor: '#ddd' } : { background: '#fcfcfc', foreground: '#252525', cursor: '#252525' }
+    if (terminal.current) terminal.current.options.theme = terminalTheme(dark)
   }, [dark])
   useEffect(() => {
     if (!active || !visible || !container.current) return
@@ -82,10 +109,20 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
           lineHeight: 1.25,
           scrollback: 5000,
           cursorBlink: true,
-          theme: theme.current ? { background: '#151515', foreground: '#ddd', cursor: '#ddd' } : { background: '#fcfcfc', foreground: '#252525', cursor: '#252525' },
+          // vim、htop 之类接管了鼠标的程序里，按住 Option 拖动仍然可以选中文字
+          macOptionClickForcesSelection: true,
+          theme: terminalTheme(theme.current),
           linkHandler: { activate: (_event, url) => openLink(url) },
         })
         terminal.current = term
+        // 复制、粘贴不交给系统菜单：Windows / Linux 没有对应的原生快捷键，macOS 也不依赖应用菜单是否存在
+        term.attachCustomKeyEventHandler((event) => {
+          const action = terminalShortcut(event, host.platform, term.hasSelection())
+          if (!action) return true
+          event.preventDefault()
+          clipboardAction(term, action)
+          return false
+        })
         const fit = new fitModule.FitAddon()
         term.loadAddon(fit)
         term.loadAddon(new links.WebLinksAddon((_event, url) => openLink(url)))
@@ -151,6 +188,15 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
       setError(true)
     }
   }
+  const act = (action: TerminalClipboardAction | 'clear') => {
+    if (terminal.current) clipboardAction(terminal.current, action)
+  }
+  const menuItem = (action: TerminalClipboardAction, disabled: boolean) => (
+    <ContextMenuItem disabled={disabled} onClick={() => act(action)}>
+      {t('workspace.terminal.' + action)}
+      <ContextMenuShortcut>{terminalShortcutLabel(action, host.platform)}</ContextMenuShortcut>
+    </ContextMenuItem>
+  )
   return (
     <div className="workspace-terminal" data-dark={dark || undefined}>
       <div className="workspace-pane-toolbar">
@@ -159,7 +205,20 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
           <HugeiconsIcon icon={RefreshIcon} size={13} />
         </Button>
       </div>
-      <div className="workspace-terminal-screen" ref={container} />
+      {/* Electron 没有默认右键菜单；xterm 自己会在右键时选中光标下的词，所以打开时再读一次选区 */}
+      <ContextMenu
+        onOpenChange={(open) => { if (open) setHasSelection(terminal.current?.hasSelection() ?? false) }}
+        onOpenChangeComplete={(open) => { if (!open) terminal.current?.focus() }}
+      >
+        <ContextMenuTrigger ref={container} className="workspace-terminal-screen" />
+        <ContextMenuContent>
+          {menuItem('copy', !hasSelection)}
+          {menuItem('paste', !state?.running)}
+          <ContextMenuSeparator />
+          {menuItem('selectAll', !state)}
+          <ContextMenuItem disabled={!state} onClick={() => act('clear')}>{t('workspace.terminal.clear')}</ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {error && (
         <div className="workspace-terminal-notice" role="alert">
           {t('workspace.terminal.error')}

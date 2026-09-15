@@ -251,7 +251,10 @@ export default {
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
     },
-    terminal: { starting: 'Starting terminal…', restart: 'End this terminal and start a new one', new: 'New terminal', exited: 'Terminal exited ({{code}})', error: 'Terminal connection failed. Try again, or restart the desktop app after an update.' },
+    terminal: {
+      starting: 'Starting terminal…', restart: 'End this terminal and start a new one', new: 'New terminal', exited: 'Terminal exited ({{code}})', error: 'Terminal connection failed. Try again, or restart the desktop app after an update.',
+      copy: 'Copy', paste: 'Paste', selectAll: 'Select all', clear: 'Clear',
+    },
     files: { empty: 'Empty folder', retry: 'Could not read folder. Retry', more: 'Load more', symlink: 'Symbolic links are not expanded', needsServer: 'This page needs the project server. Start it in the terminal, then click its URL to open the built-in browser.', location: 'File path', openDirectory: 'Open folder {{name}}', ancestors: 'Show parent folders', up: 'Parent folder', backToDirectory: 'Back to containing folder', loadError: 'Could not read this folder.', refreshError: 'Refresh failed. Showing the previously loaded content.' },
     changes: {
       backToList: 'Back to changes', noGit: 'This folder is not a Git repository. Showing changes made in this conversation.',

@@ -232,7 +232,10 @@ export default {
       empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。',
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
     },
-    terminal: { starting: '正在启动终端…', restart: '结束当前终端并重新启动', new: '新建终端', exited: '终端已退出（{{code}}）', error: '终端连接失败，请重试；若刚更新应用，请完整重启桌面端。' },
+    terminal: {
+      starting: '正在启动终端…', restart: '结束当前终端并重新启动', new: '新建终端', exited: '终端已退出（{{code}}）', error: '终端连接失败，请重试；若刚更新应用，请完整重启桌面端。',
+      copy: '复制', paste: '粘贴', selectAll: '全选', clear: '清屏',
+    },
     files: { empty: '空文件夹', retry: '读取失败，点击重试', more: '加载更多', symlink: '符号链接不在文件列表中展开', needsServer: '这个页面依赖项目服务。在终端启动项目后，点击服务地址即可在内置浏览器中预览。', location: '文件路径', openDirectory: '打开目录 {{name}}', ancestors: '查看上级目录', up: '上一级目录', backToDirectory: '返回所在目录', loadError: '无法读取这个目录。', refreshError: '刷新失败，当前显示上次读取的内容。' },
     changes: {
       backToList: '返回变更列表', noGit: '当前目录不是 Git 仓库，显示此会话产生的改动。',
