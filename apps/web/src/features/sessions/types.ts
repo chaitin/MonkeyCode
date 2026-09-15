@@ -30,7 +30,10 @@ export interface SessionSummary {
 
 export type ViewToolCall = ToolCallView
 
-export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files'>
+export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files'> & {
+  /** 发送时本地先摆上的消息，运行时还没记录；拿到权威页后要让位给记录里的那条 */
+  local?: true
+}
 
 /** 正在进行的历史加载：latest/jump 替换整段区间，refresh 用最新页刷新尾部，older/newer 在两端拼接 */
 export type HistoryLoad = 'latest' | 'refresh' | 'jump' | 'older' | 'newer'

@@ -296,3 +296,23 @@ test('raw HTML from the model is shown as text and never becomes DOM nodes', asy
     assert.match(container.textContent!, /<b onclick="alert\(2\)">bold<\/b>/)
   }
 })
+
+test('closed fences hand the highlighter the code without the fence terminator newline', async t => {
+  const seen: string[] = []
+  const previous = dependencies['markstream-react'] as Record<string, unknown>
+  dependencies['markstream-react'] = { ...previous, CodeBlockNode: (props: any) => { seen.push(props.node.code); return React.createElement(markstream.PreCodeNode, props) } }
+  let StreamingCodeBlock: React.ComponentType<any>
+  try { ({ StreamingCodeBlock } = loadComponent('CodeBlock')) } finally { dependencies['markstream-react'] = previous }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.clear() })
+  const block = (code: string, loading = false) => React.createElement(StreamingCodeBlock, { node: { type: 'code_block', code, language: 'text', raw: '' }, loading, isDark: false })
+  // 闭合围栏：a\nb\n 是两行，内容里的空行（a\nb\n\n）才保留成第三行
+  await React.act(async () => root.render(block('a\nb\n')))
+  await React.act(async () => root.render(block('a\nb\n\n')))
+  assert.deepEqual(seen, ['a\nb', 'a\nb\n'])
+  // 流式未闭合的素文本同样只画两行
+  await React.act(async () => root.render(block('a\nb', true)))
+  assert.deepEqual(container.querySelector('.markstream-pre__line-numbers-text')!.textContent!.match(/\d+/g), ['1', '2'])
+})

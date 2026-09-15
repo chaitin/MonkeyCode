@@ -27,14 +27,19 @@ function displayLanguage(lang: string): string {
 }
 
 export function StreamingCodeBlock(props: CodeBlockNodeProps) {
-  const compact = !props.node.diff && (props.node.code ?? '').trimEnd().split('\n').length <= 3
+  // 闭合围栏解析出的 code 带着结束行的换行（"a\nb\n"），高亮面板会把它画成多出来的空行；
+  // 未闭合时没有这个换行，素文本也不画它。只去掉这一个换行，内容里真正的空行保留，
+  // 否则高亮完成时块会长高一行，滚到底的视图跟着跳一下。
+  const code = (props.node.code ?? '').replace(/\n$/, '')
+  const node = code === props.node.code ? props.node : { ...props.node, code }
+  const compact = !node.diff && code.trimEnd().split('\n').length <= 3
   const options = props.codeBlockOptions ?? CODE_BLOCK_OPTIONS
   const padding = compact ? 4 : (options.padding ?? CODE_BLOCK_OPTIONS.padding)
-  const lang = resolveLanguageId(props.node.language)
+  const lang = resolveLanguageId(node.language)
   return (
     <div className="markdown-code-block" data-compact={compact || undefined}>
       {!props.loading ? (
-        <CodeBlockNode {...props} codeBlockOptions={compact ? { ...options, padding } : options} />
+        <CodeBlockNode {...props} node={node} codeBlockOptions={compact ? { ...options, padding } : options} />
       ) : (
         <div className={cn('code-block-container my-4 overflow-hidden rounded-lg border shadow-sm is-rendering', props.isDark && 'is-dark')}>
           <div className="code-block-header">
@@ -49,7 +54,7 @@ export function StreamingCodeBlock(props: CodeBlockNodeProps) {
           <div className="code-block-body">
             <PreCodeNode
               className="code-fallback-plain m-0"
-              node={props.node}
+              node={node}
               showLineNumbers
               style={{ ...PRE_STYLE, paddingTop: padding, paddingBottom: padding, '--markstream-pre-line-number-top': `${padding}px` } as React.CSSProperties}
             />

@@ -51,11 +51,10 @@ const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escap
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
 
 export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
-  // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画。
-  // 读历史时内容是分批长出来的（Markdown 分批、占位换真实高度、代码高亮），每次长高都平滑追底会滑个不停，只在运行中流式输出时才用 smooth。
-  const streaming = view.newerCursor === null && view.status === 'running'
+  // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
+  // 挂载后内容仍会变高（Markdown 分批、代码块异步高亮、占位换真实高度），resize 保持 smooth，让追底是滑动而不是跳动。
   return (
-    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
+    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize="smooth" initial="instant">
       <TranscriptContent view={view} onOpenFile={onOpenFile} />
       <LatestPill view={view} />
     </StickToBottom>

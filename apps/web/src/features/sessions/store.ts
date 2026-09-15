@@ -420,8 +420,9 @@ export const useSessions = create<SessionsState>((set, get) => {
             role: 'user',
             at,
             parts: [...(text ? [{ type: 'text' as const, text }] : []), ...attachments.map((file) => ({ type: 'file' as const, uri: file.uri, name: file.name }))],
+            local: true,
           },
-          { id: defaultIds.nextId('a'), role: 'assistant', at, parts: [] },
+          { id: defaultIds.nextId('a'), role: 'assistant', at, parts: [], local: true },
         ],
       }))
       setStatus(id, 'running')

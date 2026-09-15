@@ -248,7 +248,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     const cut = view.messages.findIndex((m) => fresh.has(m.id))
     if (cut < 0) replace()
     else {
-      messages = [...view.messages.slice(0, cut), ...page.messages]
+      // 会话第一轮：本地摆上的用户消息排在第一条服务端消息前面，权威页里已有记录版，不能把本地那条留下
+      messages = [...view.messages.slice(0, cut).filter((m) => !m.local), ...page.messages]
       toolCalls = { ...view.toolCalls, ...page.toolCalls }
       const cutId = view.messages[cut].id
       const kept = view.pages.filter((item) => item.firstId !== undefined && messages.slice(0, cut).some((m) => m.id === item.firstId))

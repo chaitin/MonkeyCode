@@ -183,3 +183,30 @@ test('pages replace, prepend, append, refresh the tail by overlap and are capped
   assert.equal(ids(forward).includes(`p${MAX_HISTORY_PAGES}`), false, 'the oldest page was dropped')
   assert.equal(forward.olderCursor, forward.pages[0].older)
 })
+
+test('refreshing after the first prompt lets the recorded user message replace the optimistic one', () => {
+  const session: SessionHistoryPage['session'] = { id: 's', cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '', title: 'hello', model: 'm' }
+  const page: SessionHistoryPage = {
+    session,
+    messages: [
+      { id: 'u-turn-1', role: 'user', at: 1, parts: [{ type: 'text', text: 'hello' }] },
+      { id: 'a-turn-1', role: 'assistant', at: 2, parts: [{ type: 'text', text: 'Hello!' }] },
+    ],
+    toolCalls: {},
+    olderCursor: null,
+    newerCursor: null,
+    eventSeq: 10,
+  }
+  // 发送时本地先摆上用户消息和助手占位；流式片段把占位改名成服务端的 a-turn-1，用户消息仍是本地 id
+  const sent = {
+    ...emptyView('s', '/w'),
+    messages: [
+      { id: 'u-1700000000000-1', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: 'hello' }], local: true as const },
+      { id: 'a-turn-1', role: 'assistant' as const, at: 2, parts: [{ type: 'text' as const, text: 'Hello!' }] },
+    ],
+  }
+  assert.deepEqual(applyPage(sent, page, 'refresh', []).messages.map((m) => m.id), ['u-turn-1', 'a-turn-1'])
+  // 前面还有更早页的服务端消息时照常保留，只丢本地的
+  const withHistory = { ...sent, messages: [{ id: 'u-turn-0', role: 'user' as const, at: 0, parts: [{ type: 'text' as const, text: 'earlier' }] }, ...sent.messages] }
+  assert.deepEqual(applyPage(withHistory, page, 'refresh', []).messages.map((m) => m.id), ['u-turn-0', 'u-turn-1', 'a-turn-1'])
+})
