@@ -50,6 +50,11 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
       if (Array.isArray(input.tools)) modelRequests.push(input)
       if (!input.stream) return json({ choices: [{ message: { role: 'assistant', content: 'Context test' }, finish_reason: 'stop' }] })
       res.setHeader('Content-Type', 'text/event-stream')
+      // MCP 工具是延迟工具：每轮先用 ToolSearch 把这个会话能看到的连接器工具全部加载，下一次请求的工具列表才反映真实范围
+      if (input.messages.at(-1).role === 'user') {
+        const search = { index: 0, id: 'search-call', type: 'function', function: { name: 'ToolSearch', arguments: '{"query":"read|write|delete|fresh","limit":20}' } }
+        return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [search] }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n')
+      }
       return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n')
     }
     assert.equal(req.headers.authorization, 'Bearer access-token')

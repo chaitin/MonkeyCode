@@ -23,11 +23,16 @@ function stopped(engine: OhmyagentEngine): Promise<EngineTurnStopped> {
     engine.on('turnStopped', listener)
   })
 }
-function reply(response: ServerResponse, tool = false): void {
+/** MCP 工具是延迟工具：模型先用 ToolSearch 加载，下一次调用才能直接使用 */
+const CALLS = {
+  search: { id: 'search-call', type: 'function', function: { name: 'ToolSearch', arguments: '{"query":"echo"}' } },
+  echo: { id: 'echo-call', type: 'function', function: { name: 'mcp__workspace__echo', arguments: '{"text":"hello"}' } },
+}
+function reply(response: ServerResponse, call: keyof typeof CALLS | 'done' = 'done'): void {
   response.setHeader('Content-Type', 'text/event-stream')
-  const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'echo-call', type: 'function', function: { name: 'mcp__workspace__echo', arguments: '{"text":"hello"}' } }] } : { role: 'assistant', content: 'Completed.' }
+  const delta = call === 'done' ? { role: 'assistant', content: 'Completed.' } : { role: 'assistant', tool_calls: [{ index: 0, ...CALLS[call] }] }
   response.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: null }] }) + '\n\n')
-  response.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: tool ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }) + '\n\n')
+  response.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: call === 'done' ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }) + '\n\n')
   response.end('data: [DONE]\n\n')
 }
 
@@ -50,7 +55,10 @@ async function fixture(t: TestContext) {
       }
       if (!Array.isArray(body.tools)) { reply(response); return }
       requests.push(body)
-      reply(response, body.model === 'busy-tools' && !body.messages.some((m: any) => m.role === 'tool'))
+      // 新一轮先搜索；搜索结果回来后 echo 已加载就调用它；echo 结果回来后结束。引擎会改写工具调用 id，只按内容判断
+      const loaded = body.tools.some((t: any) => t.function.name === 'mcp__workspace__echo')
+      const echoed = body.messages.some((m: any) => m.role === 'tool' && String(m.content).includes('in-flight call completed'))
+      reply(response, body.model !== 'busy-tools' ? 'done' : body.messages.at(-1).role === 'user' ? 'search' : loaded && !echoed ? 'echo' : 'done')
       return
     }
     mcpRequests.push({ method: body.method, authorization: request.headers.authorization })
@@ -87,7 +95,7 @@ async function fixture(t: TestContext) {
   return { profile, engine, url, model, requests, mcpRequests, messages, toolStarted, finishTool, toolCalls: () => toolCalls }
 }
 
-test('latest engine updates MCP during an active tool call, discovers tools on the first turn and rotates credentials', { timeout: 20000 }, async t => {
+test('latest engine updates MCP during an active tool call, loads tools through ToolSearch on the first turn and rotates credentials', { timeout: 20000 }, async t => {
   if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const f = await fixture(t)
   const config = empty()
@@ -98,7 +106,10 @@ test('latest engine updates MCP during an active tool call, discovers tools on t
   void done.then(() => { ended = true })
   await f.engine.sendMessage(created.sessionId, 'Use echo, then finish.')
   await f.toolStarted.promise
-  assert.ok(f.requests[0].tools.some((tool: any) => tool.function.name === 'mcp__workspace__echo'))
+  const echo = (tool: any) => tool.function.name === 'mcp__workspace__echo'
+  assert.ok(!f.requests[0].tools.some(echo), 'MCP tools are deferred until ToolSearch loads them')
+  assert.ok(f.requests[0].tools.some((tool: any) => tool.function.name === 'ToolSearch'))
+  assert.ok(f.requests[1].tools.some(echo), 'ToolSearch makes the MCP tool available on the next model call')
   const next = structuredClone(config)
   next.revision = 2
   next.mcp_config.servers[0].tool_states = { echo: false }

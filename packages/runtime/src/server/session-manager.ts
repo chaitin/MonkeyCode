@@ -482,10 +482,28 @@ export class SessionManager {
     return this.resources.refreshState(this.must(id))
   }
 
-  async skills(id: string): Promise<{ name: string; description: string }[]> {
+  /**
+   * 技能菜单只要调用名和描述，本地资源库里都有，按会话的启用偏好筛一遍即可。
+   * 不能为此把引擎会话 resume 起来：那意味着凭证解析、MCP 子进程和上下文重建，浏览历史会话时不该发生。
+   * 真正发消息时 waitForRequestedSkill 仍以引擎的 skill/list 为准。
+   */
+  skills(id: string): { name: string; description: string }[] {
     const s = this.must(id)
-    await this.ensureActive(s)
-    return this.deps.engine.listSkills(id)
+    const expert = s.resourceExpert ?? this.deps.library.expert(s.stored.expertId)
+    const preferences = this.resources.preferences(s)
+    const seen = new Set<string>()
+    const commands: { name: string; description: string }[] = []
+    const offer = (name: string, description: string) => {
+      const key = name.toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      commands.push({ name, description })
+    }
+    for (const skill of expert?.skills ?? []) if (skill.invokable !== false) offer(skill.name, skill.description)
+    for (const skill of this.deps.library.skills) {
+      if (preferences.enabled[skill.id] === true && !skill.error && skill.invokable !== false) offer(skill.commandName ?? skill.name, skill.description)
+    }
+    return commands
   }
 
   changeResources(id: string, change: ResourcePreferenceChange): Promise<SessionResourceState> {
