@@ -96,7 +96,7 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
   const { update: u, _meta } = notification
   let v = view
   if (Array.isArray(_meta?.files)) v = { ...v, files: _meta.files as unknown as SessionFileChange[] }
-  if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return { ...v, newMessages: true }
+  if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return v.newMessages ? v : { ...v, newMessages: true }
   const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
   const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
   const origin = _meta?.messageOrigin as unknown as ViewMessage['origin']

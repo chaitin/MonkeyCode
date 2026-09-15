@@ -69,18 +69,44 @@ interface SessionsState {
 const HISTORY_PAGE_SIZE = 20
 /** 除当前会话外最多保留这么多个投影，按最近打开顺序淘汰；淘汰的会话再次打开时重新分页加载 */
 export const MAX_INACTIVE_VIEWS = 6
+/** 合并显示高频文本增量；原始通知仍逐条进入历史加载缓冲，保留 eventSeq 边界。 */
+const STREAM_FLUSH_MS = 33
 
 export const useSessions = create<SessionsState>((set, get) => {
   const historyBuffers = new Map<string, BufferedEvent[]>()
   const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
   const revealQueued = new Set<string>()
+  const streamingUpdates = new Map<string, SessionNotification[]>()
+  let streamTimer: ReturnType<typeof setTimeout> | undefined
+  const flushStreaming = (id: string) => {
+    const updates = streamingUpdates.get(id)
+    if (!updates) return
+    streamingUpdates.delete(id)
+    if (!streamingUpdates.size) { clearTimeout(streamTimer); streamTimer = undefined }
+    set(state => {
+      const view = state.views[id]
+      if (!view) return state
+      const next = updates.reduce((current, update) => applyUpdate(current, update, defaultIds), view)
+      return next === view ? state : { views: { ...state.views, [id]: next } }
+    })
+  }
+  const clearStreaming = () => {
+    clearTimeout(streamTimer)
+    streamTimer = undefined
+    streamingUpdates.clear()
+  }
   /** 最近打开的会话，越靠后越新 */
   const recentViews: string[] = []
-  const patchView = (id: string, fn: (v: SessionView) => SessionView) =>
+  const patchView = (id: string, fn: (v: SessionView) => SessionView) => {
+    // 工具、用户消息、状态和历史快照不能越过尚未显示的文本。
+    flushStreaming(id)
     set((s) => {
       const v = s.views[id]
-      return v ? { views: { ...s.views, [id]: fn(v) } } : {}
+      if (!v) return s
+      const next = fn(v)
+      return next === v ? s : { views: { ...s.views, [id]: next } }
     })
+  }
   const patchSummary = (id: string, patch: Partial<SessionSummary>) => set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
 
   const connection = createConnection({ setReconnectAt: (at) => set({ reconnectAt: at }), retry: () => void get().init() })
@@ -121,8 +147,21 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   const onUpdate = (notification: SessionNotification) => {
-    const { sessionId, _meta } = notification
+    const { sessionId, update, _meta } = notification
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
+    if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') && update.content.type === 'text' && !_meta?.files && !_meta?.messageFiles) {
+      if (!get().views[sessionId]) return
+      const pending = streamingUpdates.get(sessionId)
+      if (pending) pending.push(notification)
+      else streamingUpdates.set(sessionId, [notification])
+      // 后台窗口可能节流定时器；限制积压，避免无界保留通知对象。
+      if (pending && pending.length >= 256) { flushStreaming(sessionId); return }
+      streamTimer ??= setTimeout(() => {
+        streamTimer = undefined
+        for (const id of [...streamingUpdates.keys()]) flushStreaming(id)
+      }, STREAM_FLUSH_MS)
+      return
+    }
     patchView(sessionId, (v) => applyUpdate(v, notification, defaultIds))
     const summary = summaryFromUpdate(notification)
     if (summary) patchSummary(sessionId, summary)
@@ -145,6 +184,8 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   const onDisconnect = () => {
+    for (const id of [...streamingUpdates.keys()]) flushStreaming(id)
+    clearStreaming()
     connection.lost()
     revealQueued.clear()
     historyBuffers.clear()
@@ -231,6 +272,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           if (event.type === 'update') onUpdate(event.value)
           else onSessionState(event.value, true)
         }
+        flushStreaming(id)
         // 会话页打开过大纲的，历史每变一次就同步刷新，新一轮的条目才会带上运行时的 id 和游标
         if (get().views[id]?.outline) void loadOutline(id)
       } catch (error) {
@@ -297,6 +339,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     reset: () => {
+      clearStreaming()
       connection.dispose()
       revealQueued.clear()
       // 账号切换或删除：上一个账号的输入草稿不能留在内存里

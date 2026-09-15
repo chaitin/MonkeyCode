@@ -18,6 +18,7 @@ const page = (text: string, olderCursor: string | null, eventSeq = 10, newerCurs
   newerCursor,
   eventSeq,
 })
+const flushStream = () => new Promise(resolve => setTimeout(resolve, 40))
 
 function fixture() {
   let handlers: any
@@ -245,6 +246,7 @@ test('live text, thoughts and tools keep their interleaved order while results u
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'After' } })
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'first', status: 'completed', rawOutput: 'first result' })
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' tools' } })
+  await flushStream()
   const view = f.store.getState().views.s
   assert.equal(view.messages[0].at, at, 'streaming and tool updates must preserve the original message time')
   assert.deepEqual(view.messages[0].parts, [
@@ -294,6 +296,7 @@ test('live content reaches a range that ends at the latest, is only flagged for 
     _meta: { messageId: 'new', eventSeq: 11 },
     update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'new response' } },
   })
+  await flushStream()
   assert.deepEqual(f.store.getState().views.s.messages.map((m: any) => m.id), ['older', 'a', 'new'], 'scrolling back within the range does not stop live content')
   assert.equal(f.store.getState().views.s.newMessages, false)
   f.setReader(async (params) => page(params.cursor, 'before', 10, 'after', params.cursor))
@@ -303,6 +306,7 @@ test('live content reaches a range that ends at the latest, is only flagged for 
     _meta: { messageId: 'newer', eventSeq: 12 },
     update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'while parked' } },
   })
+  await flushStream()
   assert.deepEqual(f.store.getState().views.s.messages.map((m: any) => m.id), ['turn'], 'a range parked in history is not touched')
   assert.equal(f.store.getState().views.s.newMessages, true)
   f.setReader(async () => page('latest', 'older'))
@@ -493,6 +497,7 @@ test('replayed attachment chunks append to their user message in order', async (
   ])
   assert.equal(f.store.getState().views.s.messages.at(-1).at, at)
   f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'reply', messageAt: at + 1000 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reply' } } })
+  await flushStream()
   assert.equal(f.store.getState().views.s.messages.at(-1).at, at + 1000, 'replayed replies use their stored time, not replay time')
 })
 
@@ -842,4 +847,112 @@ test('composer send requests a new idle turn while leaving the old queue paused'
   assert.equal(request.params.sendIfIdle, true)
   assert.equal(f.requests.some(request => request.params?.action === 'resume'), false)
   assert.deepEqual(f.store.getState().views.s.queue, queue)
+})
+
+test('text bursts publish once per session per interval without merging text, thought or message boundaries', async t => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  await f.store.getState().open('background')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let revisions = 0
+  const unsubscribe = f.store.subscribe(() => revisions++)
+  t.after(() => { unsubscribe(); f.store.getState().reset() })
+  const chunk = (sessionId: string, kind: string, text: string, messageId = 'live') => f.handlers.onUpdate({ sessionId, update: { sessionUpdate: kind, content: { type: 'text', text } }, _meta: { messageId, messageAt: 123 } })
+  for (let i = 0; i < 90; i++) chunk('s', 'agent_message_chunk', 'a')
+  for (let i = 0; i < 60; i++) chunk('s', 'agent_thought_chunk', 'b')
+  for (let i = 0; i < 40; i++) chunk('s', 'agent_message_chunk', 'c')
+  for (let i = 0; i < 25; i++) chunk('background', 'agent_message_chunk', 'd')
+  assert.equal(revisions, 0)
+  t.mock.timers.tick(32)
+  assert.equal(revisions, 0)
+  t.mock.timers.tick(1)
+  assert.equal(revisions, 2)
+  assert.deepEqual(f.store.getState().views.s.messages.at(-1).parts, [{ type: 'text', text: 'a'.repeat(90) }, { type: 'thought', text: 'b'.repeat(60) }, { type: 'text', text: 'c'.repeat(40) }])
+  assert.equal(f.store.getState().views.s.messages.at(-1).at, 123)
+  assert.deepEqual(f.store.getState().views.background.messages.at(-1).parts, [{ type: 'text', text: 'd'.repeat(25) }])
+  chunk('s', 'agent_message_chunk', 'new reply', 'next-message')
+  t.mock.timers.tick(33)
+  assert.equal(f.store.getState().views.s.messages.at(-1).id, 'next-message')
+  assert.equal(f.store.getState().views.s.messages.length, 3)
+})
+
+test('steer, tools, questions and completion flush preceding text immediately', async t => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => f.store.getState().reset())
+  const chunk = (id: string, text: string) => f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, _meta: { messageId: id } })
+  chunk('a', ' before steer')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Correction' } }, _meta: { messageId: 'user-steer', messageOrigin: { type: 'steer', state: 'received' } } })
+  assert.deepEqual(f.store.getState().views.s.messages.map((message: any) => message.parts), [[{ type: 'text', text: 'latest before steer' }], [{ type: 'text', text: 'Correction' }]])
+  chunk('reply', 'Before tool')
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Tool', status: 'in_progress' }, _meta: { messageId: 'reply' } })
+  assert.deepEqual(f.store.getState().views.s.messages.at(-1).parts, [{ type: 'text', text: 'Before tool' }, { type: 'tool_call', toolCallId: 'tool' }])
+  chunk('reply', 'After tool')
+  const question = f.handlers.onQuestion({ sessionId: 's', requestId: 'ask', questions: [] })
+  assert.equal(f.store.getState().views.s.messages.at(-1).parts.at(-1).text, 'After tool')
+  assert.equal(f.store.getState().views.s.question.requestId, 'ask')
+  f.store.getState().dismissQuestion('s')
+  await question
+  chunk('reply', ' tail')
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, finish: false, eventSeq: 99 })
+  assert.equal(f.store.getState().views.s.messages.at(-1).parts.at(-1).text, 'After tool tail')
+  t.mock.timers.tick(100)
+  assert.equal(f.store.getState().views.s.messages.at(-1).parts.at(-1).text, 'After tool tail')
+})
+
+test('history snapshots split a pending text batch at its original event sequence without loss or duplication', async t => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => f.store.getState().reset())
+  let resolve!: (page: SessionHistoryPage) => void
+  f.setReader(() => new Promise(done => { resolve = done }))
+  const loading = f.store.getState().showLatest('s')
+  await new Promise(done => setImmediate(done))
+  for (let eventSeq = 11; eventSeq <= 110; eventSeq++) f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: eventSeq + ',' } }, _meta: { messageId: 'a', eventSeq } })
+  const first = 'snapshot:' + Array.from({ length: 40 }, (_, index) => index + 11 + ',').join('')
+  resolve(page(first, null, 50))
+  await loading
+  const expected = 'snapshot:' + Array.from({ length: 100 }, (_, index) => index + 11 + ',').join('')
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, expected)
+  t.mock.timers.tick(100)
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, expected)
+})
+
+test('disconnect retains received text while account reset drops pending updates and uncached sessions stay silent', async t => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const chunk = (text: string, sessionId = 's') => f.handlers.onUpdate({ sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, _meta: { messageId: 'a' } })
+  chunk(' received')
+  f.handlers.onDisconnect()
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'latest received')
+  chunk(' old account')
+  f.store.getState().reset()
+  await f.store.getState().open('s')
+  t.mock.timers.tick(100)
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'latest')
+  let updates = 0
+  const unsubscribe = f.store.subscribe(() => updates++)
+  chunk('uncached', 'not-cached')
+  t.mock.timers.tick(100)
+  assert.equal(updates, 0)
+  unsubscribe()
+  f.store.getState().reset()
+})
+
+test('a throttled display timer cannot retain an unbounded stream backlog', async t => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let updates = 0
+  const unsubscribe = f.store.subscribe(() => updates++)
+  t.after(() => { unsubscribe(); f.store.getState().reset() })
+  for (let i = 0; i < 777; i++) f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x' } }, _meta: { messageId: 'a' } })
+  assert.equal(updates, 3)
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'latest' + 'x'.repeat(768))
+  t.mock.timers.tick(33)
+  assert.equal(updates, 4)
+  assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'latest' + 'x'.repeat(777))
 })

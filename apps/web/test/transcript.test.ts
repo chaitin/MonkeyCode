@@ -90,6 +90,7 @@ test('while the range is parked in history, content updates only raise the new-m
   const gated = applyUpdate(view, text('live', { messageId: 'a2' }), i)
   assert.equal(gated.newMessages, true)
   assert.equal(gated.messages.length, 1, 'the live message must not be appended to an older page')
+  assert.equal(applyUpdate(gated, text('more live text', { messageId: 'a2' }), i), gated, 'once flagged, hidden text must not keep invalidating the history view')
   const plan = applyUpdate(view, update({ sessionUpdate: 'plan', entries: [{ content: 'step', status: 'pending', priority: 'medium' }] }), i)
   assert.equal(plan.newMessages, false)
   assert.equal(plan.plan.length, 1)

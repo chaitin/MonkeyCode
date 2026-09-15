@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RouterProvider } from 'react-router'
+// DOM provider 支持导航入口的 flushSync，避免切换被流式外部 store 更新反复抢占。
+import { RouterProvider } from 'react-router/dom'
 import { composeStores } from './compose'
 import { Providers } from './providers'
 import { router } from './router'

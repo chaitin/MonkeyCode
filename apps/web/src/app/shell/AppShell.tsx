@@ -38,7 +38,7 @@ export function AppShell() {
   )
   useHotkey(
     'mod+n',
-    useCallback(() => { void navigate('/') }, [navigate]),
+    useCallback(() => { void navigate('/', { flushSync: true }) }, [navigate]),
   )
   useHotkey(
     'mod+,',

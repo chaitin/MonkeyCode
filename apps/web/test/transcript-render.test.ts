@@ -74,7 +74,10 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   assert.equal(container.querySelector('p')?.getAttribute('data-tools'), 't1', 'each message receives only the tool calls it references')
 
   // 追加到第二条消息：第一条的 AssistantMessage 不重渲染
-  await React.act(async () => handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } }, _meta: { messageId: 'a2' } }))
+  await React.act(async () => {
+    handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } }, _meta: { messageId: 'a2' } })
+    await new Promise(resolve => setTimeout(resolve, 40))
+  })
   assert.equal(renders.first, 1)
   assert.equal(renders['second!'], 1)
   assert.equal(container.textContent, 'firstsecond!')
@@ -95,7 +98,10 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   assert.equal(pickToolCalls({ t1: tool('t1') }, [{ type: 'thought', text: 'y' }]), empty)
   assert.deepEqual(Object.keys(pickToolCalls({ t1: tool('t1'), t2: tool('t2') }, [{ type: 'tool_call', toolCallId: 't2' }])), ['t2'])
 
-  await React.act(async () => handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Background continuation' } }, _meta: { messageId: 'background', messageOrigin: { type: 'notification' } } }))
+  await React.act(async () => {
+    handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Background continuation' } }, _meta: { messageId: 'background', messageOrigin: { type: 'notification' } } })
+    await new Promise(resolve => setTimeout(resolve, 40))
+  })
   assert.equal(container.querySelector('[data-message-id="background"] .message-origin')?.textContent, 'session.backgroundContinuation')
 })
 

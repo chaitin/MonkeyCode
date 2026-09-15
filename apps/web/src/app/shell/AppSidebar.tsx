@@ -131,7 +131,7 @@ export function AppSidebar() {
       <SidebarContent className="sidebar-content">
         <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
           <SidebarGroupContent>
-            <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/')}>
+            <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
               <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
               {t('nav.newSession')}
               <Shortcut combo="mod+n" className="ml-auto" />
@@ -204,7 +204,7 @@ export function AppSidebar() {
                       className="sidebar-project-action"
                       aria-label={t('projects.newTaskIn', { name: project.name })}
                       title={t('projects.newTask')}
-                      onClick={() => navigate(`/projects/${project.id}`)}
+                      onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
                     >
                       <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
                     </SidebarMenuAction>
@@ -243,7 +243,7 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
-      {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`)} />}
+      {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`, { flushSync: true })} />}
 
       <RenameDialog session={renaming} onClose={() => setRenaming(null)} onSave={(title) => rename(renaming!.id, title)} />
 
@@ -263,7 +263,7 @@ export function AppSidebar() {
                 if (!s) return
                 remove(s.id)
                   .then(() => {
-                    if (pathname === `/sessions/${s.id}`) void navigate('/', { replace: true })
+                    if (pathname === `/sessions/${s.id}`) void navigate('/', { replace: true, flushSync: true })
                   })
                   .catch((err: unknown) => notifyError(err, t('nav.deleteFailed')))
               }}
@@ -279,11 +279,18 @@ export function AppSidebar() {
 
 function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { session: SessionSummary; pathname: string; onRename(): void; onDelete(): void }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const location = useLocation()
   const status = useSessions(state => sessionDisplayStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
   const to = `/sessions/${s.id}`
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} />} title={s.cwd}>
+      <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} onClick={event => {
+        // 保留修饰键和中键的链接行为；普通点击立即切换，不被 token 更新抢占。
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
+      }} />} title={s.cwd}>
         <span className="min-w-0 flex-1 truncate">{sessionLabel(s, t('nav.newSession'))}</span>
         <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>

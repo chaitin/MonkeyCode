@@ -96,7 +96,7 @@ export function HomePage() {
         { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges },
         attachments,
       )
-      void navigate(`/sessions/${id}`)
+      void navigate(`/sessions/${id}`, { flushSync: true })
     } catch (err) {
       setBusy(false)
       throw err
