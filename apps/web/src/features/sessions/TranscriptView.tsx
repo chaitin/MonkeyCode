@@ -52,9 +52,11 @@ const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTML
 
 export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
-  // 挂载后内容仍会变高（Markdown 分批、代码块异步高亮、占位换真实高度），resize 保持 smooth，让追底是滑动而不是跳动。
+  // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
+  // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
+  const streaming = view.newerCursor === null && view.status === 'running'
   return (
-    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize="smooth" initial="instant">
+    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
       <TranscriptContent view={view} onOpenFile={onOpenFile} />
       <LatestPill view={view} />
     </StickToBottom>
