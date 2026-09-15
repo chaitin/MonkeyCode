@@ -184,6 +184,18 @@
   border: 1px solid var(--mk-border);
   overflow: hidden;
 }
+/* 高亮面板挂载时先按预估高度占位，真实高度出来后库用 180ms 的 height 过渡长过去。
+   贴底的消息流里这个动画会一帧一帧推着下方内容走，贴底逻辑跟着追，看起来就是抖动；预估不准时一步到位，不做动画。 */
+.markstream-react .code-editor-container {
+  transition: none;
+}
+/* 高亮面板（@pierre/diffs）的代码区横向 overflow 写死为 scroll：经典滚动条下常驻一条 11px 的横向滚动条，还会实测厚度去抵消底部内边距。
+   预估高度和高亮前的素文本都按没有滚动条算，高亮一完成容器就长出这一截，贴底跟着补一次滚动。
+   改成 auto：没有横向溢出就不出滚动条；真溢出时素文本那边同样会出，两边高度一致。抵消逻辑一并关掉，底部内边距保持和预估一致。 */
+.markstream-react .code-block-container {
+  --diffs-overflow-override: auto;
+  --diffs-scrollbar-gutter-override: 0px;
+}
 .markstream-react .markdown-code-block[data-compact] > .code-block-container {
   margin-block: 10px;
   box-shadow: none;
