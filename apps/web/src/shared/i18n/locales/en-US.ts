@@ -146,7 +146,7 @@ export default {
       listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user',
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
-      monitor: 'Start monitor', monitorList: 'List monitors', monitorStop: 'Stop monitor', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
+      commandBackground: 'Run command in background', agentBackground: 'Delegate background task', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
       report: 'Report findings', structured: 'Organize results', other: 'Use tool',
     },
     fields: {

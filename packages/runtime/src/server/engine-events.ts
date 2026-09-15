@@ -2,6 +2,7 @@ import type { SessionUpdate, ToolKind } from '@agentclientprotocol/sdk'
 import { TOOL_OUTPUT_PREVIEW_CHARS } from '@monkeyai/protocol/sessions'
 import type { EngineEvent } from '../engines/types.ts'
 import { toolTitle, toolKind, toolLocations } from '../engines/ohmyagent/tool-display.ts'
+import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import type { StoredToolCall } from '../store/sessions.ts'
 
 // 引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。
@@ -148,11 +149,8 @@ export function translateEngineEvent(ev: EngineEvent, session: EngineEventSessio
       if (!message) return { updates: [] }
       return text({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: message } })
     }
-    case 'task_notification': {
-      const desc = String(data.description ?? data.agent_type ?? '子代理')
-      const status = String(data.status ?? '')
-      return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: `后台任务「${desc}」${status === 'completed' ? '完成' : status}` } })
-    }
+    case 'task_notification':
+      return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: taskNotificationText(data) } })
     case 'error': {
       const msg = String(data.error ?? '')
       if (data.kind === 'transient_retry') return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: `上游暂时出错，正在重试（第 ${data.attempt} 次）` } })

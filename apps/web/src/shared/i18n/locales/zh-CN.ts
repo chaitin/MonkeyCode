@@ -128,7 +128,7 @@ export default {
       listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户',
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
-      monitor: '启动监控', monitorList: '查看监控', monitorStop: '停止监控', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
+      commandBackground: '后台运行命令', agentBackground: '后台委派任务', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
       report: '汇报发现', structured: '整理结果', other: '调用工具',
     },
     fields: {

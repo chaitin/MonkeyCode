@@ -1,5 +1,6 @@
 import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@monkeyai/protocol'
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
+import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
 import { splitAttachmentMessage } from './attachments.ts'
 
@@ -205,11 +206,7 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
       if (data.message) appendText(pending(state, event), 'text', String(data.message))
       break
     case 'task_notification':
-      appendText(
-        pending(state, event),
-        'thought',
-        '后台任务「' + String(data.description ?? data.agent_type ?? '子代理') + '」' + (data.status === 'completed' ? '完成' : String(data.status ?? '')),
-      )
+      appendText(pending(state, event), 'thought', taskNotificationText(data))
       break
     case 'error':
       if (data.kind === 'transient_retry') appendText(pending(state, event), 'thought', '上游暂时出错，正在重试（第 ' + data.attempt + ' 次）')

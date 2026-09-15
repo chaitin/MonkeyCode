@@ -20,6 +20,10 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'apps/web/index.ts')
   assert.equal(describeTool({ name: 'Grep', title: 'Grep', kind: 'search', input: { path: '/repo/src', pattern: 'useState' } }, '/repo').summary, 'useState')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Detailed assignment', description: 'Review changes' } }).summary, 'Review changes')
+  // 后台运行的命令和子代理只是启动，标签要和前台调用区分开
+  assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: 'npm run dev', run_in_background: true } }).action, 'commandBackground')
+  assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Audit', description: 'Audit deps', run_in_background: true } }).action, 'agentBackground')
+  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
 test('relative paths preserve workspace boundaries, full external paths, and Windows drive identity', () => {

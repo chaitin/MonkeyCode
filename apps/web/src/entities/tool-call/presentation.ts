@@ -35,9 +35,6 @@ const ACTIONS: Record<string, string> = {
   MemoryWrite: 'memoryWrite',
   MemorySearch: 'memorySearch',
   MemoryDelete: 'memoryDelete',
-  Monitor: 'monitor',
-  MonitorList: 'monitorList',
-  MonitorStop: 'monitorStop',
   CronCreate: 'schedule',
   ScheduleWakeup: 'schedule',
   CronList: 'scheduleList',
@@ -71,11 +68,13 @@ export function displayPath(path: string, cwd = ''): string {
 export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
-  const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
+  const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
+  // 后台运行的命令和子代理在这里只是启动，结果另行经任务通知送达，标签要能和前台调用区分
+  const action = input.run_in_background === true && (base === 'command' || base === 'agent') ? base + 'Background' : base
   let summary = ''
   let code = false
   let path = false
-  switch (action) {
+  switch (base) {
     case 'command':
       summary = inputText(input, 'description', 'command')
       code = !inputText(input, 'description')

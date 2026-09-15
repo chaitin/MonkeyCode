@@ -105,8 +105,8 @@ const CAPABILITIES = [
   'session/mcp/update', 'session/mcp/status', 'session/mcp/changed',
   'session/switchModel', 'session/setThinking', 'session/switchMode', 'session/compact', 'session/clear', 'session/steer', 'skill/list',
   'permission_mode', 'profile', 'question/request', 'designTemplateSelection', 'request_cancelled', 'turn/started', 'turn/stopped',
-  'session/publishEvent', 'interactive', 'permissionRemember', 'modelDoneText', 'structuredToolResult', 'monkeyDesignResult', 'eventSeq',
-  'streamingToolExecution', 'toolUseSummary', 'toolProgressSummary', 'permissionToolCallId', 'subagentEventMetadata', 'subagentControl',
+  'session/publishEvent', 'interactive', 'permissionRemember', 'modelDoneText', 'structuredToolResult', 'eventSeq',
+  'streamingToolExecution', 'toolUseSummary', 'toolProgressSummary', 'permissionToolCallId', 'subagentEventMetadata', 'taskControl', 'subagentControl',
   'sessionQuiescence', 'sessionSafeReclaim', 'runtimeConfig', 'sessionQuery', 'sessionDelete',
 ]
 
