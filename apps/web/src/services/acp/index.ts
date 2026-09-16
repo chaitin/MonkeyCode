@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionStateNotification, SessionResourceState } from '@monkeyai/protocol'
+import type { SessionMessageNotification, SessionStateNotification, SessionResourceState } from '@monkeyai/protocol'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { portStream } from './port-stream'
@@ -48,6 +48,7 @@ export type RequestCancelledHandler = (info: RequestCancelled) => void
 
 let handlers: {
   onUpdate: SessionUpdateHandler
+  onMessage?: (message: SessionMessageNotification) => void
   onSessionState: (state: SessionStateNotification) => void
   /** 会话已从本机删除，本客户端或其它客户端删的都会收到 */
   onSessionDeleted?: (sessionId: string) => void
@@ -205,6 +206,11 @@ export function connect(): Promise<acp.ClientContext> {
           if (active()) handlers.onUpdate(params)
         })
         .onNotification(
+          '_monkeyai/session/message',
+          (p) => p as SessionMessageNotification,
+          ({ params }) => { if (active()) handlers.onMessage?.(params) },
+        )
+        .onNotification(
           '_monkeyai/session/state',
           (p) => p as SessionStateNotification,
           ({ params }) => {
@@ -244,7 +250,7 @@ export function connect(): Promise<acp.ClientContext> {
       pendingConnection = conn
       await conn.agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: {},
+        clientCapabilities: { _meta: { messageSnapshots: true } },
         clientInfo: { name: 'monkeyai-web', version: '0.1.0' },
       })
       abort.signal.throwIfAborted()

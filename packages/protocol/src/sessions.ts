@@ -34,6 +34,8 @@ export interface SessionQueue {
 export interface SessionQueueSnapshot extends SessionQueue {
   /** 仅用于展示当前正在准备或提交的条目，不落盘。 */
   submittingId?: string
+  /** 本次普通发送已记录的用户消息 ID；准备阶段为空，重试不复用上次的消息。 */
+  submittingMessageId?: string
   /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */
   editingIds?: string[]
 }
@@ -134,6 +136,8 @@ export interface SessionCompactResult {
 
 export interface StoredMessage {
   id: string
+  /** 发起这条输入的队列条目 ID，关联发送占位、实时确认和历史记录。 */
+  queueMessageId?: string
   role: 'user' | 'assistant'
   at: number
   parts: MessagePart[]
@@ -225,7 +229,7 @@ export interface EngineMessage {
   [key: string]: unknown
 }
 
-/** 日志信封只添加接收顺序、时间和方向，message 保持引擎原始字段。 */
+/** 日志信封添加接收顺序、时间、方向和本机提交关联，message 保持引擎原始字段。 */
 export interface SessionEvent {
   version: 1
   seq: number
@@ -235,6 +239,23 @@ export interface SessionEvent {
   message: EngineMessage
   /** JSON-RPC 响应不带 method，用它关联实际请求的方法。 */
   requestMethod?: string
+  /** 本机提交关联，放在日志信封中，不改动引擎原始 JSON-RPC。 */
+  queueMessageId?: string
+}
+
+/** session/update 的增量位置。同一引擎事件可拆出多条更新，不能只用 eventSeq 去重。 */
+export interface SessionUpdatePosition { eventSeq: number; updateIndex: number }
+
+/**
+ * `_monkeyai/session/message`：截至 eventSeq 的完整消息，按 ID 替换，不能拼接正文。
+ * 用户输入确认与 session/load 回放使用此通知；助手实时输出继续使用带位置的 ACP 增量。
+ * 客户端通过 initialize.clientCapabilities._meta.messageSnapshots 声明支持。
+ */
+export interface SessionMessageNotification {
+  sessionId: string
+  message: StoredMessage
+  toolCalls?: Record<string, StoredToolCall>
+  eventSeq: number
 }
 
 /**

@@ -518,6 +518,7 @@ export class SessionStore {
       direction: input.direction,
       message: input.message,
       ...(input.requestMethod ? { requestMethod: input.requestMethod } : {}),
+      ...(input.queueMessageId ? { queueMessageId: input.queueMessageId } : {}),
     }
     const line = encodeLine(event)
     appendFileSync(join(state.path, 'events.jsonl'), line, { mode: 0o600 })

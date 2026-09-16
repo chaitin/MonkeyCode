@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionAgent, SessionCompactResult, SessionHistoryPage, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -8,7 +8,7 @@ import { createAttention } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
-import { applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
+import { applyMessage, applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
 import { clearDrafts, forgetSessionDrafts } from './drafts'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
@@ -189,6 +189,13 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId)) get().revealMessage(sessionId, _meta.messageId, null)
   }
 
+  const onMessage = (notification: SessionMessageNotification) => {
+    const { sessionId, message, eventSeq } = notification
+    if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'message', value: notification, seq: eventSeq })
+    patchView(sessionId, view => applyMessage(view, notification))
+    if (message.queueMessageId && revealQueued.delete(sessionId + ':' + message.queueMessageId)) get().revealMessage(sessionId, message.id, null)
+  }
+
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
     const { sessionId, state, finish, eventSeq } = notification
     historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
@@ -274,6 +281,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   setHandlers({
     onUpdate,
+    onMessage,
     onSessionState,
     onSessionDeleted: (sessionId) => dropSessions([sessionId]),
     onPermission: interactions.onPermission,
@@ -335,6 +343,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         historyLoads.delete(id)
         for (const event of replayable(buffered, page.eventSeq)) {
           if (event.type === 'update') onUpdate(event.value)
+          else if (event.type === 'message') onMessage(event.value)
           else onSessionState(event.value, true)
         }
         flushStreaming(id)

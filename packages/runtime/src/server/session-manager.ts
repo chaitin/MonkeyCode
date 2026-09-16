@@ -253,7 +253,21 @@ export class SessionManager {
     // 已结束的子会话再收到事件就是被 SendMessage 唤醒了：先回到运行中，新一轮才会累积成一条记录而不是零散片段；
     // 子事件可能早于父会话的 SendMessage 结果到达，也可能不以 user_message 开头
     if (s.stored.parent && s.stored.status !== 'running' && exchange.message.method === 'event/stream') this.writeState(s, { status: 'running' })
-    s.lastEvent = this.deps.store.record(s.stored.id, { direction: exchange.direction, message: exchange.message, requestMethod: exchange.requestMethod })
+    const data = params?.data as { source?: string; message?: string } | undefined
+    const queueMessageId = exchange.direction === 'out' && exchange.message.method === 'session/sendMessage'
+      ? s.submission?.id
+      : exchange.message.method === 'event/stream' && params?.type === 'user_message' && data?.source === 'steer'
+        ? this.deps.store.queue(s.stored.id).messages.filter(message => message.steer && attachmentMessage(message.text, message.attachments) === data.message).sort((a, b) => a.steer!.order - b.steer!.order)[0]?.id
+        : undefined
+    s.lastEvent = this.deps.store.record(s.stored.id, { direction: exchange.direction, message: exchange.message, requestMethod: exchange.requestMethod, queueMessageId })
+    // 队列项可以重试；用本次出站记录（或 busy 竞争后的 ACK）建立当前消息关联。
+    if ((exchange.message.method ?? exchange.requestMethod) === 'session/sendMessage' && !exchange.message.error && s.submission?.id) {
+      const message = this.deps.store.userMessage(s.stored.id)
+      if (message?.queueMessageId === s.submission.id && message.id !== s.submission.messageId) {
+        s.submission.messageId = message.id
+        this.notifyQueue(s)
+      }
+    }
     if (s.lastEvent.messageOrigins) {
       for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state: {}, finish: false, eventSeq: s.lastEvent.eventSeq, messageOrigins: s.lastEvent.messageOrigins }).catch(() => {})
     }
@@ -358,11 +372,7 @@ export class SessionManager {
     const child = Boolean(s.stored.parent)
     if (ev.type === 'compaction') s.compaction = compactionOutcome(ev.data ?? {}) ?? s.compaction
     if (ev.type === 'user_message') {
-      const queue = this.deps.store.queue(s.stored.id)
-      const id = ev.data?.source === 'steer'
-        ? queue.messages.filter(message => message.steer && attachmentMessage(message.text, message.attachments) === ev.data?.message).sort((a, b) => a.steer!.order - b.steer!.order)[0]?.id
-        : s.submission?.steer ? undefined : s.submission?.id
-      this.notifyUser(s, id)
+      this.notifyUser(s)
       return
     }
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
@@ -373,24 +383,31 @@ export class SessionManager {
     this.trackTasks(s, ev)
   }
 
-  private notifyClient(s: LiveSession, update: SessionUpdate, extra?: Record<string, unknown>, fallback = true): void {
-    const { store, clients, log } = this.deps
+  private updateTargets(s: LiveSession, fallback = true): AgentContext[] {
+    const { clients } = this.deps
+    const targets = clients.targets(s.stored.id)
+    if (!targets.length && fallback) {
+      const latest = clients.latest()
+      if (latest) targets.push(latest)
+    }
+    return targets
+  }
+
+  private notifyClient(s: LiveSession, update: SessionUpdate, extra?: Record<string, unknown>, fallback = true, targets = this.updateTargets(s, fallback)): void {
+    const { store, log } = this.deps
     const eventSeq = s.lastEvent?.eventSeq ?? store.sequence(s.stored.id)
+    const updateIndex = s.lastUpdate?.eventSeq === eventSeq ? s.lastUpdate.updateIndex + 1 : 0
+    s.lastUpdate = { eventSeq, updateIndex }
     const message = store.activeMessage(s.stored.id)
     const messageId = s.lastEvent?.messageId ?? message?.id
     const fileUpdate = update.sessionUpdate === 'tool_call_update' && update.status === 'completed' && ['Write', 'Edit', 'NotebookEdit', 'apply_patch'].includes(update.name ?? '')
     // 发给所有打开本会话的在线连接；一个都没有时退到最近连上的客户端（子会话没人看就不发，别把它的流塞给主会话的客户端）
-    const targets = clients.targets(s.stored.id)
-    if (!targets.length && fallback) {
-      const fallback = clients.latest()
-      if (fallback) targets.push(fallback)
-    }
     for (const cx of targets)
       void cx
         .notify(methods.client.session.update, {
           sessionId: s.stored.id,
           update,
-          _meta: { eventSeq, messageId, ...(message && message.id === messageId ? { messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}) } : {}), ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}), ...extra },
+          _meta: { eventSeq, updateIndex, messageId, ...(message && message.id === messageId ? { messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}) } : {}), ...(fileUpdate ? { files: s.stored.files ?? [], ...(message ? { messageFiles: message.files ?? [] } : {}) } : {}), ...extra },
         })
         .catch((err: Error) => log('notify failed: ' + err.message))
     if (!s.turn && s.lastEvent?.finished) {
@@ -436,16 +453,24 @@ export class SessionManager {
   private notifyUser(s: LiveSession, queueMessageId?: string): void {
     const message = this.deps.store.userMessage(s.stored.id)
     if (!message || s.announcedUserId === message.id) return
+    queueMessageId = message.queueMessageId ?? queueMessageId
+    s.announcedUserId = message.id
+    s.streamed = ''
+    const targets = this.updateTargets(s, !s.stored.parent)
+    const legacy = targets.filter(cx => !this.deps.clients.messageSnapshots(cx))
+    const snapshot = { sessionId: s.stored.id, message: structuredClone(message), eventSeq: this.deps.store.sequence(s.stored.id) }
+    for (const cx of targets.filter(cx => this.deps.clients.messageSnapshots(cx))) {
+      void cx.notify(M.sessionMessage.name, snapshot).catch((err: Error) => this.deps.log('notify failed: ' + err.message))
+    }
+    for (const part of legacy.length ? message.parts : []) {
+      if (part.type !== 'text' && part.type !== 'file') continue
+      const content = part.type === 'text' ? { type: 'text' as const, text: part.text } : { type: 'resource_link' as const, uri: part.uri, name: part.name }
+      this.notifyClient(s, { sessionUpdate: 'user_message_chunk', content }, { messageId: message.id, messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}), ...(queueMessageId ? { queueMessageId } : {}) }, false, legacy)
+    }
+    // 先让同一条消息进入历史投影，再移除提交占位，避免确认过程中短暂消失。
     if (queueMessageId) {
       const queue = this.deps.store.queue(s.stored.id)
       this.saveQueue(s, { ...queue, messages: queue.messages.filter(item => item.id !== queueMessageId), ...(queue.dispatchingId === queueMessageId ? { dispatchingId: undefined } : {}) })
-    }
-    s.announcedUserId = message.id
-    s.streamed = ''
-    for (const part of message.parts) {
-      if (part.type !== 'text' && part.type !== 'file') continue
-      const content = part.type === 'text' ? { type: 'text' as const, text: part.text } : { type: 'resource_link' as const, uri: part.uri, name: part.name }
-      this.notifyClient(s, { sessionUpdate: 'user_message_chunk', content }, { messageId: message.id, messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}), ...(queueMessageId ? { queueMessageId } : {}) })
     }
   }
 
@@ -809,7 +834,13 @@ export class SessionManager {
     // Unavailable credentials do not prevent reading history or choosing another credential.
     // 有界回放；完整历史通过扩展方法的 cursor 分页读取。这条路径不记新事件。
     const page = this.deps.store.page(id, { limit: 100 })
-    for (const m of page.messages) {
+    if (this.deps.clients.messageSnapshots(cx)) {
+      // 同步排入整页快照后再让出，避免新回复的增量越过尚未发出的消息基线。
+      await Promise.all(page.messages.map(m => {
+        const toolCalls = Object.fromEntries(m.parts.flatMap(part => part.type === 'tool_call' && page.toolCalls[part.toolCallId] ? [[part.toolCallId, previewToolCall(page.toolCalls[part.toolCallId])]] : []))
+        return cx.notify(M.sessionMessage.name, { sessionId: id, message: m, toolCalls, eventSeq: page.eventSeq })
+      }))
+    } else for (const m of page.messages) {
       const replay = (update: SessionUpdate, extra?: Record<string, unknown>) =>
         cx.notify(methods.client.session.update, { sessionId: id, update, _meta: { messageId: m.id, messageAt: m.at, eventSeq: page.eventSeq, replay: true, ...extra } })
       for (const part of m.parts) {
@@ -909,7 +940,7 @@ export class SessionManager {
   }
 
   private queueSnapshot(s: LiveSession): SessionQueueSnapshot {
-    return { ...this.deps.store.queue(s.stored.id), ...(s.submission?.id ? { submittingId: s.submission.id } : {}), editingIds: [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner).map(([id]) => id) }
+    return { ...this.deps.store.queue(s.stored.id), ...(s.submission?.id ? { submittingId: s.submission.id, ...(s.submission.messageId ? { submittingMessageId: s.submission.messageId } : {}) } : {}), editingIds: [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner).map(([id]) => id) }
   }
 
   private notifyQueue(s: LiveSession): SessionQueueResponse {

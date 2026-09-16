@@ -103,7 +103,7 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 - `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式，以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表只读取这些摘要。
 - `queue.json` 保存待发送消息的顺序、正文、已复制的附件引用、暂停标志，以及结果待确认时的提交标记，由 `SessionStore` 原子替换写入。历史分页与会话列表不读取队列正文；队列通过 `_monkeyai/session/queue` 独立读取，变更复用 `session/state` 的队列载荷和视图序号。重启、关闭会话后保留并暂停队列；删除会话时随目录删除。文件损坏会报错，不当作空队列覆盖。
-- `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封只添加本机顺序、时间、收发方向，以及响应对应的请求方法。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
+- `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?, queueMessageId?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封添加本机顺序、时间、收发方向、响应对应的请求方法，以及可选的队列提交关联。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
 - `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。
 
 聊天界面把连续的思考和工具调用归入默认收起的“执行过程”，遇到正文就结束当前分组。展开后按原顺序列出步骤，每段思考和工具详情仍默认收起；流式更新保留用户的展开选择。授权请求、提问和正文直接展示。分组只作用于 UI，不改变原始事件或 replay 数据。
@@ -122,6 +122,10 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 创建会话时直接写 meta 并创建空日志；改名、切换模型以及 runtime 异常退出只更新 meta 和派生投影，不伪造引擎消息。`_monkeyai/session/state` 仅用于向 UI 同步状态，不写入 events。标准 ACP `session/update`、`session/prompt` 响应和历史回读也不写回原始日志。队列变更同样不伪造引擎事件；实际提交的 `session/steer` 与它的回复进入原始日志，v9 投影保留 `source=steer` 用户消息的独立边界、接收/应用状态和应用时间，也保留后台通知触发回复的来源。已提交但未收到原生接收事件的 steer 仍在 queue.json 中，重启转为结果待确认并暂停。
 OhMyAgent 自己保存执行历史，恢复执行仍调用引擎的 resume；这里的三文件负责客户端历史和展示状态。
+
+投影沿用 v9，将日志信封中的可选 `queueMessageId` 保留在用户消息中，普通输入在出站记录时建立关联，steer 在原生接收事件时建立关联。旧日志没有此字段，照常读取，不触发历史重建。队列快照另用不落盘的 `submittingMessageId` 标明本次普通发送已记录的消息；准备阶段为空，重试建立新的消息关联。因此历史先于发送确认到达时只显示一个气泡，旧尝试也不会被标成“发送中”。
+
+MonkeyAI 客户端在 `initialize.clientCapabilities._meta.messageSnapshots` 声明支持完整消息通知。运行时通过 `_monkeyai/session/message` 发送用户输入和 `session/load` 回放，通知包含完整消息、可选工具预览和快照的 `eventSeq`；客户端按消息 ID 和版本替换，正文和附件不做追加。未声明能力的 ACP 客户端继续接收标准分片。助手实时输出仍通过 `session/update` 传输，`_meta` 同时携带 `messageId/eventSeq/updateIndex`，同一事件拆出的多条更新按 `updateIndex` 区分。单连接通知按发送顺序投递，客户端为每条消息保存已应用位置，忽略重复或已被快照覆盖的更新；加载期间先显示并缓冲实时更新，历史落地后只重放快照之后尚未应用的变化。消息来源状态有独立版本，不会把同一事件中的正文提前标成已处理。任务结束时的历史刷新负责校验，执行中已经保证每条消息只展示一次。
 
 例如同一轮的展示顺序是 `text → tool_call → text → tool_call → text`，不会将所有工具移到正文前面。实时流、分页历史和标准 `session/load` 都遍历这一顺序。排序依据是事件先后，不用可能相同或回拨的墙钟时间重新排序。
 

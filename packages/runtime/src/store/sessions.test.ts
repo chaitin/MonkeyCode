@@ -52,6 +52,27 @@ function turn(store: SessionStore, text: string) {
   stop(store)
 }
 
+test('v9 history without queue identity keeps its checkpoint and replay when opened', async t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'hello')
+  f.store.release('session')
+  const meta = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
+  const records = lines(f.path('replay.jsonl')).map(record => ({ ...record, version: 9 }))
+  const replay = records.map(record => JSON.stringify(record) + '\n').join('')
+  const saved = JSON.stringify({ ...meta, replay_version: 9, replay_bytes: Buffer.byteLength(replay) }) + '\n'
+  writeFileSync(f.path('replay.jsonl'), replay)
+  writeFileSync(f.path('meta.json'), saved)
+  const events = readFileSync(f.path('events.jsonl'), 'utf8')
+  const reopened = new SessionStore(f.root)
+  await reopened.prepare('session')
+  assert.deepEqual(reopened.page('session').messages, records.map(record => record.message))
+  reopened.release('session')
+  assert.equal(readFileSync(f.path('meta.json'), 'utf8'), saved, 'opening old history must preserve its checkpoint and cursor generation')
+  assert.equal(readFileSync(f.path('replay.jsonl'), 'utf8'), replay)
+  assert.equal(readFileSync(f.path('events.jsonl'), 'utf8'), events)
+})
+
 test('generated session titles replace prompt placeholders and recover without adding transcript messages', (t) => {
   const f = fixture(t)
   f.store.create(metadata())

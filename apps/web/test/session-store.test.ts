@@ -732,6 +732,51 @@ test('a queued first message survives empty history pages and enters the transcr
   assert.deepEqual(f.store.getState().views.s.messages.map((message: { id: string }) => message.id), ['user-first'])
 })
 
+test('a first-message echo cannot duplicate the user already loaded from a running history snapshot', async () => {
+  // sendMessage 的出站记录已经进入历史，但 ACK / user_message 回显稍后才到；
+  // 回显序号比快照新，不能仅靠历史页的 eventSeq 过滤。
+  for (const echoDuringLoad of [false, true]) {
+    for (const content of ['text', 'attachments', 'both']) {
+      const f = fixture()
+      const parts: SessionHistoryPage['messages'][number]['parts'] = [
+        ...(content === 'attachments' ? [] : [{ type: 'text' as const, text: 'hello' }]),
+        ...(content === 'text' ? [] : [
+          { type: 'file' as const, name: 'notes.md', uri: 'file:///workspace/notes.md' },
+          { type: 'file' as const, name: 'image.png', uri: 'file:///workspace/image.png' },
+        ]),
+      ]
+      const snapshot: SessionHistoryPage = {
+        ...page('', null, 10),
+        session: { ...page('', null).session, status: 'running' },
+        messages: [
+          { id: 'u-turn-1', role: 'user', at: 1, parts },
+          { id: 'a-turn-1', role: 'assistant', at: 1, parts: [] },
+        ],
+      }
+      f.setResponder(method => method === methods.agent.session.new ? { sessionId: 's' } : {})
+      await f.store.getState().create('/workspace', content === 'attachments' ? '' : 'hello', {}, parts.flatMap(part => part.type === 'file' ? [{ name: part.name, uri: part.uri }] : []))
+      const echo = () => {
+        f.handlers.onMessage({ sessionId: 's', message: snapshot.messages[0], eventSeq: 11 })
+      }
+      f.setReader(async () => {
+        if (echoDuringLoad) echo()
+        return snapshot
+      })
+      await f.store.getState().open('s')
+      if (!echoDuringLoad) echo()
+      const view = () => f.store.getState().views.s
+      assert.deepEqual(view().messages.map((message: { id: string }) => message.id), ['u-turn-1', 'a-turn-1'], 'one user bubble while the model is still waiting')
+      assert.deepEqual(view().messages[0].parts, parts, 'neither text nor attachments are repeated')
+      assert.equal(view().status, 'running')
+      f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'a-turn-1', eventSeq: 12, updateIndex: 0 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello!' } } })
+      await flushStream()
+      assert.deepEqual(view().messages.map((message: { id: string }) => message.id), ['u-turn-1', 'a-turn-1'], 'the reply fills the existing placeholder')
+      assert.deepEqual(view().messages[1].parts, [{ type: 'text', text: 'Hello!' }])
+      f.store.getState().reset()
+    }
+  }
+})
+
 test('turn completion refreshes history even before the queue receipt returns, and the receipt does not refresh again', async () => {
   const f = fixture()
   await f.store.getState().open('s')
@@ -747,6 +792,49 @@ test('turn completion refreshes history even before the queue receipt returns, a
   finish({ sessionId: 's', queue: { paused: false, messages: [] }, eventSeq: 10 })
   await sending
   assert.equal(loads(), before + 1)
+})
+
+test('sequenced text survives snapshot buffering and reconnect replay exactly once before the turn finishes', async () => {
+  const f = fixture()
+  f.setReader(async () => page('A', null, 10))
+  await f.store.getState().open('s')
+  let complete!: (value: SessionHistoryPage) => void
+  f.setReader(() => new Promise(resolve => { complete = resolve }))
+  const loading = f.store.getState().showLatest('s')
+  await new Promise(resolve => setImmediate(resolve))
+  const delta = (text: string, eventSeq: number, updateIndex: number) => ({ sessionId: 's', _meta: { messageId: 'a', eventSeq, updateIndex }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } })
+  const first = delta('ha', 11, 0), second = delta('ha', 11, 1)
+  for (const item of [first, first, second, second]) f.handlers.onUpdate(item)
+  complete(page('A', null, 10))
+  await loading
+  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'Ahaha' }])
+  f.handlers.onDisconnect()
+  f.setReader(async () => page('Ahaha', null, 11))
+  await f.store.getState().open('s')
+  f.handlers.onUpdate(second)
+  f.handlers.onUpdate(delta('!', 12, 0))
+  await flushStream()
+  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'Ahaha!' }])
+  const before = f.store.getState().views.s.messages.map((message: { parts: unknown }) => message.parts)
+  f.setReader(async () => page('Ahaha!', null, 13))
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 13, finish: true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.store.getState().views.s.messages.map((message: { parts: unknown }) => message.parts), before, 'finishing the turn only confirms already-correct content')
+  f.store.getState().reset()
+})
+
+test('opening an uncached running reply installs the snapshot prefix before replaying newer text', async () => {
+  const f = fixture()
+  let complete!: (value: SessionHistoryPage) => void
+  f.setReader(() => new Promise(resolve => { complete = resolve }))
+  const opening = f.store.getState().open('s')
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onUpdate({ sessionId: 's', _meta: { messageId: 'a', eventSeq: 11, updateIndex: 0 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' suffix' } } })
+  await flushStream()
+  complete(page('prefix', null, 10))
+  await opening
+  assert.deepEqual(f.store.getState().views.s.messages[0].parts, [{ type: 'text', text: 'prefix suffix' }])
+  f.store.getState().reset()
 })
 
 test('the outline loads on demand, refreshes with every history page and jumps to the page of a turn by its cursor', async () => {

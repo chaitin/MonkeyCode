@@ -112,6 +112,29 @@ test('host connection failures release the port waiter and allow another connect
   assert.equal(await f.service.connect(), agent)
 })
 
+test('the client negotiates complete message snapshots and ignores notifications from a disconnected channel', async t => {
+  const f = fixture()
+  t.after(() => f.service.disconnect())
+  const received: protocol.SessionMessageNotification[] = []
+  f.service.setHandlers({ onUpdate() {}, onMessage(message) { received.push(message) }, onSessionState() {}, onDisconnect() {}, onConfigChanged() {}, onRequestCancelled() {}, onPermission: async () => ({ outcome: { outcome: 'cancelled' } }), onQuestion: async () => ({ cancelled: true }) })
+  const connecting = f.service.connect()
+  await tick()
+  const channel = f.open(f.requests[0])
+  await channel.initializing
+  assert.equal(channel.messages.find(message => message.method === 'initialize').params.clientCapabilities._meta.messageSnapshots, true)
+  channel.initialized()
+  await connecting
+  const params: protocol.SessionMessageNotification = { sessionId: 's', message: { id: 'u1', queueMessageId: 'q1', role: 'user', at: 1, parts: [{ type: 'text', text: 'hello' }] }, eventSeq: 10 }
+  const notification = { data: { jsonrpc: '2.0', method: '_monkeyai/session/message', params } }
+  channel.port.onmessage?.(notification)
+  await tick()
+  assert.deepEqual(received, [params])
+  f.service.disconnect()
+  channel.port.onmessage?.(notification)
+  await tick()
+  assert.equal(received.length, 1)
+})
+
 test('switching accounts while waiting for a port closes late replies without initializing them', async (t) => {
   const f = fixture()
   t.after(() => f.service.disconnect())

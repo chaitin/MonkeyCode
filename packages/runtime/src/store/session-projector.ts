@@ -83,7 +83,7 @@ function beginInput(state: ProjectionState, event: SessionEvent, previousAt: str
   const turn = pending(state, event)
   turn.requestId = event.message.id
   const { text, files } = splitAttachmentMessage(String(event.message.params?.message ?? ''), state.info.cwd)
-  turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files] })
+  turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files], ...(event.queueMessageId ? { queueMessageId: event.queueMessageId } : {}) })
   if (!state.info.title) {
     state.info.title = (text || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60)
     state.info.titleSource = 'prompt'
@@ -158,7 +158,7 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
         const last = turn.messages.at(-1)
         if (last?.role === 'assistant' && !last.parts.length) turn.messages.pop()
         turn.messages.push(
-          { id: 'u-steer-' + event.seq, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files], origin: { type: 'steer', state: 'received' } },
+          { id: 'u-steer-' + event.seq, role: 'user', at: Date.parse(event.at), parts: [...(text ? [{ type: 'text' as const, text }] : []), ...files], origin: { type: 'steer', state: 'received' }, ...(event.queueMessageId ? { queueMessageId: event.queueMessageId } : {}) },
           { id: 'a-steer-' + event.seq, role: 'assistant', at: Date.parse(event.at), parts: [] },
         )
         turn.streamed = ''

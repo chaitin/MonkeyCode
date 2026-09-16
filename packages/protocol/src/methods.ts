@@ -2,7 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
-import type { HistoryDirection, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, ToolOutputRequest } from './sessions'
+import type { HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, ToolOutputRequest } from './sessions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -190,6 +190,7 @@ export const MONKEYAI_METHODS = {
 
   // ---------- 运行时 → 客户端 ----------
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
+  sessionMessage: notify<SessionMessageNotification>('_monkeyai/session/message', '按 ID 更新完整消息，与实时增量分开处理'),
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
   sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),

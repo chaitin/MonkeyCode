@@ -15,6 +15,7 @@ export class ClientRegistry {
   /** 在线连接：连接标识 → 连接级上下文 */
   private readonly clients = new Map<unknown, AgentContext>()
   private readonly sessions = new Map<string, SessionLinks>()
+  private readonly snapshotClients = new Set<unknown>()
 
   private readonly onClosed: (key: unknown) => void
 
@@ -36,11 +37,22 @@ export class ClientRegistry {
 
   private remove(key: unknown): void {
     this.clients.delete(key)
+    this.snapshotClients.delete(key)
     for (const links of this.sessions.values()) {
       links.watchers.delete(key)
       if (links.last && this.keyOf(links.last) === key) links.last = null
     }
     this.onClosed(key)
+  }
+
+  setMessageSnapshots(cx: AgentContext, enabled: boolean): void {
+    const key = this.keyOf(cx)
+    if (enabled) this.snapshotClients.add(key)
+    else this.snapshotClients.delete(key)
+  }
+
+  messageSnapshots(cx: AgentContext): boolean {
+    return this.snapshotClients.has(this.keyOf(cx))
   }
 
   /** 请求级上下文换成连接级上下文，后者在连接关闭前一直可用 */

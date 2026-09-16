@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -38,9 +38,11 @@ export interface SessionSummary {
 
 export type ViewToolCall = ToolCallView
 
-export type ViewMessage = Pick<StoredMessage, 'id' | 'role' | 'at' | 'parts' | 'files' | 'origin'> & {
-  /** 发送时本地先摆上的消息，运行时还没记录；拿到权威页后要让位给记录里的那条 */
-  local?: true
+export type ViewMessage = StoredMessage & {
+  /** 已应用的正文位置；完整快照覆盖所在事件的全部更新。 */
+  lastUpdate?: SessionUpdatePosition
+  /** 来源状态独立更新，不能把同一事件里的正文增量也当作已处理。 */
+  originSeq?: number
 }
 
 /** 正在进行的历史加载：latest/jump 替换整段区间，refresh 用最新页刷新尾部，older/newer 在两端拼接 */

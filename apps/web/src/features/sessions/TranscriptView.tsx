@@ -80,9 +80,10 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
   const bottomRef = useRef<HTMLDivElement>(null)
   const last = view.messages.length - 1
   const atLatest = view.newerCursor === null
-  const submitting = atLatest ? submittingMessage(view.queue) : undefined
+  const submission = atLatest ? submittingMessage(view.queue) : undefined
+  const submitting = atLatest ? submittingMessage(view.queue, view.messages) : undefined
   const running = atLatest && view.status === 'running'
-  const waiting = running && !submitting && !view.ask && !view.question
+  const waiting = running && !submission && !view.ask && !view.question
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
   const firstId = view.messages[0]?.id
@@ -196,7 +197,8 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
           index={i}
           messageId={m.id}
           previousAt={view.messages[i - 1]?.at}
-          streaming={running && !submitting && i === last}
+          streaming={running && !submission && i === last}
+          submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
           waiting={waiting && i === last}
           running={running}
           cwd={view.cwd}
@@ -263,6 +265,7 @@ interface MessageRowProps {
   messageId: string
   previousAt: number | undefined
   streaming: boolean
+  submitting: boolean
   waiting: boolean
   running: boolean
   cwd: string
@@ -290,7 +293,7 @@ function UserMessage({ sessionId, id, parts, children }: { sessionId: string; id
   </div>
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previousAt, streaming, waiting, running, cwd, onOpenFile }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -311,7 +314,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
         <UserMessage sessionId={sessionId} id={message.id} parts={message.parts}>
-          <MessageFooter message={message} />
+          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} />}
         </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction') ? (
         // 空闲时的手动压缩自成一条记录：只有分隔线，没有气泡和页脚

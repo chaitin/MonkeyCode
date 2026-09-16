@@ -1,5 +1,5 @@
 import type { AgentContext, PromptResponse } from '@agentclientprotocol/sdk'
-import type { AgentConnector, ResourceIssue, ResourceSnapshot } from '@monkeyai/protocol'
+import type { AgentConnector, ResourceIssue, ResourceSnapshot, SessionUpdatePosition } from '@monkeyai/protocol'
 import type { EngineResourceConfig, EngineSession } from '../engines/types.ts'
 import type { CompiledExpert } from '../sync/resource-library.ts'
 import type { StoredSession, RecordedEvent } from '../store/sessions.ts'
@@ -31,6 +31,7 @@ export interface ActiveTurn {
 
 export interface MessageSubmission {
   id?: string
+  messageId?: string
   abort: AbortController
   submitted: boolean
   automatic?: boolean
@@ -50,6 +51,7 @@ export interface LiveSession {
   phase: SessionPhase
   streamed: string
   lastEvent: RecordedEvent | null
+  lastUpdate?: SessionUpdatePosition
   /** 调用偏好待应用；切换失败时保留，下一次 prompt 前重试。 */
   modelConfigStale?: boolean
   configuring?: Promise<void> | null

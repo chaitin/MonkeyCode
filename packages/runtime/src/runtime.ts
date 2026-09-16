@@ -172,15 +172,18 @@ export class Runtime {
     return (
       agent({ name: 'monkeyai-runtime' })
         .onConnect((conn) => this.clients.add(conn.client, conn.closed))
-        .onRequest(methods.agent.initialize, () => ({
-          protocolVersion: PROTOCOL_VERSION,
-          agentCapabilities: {
-            loadSession: true,
-            promptCapabilities: { image: false, embeddedContext: true },
-            sessionCapabilities: { list: {}, delete: {}, close: {} },
-          },
-          agentInfo: { name: 'monkeyai-runtime', version: RUNTIME_VERSION },
-        }))
+        .onRequest(methods.agent.initialize, ({ params, client }) => {
+          this.clients.setMessageSnapshots(client, params.clientCapabilities?._meta?.messageSnapshots === true)
+          return {
+            protocolVersion: PROTOCOL_VERSION,
+            agentCapabilities: {
+              loadSession: true,
+              promptCapabilities: { image: false, embeddedContext: true },
+              sessionCapabilities: { list: {}, delete: {}, close: {} },
+            },
+            agentInfo: { name: 'monkeyai-runtime', version: RUNTIME_VERSION },
+          }
+        })
         .onRequest(methods.agent.authenticate, () => ({}))
         .onRequest(
           ...spec(M.projectsList),

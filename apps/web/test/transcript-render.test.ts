@@ -30,7 +30,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
     './ReplyFiles': { ReplyFiles: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
   })
-  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { emptyView, applyMessage, applyPage, applyUpdate } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -68,6 +68,46 @@ test('a submitting message appears as a user bubble until the authoritative echo
   assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
   assert.ok(container.querySelector('[data-message-id="authoritative"]'))
   assert.doesNotMatch(container.textContent!, /session.queue.submitting/)
+
+  // 新会话打开时先读到用户消息和助手占位，随后才收到同一条用户消息的实时回显。
+  // 直接核对执行中的 DOM，不能等回复完成后刷新历史才检查。
+  await render(applyPage(view, {
+    session: { id: 's', cwd: '/w', mode: 'auto', status: 'running', createdAt: '', updatedAt: '' },
+    messages: [
+      { id: 'u-first', queueMessageId: 'q1', role: 'user', at: 2, parts: [{ type: 'text', text: 'hello' }] },
+      { id: 'a-first', role: 'assistant', at: 2, parts: [] },
+    ],
+    toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 10,
+  }, 'latest', []))
+  await render({ queue: { ...queue, submittingMessageId: 'u-first', messages: [{ id: 'q1', text: 'hello', attachments: [] }] } })
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1, 'history and a still-submitting queue item share one bubble')
+  assert.equal(pending(), null)
+  assert.match(container.querySelector('[data-message-id="u-first"]')!.textContent!, /session.queue.submitting/)
+  await render(applyMessage(view, { sessionId: 's', message: { id: 'u-first', queueMessageId: 'q1', role: 'user', at: 2, parts: [{ type: 'text', text: 'hello' }] }, eventSeq: 11 }))
+  await render({ queue: { paused: false, messages: [] } })
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
+  assert.equal(container.querySelector('[data-message-id="u-first"]')?.textContent, 'hello')
+  await render(applyUpdate(view, { sessionId: 's', _meta: { messageId: 'a-first', eventSeq: 12, updateIndex: 0 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hi!' } } }))
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
+  assert.equal(container.querySelectorAll('[data-message-id="a-first"]').length, 1)
+  assert.equal(view.status, 'running')
+
+  // 同一队列项的上次尝试已留在历史里；重试准备期间显示新的提交占位，不能点亮旧消息。
+  const retryQueue: SessionQueueSnapshot = { paused: true, submittingId: 'q1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
+  await render({ queue: retryQueue })
+  assert.ok(pending(), 'preparing a retry has its own sending bubble')
+  assert.doesNotMatch(container.querySelector('[data-message-id="u-first"]')!.textContent!, /session.queue.submitting/)
+  await render({
+    queue: { ...retryQueue, submittingMessageId: 'u-retry' },
+    messages: [...view.messages, { id: 'u-retry', queueMessageId: 'q1', role: 'user', at: 3, parts: [{ type: 'text', text: 'hello' }] }],
+  })
+  assert.equal(pending(), null)
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 2, 'the previous attempt and the retry remain separate records')
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"] [role="status"]').length, 1)
+  assert.doesNotMatch(container.querySelector('[data-message-id="u-first"]')!.textContent!, /session.queue.submitting/)
+  assert.match(container.querySelector('[data-message-id="u-retry"]')!.textContent!, /session.queue.submitting/)
+  await render({ queue: { paused: true, messages: [] } })
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"] [role="status"]').length, 0)
 })
 
 // 消息流按行订阅：流式增量只让正在生成的那条消息重渲染，其它消息的 AssistantMessage 不再被调用。

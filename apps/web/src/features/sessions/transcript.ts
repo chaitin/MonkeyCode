@@ -1,4 +1,4 @@
-import type { CompactionPart, SessionHistoryPage, SessionStateNotification, SessionFileChange, SessionQueueSnapshot } from '@monkeyai/protocol'
+import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
@@ -40,8 +40,8 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
 })
 
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
-export function submittingMessage(queue?: SessionQueueSnapshot) {
-  return queue?.messages.find(message => message.id === queue.submittingId && !message.steer)
+export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = []) {
+  return queue?.messages.find(message => message.id === queue.submittingId && !message.steer && !messages.some(record => record.id === queue.submittingMessageId))
 }
 
 /** 前端最多累积这么多页历史；再往一端拼就从另一端整页丢弃 */
@@ -58,10 +58,35 @@ export function appendText(message: ViewMessage, type: 'text' | 'thought', text:
 
 /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
 function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids: TranscriptIds, messageId?: string, at?: number, origin?: ViewMessage['origin']): SessionView {
-  const last = v.messages.at(-1)
-  if (last?.role === 'assistant' && (!messageId || last.id === messageId || last.parts.length === 0))
-    return { ...v, messages: [...v.messages.slice(0, -1), fn({ ...last, id: messageId ?? last.id, at: at ?? last.at, ...(origin ? { origin } : {}) })] }
+  const index = messageId ? v.messages.findIndex(m => m.id === messageId && m.role === 'assistant') : v.messages.at(-1)?.role === 'assistant' ? v.messages.length - 1 : -1
+  const existing = v.messages[index]
+  if (existing) return { ...v, messages: v.messages.map((m, i) => i === index ? fn({ ...m, at: at ?? m.at, ...(origin ? { origin } : {}) }) : m) }
   return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [], ...(origin ? { origin } : {}) })] }
+}
+
+const snapshotPosition = (eventSeq: number): SessionUpdatePosition => ({ eventSeq, updateIndex: Number.MAX_SAFE_INTEGER })
+const covered = (previous: SessionUpdatePosition | undefined, next: SessionUpdatePosition) => Boolean(previous && (previous.eventSeq > next.eventSeq || previous.eventSeq === next.eventSeq && previous.updateIndex >= next.updateIndex))
+
+/** 快照与增量共用消息身份和版本；来源状态可能已经由更新的独立通知推进。 */
+function snapshotMessage(previous: ViewMessage | undefined, message: StoredMessage, eventSeq: number, replaceContent = false): ViewMessage {
+  const lastUpdate = snapshotPosition(eventSeq)
+  if (!replaceContent && covered(previous?.lastUpdate, lastUpdate)) return previous!
+  return { ...message, lastUpdate, ...(previous?.originSeq !== undefined && previous.originSeq > eventSeq ? { origin: previous.origin, originSeq: previous.originSeq } : { originSeq: eventSeq }) }
+}
+
+/** 完整消息只按 ID 替换；队列 ID 将确认和发送占位关联起来，不比较正文。 */
+export function applyMessage(view: SessionView, notification: SessionMessageNotification): SessionView {
+  if (view.newerCursor !== null) return view.newMessages ? view : { ...view, newMessages: true }
+  const { message, eventSeq, toolCalls } = notification
+  const index = view.messages.findIndex(m => m.id === message.id)
+  const previous = view.messages[index]
+  const next = snapshotMessage(previous, message, eventSeq)
+  if (next === previous) return view
+  return {
+    ...view,
+    messages: index < 0 ? [...view.messages, next] : view.messages.map((m, i) => i === index ? next : m),
+    ...(toolCalls ? { toolCalls: { ...view.toolCalls, ...toolCalls } } : {}),
+  }
 }
 
 /** 区间不在最新时这些更新照常生效，其它更新只标记"有新消息"，等用户回到最新再加载 */
@@ -99,6 +124,21 @@ export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, met
 
 /** session/update 对单个会话 view 的影响；没有 view 时调用方不用调这个函数 */
 export function applyUpdate(view: SessionView, notification: SessionNotification, ids: TranscriptIds = defaultIds): SessionView {
+  const meta = notification._meta
+  const messageId = typeof meta?.messageId === 'string' ? meta.messageId : undefined
+  const previous = messageId ? view.messages.find(m => m.id === messageId) : undefined
+  // 旧运行时仍可能回显标准用户分片；完整快照已经包含整条输入，确认不能再追加它。
+  if (notification.update.sessionUpdate === 'user_message_chunk' && previous?.lastUpdate?.updateIndex === Number.MAX_SAFE_INTEGER) return view
+  const position = typeof meta?.eventSeq === 'number' && Number.isSafeInteger(meta.eventSeq) && typeof meta.updateIndex === 'number' && Number.isSafeInteger(meta.updateIndex)
+    ? { eventSeq: meta.eventSeq, updateIndex: meta.updateIndex } : undefined
+  const content = !PASSIVE_UPDATES.has(notification.update.sessionUpdate)
+  if (content && position && covered(previous?.lastUpdate, position)) return view
+  const next = reduceUpdate(view, notification, ids)
+  if (!content || !position || !messageId || next.newerCursor !== null) return next
+  return { ...next, messages: next.messages.map(m => m.id === messageId ? { ...m, lastUpdate: position } : m) }
+}
+
+function reduceUpdate(view: SessionView, notification: SessionNotification, ids: TranscriptIds): SessionView {
   const { update: u, _meta } = notification
   let v = view
   if (Array.isArray(_meta?.files)) v = { ...v, files: _meta.files as unknown as SessionFileChange[] }
@@ -119,19 +159,17 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
       return assistant((m) => appendText(m, 'thought', text))
     }
     case 'user_message_chunk': {
-      const last = v.messages.at(-1)
-      const sameMessage = last?.role === 'user' && last.id === messageId
+      // 标准 ACP 分片的兼容路径；MonkeyAI 的用户输入通过 applyMessage 整条更新。
+      const index = messageId ? v.messages.findIndex((m) => m.role === 'user' && m.id === messageId) : -1
+      const existing = v.messages[index]
+      const message: ViewMessage = existing ?? { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [], ...(origin ? { origin } : {}) }
+      const put = (next: ViewMessage): SessionView => ({ ...v, messages: index < 0 ? [...v.messages, next] : v.messages.map((m, i) => i === index ? next : m) })
       if (u.content.type === 'text') {
-        const text = u.content.text
-        return sameMessage
-          ? { ...v, messages: [...v.messages.slice(0, -1), appendText(last, 'text', text)] }
-          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [{ type: 'text', text }], ...(origin ? { origin } : {}) }] }
+        return put(appendText(message, 'text', u.content.text))
       }
       if (u.content.type === 'resource_link') {
         const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri }
-        return sameMessage
-          ? { ...v, messages: [...v.messages.slice(0, -1), { ...last, parts: [...last.parts, file] }] }
-          : { ...v, messages: [...v.messages, { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [file], ...(origin ? { origin } : {}) }] }
+        return put({ ...message, parts: [...message.parts, file] })
       }
       return v
     }
@@ -188,7 +226,7 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...view,
     ...(messageOrigins?.length ? { messages: view.messages.map(message => {
       const update = messageOrigins.find(item => item.id === message.id)
-      return update ? { ...message, origin: update.origin } : message
+      return update && eventSeq >= (message.originSeq ?? -1) ? { ...message, origin: update.origin, originSeq: eventSeq } : message
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(state.status ? { status: state.status } : {}),
@@ -221,7 +259,7 @@ export function summaryFromState(notification: SessionStateNotification): Partia
   }
 }
 
-export type BufferedEvent = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number }
+export type BufferedEvent = { type: 'update'; value: SessionNotification; seq: number } | { type: 'state'; value: SessionStateNotification; seq: number } | { type: 'message'; value: SessionMessageNotification; seq: number }
 
 /**
  * 历史页加载期间到达的实时事件：序号不大于页面事件序号的已经包含在页面里，丢掉；
@@ -278,8 +316,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     const cut = view.messages.findIndex((m) => fresh.has(m.id))
     if (cut < 0) replace()
     else {
-      // 会话第一轮：本地摆上的用户消息排在第一条服务端消息前面，权威页里已有记录版，不能把本地那条留下
-      messages = [...view.messages.slice(0, cut).filter((m) => !m.local), ...page.messages]
+      messages = [...view.messages.slice(0, cut), ...page.messages]
       toolCalls = { ...view.toolCalls, ...page.toolCalls }
       const cutId = view.messages[cut].id
       const kept = view.pages.filter((item) => item.firstId !== undefined && messages.slice(0, cut).some((m) => m.id === item.firstId))
@@ -301,6 +338,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     }
   }
   const atLatest = newerCursor! === null
+  const snapshots = new Map(page.messages.map(m => [m.id, m]))
+  const previous = new Map(view.messages.map(m => [m.id, m]))
   return {
     ...view,
     title: info.title ?? '',
@@ -312,7 +351,12 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     thinking: info.thinking ?? null,
     mode: info.mode,
     status: info.status,
-    messages: messages!,
+    messages: messages!.map((m) => {
+      const snapshot = snapshots.get(m.id)
+      // 替换区间必须先安装快照基线，再由 store 重放后续事件；新打开的 view 可能只收到回复后缀。
+      // 往前拼页不重放正文，才保留已有的更新版本。
+      return snapshot ? snapshotMessage(previous.get(m.id), snapshot, page.eventSeq, mode !== 'older') : m
+    }),
     toolCalls: toolCalls!,
     pages: pages!,
     olderCursor: olderCursor!,
@@ -326,7 +370,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     error: info.lastError,
     loading: null,
     historyError: undefined,
-    newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type === 'update' || event.value.finish)),
+    newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type !== 'state' || event.value.finish)),
   }
 }
 

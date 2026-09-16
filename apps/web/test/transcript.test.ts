@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
-import { applyPage, applyState, applyUpdate, emptyView, mergeToolCall, replayable, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
+import { applyMessage, applyPage, applyState, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
 
@@ -82,6 +82,61 @@ test('user chunks start a message per id, append to the same id and collect atta
   assert.equal(view.messages.length, 2)
   assert.deepEqual(view.messages[0], { id: 'u1', role: 'user', at: 7, parts: [{ type: 'text', text: 'hi there' }, { type: 'file', name: 'a.png', uri: 'file:///a.png' }] })
   assert.equal(view.messages[1].id, 'u2')
+})
+
+test('late user chunks update their own row without moving it past an assistant or merging separate identical inputs', () => {
+  const i = ids()
+  const user = (text: string, messageId: string) => update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }, { messageId })
+  let view = applyUpdate(emptyView('s', '/w'), user('ha', 'u1'), i)
+  view = applyUpdate(view, text('reply', { messageId: 'a1' }), i)
+  view = applyUpdate(view, user('ha', 'u1'), i)
+  view = applyUpdate(view, update({ sessionUpdate: 'user_message_chunk', content: { type: 'resource_link', uri: 'file:///notes.md', name: 'notes.md' } }, { messageId: 'u1' }), i)
+  view = applyUpdate(view, user('haha', 'u2'), i)
+  assert.deepEqual(view.messages.map(m => m.id), ['u1', 'a1', 'u2'])
+  assert.deepEqual(view.messages[0].parts, [{ type: 'text', text: 'haha' }, { type: 'file', uri: 'file:///notes.md', name: 'notes.md' }])
+  assert.deepEqual(view.messages[2].parts, [{ type: 'text', text: 'haha' }])
+})
+
+test('history contains complete user inputs even when an echo has a newer sequence or the same input is sent again', () => {
+  const snapshot: SessionHistoryPage = {
+    session: { id: 's', cwd: '/w', mode: 'auto', status: 'running', createdAt: '', updatedAt: '' },
+    messages: [{ id: 'u1', role: 'user', at: 7, parts: [{ type: 'text', text: 'hello' }] }],
+    toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 10,
+  }
+  const echo = (messageId: string) => ({ sessionId: 's', message: { ...snapshot.messages[0], id: messageId }, eventSeq: 11 })
+  for (const mode of ['latest', 'refresh', 'jump', 'older', 'newer'] as const) {
+    let view = applyPage(emptyView('s', '/w'), snapshot, mode, [])
+    view = applyMessage(view, echo('u1'))
+    assert.equal(view.messages.length, 1)
+    assert.deepEqual(view.messages[0].parts, snapshot.messages[0].parts, 'the echo must not become hellohello inside the existing bubble either')
+    assert.equal(view.messages[0].at, 7)
+    view = applyUpdate(view, update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hello' } }, { messageId: 'u1', eventSeq: 12 }))
+    assert.deepEqual(view.messages[0].parts, snapshot.messages[0].parts, 'an older runtime using standard user chunks is also safe after a snapshot')
+    view = applyMessage(view, echo('u2'))
+    assert.deepEqual(view.messages.map(m => m.id), ['u1', 'u2'], 'two real submissions with identical text remain two messages')
+  }
+})
+
+test('overlapping history completes a partial user echo while unrelated history leaves live user chunks appendable', () => {
+  const user = (value: string) => update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: value } }, { messageId: 'u1' })
+  const snapshot: SessionHistoryPage = {
+    session: { id: 's', cwd: '/w', mode: 'auto', status: 'running', createdAt: '', updatedAt: '' },
+    messages: [{ id: 'u1', role: 'user', at: 1, parts: [{ type: 'text', text: 'hello' }, { type: 'file', name: 'notes.md', uri: 'file:///notes.md' }] }],
+    toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 10,
+  }
+  for (const mode of ['older', 'newer'] as const) {
+    let partial = applyUpdate(emptyView('s', '/w'), user('hello'))
+    partial = applyState(partial, { sessionId: 's', state: {}, finish: false, eventSeq: 11, messageOrigins: [{ id: 'u1', origin: { type: 'steer', state: 'applied', appliedAt: 2 } }] })
+    const loaded = applyPage(partial, snapshot, mode, [])
+    const echoed = applyMessage(loaded, { sessionId: 's', message: snapshot.messages[0], eventSeq: 10 })
+    assert.equal(echoed.messages.length, 1)
+    assert.deepEqual(echoed.messages[0].parts, snapshot.messages[0].parts)
+    assert.deepEqual(echoed.messages[0].origin, { type: 'steer', state: 'applied', appliedAt: 2 }, 'an overlapping older snapshot must not roll back live steering status')
+  }
+  const partial = applyUpdate(emptyView('s', '/w'), user('hel'))
+  const older = applyPage(partial, { ...snapshot, messages: [{ id: 'earlier', role: 'user', at: 0, parts: [] }] }, 'older', [])
+  const completed = applyUpdate(older, user('lo'))
+  assert.deepEqual(completed.messages.at(-1)!.parts, [{ type: 'text', text: 'hello' }], 'loading older history must not freeze a newer live user message')
 })
 
 test('while the range is parked in history, content updates only raise the new-message flag but metadata still applies', () => {
@@ -185,31 +240,38 @@ test('pages replace, prepend, append, refresh the tail by overlap and are capped
   assert.equal(forward.olderCursor, forward.pages[0].older)
 })
 
-test('refreshing after the first prompt lets the recorded user message replace the optimistic one', () => {
-  const session: SessionHistoryPage['session'] = { id: 's', cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '', title: 'hello', model: 'm' }
-  const page: SessionHistoryPage = {
-    session,
-    messages: [
-      { id: 'u-turn-1', role: 'user', at: 1, parts: [{ type: 'text', text: 'hello' }] },
-      { id: 'a-turn-1', role: 'assistant', at: 2, parts: [{ type: 'text', text: 'Hello!' }] },
-    ],
-    toolCalls: {},
-    olderCursor: null,
-    newerCursor: null,
-    eventSeq: 10,
-  }
-  // 发送时本地先摆上用户消息和助手占位；流式片段把占位改名成服务端的 a-turn-1，用户消息仍是本地 id
-  const sent = {
-    ...emptyView('s', '/w'),
-    messages: [
-      { id: 'u-1700000000000-1', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: 'hello' }], local: true as const },
-      { id: 'a-turn-1', role: 'assistant' as const, at: 2, parts: [{ type: 'text' as const, text: 'Hello!' }] },
-    ],
-  }
-  assert.deepEqual(applyPage(sent, page, 'refresh', []).messages.map((m) => m.id), ['u-turn-1', 'a-turn-1'])
-  // 前面还有更早页的服务端消息时照常保留，只丢本地的
-  const withHistory = { ...sent, messages: [{ id: 'u-turn-0', role: 'user' as const, at: 0, parts: [{ type: 'text' as const, text: 'earlier' }] }, ...sent.messages] }
-  assert.deepEqual(applyPage(withHistory, page, 'refresh', []).messages.map((m) => m.id), ['u-turn-0', 'u-turn-1', 'a-turn-1'])
+test('queue identity joins a sending bubble with the recorded input before acknowledgement and ignores stale receipts', () => {
+  const queue = { paused: false, submittingId: 'q1', submittingMessageId: 'u-turn-1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] }
+  let view: ReturnType<typeof emptyView> = { ...emptyView('s', '/w'), queue }
+  assert.equal(submittingMessage(queue, view.messages)?.id, 'q1')
+  const message = { id: 'u-turn-1', queueMessageId: 'q1', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: 'hello' }] }
+  view = applyMessage(view, { sessionId: 's', message, eventSeq: 10 })
+  assert.equal(submittingMessage(queue, view.messages), undefined)
+  assert.equal(view.messages.length, 1)
+  assert.equal(applyMessage(view, { sessionId: 's', message, eventSeq: 10 }), view)
+  assert.equal(applyMessage(view, { sessionId: 's', message: { ...message, parts: [] }, eventSeq: 9 }), view)
+  const nextQueue = { ...queue, submittingId: 'q2', submittingMessageId: undefined, messages: [{ ...queue.messages[0], id: 'q2' }] }
+  assert.equal(submittingMessage(nextQueue, view.messages)?.id, 'q2', 'a new submission with the same text is still displayed')
+})
+
+test('sequenced deltas apply once per event and index, preserve identical text, and target a non-tail reply by id', () => {
+  const delta = (value: string, eventSeq: number, updateIndex = 0, messageId = 'a1') => text(value, { messageId, eventSeq, updateIndex })
+  let view = emptyView('s', '/w')
+  view = applyUpdate(view, delta('ha', 1))
+  view = applyUpdate(view, delta('ha', 1))
+  view = applyUpdate(view, delta('ha', 1, 1))
+  view = applyUpdate(view, delta('ha', 2))
+  view = applyUpdate(view, delta('second', 3, 0, 'a2'))
+  view = applyUpdate(view, delta('!', 4))
+  assert.deepEqual(view.messages.map(m => m.id), ['a1', 'a2'])
+  assert.deepEqual(view.messages[0].parts, [{ type: 'text', text: 'hahaha!' }])
+  assert.equal(applyUpdate(view, delta('ha', 2)), view)
+  const replay = { sessionId: 's', message: { id: 'a1', role: 'assistant' as const, at: 1, parts: [{ type: 'text' as const, text: 'hahaha!' }] }, eventSeq: 4 }
+  view = applyMessage(view, replay)
+  assert.equal(applyUpdate(view, delta('!', 4)), view, 'a full snapshot covers all chunks in its event')
+  assert.equal(applyMessage(view, replay), view, 'replaying the snapshot is also idempotent')
+  view = applyUpdate(view, delta(' More', 5))
+  assert.deepEqual(view.messages[0].parts, [{ type: 'text', text: 'hahaha! More' }])
 })
 
 test('steer application updates the existing user message while background replies retain their origin', () => {

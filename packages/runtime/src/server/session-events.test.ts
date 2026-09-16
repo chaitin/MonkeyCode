@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { splitAttachmentMessage } from '../store/attachments.ts'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionEvent, SessionHistoryPage, SessionStateNotification, ModelThinking, NewSessionOptions, Project, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { SessionEvent, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, ModelThinking, NewSessionOptions, Project, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import { Runtime } from '../runtime.ts'
 import type { Engine, EngineModelConfig, EngineCreateSessionParams, PermissionMode } from '../engines/types.ts'
 import { AgentApi } from './api.ts'
@@ -18,7 +18,7 @@ import { ConfigSync } from '../sync/config-sync.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { SessionStore } from '../store/sessions.ts'
 
-async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
+async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string, messageSnapshots = false) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-session-events-'))
   // session/new 要求非空 cwd 是已存在的绝对目录
   cwd ??= join(root, 'workspace')
@@ -159,11 +159,13 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
   const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config })
   const updates: acp.SessionNotification[] = []
   const states: SessionStateNotification[] = []
+  const snapshots: SessionMessageNotification[] = []
   const connection = acp
     .client({ name: 'test-ui' })
     .onNotification(acp.methods.client.session.update, ({ params }) => {
       updates.push(params)
     })
+    .onNotification('_monkeyai/session/message', p => p as SessionMessageNotification, ({ params }) => { snapshots.push(params) })
     .onNotification(
       '_monkeyai/session/state',
       (p) => p as SessionStateNotification,
@@ -178,7 +180,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
       () => ({ answers: [{ header: 'choice', question: 'Which?', selected: ['A'] }] }),
     )
     .connect(runtime.app)
-  await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
+  await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: { _meta: { messageSnapshots } } })
   await connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
   t.after(async () => {
     connection.close()
@@ -207,6 +209,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
     connection,
     updates,
     states,
+    snapshots,
     permissions,
     answers,
     responded,
@@ -230,6 +233,125 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
     },
   }
 }
+
+test('a delayed first acknowledgement shares queue identity with history and sends one complete input snapshot', { timeout: 10000 }, async t => {
+  const f = await fixture(t, {}, undefined, true)
+  let acknowledge!: () => void
+  const ack = new Promise<void>(resolve => { acknowledge = resolve })
+  let sent!: () => void
+  const outbound = new Promise<void>(resolve => { sent = resolve })
+  f.engine.sendMessage = async (sessionId, message) => {
+    f.emitter.emit('message', { sessionId, direction: 'out', message: { jsonrpc: '2.0', id: 100, method: 'session/sendMessage', params: { session_id: sessionId, message } } })
+    sent()
+    await ack
+    f.emitter.emit('message', { sessionId, direction: 'in', requestMethod: 'session/sendMessage', message: { jsonrpc: '2.0', id: 100, result: {} } })
+  }
+  const file = join(f.cwd, 'notes.md')
+  writeFileSync(file, 'notes')
+  await queueCall(f, { action: 'add', id: 'q-first', text: 'hello', attachments: [{ name: 'notes.md', uri: pathToFileURL(file).href }] })
+  await outbound
+  const pending = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  const user = pending.messages[0]
+  assert.equal(user.queueMessageId, 'q-first', 'history knows which submitting bubble this input belongs to before ACK')
+  assert.ok(f.states.some(state => state.queue?.submittingMessageId === user.id), 'clients receive the current message association before ACK')
+  assert.deepEqual(user.parts.map(part => part.type), ['text', 'file'])
+  assert.equal(f.snapshots.length, 0, 'the user has not been acknowledged yet')
+  acknowledge()
+  await settledQueue(f)
+  assert.equal(f.snapshots.length, 1)
+  assert.deepEqual(f.snapshots[0].message, user)
+  assert.ok(f.snapshots[0].eventSeq > pending.eventSeq)
+  assert.equal(f.updates.some(update => update.update.sessionUpdate === 'user_message_chunk'), false, 'snapshot-capable clients never also receive user chunks')
+  f.event('user_message', { message: 'hello' })
+  f.event('model_delta', { text: 'ha' })
+  f.event('model_delta', { text: 'ha' })
+  f.event('tool_call', { id: 'tool', name: 'Bash', input: { command: 'echo hello' } }, 'tool')
+  f.event('tool_result', { content: 'x'.repeat(70_000) }, 'tool')
+  const running = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(f.snapshots.length, 1, 'the native echo does not announce a second user input')
+  const deltas = f.updates.filter(update => update.update.sessionUpdate === 'agent_message_chunk')
+  assert.equal(deltas.length, 2)
+  assert.ok(deltas.every(update => Number.isSafeInteger(update._meta?.updateIndex)))
+  assert.notDeepEqual(deltas[0]._meta, deltas[1]._meta, 'identical text still has distinct delivery positions')
+  assert.equal(running.messages.filter(message => message.role === 'user').length, 1)
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await settledQueue(f)
+  f.snapshots.length = 0
+  await f.connection.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: f.cwd, mcpServers: [] })
+  assert.deepEqual(f.snapshots.map(item => item.message), running.messages, 'session/load also sends complete snapshots with the same identities')
+  assert.equal(f.snapshots[1].toolCalls?.tool.outputTruncated, true, 'snapshot replay retains bounded tool previews')
+  assert.equal(f.snapshots[1].toolCalls?.tool.output, running.toolCalls.tool.output)
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  rmSync(join(f.directory, 'replay.jsonl'))
+  const rebuilt = new SessionStore(f.root)
+  assert.equal(rebuilt.page('session').messages[0].queueMessageId, 'q-first', 'rebuilding history preserves the submission link')
+  rebuilt.flushAll()
+})
+
+test('identical steers retain distinct queue identities in complete input snapshots and history', { timeout: 10000 }, async t => {
+  const f = await fixture(t, {}, undefined, true)
+  await queueCall(f, { action: 'add', id: 'initial', text: 'hello' })
+  await f.messageSent
+  await settledQueue(f)
+  for (const id of ['first-steer', 'second-steer']) {
+    await queueCall(f, { action: 'add', id, text: 'same instruction' })
+    await queueCall(f, { action: 'sendNow', id })
+  }
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  const users = page.messages.filter(message => message.role === 'user')
+  assert.deepEqual(users.map(message => message.queueMessageId), ['initial', 'first-steer', 'second-steer'])
+  assert.equal(new Set(users.map(message => message.id)).size, 3)
+  assert.deepEqual(f.snapshots.map(item => item.message.queueMessageId), ['initial', 'first-steer', 'second-steer'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+})
+
+test('retrying an unconfirmed queue item binds only the current attempt to the submitting state', { timeout: 10000 }, async t => {
+  const f = await fixture(t, {}, undefined, true)
+  f.engine.sendMessage = async (sessionId, message) => {
+    f.emitter.emit('message', { sessionId, direction: 'out', message: { jsonrpc: '2.0', id: 100, method: 'session/sendMessage', params: { session_id: sessionId, message } } })
+    throw new Error('lost acknowledgement')
+  }
+  await queueCall(f, { action: 'add', id: 'retry', text: 'hello' })
+  assert.equal((await settledQueue(f)).dispatchingId, 'retry')
+  const before = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(before.messages.filter(m => m.role === 'user').length, 1)
+  let preparing!: () => void, dispatch!: () => void, sent!: () => void, acknowledge!: () => void
+  const started = new Promise<void>(resolve => { preparing = resolve })
+  const ready = new Promise<void>(resolve => { dispatch = resolve })
+  const outbound = new Promise<void>(resolve => { sent = resolve })
+  const ack = new Promise<void>(resolve => { acknowledge = resolve })
+  f.engine.sendMessage = async (sessionId, message) => {
+    preparing()
+    await ready
+    f.emitter.emit('message', { sessionId, direction: 'out', message: { jsonrpc: '2.0', id: 200, method: 'session/sendMessage', params: { session_id: sessionId, message } } })
+    sent()
+    await ack
+    f.emitter.emit('message', { sessionId, direction: 'in', requestMethod: 'session/sendMessage', message: { jsonrpc: '2.0', id: 200, result: {} } })
+  }
+  const sending = queueCall(f, { action: 'sendNow', id: 'retry' })
+  try {
+    await started
+    const preparingQueue = (await queueCall(f, { action: 'get' })).queue
+    assert.equal(preparingQueue.submittingId, 'retry')
+    assert.equal(preparingQueue.submittingMessageId, undefined, 'preparation cannot reuse the previous attempt')
+    dispatch()
+    await outbound
+    const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+    const users = page.messages.filter(m => m.role === 'user')
+    assert.equal(users.length, 2)
+    assert.deepEqual(users.map(m => m.queueMessageId), ['retry', 'retry'])
+    const queue = (await queueCall(f, { action: 'get' })).queue
+    assert.equal(queue.submittingMessageId, users[1].id, 'only this attempt is sending, before its ACK arrives')
+    assert.notEqual(queue.submittingMessageId, users[0].id)
+    assert.ok(f.states.some(state => state.queue?.submittingMessageId === users[1].id), 'the association is pushed to clients without needing another queue query')
+  } finally {
+    dispatch()
+    acknowledge()
+    await sending
+    f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  }
+  assert.equal((await settledQueue(f)).submittingMessageId, undefined)
+})
 
 test('remembered model thinking persists as a selection preference without changing existing conversations', async (t) => {
   const f = await fixture(t)
