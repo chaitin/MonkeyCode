@@ -1007,3 +1007,29 @@ test('deleting sessions drops projections, drafts and list entries, keeps failur
   assert.deepEqual(f.store.getState().sessions, [])
   assert.equal(drafts.peekDraft('acct:v'), undefined)
 })
+
+test('pinning and archiving update the list optimistically, settle on the runtime answer, and roll back on failure', async () => {
+  const f = fixture()
+  const summary = (id: string) => ({ id, cwd: '/workspace', title: id, status: 'idle', updatedAt: '' })
+  f.store.setState({ sessions: [summary('s'), summary('t')] })
+  f.setResponder((method, params) => (method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: params.archived ? '2026-09-16T00:00:00Z' : null } : {}))
+  const pinning = f.store.getState().setPinned('s', true)
+  assert.equal(f.store.getState().sessions[0].pinned, true, 'pinned before the runtime answers')
+  await pinning
+  assert.deepEqual(f.requests.at(-1), { method: '_monkeyai/session/flags', params: { sessionId: 's', pinned: true } })
+  const archiving = f.store.getState().setArchived('s', true)
+  assert.equal(f.store.getState().sessions[0].pinned, undefined, 'archiving drops the pin at once')
+  assert.ok(f.store.getState().sessions[0].archivedAt)
+  await archiving
+  assert.equal(f.store.getState().sessions[0].archivedAt, '2026-09-16T00:00:00Z', 'the runtime timestamp wins')
+  f.setResponder((method) => { if (method === '_monkeyai/session/flags') throw new Error('offline'); return {} })
+  await assert.rejects(f.store.getState().setArchived('s', false), /offline/)
+  assert.equal(f.store.getState().sessions[0].archivedAt, '2026-09-16T00:00:00Z', 'failure restores the previous flags')
+  // 运行时的状态通知用 false / null 表示取消
+  f.handlers.onSessionState({ sessionId: 's', state: { archivedAt: null }, finish: false, eventSeq: 5 })
+  assert.equal(f.store.getState().sessions[0].archivedAt, undefined)
+  f.handlers.onSessionState({ sessionId: 't', state: { pinned: true }, finish: false, eventSeq: 6 })
+  assert.equal(f.store.getState().sessions[1].pinned, true)
+  f.handlers.onSessionState({ sessionId: 't', state: { pinned: false }, finish: false, eventSeq: 7 })
+  assert.equal(f.store.getState().sessions[1].pinned, undefined)
+})

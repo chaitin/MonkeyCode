@@ -204,11 +204,14 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
 
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
-  if (!state.status && state.title === undefined && state.updatedAt === undefined) return null
+  if (!state.status && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined) return null
   return {
     ...(state.status ? { status: state.status } : {}),
     ...(state.title === undefined ? {} : { title: state.title }),
     ...(state.updatedAt === undefined ? {} : { updatedAt: state.updatedAt }),
+    // 取消置顶/归档在通知里是 false / null；摘要里统一用 undefined
+    ...(state.pinned === undefined ? {} : { pinned: state.pinned || undefined }),
+    ...(state.archivedAt === undefined ? {} : { archivedAt: state.archivedAt ?? undefined }),
   }
 }
 

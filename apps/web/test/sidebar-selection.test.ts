@@ -57,7 +57,10 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
-  const session = (id: string, status = 'idle') => ({ id, cwd: '/w', title: id, status, updatedAt: new Date().toISOString() })
+  // 组内按最近活动排序：时间戳按创建顺序递减，DOM 顺序才和这里的顺序一致
+  const base = Date.now()
+  let order = 0
+  const session = (id: string, status = 'idle') => ({ id, cwd: '/w', title: id, status, updatedAt: new Date(base - order++ * 60_000).toISOString() })
   useSessions.setState({ ready: true, sessions: [session('a'), session('b', 'running'), session('c'), session('d')], views: { a: emptyView('a', '/w') } })
   function Session() {
     const { id } = useParams()
@@ -77,9 +80,14 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
   const selected = () => [...container.querySelectorAll<HTMLAnchorElement>('a[data-selected="true"]')].map(node => node.getAttribute('href')!.slice('/sessions/'.length))
   const toolbar = () => container.querySelector<HTMLElement>('[role="toolbar"]')
-  const toolbarButton = (label: string) => [...toolbar()!.querySelectorAll('button')].find(node => node.textContent === label)!
+  const toolbarButton = (label: string) => [...toolbar()!.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === label)!
   const menuItem = (id: string, label: string) => [...link(id).parentElement!.querySelectorAll('button')].find(node => node.textContent === label)!
   const click = async (node: Element, init: MouseEventInit = {}) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })) })
+  // 异步动作（请求、store 更新）在并发跑测试时可能超过一个 tick，按条件轮询等待
+  const until = async (check: () => boolean) => {
+    const deadline = Date.now() + 5000
+    while (!check() && Date.now() < deadline) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+  }
 
   assert.equal(toolbar(), null)
   await click(link('a'), { ctrlKey: true })
@@ -104,9 +112,16 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.equal(menuItem('b', 'nav.selectMore').disabled, true)
 
   await click(link('c'))
-  assert.equal(active(), 'c', 'a plain click still opens the session')
+  assert.deepEqual(selected(), ['a', 'd'], 'once a selection exists, plain clicks toggle too')
+  assert.equal(active(), 'a')
+  await click(link('b'))
+  assert.equal(active(), 'b', 'running sessions cannot be selected, so they still open')
+  assert.deepEqual(selected(), ['a', 'd'], 'and the selection survives the navigation')
+  await click(toolbarButton('common.cancel'))
   assert.deepEqual(selected(), [])
-  assert.equal(toolbar(), null, 'opening a session drops the selection')
+  assert.equal(toolbar(), null)
+  await click(link('c'))
+  assert.equal(active(), 'c', 'without a selection a plain click opens the session')
 
   await click(menuItem('a', 'nav.selectMore'))
   assert.deepEqual(selected(), ['a'], 'the row menu is the discoverable entry')
@@ -119,7 +134,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.match(dialog.textContent!, /nav.deleteManyTitle count=3/)
   await click([...dialog.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
   assert.equal(active(), 'home', 'the open session was among the deleted ones, so the page left first')
-  await React.act(async () => { await new Promise(resolve => setImmediate(resolve)) })
+  await until(() => useSessions.getState().sessions.length === 1 && toolbar() === null)
   assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params), [{ sessionIds: ['a', 'c', 'd'] }], 'one request carries every selected id')
   assert.deepEqual(useSessions.getState().sessions.map((s: any) => s.id), ['b'])
   assert.equal(toolbar(), null, 'the selection is gone after a full success')

@@ -98,4 +98,4 @@ export type {
   GatewayKey,
   ConfigStatus,
 } from './models'
-export type { Project, ProjectInput, ProjectUpdate } from './projects'
+export type { Project, ProjectInput, ProjectUpdate, ProjectMove } from './projects'

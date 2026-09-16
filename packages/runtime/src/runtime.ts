@@ -6,7 +6,7 @@ import {
   type AgentApp,
 } from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
-import type { SessionsDeleteResult } from '@monkeyai/protocol'
+import type { SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
 import type { Engine } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
@@ -194,6 +194,10 @@ export class Runtime {
           ...spec(M.projectsUpdate),
           ({ params }) => this.projects.update(params),
         )
+        .onRequest(
+          ...spec(M.projectsMove),
+          ({ params }) => this.projects.move(params),
+        )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
         .onRequest(methods.agent.session.list, () => ({
@@ -202,7 +206,7 @@ export class Runtime {
             cwd: s.cwd,
             title: s.title ?? null,
             updatedAt: s.updatedAt,
-            _meta: { status: s.status, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}) },
+            _meta: { status: s.status, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}) },
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
@@ -294,6 +298,32 @@ export class Runtime {
             const eventSeq = this.store.setState(stored.id, state)
             this.broadcast(M.sessionState.name, { sessionId: stored.id, state, finish: false, eventSeq })
             return { title }
+          },
+        )
+        // 置顶与归档只改本机 meta：取消时去掉键，通知里用 false / null 表示；归档同时取消置顶。
+        .onRequest(
+          ...spec(M.sessionFlags),
+          ({ params }) => {
+            const stored = this.store.get(params.sessionId)
+            if (!stored) throw RequestError.resourceNotFound(params.sessionId)
+            const patch: Partial<SessionInfo> = {}
+            const state: Partial<SessionInfo> = {}
+            if (params.pinned !== undefined) {
+              patch.pinned = params.pinned ? true : undefined
+              state.pinned = params.pinned
+            }
+            if (params.archived !== undefined) {
+              const archivedAt = params.archived ? (stored.archivedAt ?? new Date().toISOString()) : undefined
+              patch.archivedAt = archivedAt
+              state.archivedAt = archivedAt ?? null
+              if (params.archived) {
+                patch.pinned = undefined
+                state.pinned = false
+              }
+            }
+            const eventSeq = this.store.setState(stored.id, patch)
+            this.broadcast(M.sessionState.name, { sessionId: stored.id, state, finish: false, eventSeq })
+            return { pinned: Boolean(stored.pinned), archivedAt: stored.archivedAt ?? null }
           },
         )
         .onRequest(

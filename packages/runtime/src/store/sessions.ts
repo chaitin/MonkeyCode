@@ -25,7 +25,7 @@ import type { SessionQueue } from '@monkeyai/protocol'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
-export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt'>
+export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt' | 'pinned' | 'archivedAt'>
 export type EventInput = Omit<SessionEvent, 'version' | 'seq' | 'at'> & { at?: string }
 export interface RecordedEvent {
   eventSeq: number
@@ -111,6 +111,9 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     isDefaultWorkspace: raw.isDefaultWorkspace,
     title: raw.title,
     titleSource: raw.titleSource,
+    // 旧 meta 没有这两个键；取消时也只是去掉键，不留 false/null
+    pinned: raw.pinned ? true : undefined,
+    archivedAt: raw.archivedAt || undefined,
     model: raw.model,
     expertId: raw.expertId,
     resourceRevision: raw.resourceRevision,
@@ -708,6 +711,8 @@ export class SessionStore {
       title: info.title,
       status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
       updatedAt: info.updatedAt,
+      ...(info.pinned ? { pinned: true } : {}),
+      ...(info.archivedAt ? { archivedAt: info.archivedAt } : {}),
     }
   }
 
@@ -715,7 +720,8 @@ export class SessionStore {
     return readdirSync(this.dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && ID.test(entry.name))
       .flatMap((entry) => this.summary(entry.name) ?? [])
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      // 置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt))
   }
 
   delete(id: string): void {

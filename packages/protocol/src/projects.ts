@@ -18,3 +18,9 @@ export interface ProjectUpdate {
   id: string
   expanded?: boolean
 }
+
+/** 调整项目顺序：插到 beforeId 前面，null 表示移到末尾；项目文件的数组顺序就是侧栏顺序 */
+export interface ProjectMove {
+  id: string
+  beforeId: string | null
+}

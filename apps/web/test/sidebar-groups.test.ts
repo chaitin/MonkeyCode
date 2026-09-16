@@ -1,0 +1,172 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import * as errors from '../src/shared/errors.ts'
+
+// 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，以及项目的键盘与菜单排序。
+test('pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard', { timeout: 15000 }, async t => {
+  const dom = createMarkdownDom()
+  const require = createRequire(import.meta.url)
+  const { createRoot } = await import('react-dom/client')
+  const { create } = require('zustand')
+  const { methods } = require('@agentclientprotocol/sdk')
+  const { createMemoryRouter, Outlet, useParams } = require('react-router')
+  let router: any
+  const roots: ReturnType<typeof createRoot>[] = []
+  const requests: { method: string; params: any }[] = []
+  const moves: [string, string | null][] = []
+  const Pass = ({ children }: any) => React.createElement('div', null, children)
+  const Button = ({ children, render, isActive, showOnHover, variant, size, ...props }: any) => React.isValidElement(render)
+    ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
+    : React.createElement('button', props, children)
+  const project = (id: string) => ({ id, name: id, cwd: '/' + id, createdAt: '', expanded: true })
+  const projects = { projects: [project('p'), project('q')], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async (id: string, beforeId: string | null) => { moves.push([id, beforeId]) } }
+  const dependencies: Record<string, any> = {
+    'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
+    'react-i18next': fakeTranslation(),
+    zustand: { create },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/acp': {
+      connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: params.archived ? '2026-09-16T00:00:00.000Z' : null } : {} } }),
+      disconnect() {}, methods, setHandlers() {},
+    },
+    '@/services/host': { host: {} },
+    '@/shared/errors': errors,
+    '@/shared/hotkeys/Shortcut': { Shortcut: () => null },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    '@/features/projects/store': { useProjects: (select: any) => select(projects) },
+    '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
+    '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
+    '@/entities/account/store': { useAuth: { getState: () => ({ hydrate: async () => {} }) } },
+    '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
+    '@/shared/i18n': { initI18n: async () => {} },
+    './compose': { composeStores() {} },
+    './providers': { Providers: Pass },
+    './router': { get router() { return router } },
+  }
+  for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
+  // 归档组的折叠开关（带 render 的分组标题）和菜单项渲染成真实按钮才能点；普通标题保持 div，避免按钮嵌套
+  const GroupLabel = (props: any) => (props.render ? Button(props) : Pass(props))
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : Pass })
+  dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
+  const loader = createSourceLoader(dependencies)
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
+  const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
+  // 组内按最近活动排序：时间戳按创建顺序递减，DOM 顺序才和这里的顺序一致
+  const base = Date.now()
+  let order = 0
+  const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base - order++ * 60_000).toISOString(), ...extra })
+  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p' }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' })], views: {} })
+  function Session() {
+    const { id } = useParams()
+    return React.createElement('main', { 'data-session': id })
+  }
+  router = createMemoryRouter([{ element: React.createElement(React.Fragment, null, React.createElement(AppSidebar), React.createElement(Outlet)), children: [{ path: '/sessions/:id', element: React.createElement(Session) }, { path: '/', element: React.createElement('main', { 'data-session': 'home' }) }] }], { initialEntries: ['/'] })
+  const container = document.createElement('div')
+  container.id = 'root'
+  document.body.append(container)
+  t.after(async () => {
+    await React.act(async () => { useSessions.getState().reset(); roots.forEach(root => root.unmount()) })
+    router.dispose()
+    dom.close()
+  })
+  await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
+  const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)
+  // 普通分组标题是只含一个文本节点的 div；归档组的标题是带 class 的开关按钮
+  const label = (text: string) => [...container.querySelectorAll<HTMLElement>('div, button')].find(node => node.firstChild?.nodeType === 3 && node.firstChild.textContent === text)
+  const archivedToggle = () => container.querySelector<HTMLButtonElement>('button.sidebar-archived-toggle')!
+  const menuItem = (id: string, text: string) => [...link(id)!.parentElement!.querySelectorAll('button')].find(node => node.textContent === text)!
+  const click = async (node: Element) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })) })
+  // 异步动作（请求、store 更新）在并发跑测试时可能超过一个 tick，按条件轮询等待
+  const until = async (check: () => boolean) => {
+    const deadline = Date.now() + 5000
+    while (!check() && Date.now() < deadline) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+  }
+
+  // 置顶组在最前，归档组折叠且只显示数量
+  const pinnedLabel = label('nav.pinned')!
+  assert.ok(pinnedLabel)
+  assert.ok(pinnedLabel.parentElement!.contains(link('a')), 'the pinned session sits in the pinned group')
+  assert.ok(!pinnedLabel.parentElement!.contains(link('c')))
+  assert.ok(link('b'), 'project tasks stay under their project')
+  const archivedLabel = archivedToggle()
+  assert.equal(archivedLabel.getAttribute('aria-expanded'), 'false')
+  assert.equal(archivedLabel.textContent, 'nav.archived', 'the header carries no count')
+  assert.equal(link('d'), null, 'archived sessions are hidden until the group is expanded')
+  await click(archivedLabel)
+  assert.equal(archivedLabel.getAttribute('aria-expanded'), 'true')
+  assert.equal(link('d')!.getAttribute('data-archived'), 'true')
+  assert.equal(menuItem('d', 'nav.unarchive').disabled, false)
+  assert.equal([...link('d')!.parentElement!.querySelectorAll('button')].some(node => node.textContent === 'nav.pin'), false, 'archived rows offer no pin')
+
+  // 行菜单：归档 c 后它离开时间分组、进入归档组；取消置顶 a 后它回到时间分组
+  await click(menuItem('c', 'nav.archive'))
+  await until(() => requests.at(-1)?.params?.sessionId === 'c' && link('c')?.getAttribute('data-archived') === 'true')
+  assert.deepEqual(requests.at(-1), { method: '_monkeyai/session/flags', params: { sessionId: 'c', archived: true } })
+  assert.equal(link('c')!.getAttribute('data-archived'), 'true')
+  assert.ok(archivedToggle().parentElement!.contains(link('c')))
+  await click(menuItem('a', 'nav.unpin'))
+  await until(() => requests.at(-1)?.params?.pinned === false && label('nav.pinned') === undefined)
+  assert.deepEqual(requests.at(-1), { method: '_monkeyai/session/flags', params: { sessionId: 'a', pinned: false } })
+  assert.equal(label('nav.pinned'), undefined, 'the pinned group disappears when empty')
+  assert.ok(link('a'))
+  await click(menuItem('a', 'nav.pin'))
+  await until(() => label('nav.pinned') !== undefined)
+  assert.ok(label('nav.pinned')!.parentElement!.contains(link('a')))
+
+  // 项目排序：Alt + 方向键发 move，末尾用 null
+  const projectButton = (id: string) => container.querySelector<HTMLButtonElement>(`button[title="/${id}"]`)!
+  await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })
+  assert.deepEqual(moves, [['p', null]])
+  await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })
+  assert.deepEqual(moves, [['p', null]], 'the first project cannot move up')
+  await React.act(async () => { projectButton('q').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })
+  assert.deepEqual(moves, [['p', null], ['q', 'p']])
+
+  // 操作条对选中的会话批量置顶/归档：方向按“是否全部已如此”决定，完成后清空选择
+  const modifierClick = async (node: Element) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })
+  const toolbarButton = (text: string) => [...container.querySelector('[role="toolbar"]')!.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === text)!
+  await modifierClick(link('b')!)
+  await modifierClick(link('c')!)
+  assert.ok(toolbarButton('nav.archive'), 'a mixed selection offers archiving')
+  requests.length = 0
+  await click(toolbarButton('nav.pin'))
+  await until(() => requests.length === 2 && container.querySelector('[role="toolbar"]') === null)
+  assert.deepEqual(requests.map(r => r.params).sort((x, y) => x.sessionId.localeCompare(y.sessionId)), [{ sessionId: 'b', pinned: true }, { sessionId: 'c', pinned: true }])
+  assert.ok(label('nav.pinned')!.parentElement!.querySelector('button[title="/p"]'), 'the project task is pinned into a project folder in the pinned group')
+  // 项目里的会话收在置顶组的项目文件夹里，可折叠；不属于项目的直接列出
+  const folderIn = (group: HTMLElement) => group.querySelector<HTMLButtonElement>('button[title="/p"]')!
+  const pinnedFolder = folderIn(label('nav.pinned')!.parentElement!)
+  assert.equal(pinnedFolder.getAttribute('aria-expanded'), 'false', 'folders start collapsed')
+  assert.equal(pinnedFolder.textContent, 'p', 'the folder only names the project')
+  assert.equal(link('b'), null, 'a collapsed folder hides its sessions')
+  assert.ok(link('c') && !pinnedFolder.parentElement!.contains(link('c')), 'sessions without a project sit outside the folder')
+  await click(pinnedFolder)
+  assert.equal(pinnedFolder.getAttribute('aria-expanded'), 'true')
+  assert.ok(pinnedFolder.parentElement!.contains(link('b')))
+  assert.equal(link('b')!.textContent, 'b', 'rows inside the folder stay single-line')
+  await click(pinnedFolder)
+  assert.equal(link('b'), null, 'collapsing hides them again')
+  await click(pinnedFolder)
+  assert.ok(link('b'))
+  await modifierClick(link('a')!)
+  await modifierClick(link('b')!)
+  assert.ok(toolbarButton('nav.unpin'), 'an all-pinned selection offers unpinning')
+  requests.length = 0
+  await click(toolbarButton('nav.archive'))
+  await until(() => requests.length === 2 && container.querySelector('[role="toolbar"]') === null)
+  assert.deepEqual(requests.map(r => r.params).sort((x, y) => x.sessionId.localeCompare(y.sessionId)), [{ sessionId: 'a', archived: true }, { sessionId: 'b', archived: true }])
+  assert.equal(link('a')!.getAttribute('data-archived'), 'true')
+  assert.equal(label('nav.pinned')?.parentElement?.contains(link('b')) ?? false, false, 'archiving drops the pin')
+  const archivedFolder = archivedToggle().parentElement!.querySelector<HTMLButtonElement>('button[title="/p"]')!
+  assert.equal(archivedFolder.getAttribute('aria-expanded'), 'false', 'the archived folder starts collapsed too')
+  assert.equal(link('b'), null)
+  await click(archivedFolder)
+  assert.ok(archivedFolder.parentElement!.contains(link('b')), 'the archived project task sits in its project folder')
+  assert.ok(!archivedFolder.parentElement!.contains(link('a')))
+})

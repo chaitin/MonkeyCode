@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import type { Project, ProjectInput, ProjectUpdate } from '@monkeyai/protocol'
+import type { Project, ProjectInput, ProjectMove, ProjectUpdate } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 
 export class ProjectStore {
@@ -35,6 +35,20 @@ export class ProjectStore {
     const project: Project = { id: randomUUID(), name, cwd, createdAt: new Date().toISOString() }
     writeJson(this.file, [project, ...projects])
     return project
+  }
+
+  /** 调整顺序：把 id 插到 beforeId 前面，null 表示移到末尾；文件里的数组顺序就是侧栏顺序 */
+  move(input: ProjectMove): Project[] {
+    const projects = this.list()
+    const index = projects.findIndex((project) => project.id === input.id)
+    if (index < 0) throw new Error('project_not_found')
+    if (input.beforeId === input.id) return projects
+    const [project] = projects.splice(index, 1)
+    const target = input.beforeId === null ? projects.length : projects.findIndex((item) => item.id === input.beforeId)
+    if (target < 0) throw new Error('project_not_found')
+    projects.splice(target, 0, project)
+    writeJson(this.file, projects)
+    return projects
   }
 
   update(input: ProjectUpdate): Project {

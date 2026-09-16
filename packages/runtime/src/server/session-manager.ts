@@ -525,6 +525,13 @@ export class SessionManager {
     })
   }
 
+  /** 归档的会话收到新输入就回到列表：只改 meta，去掉键并向所有客户端广播 */
+  private unarchive(s: LiveSession): void {
+    if (!s.stored.archivedAt) return
+    const eventSeq = this.deps.store.setState(s.stored.id, { archivedAt: undefined })
+    this.deps.clients.broadcast(M.sessionState.name, { sessionId: s.stored.id, state: { archivedAt: null }, finish: false, eventSeq })
+  }
+
   /** 取走引擎在本次压缩期间发来的结果；事件先于 RPC 响应到达 */
   private takeCompaction(s: LiveSession): LiveSession['compaction'] {
     const outcome = s.compaction
@@ -979,6 +986,7 @@ export class SessionManager {
         this.currentSubmission(s, submission)
         if (this.busy(s)) {
           submission.steer = true
+          this.unarchive(s)
           this.markDispatching(s, submission)
           await this.deps.engine.steer(s.stored.id, attachmentMessage(message.text, message.attachments))
         } else {
@@ -1065,6 +1073,7 @@ export class SessionManager {
       s.streamed = ''
       if (s.phase === 'ready') setPhase(s, 'running')
       this.setStatus(s, 'running')
+      this.unarchive(s)
       this.markDispatching(s, submission)
       await this.deps.engine.sendMessage(s.stored.id, attachmentMessage(text, attachments))
       this.notifyUser(s, submission.id)

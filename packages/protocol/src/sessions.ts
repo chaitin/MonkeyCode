@@ -148,6 +148,10 @@ export interface SessionInfo {
   title?: string
   /** 首条输入仅作占位；手动命名后不再被引擎的自动摘要覆盖。 */
   titleSource?: 'prompt' | 'agent' | 'user'
+  /** 置顶：列表里排在最前。meta 里只在为真时有这个键；状态通知用 false 表示取消 */
+  pinned?: boolean
+  /** 归档时间：归档的会话收进侧栏底部，收到新输入自动取消。meta 里只在归档时有这个键；状态通知用 null 表示取消 */
+  archivedAt?: string | null
   /** 服务端模型资源 ID */
   model?: string
   /** 当前会话的思考设置；null 表示使用模型默认值。 */

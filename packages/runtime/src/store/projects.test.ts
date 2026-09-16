@@ -54,3 +54,19 @@ test('a project remembers whether its sidebar tasks are expanded', (t) => {
   assert.throws(() => f.store.update({ id: 'missing', expanded: true }), /project_not_found/)
   assert.deepEqual(f.store.list(), [expanded])
 })
+
+test('moving a project reorders the stored list; null means the end and unknown ids are rejected', (t) => {
+  const f = fixture(t)
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => {
+    const dir = join(f.root, name)
+    mkdirSync(dir)
+    return f.store.create({ name, cwd: dir })
+  })
+  assert.deepEqual(f.store.list().map((p) => p.id), [c.id, b.id, a.id], 'new projects go first')
+  assert.deepEqual(f.store.move({ id: a.id, beforeId: c.id }).map((p) => p.id), [a.id, c.id, b.id])
+  assert.deepEqual(f.store.move({ id: c.id, beforeId: null }).map((p) => p.id), [a.id, b.id, c.id], 'null moves to the end')
+  assert.deepEqual(f.store.move({ id: b.id, beforeId: b.id }).map((p) => p.id), [a.id, b.id, c.id], 'moving before itself changes nothing')
+  assert.deepEqual(new ProjectStore(join(f.root, 'account-a')).list().map((p) => p.id), [a.id, b.id, c.id], 'the order survives a reload')
+  assert.throws(() => f.store.move({ id: 'missing', beforeId: null }), /project_not_found/)
+  assert.throws(() => f.store.move({ id: a.id, beforeId: 'missing' }), /project_not_found/)
+})

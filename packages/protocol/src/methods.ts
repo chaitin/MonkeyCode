@@ -1,5 +1,5 @@
 import type { ModelThinking, UserModelInput } from './models'
-import type { ProjectInput, ProjectUpdate } from './projects'
+import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { HistoryDirection, SessionQueueRequest, SessionStateNotification, ToolOutputRequest } from './sessions'
@@ -124,6 +124,7 @@ export const MONKEYAI_METHODS = {
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '记住本机项目在侧栏是否展开', shape({ ...byId, expanded: 'boolean?' })),
+  projectsMove: request<ProjectMove>('_monkeyai/projects/move', '调整项目顺序：插到 beforeId 前面，null 表示末尾；返回完整列表', shape({ ...byId, beforeId: 'string|null' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
@@ -132,6 +133,7 @@ export const MONKEYAI_METHODS = {
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
   sessionsDelete: request<{ sessionIds: string[] }>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理', sessionsDeleteParams),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
+  sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
   sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),

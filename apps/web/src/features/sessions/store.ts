@@ -64,6 +64,10 @@ interface SessionsState {
   /** 手动压缩上下文；会话运行中会被运行时拒绝。返回 undefined 表示连接已更换 */
   compact(id: string): Promise<SessionCompactResult | undefined>
   rename(id: string, title: string): Promise<void>
+  /** 置顶或取消置顶；先改列表再写回运行时，失败回滚 */
+  setPinned(id: string, pinned: boolean): Promise<void>
+  /** 归档或取消归档；归档同时取消置顶 */
+  setArchived(id: string, archived: boolean): Promise<void>
   remove(id: string): Promise<void>
   /** 批量删除；返回运行时的成功与失败清单，只移除成功的。连接已更换时为 undefined */
   removeMany(ids: string[]): Promise<SessionsDeleteResult | undefined>
@@ -184,6 +188,22 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (finish && view && !replay) {
       if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
       else void loadHistory(sessionId, 'refresh', null)
+    }
+  }
+
+  /** 置顶与归档：列表先按乐观值更新，运行时答复后以它为准，失败恢复原值 */
+  const setFlags = async (id: string, request: { pinned?: boolean; archived?: boolean }, optimistic: Partial<SessionSummary>) => {
+    const current = connection.epoch()
+    const previous = get().sessions.find((s) => s.id === id)
+    patchSummary(id, optimistic)
+    try {
+      const agent = await connect()
+      if (!connection.current(current)) return
+      const r = await agent.request<{ pinned: boolean; archivedAt: string | null }>('_monkeyai/session/flags', { sessionId: id, ...request })
+      if (connection.current(current)) patchSummary(id, { pinned: r.pinned || undefined, archivedAt: r.archivedAt ?? undefined })
+    } catch (error) {
+      if (connection.current(current) && previous) patchSummary(id, { pinned: previous.pinned, archivedAt: previous.archivedAt })
+      throw error
     }
   }
 
@@ -389,6 +409,8 @@ export const useSessions = create<SessionsState>((set, get) => {
           title: s.title ?? '',
           status: ((s._meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
           updatedAt: s.updatedAt ?? '',
+          ...(s._meta?.pinned === true ? { pinned: true } : {}),
+          ...(typeof s._meta?.archivedAt === 'string' ? { archivedAt: s._meta.archivedAt } : {}),
         })),
       })
       for (const session of get().sessions) if (session.status === 'running') attention.running.add(session.id)
@@ -546,6 +568,10 @@ export const useSessions = create<SessionsState>((set, get) => {
       patchView(id, (v) => ({ ...v, title: r.title }))
       patchSummary(id, { title: r.title })
     },
+
+    setPinned: (id, pinned) => setFlags(id, { pinned }, { pinned }),
+
+    setArchived: (id, archived) => setFlags(id, { archived }, archived ? { archivedAt: new Date().toISOString(), pinned: undefined } : { archivedAt: undefined }),
 
     remove: async (id) => {
       const current = connection.epoch()

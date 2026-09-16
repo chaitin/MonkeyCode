@@ -1281,3 +1281,33 @@ test('a compaction below the target is reported as skipped without touching hist
   assert.deepEqual(reply.parts, [{ type: 'compaction', kind: 'auto', tokensSaved: 400, beforeTokens: 1800, afterTokens: 1400 }, { type: 'text', text: 'after' }], 'micro compaction is not shown')
   assert.equal(f.updates.filter((u) => u.update.sessionUpdate === 'compaction_update').length, 1)
 })
+
+test('pinning and archiving publish local state, reach session listings, and archiving is undone by new input', async (t) => {
+  const f = await fixture(t, { model: 'model' })
+  const agent = f.connection.agent
+  const journal = readFileSync(join(f.directory, 'events.jsonl'), 'utf8')
+  assert.deepEqual(await agent.request('_monkeyai/session/flags', { sessionId: 'session', pinned: true }), { pinned: true, archivedAt: null })
+  assert.deepEqual(f.states.at(-1)?.state, { pinned: true })
+  const listMeta = async () => (await agent.request(acp.methods.agent.session.list, {})).sessions[0]._meta
+  assert.equal((await listMeta())?.pinned, true)
+  const archived = await agent.request<{ pinned: boolean; archivedAt: string | null }>('_monkeyai/session/flags', { sessionId: 'session', archived: true })
+  assert.equal(archived.pinned, false, 'archiving drops the pin')
+  assert.ok(archived.archivedAt)
+  assert.deepEqual(f.states.at(-1)?.state, { archivedAt: archived.archivedAt, pinned: false })
+  const listed = await listMeta()
+  assert.equal(listed?.archivedAt, archived.archivedAt)
+  assert.equal(listed?.pinned, undefined)
+  const meta = JSON.parse(readFileSync(join(f.directory, 'meta.json'), 'utf8'))
+  assert.equal(meta.archivedAt, archived.archivedAt)
+  assert.equal('pinned' in meta, false, 'unset flags leave no key behind')
+  assert.equal(readFileSync(join(f.directory, 'events.jsonl'), 'utf8'), journal, 'flags never fabricate engine events')
+  // 归档的会话收到新消息就回到列表
+  const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Continue' }] })
+  await f.messageSent
+  assert.equal('archivedAt' in JSON.parse(readFileSync(join(f.directory, 'meta.json'), 'utf8')), false, 'the flag is gone before the engine is asked')
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await prompt
+  assert.ok(f.states.some((s) => s.state.archivedAt === null), 'unarchiving is broadcast to clients')
+  await agent.request('_monkeyai/session/flags', { sessionId: 'session', archived: false, pinned: true })
+  assert.deepEqual(f.states.at(-1)?.state, { pinned: true, archivedAt: null })
+})

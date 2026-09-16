@@ -82,3 +82,21 @@ test('expanding a project applies immediately and is saved through the runtime',
   await pending
   assert.deepEqual(switching.getState().projects, [], 'a save from the previous account never lands in the new one')
 })
+
+test('reordering applies immediately and settles on the order the runtime returns', async () => {
+  const calls: { method: string; params: unknown }[] = []
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ id, name: id, cwd: '/' + id, createdAt: '' }))
+  const store = fixture(async (method, params) => {
+    calls.push({ method, params })
+    return method === '_monkeyai/projects/list' ? [a, b, c] : [c, a, b]
+  })
+  await store.getState().load()
+  const moving = store.getState().move('c', 'a')
+  assert.deepEqual(store.getState().projects.map((p: { id: string }) => p.id), ['c', 'a', 'b'], 'the sidebar reorders before the runtime answers')
+  await moving
+  assert.deepEqual(calls.at(-1), { method: '_monkeyai/projects/move', params: { id: 'c', beforeId: 'a' } })
+  const settling = store.getState().move('a', null)
+  assert.deepEqual(store.getState().projects.map((p: { id: string }) => p.id), ['c', 'b', 'a'], 'null means the end')
+  await settling
+  assert.deepEqual(store.getState().projects.map((p: { id: string }) => p.id), ['c', 'a', 'b'], 'the runtime order wins over the optimistic one')
+})

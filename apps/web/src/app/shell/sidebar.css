@@ -129,3 +129,58 @@
   padding-left: 6px;
   white-space: nowrap;
 }
+
+/* 归档组：标题可折叠，行降低对比；项目行可拖动排序 */
+.app-sidebar .sidebar-archived-toggle {
+  width: 100%;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+}
+.app-sidebar .sidebar-archived-toggle > svg {
+  width: 11px;
+  height: 11px;
+  transition: transform 120ms;
+}
+.app-sidebar .sidebar-archived-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+.app-sidebar [data-sidebar='menu-button'][data-archived] {
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-project[data-dragging] {
+  opacity: 0.4;
+}
+.app-sidebar .sidebar-project[data-drop-target] > [data-sidebar='menu-button'] {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+.app-sidebar .sidebar-projects[data-drop-end] {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+/* 置顶组、归档组里的项目文件夹：小号灰色的子标题，图标开合表示展开状态；其下的会话略缩进，字号与同组其它行一致 */
+.app-sidebar .sidebar-folder-toggle[data-sidebar='menu-button'] {
+  height: 24px;
+  gap: 6px;
+  padding-inline: 8px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-folder-toggle > svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.app-sidebar .sidebar-folder-tasks {
+  margin: 0 0 2px 12px;
+}
+
+/* 归档组是次要内容：会话行更矮、字号更小、行距更紧，文件夹行不变 */
+.app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
+  gap: 1px;
+}
+.app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
+  height: 28px;
+  font-size: 12px;
+}

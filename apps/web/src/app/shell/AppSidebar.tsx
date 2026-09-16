@@ -1,17 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
+  Archive02Icon,
+  ArchiveRestoreIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  Cancel01Icon,
   CheckmarkSquare02Icon,
   Delete02Icon,
   Edit02Icon,
+  Folder01Icon,
   FolderAddIcon,
   FolderOpenIcon,
   MoreHorizontalIcon,
   NoteEditIcon,
+  PinIcon,
+  PinOffIcon,
   Search01Icon,
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
@@ -50,6 +56,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
 import { sessionDisplayStatus } from '@/features/sessions/session-status'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
+import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
@@ -57,24 +64,6 @@ import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
 import './sidebar.css'
-
-type GroupKey = 'today' | 'yesterday' | 'week' | 'older'
-
-/** 会话统一按最近活动时间分组。 */
-function groupSessions(sessions: SessionSummary[]): { key: GroupKey; items: SessionSummary[] }[] {
-  const now = new Date()
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const day = 24 * 60 * 60 * 1000
-  const buckets: Record<GroupKey, SessionSummary[]> = { today: [], yesterday: [], week: [], older: [] }
-  for (const s of sessions) {
-    const t = Date.parse(s.updatedAt) || 0
-    if (t >= startOfToday) buckets.today.push(s)
-    else if (t >= startOfToday - day) buckets.yesterday.push(s)
-    else if (t >= startOfToday - 7 * day) buckets.week.push(s)
-    else buckets.older.push(s)
-  }
-  return (Object.keys(buckets) as GroupKey[]).map((key) => ({ key, items: buckets[key] })).filter((g) => g.items.length > 0)
-}
 
 export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
   s.title || (s.isDefaultWorkspace ? fallback : s.cwd.split('/').pop() || s.id)
@@ -96,6 +85,7 @@ export function AppSidebar() {
   const projectsError = useProjects((s) => s.error)
   const loadProjects = useProjects((s) => s.load)
   const setExpanded = useProjects((s) => s.setExpanded)
+  const moveProject = useProjects((s) => s.move)
   const [creatingProject, setCreatingProject] = useState(false)
   useEffect(() => {
     if (ready && !projectsLoaded && !projectsError) void loadProjects()
@@ -103,20 +93,29 @@ export function AppSidebar() {
   const rename = useSessions((s) => s.rename)
   const remove = useSessions((s) => s.remove)
   const removeMany = useSessions((s) => s.removeMany)
+  const setPinned = useSessions((s) => s.setPinned)
+  const setArchived = useSessions((s) => s.setArchived)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  // 置顶组、归档组里的项目文件夹默认折叠，搜索时自动展开；展开状态按“组:项目”记在内存里
+  const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(EMPTY_SELECTION)
   // 多选：⌘/Ctrl 点击切换、Shift 点击从上次点的那条选到这条；有选中时底部出现操作条
   const [selected, setSelected] = useState<ReadonlySet<string>>(EMPTY_SELECTION)
   const [lastPicked, setLastPicked] = useState<string | null>(null)
   const [confirmingMany, setConfirmingMany] = useState(false)
   const [deletingMany, setDeletingMany] = useState(false)
+  const [flagging, setFlagging] = useState(false)
+  // 项目拖拽排序：正在拖的项目和当前悬停的落点（某个项目之前，或列表末尾）
+  const [draggingProject, setDraggingProject] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | 'end' | null>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? sessions.filter((s) => sessionLabel(s, t('nav.newSession')).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)) : sessions
   }, [sessions, query, t])
-  const groups = useMemo(() => groupSessions(filtered.filter((session) => !projects.some((project) => project.id === session.projectId))), [filtered, projects])
+  const groups = useMemo(() => groupSessions(filtered, (session) => projects.some((project) => project.id === session.projectId)), [filtered, projects])
   const projectRows = useMemo(() => {
     const q = query.trim().toLowerCase()
     return projects
@@ -126,16 +125,36 @@ export function AppSidebar() {
         // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
         const expanded = project.expanded ?? active
         const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(q)
-        const tasks = (nameMatches ? sessions : filtered).filter((session) => session.projectId === project.id)
+        const tasks = projectTasks(nameMatches ? sessions : filtered, project.id)
         return { project, active, expanded, open: expanded || Boolean(q), tasks }
       })
   }, [projects, query, filtered, sessions, pathname])
+  // 搜索时归档组自动展开，命中的归档会话才看得见
+  const showArchived = archivedOpen || Boolean(query.trim())
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions])
-  /** 当前实际显示的会话顺序：项目下展开的任务在前，时间分组在后；Shift 选段按它算 */
-  const visibleOrder = useMemo(
-    () => [...projectRows.flatMap((row) => (row.open ? row.tasks.map((s) => s.id) : [])), ...groups.flatMap((group) => group.items.map((s) => s.id))],
-    [projectRows, groups],
-  )
+  const pinnedTree = useMemo(() => splitByProject(groups.pinned, projects), [groups.pinned, projects])
+  const archivedTree = useMemo(() => splitByProject(groups.archived, projects), [groups.archived, projects])
+  const folderOpen = (key: string) => expandedFolders.has(key) || Boolean(query.trim())
+  const toggleFolder = (key: string) =>
+    setExpandedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  /** 当前实际显示的会话顺序：置顶、项目下展开的任务、时间分组、展开的归档；Shift 选段按它算 */
+  const visibleOrder = useMemo(() => {
+    const tree = (group: string, { folders, loose }: ReturnType<typeof splitByProject<{ id: string }>>) => [
+      ...folders.flatMap((folder) => (folderOpen(`${group}:${folder.project.id}`) ? folder.items.map((s) => s.id) : [])),
+      ...loose.map((s) => s.id),
+    ]
+    return [
+      ...tree('pinned', pinnedTree),
+      ...projectRows.flatMap((row) => (row.open ? row.tasks.map((s) => s.id) : [])),
+      ...groups.time.flatMap((group) => group.items.map((s) => s.id)),
+      ...(showArchived ? tree('archived', archivedTree) : []),
+    ]
+  }, [groups, projectRows, showArchived, pinnedTree, archivedTree, expandedFolders, query])
   const selectableVisible = useMemo(() => visibleOrder.filter((id) => selectable(byId.get(id)!)), [visibleOrder, byId])
 
   const clearSelection = () => {
@@ -153,7 +172,7 @@ export function AppSidebar() {
   }, [selectableVisible])
   useEffect(() => {
     if (!selected.size) return
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
       event.preventDefault()
       clearSelection()
@@ -185,6 +204,22 @@ export function AppSidebar() {
   }
   const allSelected = selectableVisible.length > 0 && selectableVisible.every((id) => selected.has(id))
   const selectAll = () => setSelected(allSelected ? EMPTY_SELECTION : new Set(selectableVisible))
+  const selectedSessions = useMemo(() => [...selected].flatMap((id) => byId.get(id) ?? []), [selected, byId])
+  // 批量置顶/归档按“是否已全部如此”决定方向：全部已置顶就取消置顶，否则全部置顶
+  const allPinned = selectedSessions.length > 0 && selectedSessions.every((s) => s.pinned && !isArchived(s))
+  const allArchived = selectedSessions.length > 0 && selectedSessions.every(isArchived)
+  const flagSelected = (apply: (session: SessionSummary) => Promise<void>, failedKey: string) => {
+    const targets = selectedSessions
+    if (!targets.length) return
+    setFlagging(true)
+    void Promise.allSettled(targets.map(apply))
+      .then((results) => {
+        const failed = results.filter((result) => result.status === 'rejected').length
+        if (failed) notifyError(new Error(t('nav.flagsPartialFailed', { failed, total: targets.length })), t(failedKey))
+        else clearSelection()
+      })
+      .finally(() => setFlagging(false))
+  }
 
   const deleteSelected = () => {
     setConfirmingMany(false)
@@ -205,25 +240,83 @@ export function AppSidebar() {
       .finally(() => setDeletingMany(false))
   }
 
+  /** 项目顺序：插到 beforeId 前面，null 是末尾；失败重新读一次列表把乐观顺序纠正回来 */
+  const reorderProject = (id: string, beforeId: string | null) => {
+    if (beforeId === id) return
+    void moveProject(id, beforeId).catch((err: unknown) => {
+      notifyError(err, t('projects.moveFailed'))
+      void loadProjects()
+    })
+  }
+  const onProjectKeyDown = (event: KeyboardEvent<HTMLElement>, id: string) => {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    const index = projects.findIndex((project) => project.id === id)
+    if (index < 0) return
+    event.preventDefault()
+    if (event.key === 'ArrowUp' && index > 0) reorderProject(id, projects[index - 1].id)
+    if (event.key === 'ArrowDown' && index < projects.length - 1) reorderProject(id, projects[index + 2]?.id ?? null)
+  }
+  const finishDrag = () => {
+    setDraggingProject(null)
+    setDropTarget(null)
+  }
+  const dropOn = (event: DragEvent, target: string | 'end') => {
+    if (!draggingProject) return
+    event.preventDefault()
+    event.stopPropagation()
+    reorderProject(draggingProject, target === 'end' ? null : target)
+    finishDrag()
+  }
+  const dragOver = (event: DragEvent, target: string | 'end') => {
+    if (!draggingProject) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    if (dropTarget !== target) setDropTarget(target)
+  }
+
   const renderSession = (session: SessionSummary) => (
     <SessionSidebarItem
       key={session.id}
       session={session}
       pathname={pathname}
       selected={selected.has(session.id)}
+      selecting={selected.size > 0}
       onSelect={(range) => toggle(session, range)}
-      onOpen={clearSelection}
       onRename={() => setRenaming(session)}
       onDelete={() => setDeleting(session)}
+      onPin={(pinned) => void setPinned(session.id, pinned).catch((err: unknown) => notifyError(err, t('nav.pinFailed')))}
+      onArchive={(archived) => void setArchived(session.id, archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}
     />
   )
 
-  const groupLabel: Record<GroupKey, string> = {
+  /** 置顶组和归档组跨项目：属于项目的会话收进可折叠的项目文件夹，其余直接列出 */
+  const renderTree = (group: 'pinned' | 'archived', { folders, loose }: { folders: ProjectFolder<{ id: string; name: string; cwd: string }>[]; loose: SessionSummary[] }) => (
+    <SidebarMenu>
+      {folders.map(({ project, items }) => {
+        const key = `${group}:${project.id}`
+        const open = folderOpen(key)
+        return (
+          <SidebarMenuItem key={project.id} className="sidebar-folder">
+            <SidebarMenuButton aria-expanded={open} title={project.cwd} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
+              <HugeiconsIcon icon={open ? FolderOpenIcon : Folder01Icon} size={13} strokeWidth={1.5} />
+              <span className="truncate">{project.name}</span>
+            </SidebarMenuButton>
+            {open && <SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu>}
+          </SidebarMenuItem>
+        )
+      })}
+      {loose.map((session) => renderSession(session))}
+    </SidebarMenu>
+  )
+
+  const groupLabel: Record<TimeGroupKey, string> = {
     today: t('nav.today'),
     yesterday: t('nav.yesterday'),
     week: t('nav.week'),
     older: t('nav.older'),
   }
+  const nothingMatches = Boolean(query.trim()) && groups.pinned.length === 0 && groups.time.length === 0 && groups.archived.length === 0 && projectRows.length === 0
 
   return (
     <Sidebar collapsible="offcanvas" className="app-sidebar">
@@ -249,6 +342,15 @@ export function AppSidebar() {
             </SidebarGroupContent>
           )}
         </SidebarGroup>
+
+        {groups.pinned.length > 0 && (
+          <SidebarGroup className="sidebar-section">
+            <SidebarGroupLabel>{t('nav.pinned')}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderTree('pinned', pinnedTree)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         <SidebarGroup className="sidebar-section">
           <SidebarGroupLabel className="flex items-center justify-between">
@@ -285,46 +387,77 @@ export function AppSidebar() {
                 {t('projects.empty')}
               </Button>
             )}
-            <SidebarMenu>
-              {projectRows.map(({ project, active, expanded, open, tasks }) => (
-                <SidebarMenuItem key={project.id}>
-                  <SidebarMenuButton
-                    title={project.cwd}
-                    aria-expanded={open}
-                    onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
-                    className={cn('sidebar-project-toggle', active && 'font-medium')}
+            {/* 项目之间的间隙和列表下方都算落点：前者插到下一个项目之前，后者移到末尾 */}
+            <SidebarMenu className="sidebar-projects" data-drop-end={dropTarget === 'end' || undefined} onDragOver={(event) => dragOver(event, 'end')} onDrop={(event) => dropOn(event, 'end')}>
+              {projectRows.map(({ project, active, expanded, open, tasks }, position) => (
+                  <SidebarMenuItem
+                    key={project.id}
+                    className="sidebar-project"
+                    data-dragging={draggingProject === project.id || undefined}
+                    data-drop-target={dropTarget === project.id || undefined}
+                    onDragOver={(event) => dragOver(event, project.id)}
+                    onDrop={(event) => dropOn(event, project.id)}
                   >
-                    <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
-                    <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
-                    <span className="truncate">{project.name}</span>
-                  </SidebarMenuButton>
-                  <SidebarMenuAction
-                    showOnHover
-                    className="sidebar-project-action"
-                    aria-label={t('projects.newTaskIn', { name: project.name })}
-                    title={t('projects.newTask')}
-                    onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
-                  >
-                    <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
-                  </SidebarMenuAction>
-                  {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border">{tasks.map(renderSession)}</SidebarMenu>}
-                </SidebarMenuItem>
+                    <SidebarMenuButton
+                      title={project.cwd}
+                      aria-expanded={open}
+                      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                      draggable
+                      onDragStart={(event) => {
+                        setDraggingProject(project.id)
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', project.id)
+                      }}
+                      onDragEnd={finishDrag}
+                      onKeyDown={(event) => onProjectKeyDown(event, project.id)}
+                      onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
+                      className={cn('sidebar-project-toggle', active && 'font-medium')}
+                    >
+                      <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
+                      <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
+                      <span className="truncate">{project.name}</span>
+                    </SidebarMenuButton>
+                    <SidebarMenuAction
+                      showOnHover
+                      className="sidebar-project-action"
+                      aria-label={t('projects.newTaskIn', { name: project.name })}
+                      title={t('projects.newTask')}
+                      onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
+                    >
+                      <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
+                    </SidebarMenuAction>
+                    {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
+                  </SidebarMenuItem>
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
         {sessions.length === 0 && projects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
-        {query.trim() && groups.length === 0 && projectRows.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
+        {nothingMatches && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
 
-        {groups.map((group) => (
+        {groups.time.map((group) => (
           <SidebarGroup key={group.key} className="sidebar-section">
             <SidebarGroupLabel>{groupLabel[group.key]}</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>{group.items.map(renderSession)}</SidebarMenu>
+              <SidebarMenu>{group.items.map((session) => renderSession(session))}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
+
+        {groups.archived.length > 0 && (
+          <SidebarGroup className="sidebar-section sidebar-archived">
+            <SidebarGroupLabel render={<button type="button" className="sidebar-archived-toggle" aria-expanded={showArchived} title={t('nav.archivedHint')} onClick={() => setArchivedOpen((open) => !open)} />}>
+              <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} aria-hidden="true" />
+              <span className="ml-1.5">{t('nav.archived')}</span>
+            </SidebarGroupLabel>
+            {showArchived && (
+              <SidebarGroupContent>
+                {renderTree('archived', archivedTree)}
+              </SidebarGroupContent>
+            )}
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter>
@@ -333,14 +466,20 @@ export function AppSidebar() {
             <span className="sidebar-selection-count" aria-live="polite">
               {t('nav.selectedCount', { count: selected.size })}
             </span>
-            <Button type="button" variant="ghost" size="xs" disabled={deletingMany} onClick={selectAll}>
-              {t(allSelected ? 'nav.selectNone' : 'nav.selectAll')}
+            <Button type="button" variant="ghost" size="icon-xs" disabled={deletingMany || flagging} aria-label={t(allSelected ? 'nav.selectNone' : 'nav.selectAll')} title={t(allSelected ? 'nav.selectNone' : 'nav.selectAll')} onClick={selectAll}>
+              <HugeiconsIcon icon={CheckmarkSquare02Icon} size={15} strokeWidth={1.6} />
             </Button>
-            <Button type="button" variant="destructive" size="xs" disabled={deletingMany} onClick={() => setConfirmingMany(true)}>
-              {t('nav.delete')}
+            <Button type="button" variant="ghost" size="icon-xs" disabled={deletingMany || flagging} aria-label={t(allPinned ? 'nav.unpin' : 'nav.pin')} title={t(allPinned ? 'nav.unpin' : 'nav.pin')} onClick={() => flagSelected((s) => setPinned(s.id, !allPinned), 'nav.pinFailed')}>
+              <HugeiconsIcon icon={allPinned ? PinOffIcon : PinIcon} size={15} strokeWidth={1.6} />
             </Button>
-            <Button type="button" variant="ghost" size="xs" disabled={deletingMany} onClick={clearSelection}>
-              {t('common.cancel')}
+            <Button type="button" variant="ghost" size="icon-xs" disabled={deletingMany || flagging} aria-label={t(allArchived ? 'nav.unarchive' : 'nav.archive')} title={t(allArchived ? 'nav.unarchive' : 'nav.archive')} onClick={() => flagSelected((s) => setArchived(s.id, !allArchived), 'nav.archiveFailed')}>
+              <HugeiconsIcon icon={allArchived ? ArchiveRestoreIcon : Archive02Icon} size={15} strokeWidth={1.6} />
+            </Button>
+            <Button type="button" variant="ghost" size="icon-xs" className="text-destructive hover:text-destructive" disabled={deletingMany || flagging} aria-label={t('nav.delete')} title={t('nav.delete')} onClick={() => setConfirmingMany(true)}>
+              <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.6} />
+            </Button>
+            <Button type="button" variant="ghost" size="icon-xs" disabled={deletingMany || flagging} aria-label={t('common.cancel')} title={t('common.cancel')} onClick={clearSelection}>
+              <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.6} />
             </Button>
           </div>
         )}
@@ -400,37 +539,42 @@ export function AppSidebar() {
   )
 }
 
-function SessionSidebarItem({ session: s, pathname, selected, onSelect, onOpen, onRename, onDelete }: {
+function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelect, onRename, onDelete, onPin, onArchive }: {
   session: SessionSummary
   pathname: string
   selected: boolean
+  /** 已经有选中项：普通点击也切换选中，不再打开会话 */
+  selecting: boolean
   onSelect(range: boolean): void
-  onOpen(): void
   onRename(): void
   onDelete(): void
+  onPin(pinned: boolean): void
+  onArchive(archived: boolean): void
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
   const status = useSessions(state => sessionDisplayStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
   const to = `/sessions/${s.id}`
+  const archived = isArchived(s)
+  const label = sessionLabel(s, t('nav.newSession'))
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} render={<NavLink to={to}
+      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
         // Shift 点击时不让浏览器选中文字
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
         onClick={event => {
           if (event.defaultPrevented || event.button !== 0 || event.altKey) return
           event.preventDefault()
-          // ⌘/Ctrl 点击切换选中，Shift 点击选一段，都不打开会话；普通点击立即切换并清掉多选，不被 token 更新抢占。
-          if (event.metaKey || event.ctrlKey || event.shiftKey) {
+          // ⌘/Ctrl 点击切换选中，Shift 点击选一段；已经有选中项时普通点击也切换。都不打开会话。
+          // 执行中的会话选不了，照常打开。没有选中项时普通点击立即切换页面，不被 token 更新抢占。
+          if (event.metaKey || event.ctrlKey || event.shiftKey || (selecting && selectable(s))) {
             onSelect(event.shiftKey)
             return
           }
-          onOpen()
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
         }} />} title={s.cwd}>
-        <span className="min-w-0 flex-1 truncate">{sessionLabel(s, t('nav.newSession'))}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
         <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>
       <DropdownMenu>
@@ -445,6 +589,17 @@ function SessionSidebarItem({ session: s, pathname, selected, onSelect, onOpen, 
           <DropdownMenuItem onClick={() => void host.revealInFolder(s.cwd)}>
             <HugeiconsIcon icon={FolderOpenIcon} size={16} />
             {t('nav.revealWorkspace')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {!archived && (
+            <DropdownMenuItem onClick={() => onPin(!s.pinned)}>
+              <HugeiconsIcon icon={s.pinned ? PinOffIcon : PinIcon} size={16} />
+              {t(s.pinned ? 'nav.unpin' : 'nav.pin')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem disabled={!archived && s.status === 'running'} title={!archived && s.status === 'running' ? t('nav.archiveRunning') : undefined} onClick={() => onArchive(!archived)}>
+            <HugeiconsIcon icon={archived ? ArchiveRestoreIcon : Archive02Icon} size={16} />
+            {t(archived ? 'nav.unarchive' : 'nav.archive')}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!selectable(s)} title={t('nav.selectHint')} onClick={() => onSelect(false)}>
             <HugeiconsIcon icon={CheckmarkSquare02Icon} size={16} />

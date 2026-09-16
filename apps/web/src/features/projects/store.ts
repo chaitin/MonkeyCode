@@ -12,6 +12,8 @@ interface ProjectsState {
   create(input: ProjectInput): Promise<Project>
   /** 记住项目在侧栏是否展开；先改界面再写回本机 */
   setExpanded(id: string, expanded: boolean): Promise<void>
+  /** 调整顺序：插到 beforeId 前面，null 表示末尾；先改界面，运行时返回的完整顺序为准 */
+  move(id: string, beforeId: string | null): Promise<void>
 }
 
 export const useProjects = create<ProjectsState>((set, get) => {
@@ -55,6 +57,23 @@ export const useProjects = create<ProjectsState>((set, get) => {
       if (current !== generation) return
       const project = await agent.request<Project>('_monkeyai/projects/update', { id, expanded })
       if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+    },
+    move: async (id, beforeId) => {
+      const current = generation
+      set((state) => {
+        const projects = [...state.projects]
+        const index = projects.findIndex((project) => project.id === id)
+        if (index < 0 || beforeId === id) return state
+        const [project] = projects.splice(index, 1)
+        const target = beforeId === null ? projects.length : projects.findIndex((item) => item.id === beforeId)
+        if (target < 0) return state
+        projects.splice(target, 0, project)
+        return { projects }
+      })
+      const agent = await connect()
+      if (current !== generation) return
+      const projects = await agent.request<Project[]>('_monkeyai/projects/move', { id, beforeId })
+      if (current === generation) set({ projects })
     },
   }
 })

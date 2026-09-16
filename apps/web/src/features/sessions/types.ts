@@ -26,6 +26,10 @@ export interface SessionSummary {
   title: string
   status: SessionStatus
   updatedAt: string
+  /** 置顶：侧栏排在最前 */
+  pinned?: boolean
+  /** 归档时间；有值表示收在侧栏底部的归档组里 */
+  archivedAt?: string
 }
 
 export type ViewToolCall = ToolCallView
