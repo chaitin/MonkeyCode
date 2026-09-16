@@ -53,8 +53,17 @@ mac:
     - dmg
     - zip
   hardenedRuntime: true
-  binaries:
-    - Contents/Resources/bin/ohmyagent
+  # osx-sign 会把二进制数据也逐个 codesign；静态资源由外层 app/framework 的签名统一校验。
+  # 使用路径范围，不能忽略整个 Resources：其中仍有 ohmyagent、pty.node 和 Squirrel 的 ShipIt。
+  signIgnore:
+    # 已公证包的票据由 Apple 签发，重新签名时也应跳过。
+    - '/Contents/CodeResources$'
+    - '/Contents/Resources/(app\.asar$|web/|tray/|icon\.(png|icns)$)'
+    - '/Contents/Frameworks/Electron Framework\.framework/Versions/[^/]+/Resources/'
+    # 这些版本化 Framework 的顶层入口和 Versions/Current 都是符号链接，只签实际版本路径。
+    - '/Contents/Frameworks/(Electron Framework|Mantle|ReactiveObjC|Squirrel)\.framework/(?!Versions/)'
+    - '/Contents/Frameworks/(Electron Framework|Mantle|ReactiveObjC|Squirrel)\.framework/Versions/Current/'
+  # ohmyagent 会被自动发现；再列入 binaries 会造成重复签名。
 win:
   icon: resources/icon.png
   files:
