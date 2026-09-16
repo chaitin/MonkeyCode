@@ -136,6 +136,19 @@ export interface EngineAnswer {
   custom?: boolean
 }
 
+/** 引擎里一个运行时任务（task/get）：进程带实时输出，子代理带结果 */
+export interface EngineTask {
+  id: string
+  type: 'process' | 'agent'
+  status: string
+  subject?: string
+  description?: string
+  result?: string
+  startedAt?: number
+  finishedAt?: number
+  exitCode?: number
+}
+
 export interface EngineQuestionRequest {
   requestId: string
   sessionId: string
@@ -189,6 +202,10 @@ export interface Engine {
   setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking>
   /** 手动压缩上下文；引擎在会话运行中会拒绝。压缩事件经 event/stream 到达，这里只返回压缩后的用量 */
   compact(sessionId: string): Promise<{ contextUsed?: number; contextWindow?: number }>
+  /** 后台任务：进程和子代理都由父会话持有；查询不进会话日志 */
+  getTask(sessionId: string, taskId: string): Promise<EngineTask>
+  cancelTask(sessionId: string, taskId: string): Promise<{ stopped: boolean }>
+  cancelSubagent(sessionId: string, agentId: string): Promise<{ stopped: boolean }>
   listExperts(cwd?: string): Promise<EngineExpertCard[]>
   listSkills(sessionId: string): Promise<SkillCommand[]>
   listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]>

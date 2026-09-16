@@ -1,6 +1,7 @@
 import type { SessionSummary } from './types'
 
 // 侧栏会话分组的纯函数：置顶跨项目排最前，归档收在最后，其余按最近活动分桶；项目下只显示既不置顶也不归档的任务。
+// 子代理的子会话不进侧栏，从父会话的任务面板和工具卡进入。
 
 export type TimeGroupKey = 'today' | 'yesterday' | 'week' | 'older'
 
@@ -21,7 +22,7 @@ const byRecent = (a: SessionSummary, b: SessionSummary) => time(b.updatedAt) - t
 
 /** 项目下显示的任务：置顶和归档的各归各的分组 */
 export function projectTasks(sessions: SessionSummary[], projectId: string): SessionSummary[] {
-  return sessions.filter((s) => s.projectId === projectId && !isPinned(s) && !isArchived(s)).sort(byRecent)
+  return sessions.filter((s) => s.projectId === projectId && !s.parent && !isPinned(s) && !isArchived(s)).sort(byRecent)
 }
 
 export function groupSessions(sessions: SessionSummary[], inProject: (s: SessionSummary) => boolean, now = Date.now()): SessionGroups {
@@ -33,6 +34,7 @@ export function groupSessions(sessions: SessionSummary[], inProject: (s: Session
   const pinned: SessionSummary[] = []
   const archived: SessionSummary[] = []
   for (const s of [...sessions].sort(byRecent)) {
+    if (s.parent) continue
     if (isArchived(s)) archived.push(s)
     else if (isPinned(s)) pinned.push(s)
     else if (inProject(s)) continue

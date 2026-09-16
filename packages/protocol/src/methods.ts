@@ -2,7 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
-import type { HistoryDirection, SessionQueueRequest, SessionStateNotification, ToolOutputRequest } from './sessions'
+import type { HistoryDirection, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, ToolOutputRequest } from './sessions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -134,6 +134,7 @@ export const MONKEYAI_METHODS = {
   sessionsDelete: request<{ sessionIds: string[] }>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理', sessionsDeleteParams),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
   sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),
+  sessionTask: request<SessionTaskRequest>('_monkeyai/session/task', '会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止', shape({ ...session, taskId: 'string', action: ['get', 'cancel'] })),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
   sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),

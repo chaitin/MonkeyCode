@@ -1060,3 +1060,34 @@ test('a disconnect marks every running session as interrupted for the sidebar, a
   g.store.getState().answer('s', 'allow')
   await permission
 })
+
+test('child sessions announced by the runtime join the list without sidebar attention, task actions patch the view, and the sub-agent dialog follows deletions', async () => {
+  const f = fixture()
+  f.store.setState({ ready: true, sessions: [{ id: 's', title: 'Parent', status: 'running', cwd: '/w', updatedAt: '' }] })
+  await f.store.getState().open('s')
+  const parent = { sessionId: 's', toolCallId: 'tc-agent' }
+  f.handlers.onSessionState({ sessionId: 'child', state: { cwd: '/w', title: '查找引用', status: 'running', updatedAt: '2026-09-16T00:00:00Z', parent, agent: { type: 'explore', description: '查找引用' } }, finish: false, eventSeq: 1 })
+  const child = f.store.getState().sessions.find((s: { id: string }) => s.id === 'child')
+  assert.deepEqual(child, { id: 'child', cwd: '/w', projectId: undefined, isDefaultWorkspace: undefined, title: '查找引用', status: 'running', updatedAt: '2026-09-16T00:00:00Z', parent, agent: { type: 'explore', description: '查找引用' } })
+  assert.equal(f.store.getState().attention.child, undefined, 'a running child is not tracked for attention')
+  f.handlers.onSessionState({ sessionId: 'child', state: { status: 'idle' }, finish: true, eventSeq: 2 })
+  assert.equal(f.store.getState().attention.child, undefined, 'a finished child never notifies; its result reaches the parent')
+  assert.deepEqual(f.store.getState().notifications, [])
+  assert.equal(f.store.getState().sessions.find((s: { id: string }) => s.id === 'child')?.status, 'idle')
+
+  // 父会话的任务列表随状态通知进入视图
+  const task = { id: 'proc-1', type: 'process' as const, status: 'running' as const, subject: 'build', command: 'make', background: true, toolCallId: 'tc-bash', startedAt: 1 }
+  f.handlers.onSessionState({ sessionId: 's', state: { tasks: [task] }, finish: false, eventSeq: 3 })
+  assert.deepEqual(f.store.getState().views.s.tasks, [task])
+  f.setResponder((method, params) => (method === '_monkeyai/session/task' ? { task: { ...task, status: 'stopped', finishedAt: 2 }, stopped: params.action === 'cancel' } : {}))
+  const result = await f.store.getState().taskAction('s', 'proc-1', 'cancel')
+  assert.equal(result?.stopped, true)
+  assert.deepEqual(f.requests.at(-1), { method: '_monkeyai/session/task', params: { sessionId: 's', taskId: 'proc-1', action: 'cancel' } })
+  assert.equal(f.store.getState().views.s.tasks[0].status, 'stopped', 'the answer settles the task in the view')
+
+  f.store.getState().showSubagent('child')
+  assert.equal(f.store.getState().subagent, 'child')
+  f.handlers.onSessionDeleted('child')
+  assert.equal(f.store.getState().subagent, null, 'deleting the shown child closes the dialog')
+  assert.equal(f.store.getState().sessions.some((s: { id: string }) => s.id === 'child'), false)
+})

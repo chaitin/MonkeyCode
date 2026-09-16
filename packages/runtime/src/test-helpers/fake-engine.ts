@@ -11,6 +11,10 @@
 //   question:<标题>|<问题>|<选项1>,<选项2>  发 question/request，回答后结束
 //   slow[:毫秒]                           等待后再回复，默认 1500ms
 //   error:<文本>                          发 error 事件并以 stop_reason=error 收尾
+//   agent:<描述>[:<结果>]                 前台子代理：Agent 工具调用，子会话事件（带 parent_* 标记），agent_result 与 tool_result 收尾
+//   bgagent:<描述>[:<毫秒>]               后台子代理：启动后本轮结束，过这么久（默认 80ms）task_notification 完成并触发一轮通知续跑
+//   resumeagent:<agentId>[:<毫秒>]       SendMessage 续跑同一个后台子代理，复用子会话并再次通知完成
+//   background:<描述>[:<毫秒>]            后台命令：Bash run_in_background，tool_result 是 {status:running,task_id}，过这么久通知完成
 //   hang                                  这一轮永不结束，直到 cancel / destroy
 //   crash                                 发出一段增量后 process.exit(1)
 //   其它                                  回显 "fake: <消息>"
@@ -83,6 +87,19 @@ interface Session {
   turn: Turn | null
   /** permission/respond {remember:true} 记住的工具，之后不再请求审批（引擎侧的审批记忆） */
   remembered: Set<string>
+  /** 后台任务（task/list、task/get、task/cancel、subagent/cancel 的对象） */
+  tasks: Map<string, FakeTask>
+}
+
+interface FakeTask {
+  id: string
+  type: 'process' | 'agent'
+  status: 'running' | 'completed' | 'error' | 'stopped'
+  subject: string
+  result: string
+  startedAt: number
+  childId?: string
+  toolCallId?: string
 }
 
 interface Known {
@@ -203,7 +220,7 @@ function parse(message: string): { kind: string; arg: string } {
   const colon = line.indexOf(':')
   const kind = colon === -1 ? line : line.slice(0, colon)
   if (kind === 'echo') return { kind, arg: message.slice(message.indexOf(':') + 1) }
-  if (['tool', 'question', 'slow', 'error', 'hang', 'crash'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
+  if (['tool', 'question', 'slow', 'error', 'hang', 'crash', 'agent', 'bgagent', 'resumeagent', 'background'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
   return { kind: 'default', arg: message }
 }
 
@@ -259,6 +276,53 @@ function stream(s: Session, text: string): void {
   for (const chunk of text.match(/[\s\S]{1,5}/g) ?? []) event(s, 'model_delta', { text: chunk })
 }
 
+// ---------- 子代理与后台任务 ----------
+
+/** 子代理的一轮：事件带自己的 session_id 和 parent_* 标记（subagentEventCollector.OnEvent 的形状） */
+function runChild(s: Session, childId: string, toolCallId: string, description: string, result: string): void {
+  const child = (type: string, data: Json | null, tcId = ''): void =>
+    notify('event/stream', {
+      type, session_id: childId, parent_session_id: s.id, parent_tool_call_id: toolCallId, parent_name: 'explorer', parent_agent_type: 'explore', parent_description: description,
+      turn_id: '', tool_call_id: tcId, data, timestamp: Date.now(), seq: ++s.seq,
+    })
+  const tc = 'tc-child-' + randomUUID().slice(0, 8)
+  child('user_message', { message: 'do ' + description })
+  child('model_start', null)
+  child('tool_call', { id: tc, name: 'Read', input: { file_path: join(s.cwd, 'notes.md') } }, tc)
+  child('tool_result', { tool: 'Read', content: 'notes', is_error: false }, tc)
+  child('model_delta', { text: result })
+  child('model_done', { text: result, thinking: '' })
+}
+
+/** 任务结束：发 task_notification，会话空闲时以 source=notification 的一轮续跑（loop.go deliverNotifications） */
+function completeTask(s: Session, id: string, status: FakeTask['status']): void {
+  const task = s.tasks.get(id)
+  if (!task || task.status !== 'running') return
+  task.status = status
+  task.result = 'output of ' + task.subject
+  const deliver = (): void => {
+    if (s.turn) {
+      setTimeout(deliver, 20)
+      return
+    }
+    const exit = status === 'completed' ? 0 : -1
+    event(s, 'task_notification', {
+      message: `<task-notification>${task.subject} ${status}</task-notification>`, task_id: id, status, description: task.subject,
+      ...(task.type === 'process' ? { task_type: 'process', exit_code: exit } : { task_type: 'agent', agent_id: id, agent_type: 'explore', name: 'explorer' }),
+    })
+    const turn: Turn = { id: randomUUID(), cancelled: false, pending: null }
+    s.turn = turn
+    notify('turn/started', { session_id: s.id, source: 'notification' })
+    const text = 'noticed ' + task.subject
+    event(s, 'model_start', null)
+    stream(s, text)
+    event(s, 'model_done', { text, thinking: '' })
+    event(s, 'turn_done', null)
+    finish(s, turn, 'complete', { usage: { input_tokens: 5, output_tokens: text.length }, context_used: s.contextUsed, context_window: s.contextWindow })
+  }
+  deliver()
+}
+
 async function runTurn(s: Session, message: string): Promise<void> {
   const turn: Turn = { id: randomUUID(), cancelled: false, pending: null }
   s.turn = turn
@@ -312,6 +376,72 @@ async function runTurn(s: Session, message: string): Promise<void> {
       const answers = answer.cancelled ? [] : ((answer.answers as { selected?: string[] }[] | undefined) ?? [])
       text = answers.length ? 'answered: ' + answers.map((item) => (item.selected ?? []).join('+')).join(';') : 'question cancelled'
       event(s, 'tool_result', { tool: 'AskUserQuestion', content: text, is_error: false }, toolCallId)
+      break
+    }
+    case 'agent': {
+      const colon = script.arg.indexOf(':')
+      const description = (colon === -1 ? script.arg : script.arg.slice(0, colon)) || 'delegate'
+      const result = colon === -1 ? 'child result' : script.arg.slice(colon + 1)
+      const toolCallId = 'tc-' + randomUUID().slice(0, 8)
+      const agentId = 'agent-' + randomUUID().slice(0, 8)
+      const childId = 'sub-' + randomUUID().slice(0, 8)
+      event(s, 'model_start', null)
+      event(s, 'tool_call', { id: toolCallId, name: 'Agent', input: { description, prompt: 'do ' + description, subagent_type: 'explore' } }, toolCallId)
+      event(s, 'model_done', { text: '', thinking: '' })
+      runChild(s, childId, toolCallId, description, result)
+      event(s, 'agent_result', { status: 'completed', agentId, agentType: 'explore', sessionId: childId, content: result }, toolCallId)
+      event(s, 'tool_result', { tool: 'Agent', content: JSON.stringify({ status: 'completed', agentId, agentType: 'explore', content: result }), is_error: false }, toolCallId)
+      text = 'delegated: ' + result
+      break
+    }
+    case 'bgagent': {
+      const [description = 'background agent', delay = '80'] = script.arg.split(':')
+      const toolCallId = 'tc-' + randomUUID().slice(0, 8)
+      const agentId = 'agent-' + randomUUID().slice(0, 8)
+      const childId = 'sub-' + randomUUID().slice(0, 8)
+      event(s, 'model_start', null)
+      event(s, 'tool_call', { id: toolCallId, name: 'Agent', input: { description, prompt: 'do ' + description, subagent_type: 'explore', run_in_background: true } }, toolCallId)
+      event(s, 'model_done', { text: '', thinking: '' })
+      runChild(s, childId, toolCallId, description, 'background result')
+      s.tasks.set(agentId, { id: agentId, type: 'agent', status: 'running', subject: description, result: '', startedAt: Date.now(), childId, toolCallId })
+      event(s, 'tool_result', { tool: 'Agent', content: JSON.stringify({ status: 'running', agentId, task_id: agentId, agentType: 'explore' }), is_error: false }, toolCallId)
+      setTimeout(() => completeTask(s, agentId, 'completed'), Number(delay) || 80)
+      text = 'launched agent'
+      break
+    }
+    case 'resumeagent': {
+      const [agentId, delay = '80'] = script.arg.split(':')
+      const task = s.tasks.get(agentId)
+      const toolCallId = 'tc-resume-' + randomUUID().slice(0, 8)
+      const summary = 'recheck ' + (task?.subject ?? agentId)
+      event(s, 'model_start', null)
+      event(s, 'tool_call', { id: toolCallId, name: 'SendMessage', input: { to: agentId, message: 'check again', summary } }, toolCallId)
+      event(s, 'model_done', { text: '', thinking: '' })
+      if (!task?.childId || !task.toolCallId || !['completed', 'error'].includes(task.status)) {
+        event(s, 'tool_result', { tool: 'SendMessage', content: 'Agent cannot be resumed', is_error: false }, toolCallId)
+        text = 'resume rejected'
+        break
+      }
+      task.status = 'running'
+      task.startedAt = Date.now()
+      // 真实引擎的子事件可能先于工具结果到达，仍使用首次 Agent 调用的 parent_tool_call_id。
+      runChild(s, task.childId, task.toolCallId, summary, 'resumed result')
+      event(s, 'tool_result', { tool: 'SendMessage', content: JSON.stringify({ status: 'async_launched', agentId }), is_error: false }, toolCallId)
+      setTimeout(() => completeTask(s, agentId, 'completed'), Number(delay) || 80)
+      text = 'resumed agent'
+      break
+    }
+    case 'background': {
+      const [description = 'background command', delay = '80'] = script.arg.split(':')
+      const toolCallId = 'tc-' + randomUUID().slice(0, 8)
+      const taskId = 'proc-' + randomUUID().slice(0, 8)
+      event(s, 'model_start', null)
+      event(s, 'tool_call', { id: toolCallId, name: 'Bash', input: { command: 'sleep 1', description, run_in_background: true } }, toolCallId)
+      event(s, 'model_done', { text: '', thinking: '' })
+      s.tasks.set(taskId, { id: taskId, type: 'process', status: 'running', subject: description, result: '', startedAt: Date.now() })
+      event(s, 'tool_result', { tool: 'Bash', content: JSON.stringify({ status: 'running', task_id: taskId, task_type: 'process' }), is_error: false }, toolCallId)
+      setTimeout(() => completeTask(s, taskId, 'completed'), Number(delay) || 80)
+      text = 'started command'
       break
     }
     case 'echo':
@@ -383,6 +513,7 @@ function create(id: Id, p: Json): void {
     seq: 0,
     turn: null,
     remembered: new Set(),
+    tasks: new Map(),
   }
   sessions.set(sessionId, s)
   remember(s)
@@ -550,6 +681,32 @@ function handle(req: Request): void {
       const s = session(id, p)
       if (!s) return
       reply(id, { session_id: s.id, ...snapshot(s) })
+      return
+    }
+    case 'task/get': {
+      const s = session(id, p)
+      if (!s) return
+      const task = s.tasks.get(String(p.task_id))
+      if (!task) {
+        fail(id, -32000, 'Task not found: ' + String(p.task_id))
+        return
+      }
+      reply(id, { task_id: task.id, task_type: task.type, status: task.status, subject: task.subject, description: task.subject, result: task.status === 'running' ? 'partial output of ' + task.subject : task.result, started_at: task.startedAt })
+      return
+    }
+    case 'task/cancel':
+    case 'subagent/cancel': {
+      const s = session(id, p)
+      if (!s) return
+      const taskId = String(method === 'task/cancel' ? p.task_id : p.agent_id)
+      const task = s.tasks.get(taskId)
+      if (!task) {
+        fail(id, -32000, 'Task not found: ' + taskId)
+        return
+      }
+      const stopped = task.status === 'running'
+      reply(id, { status: 'ok', state: 'stopped', stopped })
+      if (stopped) completeTask(s, taskId, 'stopped')
       return
     }
     case 'skill/list': {

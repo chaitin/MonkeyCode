@@ -17,6 +17,7 @@ import type {
   EngineModelConfig,
   EngineExchange,
   EngineResourceConfig,
+  EngineTask,
 } from '../types.ts'
 import { EngineRpcError, EngineTimeoutError, NdjsonRpc } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
@@ -306,6 +307,29 @@ export class OhmyagentEngine implements Engine {
       if (error instanceof EngineTimeoutError) await this.cancel(sessionId).catch(() => {})
       throw error
     }
+  }
+
+  /** 引擎的 RuntimeTaskInfo：进程运行中 result 是已捕获的输出，终态是完整结果 */
+  async getTask(sessionId: string, taskId: string): Promise<EngineTask> {
+    if (!this.info?.capabilities.includes('taskControl')) throw new EngineRpcError(-32601, '引擎不支持任务查询，请更新引擎')
+    const r = await this.live.call<{ task_id: string; task_type: string; status: string; subject?: string; description?: string; result?: string; started_at?: number; finished_at?: number; exit_code?: number | null }>(
+      'task/get', { session_id: sessionId, task_id: taskId }, undefined, { timeoutMs: QUICK_TIMEOUT_MS })
+    return {
+      id: r.task_id, type: r.task_type === 'agent' ? 'agent' : 'process', status: r.status, subject: r.subject, description: r.description, result: r.result,
+      startedAt: r.started_at, finishedAt: r.finished_at, ...(typeof r.exit_code === 'number' ? { exitCode: r.exit_code } : {}),
+    }
+  }
+
+  async cancelTask(sessionId: string, taskId: string): Promise<{ stopped: boolean }> {
+    if (!this.info?.capabilities.includes('taskControl')) throw new EngineRpcError(-32601, '引擎不支持停止任务，请更新引擎')
+    const r = await this.live.call<{ stopped?: boolean }>('task/cancel', { session_id: sessionId, task_id: taskId }, undefined, { timeoutMs: QUICK_TIMEOUT_MS })
+    return { stopped: Boolean(r.stopped) }
+  }
+
+  async cancelSubagent(sessionId: string, agentId: string): Promise<{ stopped: boolean }> {
+    if (!this.info?.capabilities.includes('subagentControl')) throw new EngineRpcError(-32601, '引擎不支持停止子代理，请更新引擎')
+    const r = await this.live.call<{ stopped?: boolean }>('subagent/cancel', { session_id: sessionId, agent_id: agentId }, undefined, { timeoutMs: QUICK_TIMEOUT_MS })
+    return { stopped: Boolean(r.stopped) }
   }
 
   async setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking> {

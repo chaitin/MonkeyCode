@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionCompactResult, SessionHistoryPage, SessionOutline, SessionStateNotification, SessionsDeleteResult, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { SessionAgent, SessionCompactResult, SessionHistoryPage, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -30,6 +30,10 @@ interface SessionsState {
   attention: Record<string, SessionNotice>
   notifications: SessionNotice[]
   notificationScope: SessionNotificationScope | null
+  /** 弹窗里正在看的子会话；null 表示没打开 */
+  subagent: string | null
+  /** 页头的子代理列表是否展开 */
+  subagentList: boolean
   takeNotifications(): SessionNotice[]
   acknowledge(id: string): void
   init(scope?: SessionNotificationScope): Promise<void>
@@ -71,6 +75,12 @@ interface SessionsState {
   remove(id: string): Promise<void>
   /** 批量删除；返回运行时的成功与失败清单，只移除成功的。连接已更换时为 undefined */
   removeMany(ids: string[]): Promise<SessionsDeleteResult | undefined>
+  /** 打开或关闭子会话弹窗 */
+  showSubagent(id: string | null): void
+  /** 展开或收起页头的子代理列表 */
+  showSubagentList(open: boolean): void
+  /** 后台命令：get 读实时输出，cancel 停止；答复里的任务状态并回视图。连接已更换时为 undefined */
+  taskAction(id: string, taskId: string, action: 'get' | 'cancel'): Promise<SessionTaskResponse | undefined>
 }
 
 // 限制首次挂载的 Markdown 数量；完整历史仍通过游标向前、向后分页读取。
@@ -140,11 +150,14 @@ export const useSessions = create<SessionsState>((set, get) => {
     const index = recentViews.indexOf(id)
     if (index >= 0) recentViews.splice(index, 1)
   }
-  /** 当前会话之外只保留最近的几个投影；等用户处理或正在加载的不动 */
+  /** 当前会话之外只保留最近的几个投影；等用户处理或正在加载的不动。子会话的投影跟着父会话走：父会话还在就留着，父会话被淘汰或不在就一起丢 */
   const pruneViews = (current: string) => {
     touchView(current)
     const keep = new Set(recentViews.slice(-(MAX_INACTIVE_VIEWS + 1)))
-    const evicted = Object.values(get().views).filter((v) => !keep.has(v.id) && !v.ask && !v.question && !v.loading).map((v) => v.id)
+    const views = Object.values(get().views)
+    const evicted = views.filter((v) => !v.parent && !keep.has(v.id) && !v.ask && !v.question && !v.loading).map((v) => v.id)
+    const gone = new Set(evicted)
+    for (const v of views) if (v.parent && !v.loading && (gone.has(v.parent.sessionId) || !get().views[v.parent.sessionId])) evicted.push(v.id)
     if (!evicted.length) return
     for (const id of evicted) forgetView(id)
     set((st) => {
@@ -179,10 +192,18 @@ export const useSessions = create<SessionsState>((set, get) => {
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
     const { sessionId, state, finish, eventSeq } = notification
     historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
+    // 运行时宣告新的子会话：通知带着它的身份和工作目录，列表里还没有就加上（侧栏不列它）
+    if (state.parent && typeof state.cwd === 'string' && !get().sessions.some((s) => s.id === sessionId)) {
+      const summary: SessionSummary = { id: sessionId, cwd: state.cwd, projectId: state.projectId, isDefaultWorkspace: state.isDefaultWorkspace, title: state.title ?? '', status: state.status ?? 'running', updatedAt: state.updatedAt ?? '', parent: state.parent, agent: state.agent }
+      set((st) => ({ sessions: [...st.sessions, summary] }))
+    }
     patchView(sessionId, (v) => applyState(v, notification))
     const summary = summaryFromState(notification)
     if (summary) patchSummary(sessionId, summary)
-    if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues)
+    // 子会话的结果回到父会话里，不单独提醒
+    const child = Boolean(state.parent || get().views[sessionId]?.parent || get().sessions.find((s) => s.id === sessionId)?.parent)
+    if (child) { /* 不提醒 */ }
+    else if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues)
     else if (!replay && notification.queue?.submittingId && !notification.queue.dispatchingId && notification.queue.messages.some(message => message.id === notification.queue!.submittingId)) attention.trackStatus(sessionId, 'running')
     const view = get().views[sessionId]
     if (finish && view && !replay) {
@@ -221,7 +242,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       historyLoads.delete(id)
       streamingUpdates.delete(id)
     }
-    set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), sessions: st.sessions.filter((s) => !gone.has(s.id)) }))
+    set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), sessions: st.sessions.filter((s) => !gone.has(s.id)), ...(st.subagent && gone.has(st.subagent) ? { subagent: null } : {}) }))
   }
 
   const onDisconnect = () => {
@@ -351,6 +372,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     attention: {},
     notifications: [],
     notificationScope: null,
+    subagent: null,
+    subagentList: false,
     takeNotifications: () => {
       const notifications = get().notifications
       if (notifications.length) set({ notifications: [] })
@@ -393,7 +416,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       recentViews.length = 0
       attention.running.clear()
       sessionsHooks.onReset()
-      set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null })
+      set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null, subagent: null, subagentList: false })
     },
 
     refresh: async () => {
@@ -413,9 +436,11 @@ export const useSessions = create<SessionsState>((set, get) => {
           updatedAt: s.updatedAt ?? '',
           ...(s._meta?.pinned === true ? { pinned: true } : {}),
           ...(typeof s._meta?.archivedAt === 'string' ? { archivedAt: s._meta.archivedAt } : {}),
+          ...(s._meta?.parent ? { parent: s._meta.parent as SessionParent } : {}),
+          ...(s._meta?.agent ? { agent: s._meta.agent as SessionAgent } : {}),
         })),
       })
-      for (const session of get().sessions) if (session.status === 'running') attention.running.add(session.id)
+      for (const session of get().sessions) if (session.status === 'running' && !session.parent) attention.running.add(session.id)
     },
 
     open: async (id) => {
@@ -424,11 +449,13 @@ export const useSessions = create<SessionsState>((set, get) => {
       // 区间在最新的用最新页刷新尾部，没有区间的拉最新页
       const pending = Boolean(view?.ask || view?.question)
       if (view && view.newerCursor !== null && view.messages.length && !pending) {
-        pruneViews(id)
+        if (!view.parent) pruneViews(id)
         return
       }
       await loadHistory(id, view?.messages.length && view.newerCursor === null ? 'refresh' : 'latest', null)
-      if (get().views[id]) pruneViews(id)
+      // 子会话不算“最近打开”，不参与淘汰顺序；它的投影跟着父会话走
+      const loaded = get().views[id]
+      if (loaded && !loaded.parent) pruneViews(id)
     },
     loadOlder: async (id) => {
       const view = get().views[id]
@@ -583,6 +610,18 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!connection.current(current)) return
       await agent.request(methods.agent.session.delete, { sessionId: id })
       if (connection.current(current)) dropSessions([id])
+    },
+
+    showSubagent: (id) => set({ subagent: id, ...(id ? { subagentList: false } : {}) }),
+    showSubagentList: (open) => set({ subagentList: open }),
+
+    taskAction: async (id, taskId, action) => {
+      const current = connection.epoch()
+      const agent = await connect()
+      if (!connection.current(current)) return undefined
+      const r = await agent.request<SessionTaskResponse>('_monkeyai/session/task', { sessionId: id, taskId, action })
+      if (connection.current(current) && r?.task) patchView(id, (v) => ({ ...v, tasks: v.tasks.map((task) => (task.id === r.task.id ? { ...task, ...r.task } : task)) }))
+      return r
     },
 
     removeMany: async (ids) => {

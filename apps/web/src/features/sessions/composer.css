@@ -726,3 +726,7 @@
 .composer-file > .attachment-image[data-variant='chip'] > svg {
   color: var(--muted-foreground);
 }
+
+/* 后台任务提示：和状态行同样式，可点 */
+.composer-background { cursor: pointer; border: 0; background: transparent; padding: 0; font: inherit; color: inherit; }
+.composer-background:hover .composer-activity-label { text-decoration: underline; text-underline-offset: 2px; }

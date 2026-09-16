@@ -165,6 +165,17 @@ export function editReplacements(input: Record<string, unknown>): { before: stri
   })
 }
 
+/** SendMessage 唤醒了哪个后台子代理：结果是 `{status:"async_launched",agentId}`，失败时是纯文本 */
+export function continuedAgentId(call: Pick<ToolCallView, 'name' | 'output'> | undefined): string | undefined {
+  if (call?.name !== 'SendMessage' || !call.output) return undefined
+  try {
+    const value = JSON.parse(call.output)
+    return value && value.status === 'async_launched' && typeof value.agentId === 'string' && value.agentId ? value.agentId : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Agent 的同步结果有时带元信息外壳，主视图只提取正文，不改写会话记录。 */
 export function agentResult(output: string): string {
   try {

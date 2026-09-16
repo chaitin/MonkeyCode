@@ -18,6 +18,8 @@ import { useProjects } from '@/features/projects/store'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { DisconnectedBanner } from '@/features/sessions/DisconnectedBanner'
 import { TaskProgress } from '@/features/sessions/TaskProgress'
+import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
+import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 
@@ -39,6 +41,7 @@ export function SessionPage() {
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const open = useSessions((s) => s.open)
   const acknowledge = useSessions((s) => s.acknowledge)
+  const showSubagentList = useSessions((s) => s.showSubagentList)
   const send = useSessions((s) => s.send)
   const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
@@ -80,6 +83,8 @@ export function SessionPage() {
   }
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
+  // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
+  const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
     view.status === 'error'
       ? 'error'
@@ -115,7 +120,7 @@ export function SessionPage() {
               sessionId={view.id}
               running={running}
               activity={activity}
-              activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
+              activitySlot={!running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}
               disabled={!ready}
               configuring={view.configuring}
               mode={view.mode}
@@ -166,6 +171,7 @@ export function SessionPage() {
           </div>
         </div>
       </div>
+      <SubagentDialog onOpenFile={workspace.openFile} />
     </div>
   )
 }

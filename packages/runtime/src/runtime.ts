@@ -206,7 +206,7 @@ export class Runtime {
             cwd: s.cwd,
             title: s.title ?? null,
             updatedAt: s.updatedAt,
-            _meta: { status: s.status, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}) },
+            _meta: { status: s.status, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
@@ -326,6 +326,8 @@ export class Runtime {
             return { pinned: Boolean(stored.pinned), archivedAt: stored.archivedAt ?? null }
           },
         )
+        // 后台命令的实时输出与停止；子代理用标准 session/cancel
+        .onRequest(...spec(M.sessionTask), ({ params }) => this.sessions.task(params))
         .onRequest(
           ...spec(M.sessionResources),
           ({ params }) => this.sessions.resourceState(params.sessionId),
@@ -640,6 +642,8 @@ export class Runtime {
   /** 给所有连着的客户端发一条扩展通知 */
   /** 删除一个会话：引擎收尾、删本机目录、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理 */
   private async deleteSession(id: string): Promise<void> {
+    // 子代理会话跟着父会话一起删
+    for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id)
     await this.sessions.deleteSession(id)
     this.store.delete(id)
     this.onSessionDeleted?.(id)

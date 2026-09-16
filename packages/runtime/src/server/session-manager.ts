@@ -15,7 +15,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionCompactResult, SessionHistoryPage, SessionResourceState, ToolOutputResponse, QueuedAttachment, QueueInputAttachment, SessionQueue, SessionQueueRequest, SessionQueueResponse, SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -29,6 +29,7 @@ import type { ModelRegistry } from '../models.ts'
 import type { LocalConfig } from '../store/local-config.ts'
 import type { ProjectStore } from '../store/projects.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
+import { stopAllTasks, taskOfNotification } from '../store/session-tasks.ts'
 
 const isDirectory = (path: string): boolean => {
   try {
@@ -84,8 +85,6 @@ export class SessionManager {
   private readonly deps: SessionManagerDeps
   private readonly approvals: ApprovalQueue
   private readonly sessions = new Map<string, LiveSession>()
-  /** 子代理会话 → 顶层会话，用于把子代理的原始消息归档到父会话 */
-  private readonly sourceSessions = new Map<string, string>()
   private restartPending = false
 
   constructor(deps: SessionManagerDeps) {
@@ -186,6 +185,11 @@ export class SessionManager {
     return live
   }
 
+  /** 某个会话发起的子代理会话（内存里的） */
+  private children(id: string): LiveSession[] {
+    return [...this.sessions.values()].filter((s) => s.stored.parent?.sessionId === id)
+  }
+
   // ---------- 引擎事件 ----------
 
   private bindEngine(): void {
@@ -210,7 +214,7 @@ export class SessionManager {
       if (s) this.finishTurn(s, info)
     })
     engine.on('exit', () => {
-      // 本地和解：运行中的会话标为中断，挂起的 prompt 结束
+      // 本地和解：运行中的会话标为中断，挂起的 prompt 结束；引擎里的后台命令和子代理也都没了
       for (const s of this.sessions.values()) {
         if (s.phase === 'closing') continue
         this.pauseQueue(s)
@@ -218,6 +222,7 @@ export class SessionManager {
         setPhase(s, 'created')
         this.approvals.clear(s.stored.id)
         this.resources.onEngineExit(s)
+        if (stopAllTasks(s.stored, Date.now())) this.writeState(s, { tasks: s.stored.tasks })
         if (s.turn || store.hasPending(s.stored.id) || s.stored.status === 'running') {
           this.finishTurn(s, { sessionId: s.stored.id, stopReason: 'interrupted' })
         }
@@ -240,13 +245,14 @@ export class SessionManager {
   }
 
   private onEngineMessage(exchange: EngineExchange): void {
-    const parent = exchange.message.params?.parent_session_id
-    const id = this.sessions.has(exchange.sessionId)
-      ? exchange.sessionId
-      : (this.sourceSessions.get(exchange.sessionId) ?? (typeof parent === 'string' ? (this.sessions.has(parent) ? parent : this.sourceSessions.get(parent)) : undefined))
-    const s = id ? this.sessions.get(id) : undefined
+    const params = exchange.message.params
+    const parent = typeof params?.parent_session_id === 'string' ? params.parent_session_id : undefined
+    // 子代理的事件带 parent_session_id，session_id 是它自己的：第一条到达时建立子会话，之后记在子会话自己的日志里
+    const s = this.sessions.get(exchange.sessionId) ?? (parent && parent !== exchange.sessionId ? this.adoptChild(exchange.sessionId, parent, params!) : undefined)
     if (!s) return
-    this.sourceSessions.set(exchange.sessionId, s.stored.id)
+    // 已结束的子会话再收到事件就是被 SendMessage 唤醒了：先回到运行中，新一轮才会累积成一条记录而不是零散片段；
+    // 子事件可能早于父会话的 SendMessage 结果到达，也可能不以 user_message 开头
+    if (s.stored.parent && s.stored.status !== 'running' && exchange.message.method === 'event/stream') this.writeState(s, { status: 'running' })
     s.lastEvent = this.deps.store.record(s.stored.id, { direction: exchange.direction, message: exchange.message, requestMethod: exchange.requestMethod })
     if (s.lastEvent.messageOrigins) {
       for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state: {}, finish: false, eventSeq: s.lastEvent.eventSeq, messageOrigins: s.lastEvent.messageOrigins }).catch(() => {})
@@ -255,11 +261,101 @@ export class SessionManager {
     if (exchange.sessionId === s.stored.id && exchange.direction === 'in' && exchange.requestMethod === 'session/sendMessage' && !exchange.message.error) this.notifyUser(s, s.submission?.id)
   }
 
+  /**
+   * 子代理成为会话：用引擎给的子会话 id 建一条会话记录，挂在父会话和发起它的 Agent 调用下，
+   * 之后它的事件走和普通会话一样的投影。引擎不持久化子会话，重启后无法恢复，只能看记录。
+   */
+  private adoptChild(id: string, parentId: string, params: Record<string, unknown>): LiveSession | undefined {
+    const parent = this.sessions.get(parentId)
+    if (!parent || parent.phase === 'closing') return undefined
+    const { store } = this.deps
+    const toolCallId = typeof params.parent_tool_call_id === 'string' ? params.parent_tool_call_id : ''
+    let stored: SessionInfo | null
+    try {
+      stored = store.get(id)
+    } catch {
+      return undefined
+    }
+    if (!stored) {
+      const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
+      const agent: SessionAgent = { type: text(params.parent_agent_type), name: text(params.parent_name), description: text(params.parent_description) }
+      const now = new Date().toISOString()
+      stored = store.create({
+        id,
+        projectId: parent.stored.projectId,
+        cwd: parent.stored.cwd,
+        isDefaultWorkspace: parent.stored.isDefaultWorkspace,
+        title: agent.description ?? agent.name ?? agent.type ?? parent.stored.title,
+        titleSource: 'agent',
+        parent: { sessionId: parentId, toolCallId },
+        agent,
+        model: parent.stored.model,
+        thinking: parent.stored.thinking ?? null,
+        mode: parent.stored.mode,
+        status: 'running',
+        createdAt: now,
+        updatedAt: now,
+      })
+    }
+    const live = newLiveSession(stored)
+    this.sessions.set(id, live)
+    // 父会话里对应的子代理任务记下子会话 id，工具卡和任务面板由此找到它
+    const task = parent.stored.tasks?.find((item) => item.type === 'agent' && item.toolCallId === toolCallId)
+    if (task && task.sessionId !== id) {
+      task.sessionId = id
+      this.writeState(parent, { tasks: parent.stored.tasks })
+    }
+    // 向所有客户端宣告新会话：侧栏不列它，父会话的任务面板和工具卡要知道它存在
+    const { id: _id, parent: link, agent, cwd, projectId, isDefaultWorkspace, title, status, updatedAt } = stored
+    this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { cwd, projectId, isDefaultWorkspace, title, status, updatedAt, parent: link, agent }, finish: false, eventSeq: store.sequence(id) })
+    return live
+  }
+
+  /** 子会话结束：结果或任务通知到达父会话时由父会话收尾，引擎不会给子会话发 turn/stopped */
+  private finishChild(child: LiveSession, status: 'idle' | 'error' | 'interrupted', error?: string): void {
+    if (child.stored.status !== 'running' && !this.deps.store.hasPending(child.stored.id)) return
+    this.writeState(child, { status, ...(status === 'error' ? { lastError: error ?? 'sub-agent failed' } : {}) }, true)
+    child.streamed = ''
+    this.deps.store.flush(child.stored.id)
+  }
+
+  /** 父会话的任务相关事件：任务列表已由投影更新，这里广播并给子会话收尾 */
+  private trackTasks(s: LiveSession, ev: EngineEvent): void {
+    const data = (ev.data ?? {}) as Record<string, unknown>
+    const tasks = s.stored.tasks
+    if (!tasks?.length) return
+    let task = undefined
+    switch (ev.type) {
+      case 'tool_call':
+        if (data.name !== 'Agent') return
+        break
+      case 'tool_result':
+      case 'agent_result':
+        task = tasks.find((item) => item.toolCallId === ev.tool_call_id || Boolean(item.lastToolCallId) && item.lastToolCallId === ev.tool_call_id)
+        if (!task) return
+        break
+      case 'task_notification':
+        task = taskOfNotification(s.stored, data)
+        if (!task) return
+        break
+      default:
+        return
+    }
+    if (task?.type === 'agent' && task.sessionId) {
+      const child = this.sessions.get(task.sessionId)
+      if (child && task.status !== 'running') this.finishChild(child, task.status === 'error' ? 'error' : task.status === 'stopped' ? 'interrupted' : 'idle', typeof data.content === 'string' && task.status === 'error' ? data.content : undefined)
+      else if (child && task.lastToolCallId && task.lastToolCallId === ev.tool_call_id) {
+        // 子事件可能早于 SendMessage 的结果到达；无论是否已在投影里变成 running，都要通知观察者。
+        this.writeState(child, { status: 'running', lastError: undefined })
+      }
+    }
+    this.writeState(s, { tasks })
+  }
+
   private onEngineEvent(ev: EngineEvent): void {
     const s = this.sessions.get(ev.session_id)
     if (!s) return
-    // 子代理的事件先只记日志，不混进主消息流（第一版）
-    if (ev.parent_session_id) return
+    const child = Boolean(s.stored.parent)
     if (ev.type === 'compaction') s.compaction = compactionOutcome(ev.data ?? {}) ?? s.compaction
     if (ev.type === 'user_message') {
       const queue = this.deps.store.queue(s.stored.id)
@@ -272,18 +368,20 @@ export class SessionManager {
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
     if (outcome.unhandled) this.deps.log(`unhandled engine event: ${outcome.unhandled}`)
     if (outcome.lastError !== undefined) this.writeState(s, { lastError: outcome.lastError })
-    for (const update of outcome.updates) this.notifyClient(s, update, outcome.toolOutput)
+    for (const update of outcome.updates) this.notifyClient(s, update, outcome.toolOutput, !child)
+    // 子会话再派子代理时它自己也是父会话
+    this.trackTasks(s, ev)
   }
 
-  private notifyClient(s: LiveSession, update: SessionUpdate, extra?: Record<string, unknown>): void {
+  private notifyClient(s: LiveSession, update: SessionUpdate, extra?: Record<string, unknown>, fallback = true): void {
     const { store, clients, log } = this.deps
     const eventSeq = s.lastEvent?.eventSeq ?? store.sequence(s.stored.id)
     const message = store.activeMessage(s.stored.id)
     const messageId = s.lastEvent?.messageId ?? message?.id
     const fileUpdate = update.sessionUpdate === 'tool_call_update' && update.status === 'completed' && ['Write', 'Edit', 'NotebookEdit', 'apply_patch'].includes(update.name ?? '')
-    // 发给所有打开本会话的在线连接；一个都没有时退到最近连上的客户端
+    // 发给所有打开本会话的在线连接；一个都没有时退到最近连上的客户端（子会话没人看就不发，别把它的流塞给主会话的客户端）
     const targets = clients.targets(s.stored.id)
-    if (!targets.length) {
+    if (!targets.length && fallback) {
       const fallback = clients.latest()
       if (fallback) targets.push(fallback)
     }
@@ -566,6 +664,31 @@ export class SessionManager {
     return { ...page, toolCalls: Object.fromEntries(Object.entries(page.toolCalls).map(([key, tool]) => [key, previewToolCall(tool)])) }
   }
 
+  /** 后台命令：get 读引擎里的实时输出（引擎不在或任务已不在引擎里时只有记录），cancel 让引擎停止，状态经任务通知回来 */
+  async task(request: SessionTaskRequest): Promise<SessionTaskResponse> {
+    const s = this.must(request.sessionId)
+    const task = s.stored.tasks?.find((item) => item.id === request.taskId)
+    if (!task) throw RequestError.resourceNotFound(request.taskId)
+    if (task.type !== 'process') throw RequestError.invalidParams({ reason: 'not_a_process' })
+    if (request.action === 'cancel') {
+      if (task.status !== 'running' || !isActive(s)) return { task: { ...task }, stopped: false }
+      try {
+        const r = await this.deps.engine.cancelTask(s.stored.id, task.id)
+        return { task: { ...task }, stopped: r.stopped }
+      } catch (error) {
+        if (error instanceof EngineRpcError) throw new RequestError(error.code, error.message)
+        throw error
+      }
+    }
+    if (!isActive(s)) return { task: { ...task } }
+    try {
+      const info = await this.deps.engine.getTask(s.stored.id, task.id)
+      return { task: { ...task }, ...(info.result !== undefined ? { output: info.result.slice(0, TOOL_OUTPUT_PREVIEW_CHARS) } : {}) }
+    } catch {
+      return { task: { ...task } }
+    }
+  }
+
   toolOutput(id: string, toolCallId: string): ToolOutputResponse {
     if (!this.deps.store.get(id)) throw RequestError.resourceNotFound(id)
     const tool = this.deps.store.toolCall(id, toolCallId)
@@ -715,22 +838,22 @@ export class SessionManager {
     s.submission?.abort.abort()
     setPhase(s, 'closing')
     this.resources.onClosing(s)
-    // 等待中的审批以拒绝收尾，引擎那边不会永久挂起
+    // 等待中的审批以拒绝收尾，引擎那边不会永久挂起。子会话在引擎里不是独立实例，不向引擎取消或销毁
     await this.approvals.drain(id)
-    if (this.busy(s)) await engine.cancel(id).catch(() => {})
+    if (this.busy(s) && !s.stored.parent) await engine.cancel(id).catch(() => {})
     if (active) await engine.destroySession(id).catch(() => {})
     this.resources.onClosed(s)
     if (store.hasPending(id)) this.finishTurn(s, { sessionId: id, stopReason: 'interrupted' })
     store.release(id)
     this.sessions.delete(id)
     clients.forget(id)
-    for (const [source, root] of this.sourceSessions) if (root === id) this.sourceSessions.delete(source)
   }
 
-  /** 删除会话：先按 closeSession 收尾，再让引擎删掉它自己的持久化目录。引擎不支持、起不来或删除失败只记日志，本地照删；移除账号时会连引擎目录一起清掉兜底 */
+  /** 删除会话：先按 closeSession 收尾，再让引擎删掉它自己的持久化目录。引擎不支持、起不来或删除失败只记日志，本地照删；移除账号时会连引擎目录一起清掉兜底。子会话引擎里没有，只删本地 */
   async deleteSession(id: string): Promise<void> {
+    const child = Boolean(this.sessions.get(id)?.stored.parent ?? this.deps.store.get(id)?.parent)
     await this.closeSession(id)
-    if (this.deps.closing()) return
+    if (this.deps.closing() || child) return
     try {
       await this.deps.ensureEngine()
       if (!(await this.deps.engine.deleteSession(id))) this.deps.log(`session ${id}: engine has no sessionDelete capability, its own session data is kept`)
@@ -1114,8 +1237,24 @@ export class SessionManager {
     return result.completion
   }
 
+  /** 停止子代理：后台的经引擎 subagent/cancel，前台的和父会话的轮次一起停 */
+  private async cancelChild(child: LiveSession): Promise<void> {
+    const parent = this.sessions.get(child.stored.parent!.sessionId)
+    const task = parent?.stored.tasks?.find((item) => item.type === 'agent' && item.sessionId === child.stored.id)
+    if (!parent || !task || task.status !== 'running') return
+    if (!task.background) return this.cancel(parent.stored.id)
+    if (!task.agentId || !isActive(parent)) return
+    try {
+      await this.deps.engine.cancelSubagent(parent.stored.id, task.agentId)
+    } catch (error) {
+      if (error instanceof EngineRpcError) throw new RequestError(error.code, error.message)
+      throw error
+    }
+  }
+
   async cancel(id: string): Promise<void> {
     const s = this.must(id)
+    if (s.stored.parent) return this.cancelChild(s)
     this.pauseQueue(s, true)
     for (const edit of s.queueEdits?.values() ?? []) if (edit.saving) edit.cancelled = true
     s.submission?.abort.abort()
@@ -1135,8 +1274,6 @@ export class SessionManager {
     if (this.restartPending) queueMicrotask(() => void this.applyConfigChange())
     const turn = s.turn
     s.turn = null
-    // 子代理会话只活在一轮里：轮次结束就忘掉它们到根会话的映射，长会话不会越积越多
-    for (const [source, root] of this.sourceSessions) if (root === s.stored.id && source !== root) this.sourceSessions.delete(source)
     if (s.phase === 'running') setPhase(s, 'ready')
     this.unconfirmSteers(s)
     if (info.stopReason !== 'complete') this.pauseQueue(s)
@@ -1152,6 +1289,11 @@ export class SessionManager {
     )
     s.streamed = ''
     this.deps.store.flush(s.stored.id)
+    // 前台子代理随轮次一起结束；投影已把它们的任务标为已停止，这里给还挂着的子会话收尾
+    for (const child of this.children(s.stored.id)) {
+      const task = s.stored.tasks?.find((item) => item.sessionId === child.stored.id)
+      if (task && !task.background) this.finishChild(child, 'interrupted')
+    }
     if (info.stopReason === 'complete') queueMicrotask(() => this.kickQueue(s))
     if (!turn) return
     if (info.stopReason === 'error') {

@@ -28,6 +28,7 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
   toolCalls: {},
   plan: [],
   files: [],
+  tasks: [],
   ask: null,
   question: null,
   olderCursor: null,
@@ -198,15 +199,20 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(state.mode ? { mode: state.mode } : {}),
     ...(state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
     ...(state.files ? { files: state.files } : {}),
+    ...(state.tasks ? { tasks: state.tasks } : {}),
+    ...(state.parent ? { parent: state.parent } : {}),
+    ...(state.agent ? { agent: state.agent } : {}),
     ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError } : {}),
   }
 }
 
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
-  if (!state.status && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined) return null
+  if (!state.status && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent) return null
   return {
     ...(state.status ? { status: state.status } : {}),
+    ...(state.parent ? { parent: state.parent } : {}),
+    ...(state.agent ? { agent: state.agent } : {}),
     ...(state.title === undefined ? {} : { title: state.title }),
     ...(state.updatedAt === undefined ? {} : { updatedAt: state.updatedAt }),
     // 取消置顶/归档在通知里是 false / null；摘要里统一用 undefined
@@ -314,6 +320,9 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],
+    tasks: info.tasks ?? [],
+    parent: info.parent,
+    agent: info.agent,
     error: info.lastError,
     loading: null,
     historyError: undefined,
@@ -323,5 +332,5 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
 
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
-  return { title: info.title ?? '', status: info.status, updatedAt: info.updatedAt }
+  return { title: info.title ?? '', status: info.status, updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}) }
 }

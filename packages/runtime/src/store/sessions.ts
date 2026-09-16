@@ -21,11 +21,12 @@ import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
 import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
 import { successfulFileChanges } from './file-changes.ts'
+import { stopAllTasks } from './session-tasks.ts'
 import type { SessionQueue } from '@monkeyai/protocol'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
-export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt' | 'pinned' | 'archivedAt'>
+export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt' | 'pinned' | 'archivedAt' | 'parent' | 'agent'>
 export type EventInput = Omit<SessionEvent, 'version' | 'seq' | 'at'> & { at?: string }
 export interface RecordedEvent {
   eventSeq: number
@@ -129,6 +130,9 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     lastError: raw.lastError,
     plan: raw.plan,
     files: raw.files?.map(file => ({ ...file })) ?? [],
+    parent: raw.parent ? { ...raw.parent } : undefined,
+    agent: raw.agent ? { ...raw.agent } : undefined,
+    tasks: raw.tasks?.map(task => ({ ...task })),
   }
 }
 
@@ -417,7 +421,8 @@ export class SessionStore {
         state.dirty = true
       }
     } else {
-      state = this.newState(path, { ...saved, files: [], status: 'created', updatedAt: saved.createdAt })
+      // 子会话整个生命周期都在一轮里（父会话收尾时才结束），重放时先按运行中累积，别把每条事件当成独立的一轮
+      state = this.newState(path, { ...saved, files: [], status: saved.parent ? 'running' : 'created', updatedAt: saved.createdAt })
     }
     state.viewSeq = saved.view_seq ?? 0
     const rebuiltPath = rebuild ? join(path, `replay.${randomUUID()}.tmp`) : replay
@@ -448,8 +453,15 @@ export class SessionStore {
         renameSync(rebuiltPath, replay)
       }
       this.cache.set(id, state)
+      // 从磁盘装入意味着引擎里的进程和子代理都不在了（引擎随运行时退出，会话关闭时销毁）
+      if (stopAllTasks(state.info, Date.parse(state.lastAt) || Date.now())) {
+        state.viewSeq++
+        state.dirty = true
+      }
       if (state.pending || state.info.status === 'running') {
-        state.info.status = saved.last_event_seq === state.lastSeq && saved.status === 'error' ? 'error' : 'interrupted'
+        // 子会话由父会话收尾，没有自己的 turn/stopped 事件：重建时以 meta 里的终态为准
+        const settledChild = state.info.parent && saved.last_event_seq === state.lastSeq && (saved.status === 'idle' || saved.status === 'error') ? saved.status : undefined
+        state.info.status = settledChild ?? (saved.last_event_seq === state.lastSeq && saved.status === 'error' ? 'error' : 'interrupted')
         if (state.info.status === 'error') state.info.lastError = saved.lastError
         this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), replay)
         this.checkpoint(state)
@@ -713,6 +725,8 @@ export class SessionStore {
       updatedAt: info.updatedAt,
       ...(info.pinned ? { pinned: true } : {}),
       ...(info.archivedAt ? { archivedAt: info.archivedAt } : {}),
+      ...(info.parent ? { parent: { ...info.parent } } : {}),
+      ...(info.agent ? { agent: { ...info.agent } } : {}),
     }
   }
 

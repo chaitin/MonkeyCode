@@ -7,9 +7,10 @@ import { SidebarRightIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { sessionDisplayStatus } from './session-status'
 import { SessionStatusBadge } from './SessionStatus'
+import { SubagentMenu } from './SubagentMenu'
 
 interface SessionHeaderProps {
-  session: Pick<SessionView, 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files'>
+  session: Pick<SessionView, 'id' | 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files' | 'tasks'>
   projectName?: string
   /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
   workspace?: { visible: boolean; show(): void }
@@ -33,9 +34,12 @@ export function SessionHeader({ session, projectName, workspace }: SessionHeader
 
   return (
     <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined}
-      right={workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
-        <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
-      </Button>}>
+      right={<>
+        <SubagentMenu sessionId={session.id} tasks={session.tasks} />
+        {workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
+          <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
+        </Button>}
+      </>}>
       <SessionStatusBadge status={status} />
     </PageHeader>
   )

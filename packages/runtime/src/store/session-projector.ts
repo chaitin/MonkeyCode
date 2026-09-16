@@ -3,6 +3,7 @@ import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
+import { applyTaskNotification, launchAgentTask, settleTask, stopForegroundTasks } from './session-tasks.ts'
 import { splitAttachmentMessage } from './attachments.ts'
 
 export interface PendingTurn {
@@ -52,6 +53,8 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
   for (const message of turn.messages) {
     if (message.origin?.type === 'steer' && message.origin.state === 'received') message.origin = { type: 'steer', state: 'deferred' }
   }
+  // 前台子代理随轮次一起结束
+  stopForegroundTasks(state.info, Date.parse(at))
   if (state.info.status === 'interrupted' || state.info.status === 'error') {
     for (const tool of Object.values(turn.toolCalls)) {
       if (tool.status !== 'pending' && tool.status !== 'in_progress') continue
@@ -97,8 +100,8 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
   const message = event.message
   const method = message.method ?? event.requestMethod
   const params = message.params ?? {}
-  // 子代理的完整原始消息保留在日志中，展示投影不混入主会话。
-  if (params.parent_session_id || (typeof params.session_id === 'string' && params.session_id !== state.info.id)) return []
+  // 子代理的事件记在它自己的子会话里（带 parent_session_id 的 session_id 就是子会话 id）；别的会话的消息不投影
+  if (typeof params.session_id === 'string' && params.session_id !== state.info.id) return []
 
   if (method === 'session/sendMessage' && event.direction === 'out') {
     if (state.pending && state.pending.requestId === undefined) {
@@ -212,7 +215,8 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
         tool.isError = tool.status === 'failed'
         tool.output = typeof data.content === 'string' ? data.content : JSON.stringify(data.content ?? '')
         tool.endedAt = Date.parse(event.at)
-      }
+        settleTask(state.info, tool, tool.endedAt)
+      } else launchAgentTask(state.info, tool, tool.startedAt)
       turn.toolCalls[id] = tool
       if (!old) turn.messages.at(-1)!.parts.push({ type: 'tool_call', toolCallId: id })
       const current = turn.messages.at(-1)!
@@ -245,6 +249,7 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
       if (data.message) appendText(pending(state, event), 'text', String(data.message))
       break
     case 'task_notification':
+      applyTaskNotification(state.info, data, Date.parse(event.at))
       appendText(pending(state, event), 'thought', taskNotificationText(data))
       break
     case 'compaction': {

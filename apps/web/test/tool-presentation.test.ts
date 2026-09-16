@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -37,6 +37,15 @@ test('relative paths preserve workspace boundaries, full external paths, and Win
   assert.equal(displayPath('C:\\Work\\a.ts', 'c:\\'), 'Work/a.ts')
   assert.equal(displayPath('/tmp/a.ts', '/'), 'tmp/a.ts')
   assert.equal(displayPath('/', '/'), '.')
+})
+
+test('only a SendMessage that actually resumed an agent points back at it', () => {
+  assert.equal(continuedAgentId({ name: 'SendMessage', output: JSON.stringify({ status: 'async_launched', agentId: 'daed9237', note: 'resumed' }) }), 'daed9237')
+  assert.equal(continuedAgentId({ name: 'SendMessage', output: 'Agent daed9237 is still working on its current task.' }), undefined, 'refusals are plain text')
+  assert.equal(continuedAgentId({ name: 'SendMessage', output: JSON.stringify({ status: 'error', agentId: 'daed9237' }) }), undefined)
+  assert.equal(continuedAgentId({ name: 'SendMessage', output: undefined }), undefined, 'still running, no result yet')
+  assert.equal(continuedAgentId({ name: 'Agent', output: JSON.stringify({ status: 'async_launched', agentId: 'x' }) }), undefined, 'only SendMessage resumes')
+  assert.equal(continuedAgentId(undefined), undefined)
 })
 
 test('unknown and partially streamed tools retain their identity and do not invent a translation', () => {

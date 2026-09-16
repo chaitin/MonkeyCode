@@ -7,11 +7,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/u
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { describeTool } from '@/entities/tool-call/presentation'
+import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
+import { SubagentStep } from './SubagentStep'
 import './execution-trace.css'
 
 // memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
@@ -112,6 +113,8 @@ function ExecutionTrace({
               <li key={index} className="execution-step">
                 {part.type === 'thought' ? (
                   <ThoughtStep text={part.text} streaming={current && running && index === lastPartIndex} />
+                ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
+                  <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                 ) : (
                   <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                 )}

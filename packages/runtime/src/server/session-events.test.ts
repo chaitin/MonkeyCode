@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -16,6 +16,7 @@ import type { Engine, EngineModelConfig, EngineCreateSessionParams, PermissionMo
 import { AgentApi } from './api.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { LocalConfig } from '../store/local-config.ts'
+import { SessionStore } from '../store/sessions.ts'
 
 async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-session-events-'))
@@ -627,17 +628,44 @@ test('engine exit interrupts a background turn and finalizes unfinished tools', 
   assert.equal(JSON.parse(readFileSync(join(f.directory, 'meta.json'), 'utf8')).message_count, 1)
 })
 
-test('child raw messages are preserved without mixing their output or stopping the parent turn', async (t) => {
+test('a sub-agent becomes its own child session: its events never enter the parent transcript or log, and the parent turn keeps going', async (t) => {
   const f = await fixture(t)
   const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Question' }] })
   await f.messageSent
+  f.event('tool_call', { id: 'agent-call', name: 'Agent', input: { description: '审查改动', prompt: 'review', subagent_type: 'explore' } }, 'agent-call')
   f.event('model_delta', { text: 'parent output' })
-  f.raw('event/stream', { session_id: 'child', parent_session_id: 'session', type: 'model_delta', data: { text: 'child output' }, native_extra: [1, 2] })
-  f.raw('turn/stopped', { session_id: 'child', stop_reason: 'complete' })
+  const stamps = { parent_session_id: 'session', parent_tool_call_id: 'agent-call', parent_name: 'reviewer', parent_agent_type: 'explore', parent_description: '审查改动' }
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'user_message', data: { message: 'review' } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'model_delta', data: { text: 'child output' }, native_extra: [1, 2] })
+  // 之后的事件哪怕只带自己的 session_id 也归到子会话
+  f.raw('event/stream', { session_id: 'child', type: 'model_delta', data: { text: ' more' } })
   const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
   assert.equal(page.session.status, 'running')
-  assert.deepEqual(page.messages[1].parts, [{ type: 'text', text: 'parent output' }])
-  assert.equal(f.readEvents().filter((e) => e.message.params?.session_id === 'child').length, 2)
+  assert.deepEqual(page.messages[1].parts, [{ type: 'tool_call', toolCallId: 'agent-call' }, { type: 'text', text: 'parent output' }])
+  assert.equal(f.readEvents().some((e) => e.message.params?.session_id === 'child'), false, 'child events are not archived in the parent log')
+  const task = page.session.tasks?.[0]
+  assert.deepEqual({ ...task, startedAt: 0 }, { id: 'agent-call', type: 'agent', status: 'running', subject: '审查改动', agentType: 'explore', background: false, toolCallId: 'agent-call', sessionId: 'child', startedAt: 0 })
+  const child = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.deepEqual(child.session.parent, { sessionId: 'session', toolCallId: 'agent-call' })
+  assert.deepEqual(child.session.agent, { type: 'explore', name: 'reviewer', description: '审查改动' })
+  assert.equal(child.session.title, '审查改动')
+  assert.equal(child.session.status, 'running')
+  assert.deepEqual(child.messages.map((m) => [m.role, m.parts]), [['user', [{ type: 'text', text: 'review' }]], ['assistant', [{ type: 'text', text: 'child output more' }]]])
+  const announced = f.states.find((state) => state.sessionId === 'child')
+  assert.equal(announced?.state.parent?.sessionId, 'session', 'clients learn about the child session from a state notification carrying its identity')
+  assert.equal(announced?.state.cwd, child.session.cwd)
+  // 同步子代理的结果回到父会话：任务收尾，子会话结束
+  f.event('agent_result', { status: 'completed', agentId: 'agent-1', agentType: 'explore', sessionId: 'child', content: 'child output more' }, 'agent-call')
+  f.event('tool_result', { tool: 'Agent', content: JSON.stringify({ status: 'completed', agentId: 'agent-1', agentType: 'explore', content: 'child output more' }), is_error: false }, 'agent-call')
+  const settled = (await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })).session.tasks![0]
+  assert.equal(settled.status, 'completed')
+  assert.equal(settled.agentId, 'agent-1')
+  assert.ok(settled.finishedAt)
+  const finished = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.equal(finished.session.status, 'idle')
+  assert.equal(finished.messages.length, 2, 'the child turn was finalized without a turn/stopped from the engine')
+  assert.deepEqual(finished.messages[1].parts, [{ type: 'text', text: 'child output more' }])
+  assert.ok(f.states.some((state) => state.sessionId === 'session' && state.state.tasks?.[0]?.status === 'completed'), 'task changes are broadcast with the parent state')
   f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
   await prompt
 })
@@ -734,22 +762,62 @@ test('session/new rejects relative or missing working directories and accepts ex
   assert.equal(created._meta?.cwd, another)
 })
 
-test('sub-agent session mappings are forgotten when the turn ends', async (t) => {
+test('a sub-agent on the atomic stream (no token deltas) still projects as one turn, and rebuilding its replay keeps the transcript and its final status', async (t) => {
+  const f = await fixture(t)
+  const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Fan out' }] })
+  await f.messageSent
+  f.event('tool_call', { id: 'agent-call', name: 'Agent', input: { description: '摸清前端', prompt: '你是一个只读的代码探索代理。请总结前端结构。', subagent_type: 'explore' } }, 'agent-call')
+  // 并发时的 atomic 转发：只有完整的原子事件（用户输入、工具调用与结果、model_done），没有逐字文本
+  const stamps = { parent_session_id: 'session', parent_tool_call_id: 'agent-call', parent_name: 'frontend-explorer', parent_agent_type: 'explore', parent_description: '摸清前端' }
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'user_message', data: { message: '你是一个只读的代码探索代理。请总结前端结构。' } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'tool_call', tool_call_id: 'read-1', data: { id: 'read-1', name: 'Read', input: { file_path: '/w/src/main.tsx' } } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'tool_result', tool_call_id: 'read-1', data: { tool: 'Read', content: 'code', is_error: false } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'model_done', data: { text: '前端在 apps/web，分 app、pages、widgets 几层。', thinking: '' } })
+  const running = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.deepEqual(running.messages.map((m) => [m.role, m.parts]), [
+    ['user', [{ type: 'text', text: '你是一个只读的代码探索代理。请总结前端结构。' }]],
+    ['assistant', [{ type: 'tool_call', toolCallId: 'read-1' }, { type: 'text', text: '前端在 apps/web，分 app、pages、widgets 几层。' }]],
+  ], 'model_done fills in the text that was never streamed')
+  f.event('agent_result', { status: 'completed', agentId: 'agent-2', agentType: 'explore', sessionId: 'child', content: '前端在 apps/web，分 app、pages、widgets 几层。' }, 'agent-call')
+  f.event('tool_result', { tool: 'Agent', content: JSON.stringify({ status: 'completed', agentId: 'agent-2', agentType: 'explore', content: '前端在 apps/web，分 app、pages、widgets 几层。' }), is_error: false }, 'agent-call')
+  const finished = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.equal(finished.session.status, 'idle')
+  assert.equal(finished.messages.length, 2, 'one turn for the whole sub-agent run')
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await prompt
+  // 重建投影（复制会话目录、删掉 replay 后用新的 store 读）：子会话没有自己的 turn/stopped，重放时按一整轮累积，终态以 meta 为准，不会变成中断或被拆成多轮
+  const copy = mkdtempSync(join(tmpdir(), 'monkeyai-child-rebuild-'))
+  t.after(() => rmSync(copy, { recursive: true, force: true }))
+  cpSync(join(f.root, 'runtime', 'sessions', 'child'), join(copy, 'runtime', 'sessions', 'child'), { recursive: true })
+  rmSync(join(copy, 'runtime', 'sessions', 'child', 'replay.jsonl'))
+  const rebuilt = new SessionStore(copy).page('child')
+  assert.equal(rebuilt.session.status, 'idle')
+  assert.deepEqual(rebuilt.messages.map((m) => [m.role, m.parts]), [
+    ['user', [{ type: 'text', text: '你是一个只读的代码探索代理。请总结前端结构。' }]],
+    ['assistant', [{ type: 'tool_call', toolCallId: 'read-1' }, { type: 'text', text: '前端在 apps/web，分 app、pages、widgets 几层。' }]],
+  ])
+})
+
+test('a foreground sub-agent still running when the parent turn ends is interrupted with it, and its later events stay out of the parent', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent
   const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Delegate' }] })
   await f.messageSent
-  // 子代理第一条消息带 parent_session_id，之后只带自己的 session_id，都归到根会话
-  f.raw('event/stream', { session_id: 'child', parent_session_id: 'session', type: 'model_delta', data: { text: 'child-first' } })
+  f.event('tool_call', { id: 'agent-call', name: 'Agent', input: { description: 'delegate', prompt: 'go' } }, 'agent-call')
+  f.raw('event/stream', { session_id: 'child', parent_session_id: 'session', parent_tool_call_id: 'agent-call', type: 'model_delta', data: { text: 'child-first' } })
   f.raw('event/stream', { session_id: 'child', type: 'model_delta', data: { text: 'child-second' } })
   f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
   await prompt
-  // 轮次结束后映射已清理：只带子会话 id 的消息不再归到根会话
+  const parent = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(parent.session.tasks?.[0]?.status, 'stopped', 'a foreground agent cannot outlive the turn')
+  const child = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.equal(child.session.status, 'interrupted')
   f.raw('event/stream', { session_id: 'child', type: 'model_delta', data: { text: 'child-after' } })
   const recorded = JSON.stringify(f.readEvents())
-  assert.equal(recorded.includes('child-first'), true)
-  assert.equal(recorded.includes('child-second'), true)
+  assert.equal(recorded.includes('child-first'), false)
   assert.equal(recorded.includes('child-after'), false)
+  const childEvents = readFileSync(join(f.root, 'runtime', 'sessions', 'child', 'events.jsonl'), 'utf8')
+  assert.equal(childEvents.includes('child-first') && childEvents.includes('child-second') && childEvents.includes('child-after'), true)
 })
 
 const queueCall = (f: Awaited<ReturnType<typeof fixture>>, action: Omit<SessionQueueRequest, 'sessionId'> & Record<string, unknown>) =>
@@ -1310,4 +1378,48 @@ test('pinning and archiving publish local state, reach session listings, and arc
   assert.ok(f.states.some((s) => s.state.archivedAt === null), 'unarchiving is broadcast to clients')
   await agent.request('_monkeyai/session/flags', { sessionId: 'session', archived: false, pinned: true })
   assert.deepEqual(f.states.at(-1)?.state, { pinned: true, archivedAt: null })
+})
+
+test('a woken child whose first new event is a tool call (events ahead of the SendMessage result, no user_message) still reopens as one turn', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const first = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Spawn' }] })
+  await f.messageSent
+  f.event('tool_call', { id: 'agent-call', name: 'Agent', input: { description: '排查阻塞项', prompt: 'investigate', run_in_background: true } }, 'agent-call')
+  const stamps = { parent_session_id: 'session', parent_tool_call_id: 'agent-call', parent_name: 'investigator', parent_agent_type: 'explore', parent_description: '排查阻塞项' }
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'user_message', data: { message: 'investigate' } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'model_done', data: { text: '找到两个阻塞项', thinking: '' } })
+  f.event('tool_result', { tool: 'Agent', content: JSON.stringify({ status: 'running', agentId: 'daed9237', task_id: 'daed9237', agentType: 'explore' }), is_error: false }, 'agent-call')
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await first
+  f.event('task_notification', { message: 'done', task_id: 'daed9237', task_type: 'agent', agent_id: 'daed9237', status: 'completed', description: '排查阻塞项' })
+  assert.equal((await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })).session.status, 'idle')
+  const statesBefore = f.states.length
+
+  // 唤醒：子代理的工具调用先于父会话的 SendMessage 结果到达，而且没有 user_message
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'tool_call', tool_call_id: 'read-2', data: { id: 'read-2', name: 'Read', input: { file_path: '/w/plan.md' } } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'tool_result', tool_call_id: 'read-2', data: { tool: 'Read', content: 'plan', is_error: false } })
+  f.raw('event/stream', { session_id: 'child', ...stamps, type: 'model_done', data: { text: '顺序是先 A 后 B', thinking: '' } })
+  const reopened = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.equal(reopened.session.status, 'running')
+  assert.ok(f.states.slice(statesBefore).some((state) => state.sessionId === 'child' && state.state.status === 'running'), 'watchers hear the child running as soon as it emits again')
+  assert.deepEqual(reopened.messages.map((m) => [m.role, m.parts]), [
+    ['user', [{ type: 'text', text: 'investigate' }]],
+    ['assistant', [{ type: 'text', text: '找到两个阻塞项' }]],
+    ['assistant', [{ type: 'tool_call', toolCallId: 'read-2' }, { type: 'text', text: '顺序是先 A 后 B' }]],
+  ], 'the continuation is one new turn, not one fragment per event')
+  const sent = f.nextMessage()
+  const second = agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Wake it' }] })
+  await sent
+  f.event('tool_call', { id: 'send-call', name: 'SendMessage', input: { to: 'daed9237', message: '核实并排序', summary: '核实两个阻塞项并排实施顺序' } }, 'send-call')
+  f.event('tool_result', { tool: 'SendMessage', content: JSON.stringify({ status: 'async_launched', agentId: 'daed9237', note: 'resumed' }), is_error: false }, 'send-call')
+  const woken = (await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })).session.tasks![0]
+  assert.equal(woken.status, 'running')
+  assert.equal(woken.lastToolCallId, 'send-call')
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await second
+  f.event('task_notification', { message: 'done', task_id: 'daed9237', task_type: 'agent', agent_id: 'daed9237', status: 'completed', description: '核实两个阻塞项并排实施顺序' })
+  const closed = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'child' })
+  assert.equal(closed.session.status, 'idle')
+  assert.equal(closed.messages.length, 3)
 })

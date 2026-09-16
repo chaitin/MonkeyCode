@@ -409,3 +409,52 @@
 .message-compaction-detail {
   opacity: 0.75;
 }
+
+/* Agent 调用：状态来自任务记录；展开后是子会话的迷你轨迹 */
+.subagent-status {
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, currentColor 8%, transparent);
+}
+.subagent-status[data-status='running'] { color: var(--primary); }
+.subagent-status[data-status='error'] { color: var(--destructive); }
+.subagent-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 4px 22px;
+  font-size: 12px;
+}
+.subagent-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted-foreground);
+}
+.subagent-actions { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.subagent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+  border-left: 1px solid color-mix(in oklab, currentColor 12%, transparent);
+}
+.subagent-trace-step {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0 1px 6px;
+  line-height: 20px;
+}
+.subagent-trace-step > .execution-marker { position: static; }
+.subagent-trace-step[data-status='failed'] > .execution-marker { color: var(--destructive); }
+.subagent-empty { color: var(--muted-foreground); }

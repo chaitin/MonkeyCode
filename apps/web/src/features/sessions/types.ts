@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionFileChange, SessionOutlineEntry, SessionQueueSnapshot } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -31,6 +31,9 @@ export interface SessionSummary {
   pinned?: boolean
   /** 归档时间；有值表示收在侧栏底部的归档组里 */
   archivedAt?: string
+  /** 子会话：由父会话的一次 Agent 调用发起，侧栏不列，父会话的任务面板和工具卡引用 */
+  parent?: SessionParent
+  agent?: SessionAgent
 }
 
 export type ViewToolCall = ToolCallView
@@ -77,6 +80,10 @@ export interface SessionView {
   compacting?: boolean
   mode: string
   status: SessionStatus
+  parent?: SessionParent
+  agent?: SessionAgent
+  /** 本会话发起的后台命令和子代理 */
+  tasks: SessionTask[]
   messages: ViewMessage[]
   toolCalls: Record<string, ViewToolCall>
   plan: PlanEntry[]

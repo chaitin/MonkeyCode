@@ -49,3 +49,12 @@ test('global groups fold project sessions into folders ordered by first appearan
   assert.deepEqual(tree.folders.map((f) => [f.project.id, ids(f.items)]), [['q', ['y', 'w']], ['p', ['z']]])
   assert.deepEqual(ids(tree.loose), ['x', 'v'], 'sessions of deleted projects are listed loose')
 })
+
+test('sub-agent child sessions never enter the sidebar groups or project task lists', () => {
+  const child = session('child', 7 * hour, { projectId: 'p', parent: { sessionId: 'h', toolCallId: 'tc' }, agent: { type: 'explore', description: '查找引用' } })
+  const pinnedChild = session('pinned-child', 8 * hour, { pinned: true, parent: { sessionId: 'a', toolCallId: 'tc2' } })
+  const groups = groupSessions([...sessions, child, pinnedChild], (s) => s.projectId === 'p', now)
+  const all = [...groups.pinned, ...groups.time.flatMap((g) => g.items), ...groups.archived]
+  assert.equal(all.some((s) => s.parent), false, 'children stay out of every group, pinned or not')
+  assert.equal(projectTasks([...sessions, child], 'p').some((s) => s.id === 'child'), false)
+})

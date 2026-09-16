@@ -131,7 +131,7 @@ export default {
     newMessages: 'New messages · Go to latest',
     composer: 'Type a message. Enter to send, Shift+Enter for newline',
     send: 'Send',
-    backgroundContinuation: 'Continuing after a background task notification',
+    backgroundContinuation: 'Continuing after a sub-agent reported back',
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     compaction: {
@@ -179,7 +179,7 @@ export default {
       listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user',
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
-      commandBackground: 'Run command in background', agentBackground: 'Delegate background task', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
+      commandBackground: 'Run command in background', agentBackground: 'Delegate background task', agentResume: 'Resume sub-agent', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
       report: 'Report findings', structured: 'Organize results', other: 'Use tool',
     },
     fields: {
@@ -215,6 +215,7 @@ export default {
       configuring: 'Applying settings…',
       creating: 'Creating task…',
       compacting: 'Compacting context…',
+      background: '{{count}} background tasks running',
     },
     modelContext: 'Model and context',
     noProject: 'General chat',
@@ -278,6 +279,15 @@ export default {
       project_folder_invalid: 'This folder is unavailable. Choose another folder.',
       project_folder_exists: 'This folder already belongs to a project. Open it from the sidebar.',
     },
+  },
+  tasks: {
+    title: 'Sub-agents', empty: 'No sub-agents or background commands in this session yet', running: 'Running', finished: 'Finished', runningCount: '{{count}} running',
+    agent: 'Sub-agent', process: 'Background command', background: 'background',
+    status: { running: 'Running', completed: 'Completed', error: 'Failed', stopped: 'Stopped', ready: 'Ready' },
+    exitCode: 'exit code {{code}}', open: 'Open transcript', stop: 'Stop', stopFailed: 'Could not stop', loadFailed: 'Could not load the sub-agent transcript',
+    output: 'Output', hideOutput: 'Hide output', loadingOutput: 'Loading output…', noOutput: 'No output yet', outputFailed: 'Could not read the output',
+    trace: { calls: '{{count}} tool calls', files: '{{count}} files changed', pending: 'Waiting for the sub-agent to start…', loading: 'Loading transcript…', none: 'Nothing to show' },
+    dialog: { title: 'Sub-agent', readOnly: 'Sub-agent session started by this conversation’s Agent call; it cannot be continued', close: 'Close', back: 'Back to parent' },
   },
   workspace: {
     previewObscured: 'Preview temporarily hidden. Close the overlay to resume.',

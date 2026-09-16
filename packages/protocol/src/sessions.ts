@@ -143,6 +143,41 @@ export interface StoredMessage {
     | { type: 'steer'; state: 'received' | 'applied' | 'deferred'; appliedAt?: number }
 }
 
+/** 子会话与父会话的关系：子代理由父会话的一次 Agent 工具调用发起 */
+export interface SessionParent { sessionId: string; toolCallId: string }
+/** 子代理会话的身份：引擎在子代理事件上标注的类型、名字和任务描述 */
+export interface SessionAgent { type?: string; name?: string; description?: string }
+export type SessionTaskStatus = 'running' | 'completed' | 'error' | 'stopped'
+/**
+ * 会话发起的后台工作：后台命令（run_in_background 的进程）和子代理（Agent 工具，前台或后台）。
+ * 随父会话 meta 持久化；子代理的过程记录在它自己的子会话里，这里只有身份、状态和到子会话的链接。
+ */
+export interface SessionTask {
+  /** 进程用引擎的 task_id；子代理用发起它的工具调用 id */
+  id: string
+  type: 'process' | 'agent'
+  status: SessionTaskStatus
+  /** 进程输出匹配到 ready_pattern：仍在运行，但已可用 */
+  ready?: boolean
+  subject: string
+  command?: string
+  /** 子代理：引擎的 agent id（后台启动或结果里给出）和它的子会话 id（第一条子代理事件到达时建立） */
+  agentId?: string
+  agentType?: string
+  sessionId?: string
+  /** 后台运行：轮次结束后仍继续，结果经任务通知送达 */
+  background: boolean
+  toolCallId: string
+  /** 最近一次成功续跑的 SendMessage 调用；toolCallId 保留最初的 Agent 调用关联。 */
+  lastToolCallId?: string
+  startedAt: number
+  finishedAt?: number
+  exitCode?: number
+}
+/** `_monkeyai/session/task`：后台命令的实时输出与停止；子代理用标准 session/cancel 停止 */
+export interface SessionTaskRequest { sessionId: string; taskId: string; action: 'get' | 'cancel' }
+export interface SessionTaskResponse { task: SessionTask; output?: string; stopped?: boolean }
+
 export interface SessionInfo {
   id: string
   projectId?: string
@@ -173,6 +208,10 @@ export interface SessionInfo {
   lastError?: string
   plan?: { content: string; status: string; priority: string }[]
   files?: SessionFileChange[]
+  /** 子会话：由哪个会话的哪次 Agent 调用发起。侧栏不列子会话，父会话的任务面板和工具卡引用它 */
+  parent?: SessionParent
+  agent?: SessionAgent
+  tasks?: SessionTask[]
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */
