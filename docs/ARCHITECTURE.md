@@ -123,7 +123,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 |---|---|---|
 | client → runtime | `session/new` `session/load` `session/prompt` `session/cancel` `session/list` `session/delete` `session/set_mode`（标准） | 会话生命周期与权限模式 |
 | client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
-| client → runtime | `_monkeyai/session/*`（rename、model、thinking、resources、skills、files、question） | 会话内的模型、思考深度、资源选择、技能补全、文件预览与提问回答 |
+| client → runtime | `_monkeyai/session/*`（rename、model、thinking、compact、resources、skills、files、question） | 会话内的模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*` `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
@@ -142,6 +142,10 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 团队规则在运行时自动选择，个人规则使用会话 `resourcePreferences.enabled[rule/…]` 保存；团队规则不能通过会话开关关闭。规则正文集中同步到账号引擎目录的 `rules/team/`、`rules/user/`，不随会话复制或删除。创建、恢复和资源更新通过原生 `resource_config.rules` 传入文件路径、正文摘要版本与开关。引擎接受更新前读取规则，每次模型请求动态生成系统提示；不通过消息附件注入，不生成规则上下文缓存。加载失败进入资源状态，所选规则未就绪时阻止新消息。引擎采用上游新版实现，客户端不添加旧版兼容通路。
 
 客户端以 `_monkeyai/session/resources` 补查状态，并接收 `_monkeyai/session/resources/changed`。安全的专家摘要包含当前角色名称、说明及其自带技能，避免用候选目录猜测当前身份。资源通知独立于对话事件日志；当前专家与已开始的 Workflow 继续使用其激活快照。
+
+### 上下文压缩
+
+引擎在每轮前自动压缩超过水位的上下文，也接受手动的 `session/compact`。客户端经 `_monkeyai/session/compact` 触发手动压缩：会话运行中或有未完成轮次时拒绝（`session_running`），压缩期间新输入排在配置操作之后；引擎低于压缩目标时不改历史，结果以 `skipped` 返回。请求记入会话原始日志。引擎的 `compaction` 事件（手动、自动、溢出触发、本地截断回退）投影为消息里的 `compaction` 块，实时以 ACP `compaction_update` 下发并把规模放在更新的 `_meta` 里：轮次中的自动压缩留在当前回复里，空闲时的手动压缩自成一条记录；微压缩（只替换旧工具输出）不展示。压缩后的用量经 `usage` 事件与请求结果回写会话 meta。
 
 ### 待发送列表
 

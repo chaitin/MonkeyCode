@@ -18,7 +18,7 @@ import type {
   EngineExchange,
   EngineResourceConfig,
 } from '../types.ts'
-import { EngineRpcError, NdjsonRpc } from './rpc.ts'
+import { EngineRpcError, EngineTimeoutError, NdjsonRpc } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
 
 // ohmyagent 引擎适配器：拉起 `ohmyagent --stdio`，把它的 JSON-RPC 方法和通知映射到 Engine 接口。
@@ -44,6 +44,8 @@ const READY_TIMEOUT_MS = 20_000
 const QUICK_TIMEOUT_MS = 5_000
 /** 创建、恢复、资源更新与查询：可能要准备资源包，给得宽一些；发消息不设超时，靠取消结束 */
 const SLOW_TIMEOUT_MS = 30_000
+/** 手动压缩要跑一次完整的摘要模型调用；超时后取消，免得引擎一直把会话标成忙 */
+const COMPACT_TIMEOUT_MS = 180_000
 /** 引擎自身 shutdownGrace 是 5s，宿主预算要严格大于它；连同会话收尾必须在宿主强杀（10s）前完成 */
 const STOP_TIMEOUT_MS = 6_000
 
@@ -292,6 +294,18 @@ export class OhmyagentEngine implements Engine {
       ...(modelConfig ? { model_config: modelConfig } : {}),
     }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return { model: r.model, contextWindow: r.context_window }
+  }
+
+  async compact(sessionId: string): Promise<{ contextUsed?: number; contextWindow?: number }> {
+    if (!this.info?.capabilities.includes('session/compact')) throw new EngineRpcError(-32601, '引擎不支持压缩上下文，请更新引擎')
+    try {
+      const r = await this.live.call<{ context_used?: number; context_window?: number }>('session/compact', { session_id: sessionId }, sessionId, { timeoutMs: COMPACT_TIMEOUT_MS })
+      return { contextUsed: r.context_used, contextWindow: r.context_window }
+    } catch (error) {
+      // 引擎在压缩期间把会话标成运行中；等不到结果就取消，让它回到空闲
+      if (error instanceof EngineTimeoutError) await this.cancel(sessionId).catch(() => {})
+      throw error
+    }
   }
 
   async setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking> {

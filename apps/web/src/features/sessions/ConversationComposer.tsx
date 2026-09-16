@@ -1,19 +1,20 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { QueuedMessage, SessionPermissionMode, SkillCommand } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { host } from '@/services/host'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { ComposerMenu } from './ComposerMenu'
 import { SkillCommandMenu } from './SkillCommandMenu'
-import { beginSkillCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
+import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
 
@@ -22,7 +23,7 @@ import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
 
-export type ComposerActivity = 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error'
+export type ComposerActivity = 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
 export interface ComposerHandle {
   setText(text: string): void
@@ -57,6 +58,8 @@ interface ComposerProps {
   onCancelQueuedEdit?(id: string, editId: string): Promise<void>
   onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string): Promise<void>
   onCancel?(): Promise<void>
+  /** 手动压缩上下文：`/compact` 与上下文菜单共用；新对话没有这个入口 */
+  onCompact?(): Promise<void>
 }
 
 /** 两个入口共用同一套输入、附件和会话配置；切换会话时分别保留草稿。 */
@@ -92,6 +95,7 @@ function ComposerBody({
   onBeginQueuedEdit,
   onCancelQueuedEdit,
   onCancel,
+  onCompact,
 }: ComposerProps) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState(() => getDraft(draftKey))
@@ -379,6 +383,13 @@ function ComposerBody({
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
+    // 内置命令在本地执行，不进队列：运行中保留草稿并提示，空闲时才压缩
+    const builtin = sent.editing || sent.files.length ? null : builtinCommand(sent.text, skillCommands)
+    const compacting = builtin === COMPACT_COMMAND && Boolean(onCompact)
+    if (compacting && running) {
+      showError(new Error(t('composer.compactBusy')))
+      return
+    }
     inFlight.current = true
     setSubmitting(true)
     if (sent.editing) {
@@ -399,7 +410,8 @@ function ComposerBody({
     updateDraft(emptyDraft())
     input.current?.focus()
     try {
-      await onSubmit(sent.text.trim(), sent.files)
+      if (compacting) await onCompact!()
+      else await onSubmit(sent.text.trim(), sent.files)
     } catch (err) {
       // 请求失败时恢复原稿，但不覆盖用户在等待期间新写的内容。
       const latest = peekDraft(draftKey)
@@ -436,7 +448,7 @@ function ComposerBody({
   }
   const shortcut = 'Enter'
   const currentActivity = activity ?? (running ? 'running' : newSession && submitting ? 'creating' : configuring ? 'configuring' : undefined)
-  const activeWork = currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring'
+  const activeWork = currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
 
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -537,7 +549,7 @@ function ComposerBody({
             }} />
             <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
               {modelControl}
-              <ContextUsage context={context} />
+              <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
             </div>
             <Button
               type="button"
@@ -605,7 +617,8 @@ function PermissionControl({ mode, disabled, onChange }: { mode: string; disable
   )
 }
 
-function ContextUsage({ context }: { context?: ComposerProps['context'] }) {
+/** 上下文环形图：悬停看用量明细，点击打开操作菜单（压缩上下文）；没有压缩入口时只是提示 */
+function ContextUsage({ context, onCompact, compactDisabled }: { context?: ComposerProps['context']; onCompact?: () => Promise<void>; compactDisabled?: boolean }) {
   const { t, i18n } = useTranslation()
   const used = context?.used !== undefined && Number.isFinite(context.used) ? Math.max(0, context.used) : undefined
   const size = context?.size && Number.isFinite(context.size) && context.size > 0 ? context.size : undefined
@@ -613,20 +626,19 @@ function ContextUsage({ context }: { context?: ComposerProps['context'] }) {
   const percentage = ratio === undefined ? '—' : Math.round(ratio * 100) + '%'
   const format = (value?: number) => (value === undefined ? '—' : Math.round(value).toLocaleString(i18n.language))
   const label = t('composer.contextLabel', { used: format(used), size: format(size) })
-  return (
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="composer-tool composer-context"
+      data-level={ratio !== undefined && ratio >= 1 ? 'full' : ratio !== undefined && ratio >= 0.8 ? 'high' : undefined}
+      aria-label={label}
+    />
+  )
+  const tooltip = (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="composer-tool composer-context"
-            data-level={ratio !== undefined && ratio >= 1 ? 'full' : ratio !== undefined && ratio >= 0.8 ? 'high' : undefined}
-            aria-label={label}
-          />
-        }
-      >
+      <TooltipTrigger render={onCompact ? <DropdownMenuTrigger render={button} /> : button}>
         <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-3.5">
           <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="2.5" opacity="0.16" />
           <circle
@@ -664,5 +676,17 @@ function ContextUsage({ context }: { context?: ComposerProps['context'] }) {
         <p>{t('composer.contextHint')}</p>
       </TooltipContent>
     </Tooltip>
+  )
+  if (!onCompact) return tooltip
+  return (
+    <DropdownMenu modal={false}>
+      {tooltip}
+      <DropdownMenuContent side="top" align="end" sideOffset={8} className="composer-menu">
+        <DropdownMenuItem disabled={compactDisabled} title={compactDisabled ? t('composer.compactBusy') : t('composer.compactHint')} onClick={() => void onCompact().catch(() => {})}>
+          <HugeiconsIcon icon={ArrowShrink02Icon} size={16} />
+          <span>{t('composer.compact')}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -95,12 +95,32 @@ export interface StoredToolCall {
 export interface ToolOutputRequest { sessionId: string; toolCallId: string }
 export interface ToolOutputResponse { output: string; length: number }
 
+/** 引擎压缩上下文的一次记录：手动、自动或溢出触发；tokens 为引擎估算值 */
+export interface CompactionPart {
+  type: 'compaction'
+  /** 引擎的压缩种类：manual、auto、context_overflow、local_fallback 等 */
+  kind: string
+  tokensSaved?: number
+  beforeTokens?: number
+  afterTokens?: number
+}
+
 /** 按首次出现的事件顺序排列；工具后续更新只修改工具数据，不改变块的位置。 */
 export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool_call'; toolCallId: string }
   | { type: 'file'; name: string; uri: string }
+  | CompactionPart
+
+/** `_monkeyai/session/compact` 的结果 */
+export interface SessionCompactResult {
+  /** 压缩后的上下文用量；引擎没有报告时沿用会话已有的值 */
+  context: { used: number; window: number } | null
+  /** 上下文低于压缩目标，引擎没有改动历史 */
+  skipped: boolean
+  tokensSaved?: number
+}
 
 export interface StoredMessage {
   id: string

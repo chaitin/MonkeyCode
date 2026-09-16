@@ -21,6 +21,7 @@ import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
 import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
+import { CompactionNotice } from './CompactionNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
@@ -289,6 +290,11 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
             )}
           </div>
           <MessageFooter message={message} />
+        </div>
+      ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction') ? (
+        // 空闲时的手动压缩自成一条记录：只有分隔线，没有气泡和页脚
+        <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
+          {message.parts.map((part, partIndex) => (part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : null))}
         </div>
       ) : (
         <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">

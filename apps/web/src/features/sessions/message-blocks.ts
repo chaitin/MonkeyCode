@@ -1,4 +1,4 @@
-import type { MessagePart } from '@monkeyai/protocol'
+import type { CompactionPart, MessagePart } from '@monkeyai/protocol'
 
 type ProcessPart = Extract<MessagePart, { type: 'thought' | 'tool_call' }>
 export interface ProcessStep {
@@ -10,7 +10,7 @@ export interface ProcessBlock {
   index: number
   steps: ProcessStep[]
 }
-export type AssistantBlock = { type: 'text'; index: number; text: string } | ProcessBlock
+export type AssistantBlock = { type: 'text'; index: number; text: string } | ProcessBlock | { type: 'compaction'; index: number; part: CompactionPart }
 
 // 计划工具由右栏呈现，不在聊天正文重复显示。
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
@@ -20,6 +20,11 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
   const blocks: AssistantBlock[] = []
   parts.forEach((part, index) => {
     if (part.type === 'file') return
+    // 压缩记录自成一段分隔，不并入执行过程
+    if (part.type === 'compaction') {
+      blocks.push({ type: 'compaction', index, part })
+      return
+    }
     if (part.type === 'text') {
       if (part.text.trim()) blocks.push({ type: 'text', index, text: part.text })
       return

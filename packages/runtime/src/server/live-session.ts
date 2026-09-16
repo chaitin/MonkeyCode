@@ -53,6 +53,8 @@ export interface LiveSession {
   /** 调用偏好待应用；切换失败时保留，下一次 prompt 前重试。 */
   modelConfigStale?: boolean
   configuring?: Promise<void> | null
+  /** 最近一次压缩事件的结果，手动压缩请求返回时读取 */
+  compaction?: { skipped: boolean; tokensSaved?: number } | null
   activating?: Promise<EngineSession>
   turn: ActiveTurn | null
   submission?: MessageSubmission

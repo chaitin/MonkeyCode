@@ -956,3 +956,25 @@ test('a throttled display timer cannot retain an unbounded stream backlog', asyn
   assert.equal(updates, 4)
   assert.equal(f.store.getState().views.s.messages[0].parts[0].text, 'latest' + 'x'.repeat(777))
 })
+
+test('compaction marks the view busy until the runtime answers and applies the returned usage', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  let release!: (value: unknown) => void
+  f.setResponder((method) => (method === '_monkeyai/session/compact' ? new Promise((resolve) => { release = resolve }) : {}))
+  const pending = f.store.getState().compact('s')
+  assert.equal(f.store.getState().views.s.compacting, true)
+  assert.equal(f.store.getState().views.s.configuring, true, 'sending and model changes wait for the compaction')
+  await new Promise((resolve) => setImmediate(resolve))
+  release({ context: { used: 600, window: 2000 }, skipped: false, tokensSaved: 900 })
+  assert.deepEqual(await pending, { context: { used: 600, window: 2000 }, skipped: false, tokensSaved: 900 })
+  assert.deepEqual(f.store.getState().views.s.context, { used: 600, size: 2000 })
+  assert.equal(f.store.getState().views.s.compacting, false)
+  assert.equal(f.store.getState().views.s.configuring, false)
+  assert.ok(f.requests.some((r) => r.method === '_monkeyai/session/compact' && r.params.sessionId === 's'))
+  // 失败同样释放输入框
+  f.setResponder((method) => { if (method === '_monkeyai/session/compact') throw new Error('session_running'); return {} })
+  await assert.rejects(f.store.getState().compact('s'), /session_running/)
+  assert.equal(f.store.getState().views.s.compacting, false)
+  assert.equal(f.store.getState().views.s.configuring, false)
+})

@@ -10,6 +10,7 @@ import { describeTool } from '@/entities/tool-call/presentation'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
+import { CompactionNotice } from './CompactionNotice'
 import './execution-trace.css'
 
 // memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
@@ -34,6 +35,8 @@ export const AssistantMessage = memo(function AssistantMessage({
       {blocks.map((block, index) =>
         block.type === 'text' ? (
           <Markdown key={block.index} text={block.text} streaming={streaming && block.index === parts.length - 1} />
+        ) : block.type === 'compaction' ? (
+          <CompactionNotice key={block.index} part={block.part} />
         ) : (
           <ExecutionTrace
             key={block.index}

@@ -117,6 +117,7 @@ export const MONKEYAI_METHODS = {
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
+  sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
   sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),

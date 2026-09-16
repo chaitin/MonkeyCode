@@ -1,4 +1,4 @@
-import type { SessionHistoryPage, SessionStateNotification, SessionFileChange } from '@monkeyai/protocol'
+import type { CompactionPart, SessionHistoryPage, SessionStateNotification, SessionFileChange } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
@@ -138,6 +138,19 @@ export function applyUpdate(view: SessionView, notification: SessionNotification
       return Array.isArray(_meta?.messageFiles) && messageId
         ? { ...result, messages: result.messages.map((message) => (message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message)) }
         : result
+    }
+    case 'compaction_update': {
+      // 压缩记录的规模在更新自己的 _meta 里；跳过和微压缩不会到这里。空闲时的手动压缩自成一条消息
+      const meta = (u._meta ?? {}) as Record<string, unknown>
+      const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+      const part: CompactionPart = {
+        type: 'compaction',
+        kind: typeof meta.kind === 'string' && meta.kind ? meta.kind : 'auto',
+        ...(count(meta.tokensSaved) !== undefined ? { tokensSaved: count(meta.tokensSaved) } : {}),
+        ...(count(meta.beforeTokens) !== undefined ? { beforeTokens: count(meta.beforeTokens) } : {}),
+        ...(count(meta.afterTokens) !== undefined ? { afterTokens: count(meta.afterTokens) } : {}),
+      }
+      return assistant((m) => ({ ...m, parts: [...m.parts, part] }))
     }
     case 'plan':
       return { ...v, plan: u.entries }

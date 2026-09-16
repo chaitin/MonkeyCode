@@ -56,6 +56,7 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
   const sentConfigs: (EngineModelConfig | undefined)[] = []
   let activeConfig: EngineModelConfig | undefined
   let thinkingHook: () => Promise<void> = async () => {}
+  let compactHook: () => Promise<void> = async () => {}
   const thinkingChanges: ModelThinking[] = []
   let sentNext: (() => void) | undefined
   const nextMessage = () =>
@@ -115,6 +116,12 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
       call('session/setThinking', { session_id: sessionId, enabled: thinking.enabled, effort: thinking.effort ?? '' }, thinking)
       activeConfig = { ...activeConfig!, thinking: { ...thinking } }
       return thinking
+    },
+    compact: async (sessionId: string) => {
+      // 真引擎先发 compaction/usage 事件再回响应；钩子里发事件模拟这个顺序
+      await compactHook()
+      call('session/compact', { session_id: sessionId }, { context_used: 600, context_window: 2000 })
+      return { contextUsed: 600, contextWindow: 2000 }
     },
     destroySession: async () => {},
     deleteSession: async () => false,
@@ -216,6 +223,9 @@ async function fixture(t: any, options: NewSessionOptions = {}, cwd?: string) {
     thinkingChanges,
     setThinkingHook: (hook: typeof thinkingHook) => {
       thinkingHook = hook
+    },
+    setCompactHook: (hook: typeof compactHook) => {
+      compactHook = hook
     },
   }
 }
@@ -1223,4 +1233,51 @@ test('send-if-idle still queues during a running turn and never steers implicitl
   await f.messageSent
   assert.deepEqual((await settledQueue(f)).messages, [])
   assert.deepEqual(submittedTexts(f), ['Wait for this turn'])
+})
+
+test('manual compaction is journaled, projected as its own record and answered with the new usage', async (t) => {
+  const f = await fixture(t, { model: 'model' })
+  f.setCompactHook(async () => {
+    f.event('compaction', { kind: 'manual', tokens_saved: 900, before_tokens: 1500, after_tokens: 600, target_reached: true })
+    f.event('usage', { context_used: 600, context_window: 2000 })
+  })
+  const result = await f.connection.agent.request('_monkeyai/session/compact', { sessionId: 'session' })
+  assert.deepEqual(result, { context: { used: 600, window: 2000 }, skipped: false, tokensSaved: 900 })
+  const update = f.updates.find((u) => u.update.sessionUpdate === 'compaction_update')
+  assert.ok(update, 'clients see the compaction as it happens')
+  assert.deepEqual((update.update as { _meta?: unknown })._meta, { kind: 'manual', tokensSaved: 900, beforeTokens: 1500, afterTokens: 600 })
+  assert.ok(f.states.some((s) => s.state.context?.used === 600 && s.state.context.window === 2000), 'the usage reaches the session list without a turn')
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(page.messages.length, 1)
+  assert.equal(page.messages[0].role, 'assistant')
+  assert.deepEqual(page.messages[0].parts, [{ type: 'compaction', kind: 'manual', tokensSaved: 900, beforeTokens: 1500, afterTokens: 600 }])
+  assert.equal(page.session.status, 'created', 'compaction is not a turn')
+  assert.deepEqual(page.session.context, { used: 600, window: 2000 })
+  assert.ok(f.readEvents().some((event) => event.direction === 'out' && event.message.method === 'session/compact'), 'the request is part of the conversation journal')
+})
+
+test('a compaction below the target is reported as skipped without touching history, and busy sessions refuse to compact', async (t) => {
+  const f = await fixture(t, { model: 'model' })
+  f.setCompactHook(async () => {
+    f.event('compaction', { status: 'skipped', kind: 'manual', reason: 'context_below_target', before_tokens: 100, target_tokens: 1200 })
+  })
+  const result = await f.connection.agent.request<{ skipped: boolean }>('_monkeyai/session/compact', { sessionId: 'session' })
+  assert.equal(result.skipped, true)
+  assert.ok(!f.updates.some((u) => u.update.sessionUpdate === 'compaction_update'))
+  let page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(page.messages.length, 0)
+
+  const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Work' }] })
+  await f.messageSent
+  await assert.rejects(f.connection.agent.request('_monkeyai/session/compact', { sessionId: 'session' }), (error: any) => error.code === -32602 && error.data?.reason === 'session_running')
+  // 轮次里的自动压缩留在当前回复里，位置在它发生的地方
+  f.event('compaction', { kind: 'auto', tokens_saved: 400, before_tokens: 1800, after_tokens: 1400 })
+  f.event('compaction', { kind: 'micro', tokens_saved: 20 })
+  f.event('model_delta', { text: 'after' })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete', contextUsed: 1400, contextWindow: 2000 })
+  await prompt
+  page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  const reply = page.messages.find((m) => m.role === 'assistant')!
+  assert.deepEqual(reply.parts, [{ type: 'compaction', kind: 'auto', tokensSaved: 400, beforeTokens: 1800, afterTokens: 1400 }, { type: 'text', text: 'after' }], 'micro compaction is not shown')
+  assert.equal(f.updates.filter((u) => u.update.sessionUpdate === 'compaction_update').length, 1)
 })

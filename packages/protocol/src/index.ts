@@ -15,6 +15,8 @@ export type {
   ToolOutputRequest,
   ToolOutputResponse,
   MessagePart,
+  CompactionPart,
+  SessionCompactResult,
   StoredMessage,
   SessionInfo,
   NewSessionOptions,

@@ -15,12 +15,13 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionHistoryPage, SessionResourceState, ToolOutputResponse, QueuedAttachment, QueueInputAttachment, SessionQueue, SessionQueueRequest, SessionQueueResponse, SessionQueueSnapshot } from '@monkeyai/protocol'
+import type { HistoryDirection, ModelThinking, ResourcePreferenceChange, SessionCompactResult, SessionHistoryPage, SessionResourceState, ToolOutputResponse, QueuedAttachment, QueueInputAttachment, SessionQueue, SessionQueueRequest, SessionQueueResponse, SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
 import * as config from '../engines/ohmyagent/config.ts'
 import { toolTitle, toolKind } from '../engines/ohmyagent/tool-display.ts'
+import { compactionOutcome } from '../engines/ohmyagent/compaction.ts'
 import type { ConfigSync } from '../sync/config-sync.ts'
 import type { ResourceSync } from '../sync/resources.ts'
 import type { ResourceLibrary } from '../sync/resource-library.ts'
@@ -39,7 +40,7 @@ const isDirectory = (path: string): boolean => {
 import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
 import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
-import { previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
+import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
 
@@ -259,6 +260,7 @@ export class SessionManager {
     if (!s) return
     // 子代理的事件先只记日志，不混进主消息流（第一版）
     if (ev.parent_session_id) return
+    if (ev.type === 'compaction') s.compaction = compactionOutcome(ev.data ?? {}) ?? s.compaction
     if (ev.type === 'user_message') {
       const queue = this.deps.store.queue(s.stored.id)
       const id = ev.data?.source === 'steer'
@@ -495,6 +497,28 @@ export class SessionManager {
     })
   }
 
+  /** 手动压缩上下文：会话空闲时让引擎把对话历史换成摘要。压缩记录经 event/stream 投影，这里只回写用量并汇报结果 */
+  compact(id: string): Promise<SessionCompactResult> {
+    const s = this.must(id)
+    return this.configureSession(s, async () => {
+      await this.deps.ensureEngine()
+      if (!isActive(s)) await this.resources.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
+      this.takeCompaction(s)
+      const r = await this.deps.engine.compact(s.stored.id)
+      const context = r.contextWindow ? { used: r.contextUsed ?? 0, window: r.contextWindow } : (s.stored.context ?? null)
+      if (context) this.writeState(s, { context })
+      const outcome = this.takeCompaction(s)
+      return { context, skipped: outcome?.skipped ?? false, ...(outcome?.tokensSaved !== undefined ? { tokensSaved: outcome.tokensSaved } : {}) }
+    })
+  }
+
+  /** 取走引擎在本次压缩期间发来的结果；事件先于 RPC 响应到达 */
+  private takeCompaction(s: LiveSession): LiveSession['compaction'] {
+    const outcome = s.compaction
+    s.compaction = null
+    return outcome
+  }
+
   setThinking(id: string, provided: boolean, thinking: ModelThinking | null, client: AgentContext): Promise<{ thinking: ModelThinking }> {
     const s = this.must(id)
     return this.configureSession(s, async () => {
@@ -650,6 +674,8 @@ export class SessionManager {
           if (tool) await replay(toolCallUpdate(tool, true), toolOutputMeta(tool))
         } else if (part.type === 'file') {
           await replay({ sessionUpdate: 'user_message_chunk', content: { type: 'resource_link', uri: part.uri, name: part.name } })
+        } else if (part.type === 'compaction') {
+          await replay(compactionUpdate(part, m.id))
         } else {
           const sessionUpdate = part.type === 'thought' ? 'agent_thought_chunk' : m.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk'
           await replay({ sessionUpdate, content: { type: 'text', text: part.text } })

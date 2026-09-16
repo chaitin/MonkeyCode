@@ -386,3 +386,26 @@
     transition: none;
   }
 }
+
+/* 上下文压缩记录：居中的分隔线，与执行过程同一字号和灰度 */
+.message-compaction {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0;
+  font-size: var(--chat-text-detail);
+  font-weight: 350;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.message-compaction::before,
+.message-compaction::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: color-mix(in oklab, var(--border) 80%, transparent);
+}
+.message-compaction-detail {
+  opacity: 0.75;
+}

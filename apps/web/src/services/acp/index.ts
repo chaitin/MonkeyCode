@@ -95,6 +95,8 @@ export function requestTimeout(method: string): number | null {
     method === acp.methods.agent.session.load ||
     method === '_monkeyai/runtime/restart' ||
     method === '_monkeyai/session/model/set' ||
+    // 压缩上下文要跑一次完整的摘要模型调用
+    method === '_monkeyai/session/compact' ||
     method.startsWith('_monkeyai/resources/') ||
     method.startsWith('_monkeyai/session/resources')
   )

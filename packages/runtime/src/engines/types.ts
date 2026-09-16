@@ -187,6 +187,8 @@ export interface Engine {
   switchMode(sessionId: string, mode: PermissionMode): Promise<PermissionMode>
   switchModel(sessionId: string, model: string, modelConfig?: EngineModelConfig): Promise<{ model: string; contextWindow?: number }>
   setThinking(sessionId: string, thinking: ModelThinking): Promise<ModelThinking>
+  /** 手动压缩上下文；引擎在会话运行中会拒绝。压缩事件经 event/stream 到达，这里只返回压缩后的用量 */
+  compact(sessionId: string): Promise<{ contextUsed?: number; contextWindow?: number }>
   listExperts(cwd?: string): Promise<EngineExpertCard[]>
   listSkills(sessionId: string): Promise<SkillCommand[]>
   listSessions(): Promise<{ id: string; cwd?: string; model?: string; lastActive?: number; summary?: string }[]>

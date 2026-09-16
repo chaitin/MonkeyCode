@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { beginSkillCommand, completeSkillCommand, matchSkillCommands, slashQuery } from '../src/features/sessions/skill-commands.ts'
+import { beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery, withBuiltinCommands } from '../src/features/sessions/skill-commands.ts'
 
 test('slash completion targets only a leading command and never treats paths or selected text as one', () => {
   assert.deepEqual(slashQuery('/rev', 4), { start: 0, end: 4, query: 'rev' })
@@ -33,4 +33,15 @@ test('skill search matches names and descriptions and prioritizes exact command 
   ]
   assert.deepEqual(matchSkillCommands(commands, 'review').map(s => s.name), ['review', 'review-code', 'write'])
   assert.deepEqual(matchSkillCommands(commands, '检查').map(s => s.name), ['review-code'])
+})
+
+test('builtin commands lead the list, shadow same-named skills, and are only recognized as a bare command', () => {
+  const commands = withBuiltinCommands([{ name: 'Compact', description: 'a skill' }, { name: 'review', description: 'Review changes' }], [{ name: 'compact', description: 'built in' }])
+  assert.deepEqual(commands, [{ name: 'compact', description: 'built in', builtin: true }, { name: 'review', description: 'Review changes' }])
+  assert.equal(builtinCommand('/compact', commands), 'compact')
+  assert.equal(builtinCommand('  /Compact \n', commands), 'compact')
+  assert.equal(builtinCommand('/compact now', commands), null, 'arguments make it an ordinary message')
+  assert.equal(builtinCommand('/review', commands), null, 'skills are expanded by the engine, not locally')
+  assert.equal(builtinCommand('compact', commands), null)
+  assert.deepEqual(matchSkillCommands(commands, 'comp').map(s => s.name), ['compact'])
 })

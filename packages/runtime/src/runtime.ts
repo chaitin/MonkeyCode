@@ -327,6 +327,11 @@ export class Runtime {
           ...spec(M.sessionThinkingSet),
           ({ params, client }) => this.sessions.setThinking(params.sessionId, Object.hasOwn(params, 'thinking'), params.thinking, client),
         )
+        // 手动压缩上下文：会话空闲时才接受，压缩记录经 session/update 进入消息流。
+        .onRequest(
+          ...spec(M.sessionCompact),
+          ({ params }) => this.sessions.compact(params.sessionId),
+        )
         .onRequest(
           ...spec(M.configModelsGet),
           ({ params }) => this.requireCatalog().getModel(params.id),

@@ -1,6 +1,8 @@
 import type { SkillCommand } from '@monkeyai/protocol'
 
 export interface SlashQuery { start: number; end: number; query: string }
+/** 客户端内置命令：输入框识别后本地执行，不发给引擎 */
+export const COMPACT_COMMAND = 'compact'
 export const validSkillCommand = (name: string) => Boolean(name) && !/[\s/\\]/u.test(name)
 
 /** Only the leading command token is completed. Paths and text later in a message remain ordinary input. */
@@ -21,6 +23,20 @@ export function completeSkillCommand(text: string, query: SlashQuery, name: stri
   const head = text.slice(0, query.start) + '/' + name
   const tail = text.slice(query.end) || ' '
   return { text: head + tail, caret: head.length + 1 }
+}
+
+/** 内置命令排在技能前面；同名技能让位，避免 /compact 被技能包顶掉 */
+export function withBuiltinCommands(commands: SkillCommand[], builtins: Pick<SkillCommand, 'name' | 'description'>[]): SkillCommand[] {
+  const names = new Set(builtins.map(c => c.name.toLocaleLowerCase()))
+  return [...builtins.map(c => ({ ...c, builtin: true as const })), ...commands.filter(c => !names.has(c.name.toLocaleLowerCase()))]
+}
+
+/** 整条输入恰好是一个内置命令时返回它的名字；带参数的输入照常发送 */
+export function builtinCommand(text: string, commands: SkillCommand[]): string | null {
+  const match = /^\s*\/(\S+)\s*$/u.exec(text)
+  if (!match) return null
+  const name = match[1].toLocaleLowerCase()
+  return commands.find(c => c.builtin && c.name.toLocaleLowerCase() === name)?.name ?? null
 }
 
 export function matchSkillCommands(commands: SkillCommand[], query: string): SkillCommand[] {

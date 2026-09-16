@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { SessionCompactResult, SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -61,6 +61,8 @@ interface SessionsState {
   setMode(id: string, mode: string): Promise<void>
   setModel(id: string, model: string, thinking?: ModelThinking | null): Promise<void>
   setThinking(id: string, thinking: ModelThinking | null): Promise<void>
+  /** 手动压缩上下文；会话运行中会被运行时拒绝。返回 undefined 表示连接已更换 */
+  compact(id: string): Promise<SessionCompactResult | undefined>
   rename(id: string, title: string): Promise<void>
   remove(id: string): Promise<void>
 }
@@ -504,6 +506,18 @@ export const useSessions = create<SessionsState>((set, get) => {
     setThinking: async (id, thinking) => {
       const r = await configure<{ thinking: ModelThinking | null }>(id, '_monkeyai/session/thinking/set', { sessionId: id, thinking })
       if (r) patchView(id, (v) => ({ ...v, thinking: r.thinking }))
+    },
+
+    compact: async (id) => {
+      const current = connection.epoch()
+      patchView(id, (v) => ({ ...v, compacting: true }))
+      try {
+        const r = await configure<SessionCompactResult>(id, '_monkeyai/session/compact', { sessionId: id })
+        if (r?.context) patchView(id, (v) => ({ ...v, context: { used: r.context!.used, size: r.context!.window } }))
+        return r
+      } finally {
+        if (connection.current(current)) patchView(id, (v) => ({ ...v, compacting: false }))
+      }
     },
 
     rename: async (id, title) => {

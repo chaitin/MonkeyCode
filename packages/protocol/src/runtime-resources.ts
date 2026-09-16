@@ -72,6 +72,8 @@ export interface ExpertSummary extends ResourceOwnership {
 export interface SkillCommand {
   name: string
   description: string
+  /** 客户端内置命令（如 /compact），不对应技能包，也不发给引擎 */
+  builtin?: true
 }
 
 export interface ConversationRule extends ResourceOwnership {

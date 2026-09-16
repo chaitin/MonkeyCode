@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { toast } from 'sonner'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings, type ModelListing } from '@/features/settings/store'
@@ -43,6 +44,7 @@ export function SessionPage() {
   const setMode = useSessions((s) => s.setMode)
   const setModel = useSessions((s) => s.setModel)
   const setThinking = useSessions((s) => s.setThinking)
+  const compact = useSessions((s) => s.compact)
   const modelList = useSettings((s) => s.config?.models.all ?? EMPTY_MODELS)
   const loadConfig = useSettings((s) => s.load)
   const hasConfig = useSettings((s) => s.config !== null)
@@ -85,9 +87,11 @@ export function SessionPage() {
           ? 'awaitingInput'
           : running
             ? 'running'
-            : view.status === 'interrupted'
-              ? 'interrupted'
-              : undefined
+            : view.compacting
+              ? 'compacting'
+              : view.status === 'interrupted'
+                ? 'interrupted'
+                : undefined
 
   return (
     <div className="chat-page flex h-full flex-col">
@@ -136,6 +140,11 @@ export function SessionPage() {
                 catch (error) { void queue({ sessionId: view.id, action: 'get' }).catch(() => {}); throw error }
               }}
               onCancel={() => cancel(view.id)}
+              onCompact={async () => {
+                // 压缩记录经 session/update 进入消息流；低于阈值时引擎不改历史，只提示
+                const result = await compact(view.id)
+                if (result?.skipped) toast.info(t('session.compaction.skipped'))
+              }}
               skillCommands={skillCommands}
               skillsLoading={!hasConfig}
               capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}

@@ -73,6 +73,8 @@ interface Session {
   cwd: string
   model: string
   contextWindow: number
+  /** 累计占用的上下文，turn/stopped 汇报；session/compact 按比例缩减 */
+  contextUsed: number
   mode: string
   thinking: { enabled: boolean; effort: string }
   config: ResourceConfig
@@ -323,7 +325,8 @@ async function runTurn(s: Session, message: string): Promise<void> {
   event(s, 'model_done', { text, thinking: '' })
   event(s, 'turn_done', null)
   const usage = { input_tokens: 10 + message.length, output_tokens: text.length }
-  finish(s, turn, 'complete', { usage, context_used: usage.input_tokens + usage.output_tokens, context_window: s.contextWindow })
+  s.contextUsed += usage.input_tokens + usage.output_tokens
+  finish(s, turn, 'complete', { usage, context_used: s.contextUsed, context_window: s.contextWindow })
 }
 
 // ---------- 请求处理 ----------
@@ -372,6 +375,7 @@ function create(id: Id, p: Json): void {
     cwd,
     model,
     contextWindow: modelConfig?.context_window ?? DEFAULT_CONTEXT_WINDOW,
+    contextUsed: 0,
     mode,
     thinking: { enabled: modelConfig?.thinking?.enabled ?? false, effort: modelConfig?.thinking?.effort ?? '' },
     config,
@@ -500,6 +504,28 @@ function handle(req: Request): void {
       s.model = model
       s.contextWindow = modelConfig?.context_window ?? s.contextWindow
       reply(id, { model, context_window: s.contextWindow })
+      return
+    }
+    case 'session/compact': {
+      // 对应 stdio.go handleSessionCompact：运行中拒绝；低于目标水位（60%）只发 skipped 事件；否则发 compaction 与 usage 事件并缩减用量
+      const s = session(id, p)
+      if (!s) return
+      if (s.turn) {
+        fail(id, -32000, 'Session is busy; cancel the current turn before compacting')
+        return
+      }
+      const before = s.contextUsed
+      const target = Math.floor(s.contextWindow * 0.6)
+      if (before < target) {
+        event(s, 'compaction', { status: 'skipped', kind: 'manual', reason: 'context_below_target', before_tokens: before, target_tokens: target })
+        reply(id, { context_used: before, context_window: s.contextWindow })
+        return
+      }
+      const after = Math.floor(before / 4)
+      s.contextUsed = after
+      event(s, 'compaction', { kind: 'manual', tokens_saved: before - after, before_tokens: before, after_tokens: after, target_reached: true })
+      event(s, 'usage', { context_used: after, context_window: s.contextWindow })
+      reply(id, { context_used: after, context_window: s.contextWindow })
       return
     }
     case 'session/resources/update': {

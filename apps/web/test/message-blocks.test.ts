@@ -25,7 +25,7 @@ test('adjacent thoughts and tools form one process block while prose keeps its c
     ],
   )
   assert.deepEqual(
-    blocks.flatMap((block): unknown[] => (block.type === 'process' ? block.steps.map((step) => step.part) : [{ type: 'text', text: block.text }])),
+    blocks.flatMap((block): unknown[] => (block.type === 'process' ? block.steps.map((step) => step.part) : block.type === 'compaction' ? [block.part] : [{ type: 'text', text: block.text }])),
     parts,
   )
   assert.deepEqual(parts, before)
@@ -64,4 +64,19 @@ test('streaming steps keep their disclosure key and tool results do not change o
   assert.equal(first[0].index, extended[0].index)
   assert.equal(extended.length, 1)
   assert.deepEqual(groupAssistantParts(parts, { ...calls, first: { name: 'Bash', status: 'completed', output: 'Result' } } as typeof calls), first)
+})
+
+test('compaction records form their own block between text and activity without merging into either', () => {
+  const compaction = { type: 'compaction' as const, kind: 'auto', tokensSaved: 300 }
+  const blocks = groupAssistantParts([{ type: 'thought', text: 'a' }, compaction, { type: 'thought', text: 'b' }, { type: 'text', text: 'done' }], {})
+  assert.deepEqual(
+    blocks.map((block) => [block.type, block.index]),
+    [
+      ['process', 0],
+      ['compaction', 1],
+      ['process', 2],
+      ['text', 3],
+    ],
+  )
+  assert.deepEqual(blocks[1], { type: 'compaction', index: 1, part: compaction })
 })

@@ -68,6 +68,8 @@ export interface SessionView {
   expertId?: string
   thinking: ModelThinking | null
   configuring: boolean
+  /** 正在手动压缩上下文；期间输入框显示进度并暂停发送 */
+  compacting?: boolean
   mode: string
   status: SessionStatus
   messages: ViewMessage[]

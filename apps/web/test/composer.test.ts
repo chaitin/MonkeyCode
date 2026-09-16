@@ -56,6 +56,7 @@ function fixture() {
     '@monkeyai/ui/components/button': { Button: 'button' },
     '@monkeyai/ui/components/input-group': { InputGroup: 'div', InputGroupAddon: 'div', InputGroupTextarea: 'textarea' },
     '@monkeyai/ui/components/tooltip': new Proxy({}, { get: (_, name) => String(name) }),
+    '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/services/host': { host },
     '@/shared/errors': errors,
@@ -749,4 +750,50 @@ test('editing only opens after runtime confirmation and a rejected begin leaves 
   assert.equal(composer.error(), 'Message already submitting')
   assert.equal(composer.input().props.value, 'Original draft')
   assert.equal(drafts.peekDraft('confirmed-edit')?.editing, undefined)
+})
+
+test('/compact runs the compaction callback instead of sending, and is refused while a turn runs', async () => {
+  const calls: string[] = []
+  const f = fixture()
+  const commands = [{ name: 'compact', description: 'built in', builtin: true as const }, { name: 'review', description: 'skill' }]
+  const composer = f.mount('compact', { skillCommands: commands, onSubmit: async (text: string) => { calls.push('send:' + text) }, onCompact: async () => { calls.push('compact') } })
+  composer.text('/compact')
+  assert.equal(composer.key(), true)
+  await tick()
+  assert.deepEqual(calls, ['compact'])
+  assert.equal(composer.input().props.value, '', 'the command is consumed like a sent message')
+  composer.text('/compact please')
+  composer.key()
+  await tick()
+  assert.deepEqual(calls, ['compact', 'send:/compact please'], 'arguments make it an ordinary message for the engine')
+  Object.assign(composer.props, { running: true })
+  composer.text('/compact')
+  composer.key()
+  await tick()
+  assert.deepEqual(calls, ['compact', 'send:/compact please'], 'compaction never enters the queue')
+  assert.equal(composer.input().props.value, '/compact', 'the draft stays for after the stop')
+  assert.equal(composer.error(), 'composer.compactBusy')
+  // 没有压缩入口的输入框（新对话）照常把文本交给引擎
+  const fresh = f.mount('fresh', { skillCommands: commands, onSubmit: async (text: string) => { calls.push('send:' + text) } })
+  fresh.text('/compact')
+  fresh.key()
+  await tick()
+  assert.equal(calls.at(-1), 'send:/compact')
+})
+
+test('the context ring opens a menu with the compaction action when a session can compact', async () => {
+  const calls: string[] = []
+  const composer = fixture().mount('context-menu', { context: { used: 10, size: 100 }, onCompact: async () => { calls.push('compact') } })
+  const nodes = elements(composer.child('ContextUsage'))
+  const item = nodes.find((node) => node.type === 'DropdownMenuItem')
+  assert.equal(item.props.disabled, false)
+  item.props.onClick()
+  await tick()
+  assert.deepEqual(calls, ['compact'])
+  assert.ok(nodes.find((node) => node.type === 'TooltipContent'), 'usage details stay in the hover tooltip')
+  assert.equal(elements(nodes.find((node) => node.type === 'TooltipTrigger')).filter((node) => node.type === 'circle').length, 2, 'the ring is still the trigger')
+  const busy = fixture().mount('context-busy', { context: { used: 10, size: 100 }, running: true, onCompact: async () => {} })
+  assert.equal(elements(busy.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem').props.disabled, true)
+  const plain = fixture().mount('context-plain', { context: { used: 10, size: 100 } })
+  assert.equal(elements(plain.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem'), undefined, 'new conversations have no compaction menu')
 })

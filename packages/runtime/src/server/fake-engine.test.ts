@@ -280,3 +280,26 @@ test('stopping an engine that ignores stdin closure still finishes within the st
     }
   }, 'the killed engine process to be gone')
 })
+
+test('compacting through the engine adapter records the request, lowers the usage, skips when low and refuses while a turn runs', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  // 假引擎按消息长度累计上下文；超过窗口的 60% 才会真正压缩
+  await c.prompt(sid, 'echo:' + 'x'.repeat(1200))
+  const before = c.received.states.filter((s) => s.sessionId === sid && s.state.context).at(-1)!.state.context!
+  const result = await c.agent.request<{ context: { used: number; window: number } | null; skipped: boolean; tokensSaved?: number }>(M.sessionCompact.name, { sessionId: sid })
+  assert.equal(result.skipped, false)
+  assert.ok((result.tokensSaved ?? 0) > 0)
+  assert.ok(result.context && result.context.used < before.used, 'usage drops after compaction')
+  await until(() => c.received.updates.some((u) => u.sessionId === sid && u.update.sessionUpdate === 'compaction_update'), 'the compaction update')
+  assert.ok(f.engineLog().some((e) => e.direction === 'in' && e.message.method === 'session/compact'), 'the engine received session/compact')
+  const again = await c.agent.request<{ skipped: boolean }>(M.sessionCompact.name, { sessionId: sid })
+  assert.equal(again.skipped, true, 'a second compaction right away is below the target')
+
+  const slow = c.prompt(sid, 'slow:600')
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.status === 'running'), 'the running state')
+  await assert.rejects(c.agent.request(M.sessionCompact.name, { sessionId: sid }), (error: any) => error.code === -32602 && error.data?.reason === 'session_running')
+  assert.equal((await slow).stopReason, 'end_turn')
+})

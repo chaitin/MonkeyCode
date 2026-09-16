@@ -224,3 +224,19 @@ test('steer application updates the existing user message while background repli
   assert.deepEqual(before.origin, { type: 'steer', state: 'received' })
   assert.equal(view.messages[2].origin, undefined)
 })
+
+test('compaction updates append a record to the current reply or start a standalone one', () => {
+  const i = ids()
+  const compaction = (id: string, meta: Record<string, unknown>, extra?: Record<string, unknown>) => update({ sessionUpdate: 'compaction_update', compactionId: id, status: 'completed', _meta: meta }, extra)
+  let view = emptyView('s', '/w')
+  view = applyUpdate(view, text('Hel', { messageId: 'a1' }), i)
+  view = applyUpdate(view, compaction('7', { kind: 'auto', tokensSaved: 500, beforeTokens: 900, afterTokens: 400 }, { messageId: 'a1' }), i)
+  assert.deepEqual(view.messages[0].parts, [{ type: 'text', text: 'Hel' }, { type: 'compaction', kind: 'auto', tokensSaved: 500, beforeTokens: 900, afterTokens: 400 }])
+  // 空闲时的手动压缩带着自己的消息 id，自成一条记录；非法的数字被丢掉
+  view = applyUpdate(view, compaction('9', { kind: 'manual', tokensSaved: 'lots' }, { messageId: 'a2', messageAt: 8 }), i)
+  assert.equal(view.messages.length, 2)
+  assert.deepEqual(view.messages[1], { id: 'a2', role: 'assistant', at: 8, parts: [{ type: 'compaction', kind: 'manual' }] })
+  // 停在历史中间时只记"有新消息"
+  const older = { ...view, newerCursor: 'more', newMessages: false }
+  assert.equal(applyUpdate(older, compaction('10', { kind: 'manual' }), i).newMessages, true)
+})

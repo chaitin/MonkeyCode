@@ -129,7 +129,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
   }
 }
 
-const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/steer', 'session/switchMode', 'session/setThinking', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
+const CONVERSATION_REQUESTS = new Set(['session/sendMessage', 'session/steer', 'session/switchMode', 'session/setThinking', 'session/compact', 'session/destroy', 'cancel', 'permission/respond', 'question/respond'])
 
 /** 原始引擎消息生成 replay；meta 保存会话配置、运行状态和检查点。ACP 只在客户端出口生成。 */
 export interface SessionStoreOptions {

@@ -1,8 +1,10 @@
 import type { SessionUpdate, ToolKind } from '@agentclientprotocol/sdk'
+import type { CompactionPart } from '@monkeyai/protocol'
 import { TOOL_OUTPUT_PREVIEW_CHARS } from '@monkeyai/protocol/sessions'
 import type { EngineEvent } from '../engines/types.ts'
 import { toolTitle, toolKind, toolLocations } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
+import { compactionPart } from '../engines/ohmyagent/compaction.ts'
 import type { StoredToolCall } from '../store/sessions.ts'
 
 // 引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。
@@ -59,6 +61,12 @@ export function toolCallUpdate(t: StoredToolCall, withOutput: boolean): SessionU
     content: preview.output ? [{ type: 'content', content: { type: 'text', text: preview.output } }] : [],
     rawOutput: preview.output,
   }
+}
+
+/** 压缩记录的 ACP 形式：规模放在更新自己的 _meta 里，实时与历史回放共用 */
+export function compactionUpdate(part: CompactionPart, compactionId: string): SessionUpdate {
+  const { type: _type, ...details } = part
+  return { sessionUpdate: 'compaction_update', compactionId, status: 'completed', _meta: details }
 }
 
 /**
@@ -151,6 +159,11 @@ export function translateEngineEvent(ev: EngineEvent, session: EngineEventSessio
     }
     case 'task_notification':
       return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: taskNotificationText(data) } })
+    case 'compaction': {
+      // 记录压缩的时间位置与规模；跳过的手动压缩由请求结果告知客户端，微压缩不展示
+      const part = compactionPart(data)
+      return part ? text(compactionUpdate(part, String(ev.seq ?? Date.now()))) : { updates: [] }
+    }
     case 'error': {
       const msg = String(data.error ?? '')
       if (data.kind === 'transient_retry') return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: `上游暂时出错，正在重试（第 ${data.attempt} 次）` } })
@@ -159,7 +172,6 @@ export function translateEngineEvent(ev: EngineEvent, session: EngineEventSessio
     case 'user_message':
     case 'model_start':
     case 'turn_done':
-    case 'compaction':
     case 'report_findings':
       return { updates: [] }
     default:

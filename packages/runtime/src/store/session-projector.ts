@@ -1,6 +1,7 @@
 import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@monkeyai/protocol'
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
+import { compactionPart } from '../engines/ohmyagent/compaction.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
 import { splitAttachmentMessage } from './attachments.ts'
 
@@ -246,6 +247,12 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
     case 'task_notification':
       appendText(pending(state, event), 'thought', taskNotificationText(data))
       break
+    case 'compaction': {
+      // 轮次中的自动压缩留在当前回复里；空闲时的手动压缩自成一条记录
+      const part = compactionPart(data)
+      if (part) pending(state, event).messages.at(-1)!.parts.push(part)
+      break
+    }
     case 'error':
       if (data.kind === 'transient_retry') appendText(pending(state, event), 'thought', '上游暂时出错，正在重试（第 ' + data.attempt + ' 次）')
       else {
