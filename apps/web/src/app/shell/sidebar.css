@@ -148,15 +148,7 @@
 .app-sidebar [data-sidebar='menu-button'][data-archived] {
   color: var(--muted-foreground);
 }
-.app-sidebar .sidebar-project[data-dragging] {
-  opacity: 0.4;
-}
-.app-sidebar .sidebar-project[data-drop-target] > [data-sidebar='menu-button'] {
-  box-shadow: inset 0 2px 0 var(--primary);
-}
-.app-sidebar .sidebar-projects[data-drop-end] {
-  box-shadow: inset 0 -2px 0 var(--primary);
-}
+.app-sidebar .sidebar-projects { padding-block: 3px; }
 
 /* 置顶组、归档组里的项目文件夹：小号灰色的子标题，图标开合表示展开状态；其下的会话略缩进，字号与同组其它行一致 */
 .app-sidebar .sidebar-folder-toggle[data-sidebar='menu-button'] {

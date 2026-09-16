@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -63,6 +63,8 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
+import { useListReorder } from '@/shared/ui/useListReorder'
+import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import './sidebar.css'
 
 export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
@@ -107,9 +109,6 @@ export function AppSidebar() {
   const [confirmingMany, setConfirmingMany] = useState(false)
   const [deletingMany, setDeletingMany] = useState(false)
   const [flagging, setFlagging] = useState(false)
-  // 项目拖拽排序：正在拖的项目和当前悬停的落点（某个项目之前，或列表末尾）
-  const [draggingProject, setDraggingProject] = useState<string | null>(null)
-  const [dropTarget, setDropTarget] = useState<string | 'end' | null>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -248,32 +247,7 @@ export function AppSidebar() {
       void loadProjects()
     })
   }
-  const onProjectKeyDown = (event: KeyboardEvent<HTMLElement>, id: string) => {
-    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
-    const index = projects.findIndex((project) => project.id === id)
-    if (index < 0) return
-    event.preventDefault()
-    if (event.key === 'ArrowUp' && index > 0) reorderProject(id, projects[index - 1].id)
-    if (event.key === 'ArrowDown' && index < projects.length - 1) reorderProject(id, projects[index + 2]?.id ?? null)
-  }
-  const finishDrag = () => {
-    setDraggingProject(null)
-    setDropTarget(null)
-  }
-  const dropOn = (event: DragEvent, target: string | 'end') => {
-    if (!draggingProject) return
-    event.preventDefault()
-    event.stopPropagation()
-    reorderProject(draggingProject, target === 'end' ? null : target)
-    finishDrag()
-  }
-  const dragOver = (event: DragEvent, target: string | 'end') => {
-    if (!draggingProject) return
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer.dropEffect = 'move'
-    if (dropTarget !== target) setDropTarget(target)
-  }
+  const projectReorder = useListReorder({ ids: projectRows.map(({ project }) => project.id), onMove: reorderProject })
 
   const renderSession = (session: SessionSummary) => (
     <SessionSidebarItem
@@ -387,29 +361,18 @@ export function AppSidebar() {
                 {t('projects.empty')}
               </Button>
             )}
-            {/* 项目之间的间隙和列表下方都算落点：前者插到下一个项目之前，后者移到末尾 */}
-            <SidebarMenu className="sidebar-projects" data-drop-end={dropTarget === 'end' || undefined} onDragOver={(event) => dragOver(event, 'end')} onDrop={(event) => dropOn(event, 'end')}>
+            <SidebarMenu className="sidebar-projects" {...projectReorder.listProps}>
               {projectRows.map(({ project, active, expanded, open, tasks }, position) => (
                   <SidebarMenuItem
                     key={project.id}
                     className="sidebar-project"
-                    data-dragging={draggingProject === project.id || undefined}
-                    data-drop-target={dropTarget === project.id || undefined}
-                    onDragOver={(event) => dragOver(event, project.id)}
-                    onDrop={(event) => dropOn(event, project.id)}
+                    {...projectReorder.itemProps(project.id)}
                   >
+                    <ListDropIndicator placement={projectReorder.placement(project.id)} />
                     <SidebarMenuButton
                       title={project.cwd}
                       aria-expanded={open}
-                      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                      draggable
-                      onDragStart={(event) => {
-                        setDraggingProject(project.id)
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', project.id)
-                      }}
-                      onDragEnd={finishDrag}
-                      onKeyDown={(event) => onProjectKeyDown(event, project.id)}
+                      {...projectReorder.handleProps(project.id)}
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium')}
                     >

@@ -52,7 +52,9 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
   // 归档组的折叠开关（带 render 的分组标题）和菜单项渲染成真实按钮才能点；普通标题保持 div，避免按钮嵌套
   const GroupLabel = (props: any) => (props.render ? Button(props) : Pass(props))
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : Pass })
+  const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
+  const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
@@ -127,6 +129,39 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.deepEqual(moves, [['p', null]], 'the first project cannot move up')
   await React.act(async () => { projectButton('q').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })
   assert.deepEqual(moves, [['p', null], ['q', 'p']])
+
+  // 展开内容不能拉高标题行的落点中线；下半行和整个子会话区域都插到项目之后。
+  projects.projects = [...projects.projects, project('r')]
+  await React.act(async () => useSessions.setState({ sessions: [...useSessions.getState().sessions] }))
+  const projectItem = (id: string) => container.querySelector<HTMLElement>(`[data-reorder-item="${id}"]`)!
+  for (const [index, id] of ['p', 'q', 'r'].entries()) {
+    projectButton(id).getBoundingClientRect = () => ({ top: index * 200, height: 28 }) as DOMRect
+    projectItem(id).getBoundingClientRect = () => ({ top: index * 200, height: 200 }) as DOMRect
+  }
+  const transfer = { setData() {}, effectAllowed: '', dropEffect: '' }
+  const drag = async (node: Element, type: string, clientY: number) => React.act(async () => {
+    node.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }), { dataTransfer: transfer }))
+  })
+  const indicator = () => container.querySelector('.list-drop-indicator')
+  await drag(projectButton('r'), 'dragstart', 410)
+  await drag(projectButton('p'), 'dragover', 20)
+  assert.equal(indicator()?.parentElement, projectItem('q'), 'the lower half of the project title inserts after its entire expanded group')
+  await drag(link('b')!, 'dragover', 140)
+  assert.equal(indicator()?.parentElement, projectItem('q'), 'hovering a child session keeps the project as the reorder unit')
+  await drag(link('b')!, 'drop', 140)
+  assert.deepEqual(moves.at(-1), ['r', 'q'])
+  assert.equal(indicator(), null)
+  await drag(projectButton('r'), 'dragstart', 410)
+  await drag(projectButton('p'), 'dragover', 4)
+  assert.equal(indicator()?.parentElement, projectItem('p'))
+  await drag(projectButton('p'), 'drop', 4)
+  assert.deepEqual(moves.at(-1), ['r', 'p'])
+  await drag(projectButton('p'), 'dragstart', 10)
+  await drag(projectButton('r'), 'dragover', 420)
+  assert.equal(indicator()?.getAttribute('data-placement'), 'after')
+  assert.equal(indicator()?.parentElement, projectItem('r'))
+  await drag(projectButton('r'), 'drop', 420)
+  assert.deepEqual(moves.at(-1), ['p', null])
 
   // 操作条对选中的会话批量置顶/归档：方向按“是否全部已如此”决定，完成后清空选择
   const modifierClick = async (node: Element) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })

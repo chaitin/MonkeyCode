@@ -11,19 +11,20 @@
 .pending-count { color: var(--muted-foreground); font-size: 10px; opacity: .7; font-variant-numeric: tabular-nums; }
 .pending-state { color: var(--muted-foreground); font-size: 11px; }
 .pending-resume { height: 21px; padding-inline: 5px; font-weight: 400; color: var(--muted-foreground); }
-.pending-list { max-height: 132px; overflow-y: auto; padding: 0; margin: 0; list-style: none; }
-.pending-item { display: flex; align-items: flex-start; gap: 6px; padding: 3px 3px 3px 1px; border-radius: 5px; outline: none; }
+.pending-list { --list-drop-start: 17px; max-height: 132px; overflow-y: auto; padding: 3px 0; margin: 0; list-style: none; }
+.pending-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 3px 3px 1px; border-radius: 5px; outline: none; }
 .pending-item:hover, .pending-item:focus-within { background: color-mix(in oklch, var(--foreground) 3%, transparent); }
 .pending-item:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
-.pending-item[data-dragging] { opacity: .4; }
 .pending-grip { display: flex; flex-shrink: 0; justify-content: center; align-items: center; width: 15px; height: 22px; color: var(--muted-foreground); opacity: .35; cursor: grab; }
 .pending-item:hover .pending-grip, .pending-item:focus-within .pending-grip { opacity: .75; }
-.pending-content { flex: 1; min-width: 0; padding-top: 2px; }
-.pending-text { overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
-.pending-files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-.pending-files > span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: 10px; }
-.pending-files > .attachment-image[data-variant='chip'] { max-width: 180px; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: 10px; }
-.pending-files > .attachment-image[data-variant='chip'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-content { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; }
+.pending-content > .pending-state { flex-shrink: 0; white-space: nowrap; }
+.pending-text { flex: 0 1 auto; min-width: 0; overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; }
+.pending-files { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.pending-text + .pending-files { max-width: 50%; }
+.pending-files > span, .pending-files > .attachment-image[data-variant='chip'] { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; max-width: 160px; height: 19px; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: 10px; line-height: 19px; }
+.pending-files svg { flex-shrink: 0; }
+.pending-file-name, .pending-files .attachment-image-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-actions { display: flex; flex-shrink: 0; align-items: center; gap: 1px; }
 .pending-actions button { width: 22px; height: 22px; color: var(--muted-foreground); }
 .pending-actions button:hover { color: var(--foreground); }

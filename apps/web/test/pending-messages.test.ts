@@ -55,6 +55,70 @@ test('compact queue supports keyboard movement, native dragging, sending and col
   assert.ok(f.container.querySelector('.pending-resume'), 'a queue with remaining messages still offers manual resume')
 })
 
+test('drag feedback follows row halves and moving to the start or end uses the marked position', async t => {
+  const f = await fixture(t)
+  f.rows().forEach((row, index) => { row.getBoundingClientRect = () => ({ top: index * 28, height: 28 }) as DOMRect })
+  const transfer = { setData() {}, effectAllowed: '', dropEffect: '' }
+  const drag = async (target: Element, type: string, clientY: number) => act(async () => {
+    target.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }), { dataTransfer: transfer }))
+  })
+  const indicator = () => f.container.querySelector('.list-drop-indicator')
+  await drag(f.rows()[0], 'dragstart', 10)
+  assert.equal(f.rows()[0].getAttribute('data-dragging'), 'true')
+  await drag(f.rows()[1], 'dragover', 30)
+  assert.equal(indicator(), null, 'dropping before the next item would leave the order unchanged')
+  await drag(f.rows()[1], 'dragover', 50)
+  assert.equal(indicator()?.parentElement, f.rows()[2], 'the lower half inserts after the hovered row')
+  assert.equal(indicator()?.getAttribute('data-placement'), 'before')
+  assert.deepEqual(f.calls, [], 'hovering only shows feedback and never changes the queue')
+  await drag(f.rows()[1], 'drop', 50)
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'a', beforeId: 'c' })
+  assert.equal(indicator(), null)
+  assert.equal(f.rows()[0].hasAttribute('data-dragging'), false)
+
+  await drag(f.rows()[0], 'dragstart', 10)
+  await drag(f.rows()[2], 'dragover', 80)
+  assert.equal(indicator()?.parentElement, f.rows()[2])
+  assert.equal(indicator()?.getAttribute('data-placement'), 'after')
+  await drag(f.rows()[2], 'drop', 80)
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'a', beforeId: null })
+
+  await drag(f.rows()[2], 'dragstart', 70)
+  await drag(f.rows()[0], 'dragover', 4)
+  assert.equal(indicator()?.parentElement, f.rows()[0])
+  assert.equal(indicator()?.getAttribute('data-placement'), 'before')
+  await drag(f.rows()[0], 'drop', 4)
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'c', beforeId: 'a' })
+})
+
+test('leaving or cancelling a drag clears its indicator, and a newly locked source cannot move', async t => {
+  const f = await fixture(t)
+  f.rows().forEach((row, index) => { row.getBoundingClientRect = () => ({ top: index * 28, height: 28 }) as DOMRect })
+  const transfer = { setData() {}, effectAllowed: '', dropEffect: '' }
+  const drag = async (target: Element, type: string, clientY = 0, relatedTarget: EventTarget | null = null) => act(async () => {
+    target.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY, relatedTarget }), { dataTransfer: transfer }))
+  })
+  const indicator = () => f.container.querySelector('.list-drop-indicator')
+  await drag(f.rows()[2], 'dragover', 60)
+  await drag(f.rows()[2], 'drop', 60)
+  assert.deepEqual(f.calls, [], 'external drags are ignored')
+  await drag(f.rows()[0], 'dragstart')
+  await drag(f.rows()[2], 'dragover', 60)
+  assert.ok(indicator())
+  await drag(f.container.querySelector('.pending-list')!, 'dragleave', 60, document.body)
+  assert.equal(indicator(), null)
+  await drag(f.rows()[2], 'dragover', 60)
+  await drag(f.rows()[0], 'dragend')
+  assert.equal(indicator(), null)
+
+  await drag(f.rows()[0], 'dragstart')
+  await drag(f.rows()[2], 'dragover', 60)
+  await f.setQueue({ paused: false, editingIds: ['a'], messages: ['A', 'B', 'C'].map(text => ({ id: text.toLowerCase(), text, attachments: [] })) })
+  assert.equal(indicator(), null)
+  await drag(f.rows()[2], 'drop', 60)
+  assert.deepEqual(f.calls, [], 'a row locked during the gesture must not be reordered')
+})
+
 test('edit delegates to the main composer without creating another input', async t => {
   const f = await fixture(t)
   await f.click(f.rows()[0].querySelector('[aria-label="session.queue.edit"]'))
