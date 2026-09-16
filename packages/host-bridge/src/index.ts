@@ -172,6 +172,10 @@ export interface HostApi {
   resolvePastedFiles(files: File[]): Promise<FileAttachment[]>
   /** 发送前的图片附件预览：只读图片扩展名的普通文件，有大小上限；浏览器版不支持 */
   previewAttachment(uri: string): Promise<AttachmentPreview>
+  /** 用户点击后抓取回复里的远程图片：只接受 http(s)，按 Content-Type 判定，有大小与时间上限；浏览器版不支持 */
+  fetchRemoteImage(url: string): Promise<AttachmentPreview>
+  /** 把查看器里的图片保存到用户选的位置；取消时 saved 为 false。浏览器版触发下载 */
+  saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
   /**
    * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
    * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
@@ -336,6 +340,14 @@ export function createBrowserHost(): HostApi {
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
     previewAttachment: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
+    fetchRemoteImage: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
+    saveImage: async (dataUrl, name) => {
+      const anchor = document.createElement('a')
+      anchor.href = dataUrl
+      anchor.download = name
+      anchor.click()
+      return { saved: true }
+    },
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },

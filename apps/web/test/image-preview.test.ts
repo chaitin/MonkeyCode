@@ -23,6 +23,10 @@ test('image previews are read once per source, come from the runtime or the host
           hostCalls++
           return uri.endsWith('.png') ? { kind: 'image', dataUrl: 'data:image/png;base64,BBB' } : { kind: 'unavailable', reason: 'unsupported' }
         },
+        fetchRemoteImage: async (url: string) => {
+          hostCalls++
+          return url.endsWith('.png') ? { kind: 'image', dataUrl: 'data:image/png;base64,CCC' } : { kind: 'unavailable', reason: 'too_large' }
+        },
       },
     },
   })
@@ -37,6 +41,10 @@ test('image previews are read once per source, come from the runtime or the host
   assert.deepEqual(await loadImagePreview({ kind: 'host', uri: 'file:///tmp/shot.png' }), { kind: 'image', url: 'data:image/png;base64,BBB' })
   assert.deepEqual(await loadImagePreview({ kind: 'host', uri: 'file:///tmp/notes.md' }), { kind: 'unavailable', reason: 'unsupported' })
   assert.equal(hostCalls, 2)
+  assert.deepEqual(await loadImagePreview({ kind: 'remote', url: 'https://example.com/r.png' }), { kind: 'image', url: 'data:image/png;base64,CCC' })
+  assert.deepEqual(await loadImagePreview({ kind: 'remote', url: 'https://example.com/r.png' }), { kind: 'image', url: 'data:image/png;base64,CCC' })
+  assert.deepEqual(await loadImagePreview({ kind: 'remote', url: 'https://example.com/huge.jpg' }), { kind: 'unavailable', reason: 'too_large' })
+  assert.equal(hostCalls, 4, 'remote images go through the host and are cached like the rest')
   fail = true
   await assert.rejects(loadImagePreview({ kind: 'workspace', sessionId: 's', path: 'later.png' }), /offline/)
   fail = false

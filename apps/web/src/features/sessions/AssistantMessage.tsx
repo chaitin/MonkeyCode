@@ -5,7 +5,8 @@ import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-
 import type { MessagePart } from '@monkeyai/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { Markdown } from '@/shared/markdown/Markdown'
+import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
+import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { describeTool } from '@/entities/tool-call/presentation'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
@@ -30,11 +31,22 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd?: string
 }) {
   const blocks = useMemo(() => groupAssistantParts(parts, toolCalls), [parts, toolCalls])
+  // 回复里引用的工作区图片经本会话读取，相对路径按会话工作目录解析，工作区之外的读不到；远程图片点击后由宿主抓取
+  const images = useMemo<MarkdownImages | undefined>(
+    () =>
+      sessionId
+        ? {
+            render: (path, alt) => <AttachmentImage variant="inline" source={{ kind: 'workspace', sessionId, path }} name={alt} />,
+            renderRemote: (url, alt) => <AttachmentImage variant="inline" deferred source={{ kind: 'remote', url }} name={alt} />,
+          }
+        : undefined,
+    [sessionId],
+  )
   return (
     <>
       {blocks.map((block, index) =>
         block.type === 'text' ? (
-          <Markdown key={block.index} text={block.text} streaming={streaming && block.index === parts.length - 1} />
+          <Markdown key={block.index} text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} />
         ) : block.type === 'compaction' ? (
           <CompactionNotice key={block.index} part={block.part} />
         ) : (

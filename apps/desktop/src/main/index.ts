@@ -15,6 +15,7 @@ import {
   type OpenDialogOptions,
 } from 'electron'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
+import { fetchRemoteImage, saveImage } from './images'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, none, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
@@ -201,6 +202,9 @@ function onReady(): void {
   const pastedAttachments = new PastedAttachments(app.getPath('temp'))
   handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
   handle('attachments:preview', raw, (_event, uri) => previewAttachment(uri))
+  handle('images:fetch', raw, (_event, url) => fetchRemoteImage(url))
+  // data URL 与文件名的形状由 saveImage 自己校验
+  handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   createTray()

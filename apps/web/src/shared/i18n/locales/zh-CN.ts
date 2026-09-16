@@ -70,7 +70,7 @@ export default {
     },
   },
   routeError: { title: '页面出错了', home: '回到首页', reload: '重新加载' },
-  image: { open: '查看图片', unavailable: '无法预览', too_large: '图片过大，无法预览', unsupported: '这种格式无法预览', missing: '文件不存在', binary: '无法预览', not_file: '无法预览', error: '读取失败' },
+  image: { open: '查看图片', load: '点击加载', save: '保存图片', saved: '已保存到 {{path}}', savedPlain: '已保存', saveFailed: '保存图片失败', reveal: '在文件夹中显示', openExternal: '在浏览器中打开', unavailable: '无法预览', too_large: '图片过大，无法预览', unsupported: '这种格式无法预览', missing: '文件不存在', binary: '无法预览', not_file: '无法预览', error: '读取失败' },
   diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },
   home: {
     title: '今天要做什么？',

@@ -57,6 +57,8 @@ const host: HostApi = {
     return ipcRenderer.invoke('attachments:paste', sources)
   },
   previewAttachment: (uri) => ipcRenderer.invoke('attachments:preview', uri),
+  fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
+  saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
   htmlPreview: {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),

@@ -1,0 +1,72 @@
+import { writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import { app, dialog, net, type IpcMainInvokeEvent } from 'electron'
+import { ErrorCode } from '@monkeyai/protocol'
+import { trustedWindow } from './ipc'
+
+// 回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
+// 只在用户明确点击时调用；只接受 http(s)，按响应的 Content-Type 判定是图片，大小和时间都有上限。
+// 保存图片：查看器里的 data URL 经系统保存对话框写到用户选的位置。
+
+type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailable'; reason: 'unsupported' | 'too_large' | 'missing' }
+
+/** 与附件预览一致的大小上限 */
+const MAX_BYTES = 8 * 1024 * 1024
+const TIMEOUT_MS = 15_000
+
+export async function fetchRemoteImage(url: unknown, fetchImpl: typeof net.fetch = (input, init) => net.fetch(input, init)): Promise<AttachmentPreview> {
+  let target: URL
+  try {
+    target = new URL(String(url))
+  } catch {
+    throw new Error(ErrorCode.attachmentInvalidPaths)
+  }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') throw new Error(ErrorCode.attachmentInvalidPaths)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    const response = await fetchImpl(target.href, { signal: controller.signal, redirect: 'follow' })
+    if (!response.ok || !response.body) return { kind: 'unavailable', reason: 'missing' }
+    const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!type.startsWith('image/')) return { kind: 'unavailable', reason: 'unsupported' }
+    if (Number(response.headers.get('content-length') ?? 0) > MAX_BYTES) return { kind: 'unavailable', reason: 'too_large' }
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_BYTES) {
+        await reader.cancel().catch(() => {})
+        return { kind: 'unavailable', reason: 'too_large' }
+      }
+      chunks.push(value)
+    }
+    return { kind: 'image', dataUrl: `data:${type};base64,${Buffer.concat(chunks).toString('base64')}` }
+  } catch {
+    return { kind: 'unavailable', reason: 'missing' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const EXTENSIONS: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'image/bmp': '.bmp', 'image/avif': '.avif' }
+
+/** 把查看器里的图片保存到用户选的位置；文件名只取基名并去掉非法字符，缺扩展名时按类型补 */
+export async function saveImage(event: IpcMainInvokeEvent, dataUrl: unknown, name: unknown): Promise<{ saved: boolean; path?: string }> {
+  const match = typeof dataUrl === 'string' ? /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl) : null
+  if (!match) throw new Error(ErrorCode.invalidPath)
+  const data = Buffer.from(match[2], 'base64')
+  if (!data.byteLength || data.byteLength > MAX_BYTES) throw new Error(ErrorCode.invalidPath)
+  const type = match[1].toLowerCase()
+  let suggested = basename(typeof name === 'string' && name.trim() ? name.trim() : 'image').replace(/[\\/:*?"<>|\0]/g, '_')
+  if (!extname(suggested) && EXTENSIONS[type]) suggested += EXTENSIONS[type]
+  const result = await dialog.showSaveDialog(trustedWindow(event), {
+    defaultPath: join(app.getPath('downloads'), suggested),
+    filters: [{ name: 'Images', extensions: Object.values(EXTENSIONS).map((extension) => extension.slice(1)) }],
+  })
+  if (result.canceled || !result.filePath) return { saved: false }
+  await writeFile(result.filePath, data)
+  return { saved: true, path: result.filePath }
+}

@@ -1,17 +1,35 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Image01Icon } from '@hugeicons/core-free-icons'
+import { Download04Icon, FolderOpenIcon, Image01Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
 import { Dialog } from '@monkeyai/ui/components/dialog'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
+import { host } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { loadImagePreview, type ImageSource, type ImagePreview } from './preview'
 import './attachment-image.css'
 
-// 图片附件的两种形态：thumb 是消息流里的小缩略图，进入视口才读取，点击放大；
+// 图片的三种形态：thumb 是消息流里附件的小缩略图，inline 是回复正文里的图片（更大），都进入视口才读取、点击放大；
 // chip 是输入框和队列里的文件名，不预读，点击时才读取并直接放大。读不到时保持文件名并提示原因。
+// deferred 用于远程图片：不自动读取，先显示占位，点击才抓取并显示，再点放大。
 
 type State = { status: 'idle' | 'loading' } | ({ status: 'done' } & ImagePreview)
+
+/** 工作区图片的绝对路径：消息里的附件是 file: URI，回复里可能直接写绝对路径；相对路径这里不知道工作目录 */
+export function absoluteImagePath(source: ImageSource): string | null {
+  if (source.kind !== 'workspace') return null
+  if (source.path.startsWith('file:')) {
+    try {
+      const pathname = decodeURIComponent(new URL(source.path).pathname)
+      return /^\/[A-Za-z]:\//.test(pathname) ? pathname.slice(1) : pathname
+    } catch {
+      return null
+    }
+  }
+  return /^(\/|[A-Za-z]:[\\/])/.test(source.path) ? source.path : null
+}
 
 /** 进入视口一次即为真；没有 IntersectionObserver 的环境（测试）直接算可见 */
 function useVisible(element: HTMLElement | null, enabled: boolean): boolean {
@@ -27,14 +45,14 @@ function useVisible(element: HTMLElement | null, enabled: boolean): boolean {
   return visible
 }
 
-export function AttachmentImage({ source, name, variant = 'thumb', children }: { source: ImageSource; name: string; variant?: 'thumb' | 'chip'; children?: ReactNode }) {
+export function AttachmentImage({ source, name, variant = 'thumb', deferred = false, children }: { source: ImageSource; name: string; variant?: 'thumb' | 'inline' | 'chip'; deferred?: boolean; children?: ReactNode }) {
   const { t } = useTranslation()
   const [element, setElement] = useState<HTMLElement | null>(null)
-  const visible = useVisible(element, variant === 'thumb')
+  const visible = useVisible(element, variant !== 'chip')
   const [state, setState] = useState<State>({ status: 'idle' })
   const [open, setOpen] = useState(false)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
-  const key = source.kind === 'workspace' ? `${source.sessionId}:${source.path}` : source.uri
+  const key = source.kind === 'workspace' ? `${source.sessionId}:${source.path}` : source.kind === 'host' ? source.uri : source.url
   const loaded = useRef('')
   // StrictMode 会先卸载再重新挂载：挂载时必须重新置真，否则第一次读取回来的结果会被丢掉
   const mounted = useRef(true)
@@ -53,10 +71,10 @@ export function AttachmentImage({ source, name, variant = 'thumb', children }: {
       })
   }
   useEffect(() => {
-    if (variant !== 'thumb' || !visible || loaded.current === key) return
+    if (variant === 'chip' || deferred || !visible || loaded.current === key) return
     void load()
     // load 只依赖 source，而 source 的身份由 key 表示
-  }, [variant, visible, key])
+  }, [variant, deferred, visible, key])
 
   const ready = state.status === 'done' && state.kind === 'image'
   const reason = state.status === 'done' && state.kind === 'unavailable' ? state.reason : undefined
@@ -69,9 +87,26 @@ export function AttachmentImage({ source, name, variant = 'thumb', children }: {
     if (preview.kind === 'image') setOpen(true)
     else notifyError(new Error(`${name} · ${describe(preview.reason)}`))
   }
+  const revealPath = absoluteImagePath(source)
+  const save = async () => {
+    if (!ready) return
+    try {
+      const result = await host.saveImage(state.url, name)
+      if (result.saved) toast.success(result.path ? t('image.saved', { path: result.path }) : t('image.savedPlain'))
+    } catch (error) {
+      notifyError(error, t('image.saveFailed'))
+    }
+  }
   const viewer = ready && (
     <Dialog open={open} onOpenChange={setOpen}>
-      {open && <ZoomViewer title={name} width={natural?.width ?? 1} height={natural?.height ?? 1}><img src={state.url} alt={name} draggable={false} onLoad={(event) => { if (!natural) measure(event.currentTarget) }} /></ZoomViewer>}
+      {open && (
+        <ZoomViewer title={name} width={natural?.width ?? 1} height={natural?.height ?? 1} actions={<>
+          <Button variant="ghost" size="icon-sm" aria-label={t('image.save')} title={t('image.save')} onClick={() => void save()}><HugeiconsIcon icon={Download04Icon} /></Button>
+          {revealPath && <Button variant="ghost" size="icon-sm" aria-label={t('image.reveal')} title={t('image.reveal')} onClick={() => void host.revealInFolder(revealPath).catch((error: unknown) => notifyError(error))}><HugeiconsIcon icon={FolderOpenIcon} /></Button>}
+        </>}>
+          <img src={state.url} alt={name} draggable={false} onLoad={(event) => { if (!natural) measure(event.currentTarget) }} />
+        </ZoomViewer>
+      )}
     </Dialog>
   )
   if (variant === 'chip') {
@@ -83,13 +118,16 @@ export function AttachmentImage({ source, name, variant = 'thumb', children }: {
       {viewer}
     </>
   }
-  const label = reason ? describe(reason) : t('image.open')
+  // 延后读取的占位：还没读过就等点击；读取中和读不到都不可点
+  const pending = deferred && state.status === 'idle'
+  const label = reason ? describe(reason) : pending ? t('image.load') : t('image.open')
   return <>
-    <button type="button" ref={setElement} className="attachment-image" data-variant="thumb" data-state={ready ? 'ready' : reason ? 'unavailable' : 'loading'}
-      title={reason ? `${name} · ${label}` : name} aria-label={`${label}: ${name}`} disabled={!ready} onClick={() => setOpen(true)}>
+    <button type="button" ref={setElement} className="attachment-image" data-variant={variant} data-state={ready ? 'ready' : reason ? 'unavailable' : pending ? 'pending' : 'loading'}
+      title={reason ? `${name} · ${label}` : pending && source.kind === 'remote' ? source.url : name} aria-label={`${label}: ${name}`} disabled={!ready && !pending}
+      onClick={() => { if (pending) void load(); else setOpen(true) }}>
       {ready
         ? <img src={state.url} alt={name} draggable={false} onLoad={(event) => measure(event.currentTarget)} />
-        : <span className="attachment-image-fallback"><HugeiconsIcon icon={Image01Icon} size={14} strokeWidth={1.6} /><span className="attachment-image-name">{name}</span></span>}
+        : <span className="attachment-image-fallback"><HugeiconsIcon icon={Image01Icon} size={14} strokeWidth={1.6} /><span className="attachment-image-name">{name}</span>{pending && <span className="attachment-image-hint">{t('image.load')}</span>}</span>}
     </button>
     {viewer}
   </>

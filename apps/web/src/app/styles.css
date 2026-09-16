@@ -206,3 +206,48 @@
   min-height: 24px;
   padding: 3px 10px;
 }
+
+/* 回复里的图片：data URL 直接显示；远程图片是一个外开入口；读不到的只留文件名 */
+.markdown .markdown-image {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 320px;
+  height: auto;
+  vertical-align: middle;
+  border-radius: 8px;
+}
+.markdown .markdown-image-remote,
+.markdown .markdown-image-unavailable {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--muted) 50%, transparent);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.markdown .markdown-image-remote {
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.markdown .markdown-image-remote:hover {
+  color: var(--foreground);
+}
+.markdown .markdown-image-remote-label,
+.markdown .markdown-image-unavailable > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+.markdown .markdown-image-remote-hint {
+  flex-shrink: 0;
+  opacity: 0.7;
+}

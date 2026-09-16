@@ -2,23 +2,25 @@ import type { SessionFilePreview } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { host } from '@/services/host'
 
-// 图片附件的预览数据：已发送和排队的附件在会话工作区里，经运行时的 workspace/read 读成 data URL；
-// 发送前的附件在工作区外，由宿主读取。结果按来源缓存在内存里，不进 sessions store，容量有上限。
+// 图片的预览数据：已发送和排队的附件在会话工作区里，经运行时的 workspace/read 读成 data URL；
+// 发送前的附件在工作区外，由宿主读取；回复里的远程图片由宿主在用户点击后抓取。结果按来源缓存在内存里，不进 sessions store，容量有上限。
 
 export type ImageSource =
   | { kind: 'workspace'; sessionId: string; path: string }
   | { kind: 'host'; uri: string }
+  | { kind: 'remote'; url: string }
 
 export type ImagePreview = { kind: 'image'; url: string } | { kind: 'unavailable'; reason: string }
 
 const MAX_ENTRIES = 48
 const cache = new Map<string, Promise<ImagePreview>>()
 
-export const imageSourceKey = (source: ImageSource): string => (source.kind === 'workspace' ? `workspace:${source.sessionId}:${source.path}` : `host:${source.uri}`)
+export const imageSourceKey = (source: ImageSource): string =>
+  source.kind === 'workspace' ? `workspace:${source.sessionId}:${source.path}` : source.kind === 'host' ? `host:${source.uri}` : `remote:${source.url}`
 
 async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
-  if (source.kind === 'host') {
-    const result = await host.previewAttachment(source.uri)
+  if (source.kind === 'host' || source.kind === 'remote') {
+    const result = source.kind === 'host' ? await host.previewAttachment(source.uri) : await host.fetchRemoteImage(source.url)
     return result.kind === 'image' ? { kind: 'image', url: result.dataUrl } : { kind: 'unavailable', reason: result.reason }
   }
   const agent = await connect()

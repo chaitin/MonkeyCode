@@ -6,6 +6,7 @@ import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { CODE_BLOCK_OPTIONS, StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
 import { MermaidBlock } from './MermaidBlock'
+import { MarkdownImage, MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
 
 // 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
 // markstream-react 流式期间只重解析追加的尾部；代码块由 StreamingCodeBlock 接管：
@@ -28,6 +29,8 @@ setCustomComponents(CUSTOM_ID, {
   code_block: StreamingCodeBlock,
   list: MarkdownList,
   mermaid: MermaidBlock,
+  // 图片按来源分流：data 直接显示，远程只给外开入口，工作区路径交给上层经会话读取
+  image: withMarkstreamComponentDisplay(MarkdownImage, 'inline'),
   html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
   html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
 })
@@ -108,9 +111,13 @@ interface MarkdownProps {
   /** 正在流式输出：解析器把未闭合的语法当作进行中，代码块暂不高亮 */
   streaming?: boolean
   className?: string
+  /** 工作区路径图片的渲染方式；不给则这类图片只显示文件名 */
+  images?: MarkdownImages
 }
 
-export const Markdown = memo(function Markdown({ text, streaming = false, className }: MarkdownProps) {
+export type { MarkdownImages } from './MarkdownImage'
+
+export const Markdown = memo(function Markdown({ text, streaming = false, className, images }: MarkdownProps) {
   const isDark = useIsDark()
   const indexKey = useId()
 
@@ -125,6 +132,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
 
   return (
     <div className={cn('markdown text-[length:var(--chat-text-body)] leading-relaxed', className)} onClick={onClick}>
+      <MarkdownImageContext.Provider value={images ?? null}>
       <MarkdownRender
         customId={CUSTOM_ID}
         indexKey={indexKey}
@@ -140,6 +148,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
         codeBlockOptions={CODE_BLOCK_OPTIONS}
         codeBlockProps={codeBlockProps}
       />
+      </MarkdownImageContext.Provider>
     </div>
   )
 })

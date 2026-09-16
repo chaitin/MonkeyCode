@@ -16,11 +16,16 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
   const { createRoot } = await import('react-dom/client')
   const loads: unknown[] = []
   const errors: unknown[] = []
+  const saves: [string, string][] = []
+  const revealed: string[] = []
+  const toasts: string[] = []
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string | string[]) => (Array.isArray(key) ? key[0] : key) }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
+    '@/services/host': { host: { saveImage: async (dataUrl: string, name: string) => { saves.push([dataUrl, name]); return { saved: true, path: '/Users/me/Downloads/' + name } }, revealInFolder: async (path: string) => { revealed.push(path) } } },
+    sonner: { toast: { success: (message: string) => toasts.push(message) } },
     './preview': {
       loadImagePreview: async (source: { kind: string; uri?: string; path?: string }) => {
         loads.push(source)
@@ -44,8 +49,11 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
     React.createElement(AttachmentImage, { variant: 'thumb', source: { kind: 'workspace', sessionId: 's', path: '.monkeyai/uploads/a/1-shot.png' }, name: 'shot.png' }),
     React.createElement(AttachmentImage, { variant: 'chip', source: { kind: 'host', uri: 'file:///tmp/pasted.png' }, name: 'pasted.png' }, React.createElement('span', null, 'pasted.png')),
     React.createElement(AttachmentImage, { variant: 'chip', source: { kind: 'host', uri: 'file:///tmp/bad.png' }, name: 'bad.png' }),
+    React.createElement(AttachmentImage, { variant: 'inline', deferred: true, source: { kind: 'remote', url: 'https://example.com/remote.png' }, name: 'remote.png' }),
+    React.createElement(AttachmentImage, { variant: 'thumb', source: { kind: 'workspace', sessionId: 's', path: 'file:///Users/me/work/.monkeyai/uploads/a/2-sent%20photo.png' }, name: 'sent photo.png' }),
   ))))
   const thumb = () => container.querySelector<HTMLButtonElement>('.attachment-image[data-variant="thumb"]')!
+  const sentThumb = () => [...container.querySelectorAll<HTMLButtonElement>('.attachment-image[data-variant="thumb"]')].at(-1)!
   const chip = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('.attachment-image[data-variant="chip"]')].find(node => node.getAttribute('aria-label')?.endsWith(name))!
   const dialog = () => document.querySelector('[role="dialog"]')
   const click = async (node: Element) => { await React.act(async () => { (node as HTMLElement).click() }); await dom.settle() }
@@ -54,22 +62,27 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
   assert.equal(thumb().disabled, true)
   await dom.reveal()
   await dom.settle()
-  assert.deepEqual(loads, [{ kind: 'workspace', sessionId: 's', path: '.monkeyai/uploads/a/1-shot.png' }])
+  assert.deepEqual(loads, [{ kind: 'workspace', sessionId: 's', path: '.monkeyai/uploads/a/1-shot.png' }, { kind: 'workspace', sessionId: 's', path: 'file:///Users/me/work/.monkeyai/uploads/a/2-sent%20photo.png' }], 'both revealed thumbnails are read')
   assert.equal(thumb().disabled, false)
   assert.equal(thumb().querySelector('img')?.getAttribute('alt'), 'shot.png')
   await click(thumb())
   assert.ok(dialog(), 'clicking the thumbnail opens the viewer')
   assert.equal(dialog()!.querySelector('.zoom-viewer-content img')?.getAttribute('alt'), 'shot.png')
+  // 工具栏：保存经宿主写文件；相对路径的工作区图片没有“在文件夹中显示”
+  await click(dialog()!.querySelector('[aria-label="image.save"]')!)
+  assert.deepEqual(saves, [['data:image/png;base64,AAA', 'shot.png']])
+  assert.deepEqual(toasts, ['image.saved'])
+  assert.equal(dialog()!.querySelector('[aria-label="image.reveal"]'), null)
   await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
   assert.equal(dialog(), null)
 
   await click(chip('pasted.png'))
-  assert.equal(loads.length, 2, 'a chip reads its image only when clicked')
+  assert.equal(loads.length, 3, 'a chip reads its image only when clicked')
   assert.ok(dialog(), 'and opens the viewer right away')
   assert.equal(dialog()!.querySelector('.zoom-viewer-content img')?.getAttribute('alt'), 'pasted.png')
   await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
   await click(chip('pasted.png'))
-  assert.equal(loads.length, 2, 'a second click reuses what was read')
+  assert.equal(loads.length, 3, 'a second click reuses what was read')
   assert.ok(dialog())
   await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
 
@@ -77,4 +90,28 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
   assert.equal(dialog(), null, 'an unreadable image opens nothing')
   assert.equal(errors.length, 1)
   assert.match(String((errors[0] as Error).message), /bad\.png · image\.too_large/)
+
+  // 远程图片：占位可点，点击才抓取并内嵌显示，再点才放大
+  const remote = () => container.querySelector<HTMLButtonElement>('.attachment-image[data-variant="inline"]')!
+  await dom.reveal()
+  await dom.settle()
+  assert.equal(remote().dataset.state, 'pending')
+  assert.equal(remote().disabled, false)
+  assert.ok(remote().textContent?.includes('image.load'))
+  assert.equal(loads.length, 4, 'revealing a deferred image does not fetch it')
+  await click(remote())
+  assert.deepEqual(loads.at(-1), { kind: 'remote', url: 'https://example.com/remote.png' })
+  assert.equal(remote().querySelector('img')?.getAttribute('alt'), 'remote.png', 'the fetched image shows inline')
+  assert.equal(dialog(), null, 'loading does not open the viewer')
+  await click(remote())
+  assert.ok(dialog(), 'the next click does')
+  assert.equal(dialog()!.querySelector('[aria-label="image.reveal"]'), null, 'remote images have no folder to show')
+  await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
+
+  // 消息里的附件是 file: URI，能在文件夹中显示
+  assert.equal(sentThumb().disabled, false)
+  await click(sentThumb())
+  await click(dialog()!.querySelector('[aria-label="image.reveal"]')!)
+  assert.deepEqual(revealed, ['/Users/me/work/.monkeyai/uploads/a/2-sent photo.png'])
+  await click(dialog()!.querySelector('[aria-label="diagram.close"]')!)
 })

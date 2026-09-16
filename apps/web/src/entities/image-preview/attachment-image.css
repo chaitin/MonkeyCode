@@ -72,3 +72,49 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+
+/* 回复正文里的图片：按内容尺寸显示，最高 320px，宽不超过正文 */
+.attachment-image[data-variant='inline'] {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+  align-items: center;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, currentColor 12%, transparent);
+  border-radius: 8px;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+  transition: border-color 120ms;
+}
+.attachment-image[data-variant='inline']:disabled {
+  cursor: default;
+}
+.attachment-image[data-variant='inline'][data-state='ready']:hover,
+.attachment-image[data-variant='inline'][data-state='ready']:focus-visible {
+  border-color: color-mix(in oklab, currentColor 40%, transparent);
+}
+.attachment-image[data-variant='inline'] > img {
+  display: block;
+  max-height: 320px;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+}
+
+/* 远程图片的占位：可点，提示“点击加载” */
+.attachment-image[data-state='pending'] {
+  cursor: pointer;
+}
+.attachment-image[data-state='pending']:hover,
+.attachment-image[data-state='pending']:focus-visible {
+  border-color: color-mix(in oklab, currentColor 40%, transparent);
+}
+.attachment-image-hint {
+  flex-shrink: 0;
+  padding-left: 4px;
+  opacity: 0.7;
+}

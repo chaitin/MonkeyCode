@@ -10,12 +10,14 @@ import './zoom-viewer.css'
 // 弹窗里的缩放查看器：Mermaid 图和图片附件共用。内容按原始尺寸摆放，滚轮缩放、拖动平移、键盘操作；
 // 打开和窗口变化时先适应窗口，用户动过之后不再自动适应。放在 Dialog 里使用。
 
-export function ZoomViewer({ title, width, height, hint, className, children }: {
+export function ZoomViewer({ title, width, height, hint, className, actions, children }: {
   title: string
   width: number
   height: number
   hint?: string
   className?: string
+  /** 工具栏里缩放按钮之前的附加操作，如保存 */
+  actions?: ReactNode
   children: ReactNode
 }) {
   const { t } = useTranslation()
@@ -69,6 +71,7 @@ export function ZoomViewer({ title, width, height, hint, className, children }: 
     <div className="zoom-viewer-toolbar">
       <DialogTitle className="zoom-viewer-title">{title}</DialogTitle>
       <div className="ml-auto flex items-center gap-1">
+        {actions}
         <Button variant="ghost" size="icon-sm" aria-label={t('diagram.zoomOut')} title={t('diagram.zoomOut')} onClick={() => zoom(1 / 1.25)}><HugeiconsIcon icon={MinusSignIcon} /></Button>
         <Button variant="ghost" size="sm" className="min-w-14 tabular-nums" aria-label={t('diagram.actualSize')} title={t('diagram.actualSize')} onClick={() => zoom(1, undefined, true)}>{Math.round(view.scale * 100)}%</Button>
         <Button variant="ghost" size="icon-sm" aria-label={t('diagram.zoomIn')} title={t('diagram.zoomIn')} onClick={() => zoom(1.25)}><HugeiconsIcon icon={Add01Icon} /></Button>

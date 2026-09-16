@@ -22,9 +22,13 @@ const dependencies: Record<string, unknown> = {
   // The renderer, parsing, React hooks, and streaming code fallback stay real.
   'markstream-react': { ...markstream, __esModule: true, CodeBlockNode: markstream.PreCodeNode },
   '@monkeyai/ui/lib/utils': { cn },
-  '@/services/host': { host: { openExternal: async () => {} } },
+  '@/services/host': { host: { openExternal: async (url: string) => { opened.push(url) } } },
   '@/shared/theme/ThemeProvider': { useIsDark: () => false },
+  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  '@hugeicons/react': { HugeiconsIcon: () => null },
+  '@hugeicons/core-free-icons': {},
 }
+const opened: string[] = []
 
 function loadComponent(name: string) {
   const code = ts.transpileModule(readFileSync(new URL('../src/shared/markdown/' + name + '.tsx', import.meta.url), 'utf8'), {
@@ -46,6 +50,7 @@ function loadComponent(name: string) {
 dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
 dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
+dependencies['./MarkdownImage'] = loadComponent('MarkdownImage')
 const { Markdown } = loadComponent('Markdown')
 
 async function mount(t: TestContext, text: string, streaming = false, Component = Markdown) {
@@ -315,4 +320,29 @@ test('closed fences hand the highlighter the code without the fence terminator n
   // 流式未闭合的素文本同样只画两行
   await React.act(async () => root.render(block('a\nb', true)))
   assert.deepEqual(container.querySelector('.markstream-pre__line-numbers-text')!.textContent!.match(/\d+/g), ['1', '2'])
+})
+
+test('images are split by source: data URLs render, remote ones only open externally, workspace paths go through the session resolver', async (t) => {
+  const resolved: [string, string][] = []
+  const remote: [string, string][] = []
+  const WithImages = (props: { text: string; streaming?: boolean }) => React.createElement(Markdown, { ...props, images: {
+    render: (path: string, alt: string) => { resolved.push([path, alt]); return React.createElement('span', { className: 'resolved-image' }, alt) },
+    renderRemote: (url: string, alt: string) => { remote.push([url, alt]); return React.createElement('span', { className: 'resolved-remote' }, alt) },
+  } })
+  const m = await mount(t, '![inline](data:image/png;base64,AAA)\n\n![Outside](https://example.com/a.png)\n\n![Shot](out/my%20shot.png)\n\n![](../escape.png)', false, WithImages as typeof Markdown)
+  assert.equal(m.container.querySelector('img.markdown-image')?.getAttribute('src'), 'data:image/png;base64,AAA', 'data URLs are shown directly')
+  assert.equal(m.container.querySelector('img[src^="https"]'), null, 'remote images are never fetched by the renderer')
+  assert.equal(m.container.querySelector('.resolved-remote')?.textContent, 'Outside', 'with a session the remote image is handed over for click-to-load')
+  assert.deepEqual([...new Set(remote.map((entry) => entry.join(' | ')))], ['https://example.com/a.png | Outside'])
+  assert.deepEqual(opened, [])
+  // StrictMode 把渲染函数调用两次，只看去重后的结果
+  assert.deepEqual([...new Set(resolved.map((entry) => entry.join(' | ')))], ['out/my shot.png | Shot', '../escape.png | escape.png'], 'workspace paths are decoded and handed to the session with the alt text or file name')
+  assert.equal(m.container.querySelectorAll('.resolved-image').length, 2)
+
+  const plain = await mount(t, '![Shot](out/shot.png)\n\n![Outside](https://example.com/b.png)')
+  assert.equal(plain.container.querySelector('.markdown-image-unavailable')?.textContent, 'Shot', 'without a session resolver a workspace path only shows its name')
+  const external = plain.container.querySelector<HTMLButtonElement>('.markdown-image-remote')!
+  assert.equal(external.querySelector('.markdown-image-remote-label')?.textContent, 'Outside')
+  await React.act(async () => external.click())
+  assert.deepEqual(opened, ['https://example.com/b.png'], 'and a remote image can only be opened in the system browser')
 })
