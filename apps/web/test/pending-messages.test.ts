@@ -61,6 +61,27 @@ test('edit delegates to the main composer without creating another input', async
   assert.deepEqual(f.calls, [])
 })
 
+test('the submitting message is excluded from the queue and failures remain recoverable', async t => {
+  const f = await fixture(t)
+  const first = { id: 'first', text: 'First message', attachments: [] }
+  await f.setQueue({ paused: false, submittingId: first.id, messages: [first] })
+  assert.equal(f.container.querySelector('.pending-messages'), null)
+
+  const waiting = ['second', 'third'].map(id => ({ id, text: id, attachments: [] }))
+  await f.setQueue({ paused: false, submittingId: first.id, dispatchingId: first.id, messages: [first, ...waiting] })
+  assert.equal(f.container.querySelector('.pending-count')?.textContent, '2')
+  assert.deepEqual(f.rows().map(row => row.querySelector('.pending-text')?.textContent), ['second', 'third'])
+  await act(async () => { f.rows()[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })
+  assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'third', beforeId: 'second' })
+
+  await f.setQueue({ paused: true, dispatchingId: first.id, messages: [first] })
+  assert.match(f.rows()[0].textContent!, /First message/)
+  assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.resend"]'))
+  await f.setQueue({ paused: true, messages: [first] })
+  assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.edit"]'))
+  assert.ok(f.container.querySelector('.pending-resume'))
+})
+
 test('unconfirmed delivery disables resume and edit while retaining explicit resend and removal', async t => {
   const f = await fixture(t)
   await f.setQueue({ paused: true, dispatchingId: 'a', messages: [{ id: 'a', text: 'A', attachments: [] }] })

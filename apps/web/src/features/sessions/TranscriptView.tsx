@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
@@ -25,6 +25,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
+import { submittingMessage } from './transcript'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
 // 流式期间一个 chunk 只让正在生成的那条重渲染，其它行的 props 和订阅结果都不变。
@@ -78,8 +79,9 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
   const bottomRef = useRef<HTMLDivElement>(null)
   const last = view.messages.length - 1
   const atLatest = view.newerCursor === null
+  const submitting = atLatest ? submittingMessage(view.queue) : undefined
   const running = atLatest && view.status === 'running'
-  const waiting = running && !view.ask && !view.question
+  const waiting = running && !submitting && !view.ask && !view.question
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
   const firstId = view.messages[0]?.id
@@ -179,7 +181,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
         </p>
       )}
 
-      {view.messages.length === 0 && !view.loading && (
+      {view.messages.length === 0 && !submitting && !view.loading && (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>{t('session.empty')}</EmptyDescription>
@@ -193,13 +195,22 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
           index={i}
           messageId={m.id}
           previousAt={view.messages[i - 1]?.at}
-          streaming={running && i === last}
+          streaming={running && !submitting && i === last}
           waiting={waiting && i === last}
           running={running}
           cwd={view.cwd}
           onOpenFile={onOpenFile}
         />
       ))}
+      {submitting && <UserMessage
+        id={`submitting:${submitting.id}`}
+        parts={[
+          ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
+          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
+        ]}
+      >
+        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div>
+      </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && view.error && (
@@ -256,6 +267,24 @@ interface MessageRowProps {
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
 }
 
+function UserMessage({ id, parts, children }: { id: string; parts: ViewMessage['parts']; children: ReactNode }) {
+  return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
+    <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
+      {parts.map((part, partIndex) =>
+        part.type === 'text' ? (
+          <span key={partIndex}>{part.text}</span>
+        ) : part.type === 'file' ? (
+          <span key={partIndex} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
+            <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
+            <span className="truncate">{part.name}</span>
+          </span>
+        ) : null,
+      )}
+    </div>
+    {children}
+  </div>
+}
+
 const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previousAt, streaming, waiting, running, cwd, onOpenFile }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
@@ -276,21 +305,9 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={message.id} data-role="user">
-          <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
-            {message.parts.map((part, partIndex) =>
-              part.type === 'text' ? (
-                <span key={partIndex}>{part.text}</span>
-              ) : part.type === 'file' ? (
-                <span key={partIndex} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
-                  <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-                  <span className="truncate">{part.name}</span>
-                </span>
-              ) : null,
-            )}
-          </div>
+        <UserMessage id={message.id} parts={message.parts}>
           <MessageFooter message={message} />
-        </div>
+        </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction') ? (
         // 空闲时的手动压缩自成一条记录：只有分隔线，没有气泡和页脚
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">

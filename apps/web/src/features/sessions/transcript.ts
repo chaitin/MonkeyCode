@@ -1,4 +1,4 @@
-import type { CompactionPart, SessionHistoryPage, SessionStateNotification, SessionFileChange } from '@monkeyai/protocol'
+import type { CompactionPart, SessionHistoryPage, SessionStateNotification, SessionFileChange, SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
@@ -37,6 +37,11 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
   newMessages: false,
   sending: false,
 })
+
+/** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
+export function submittingMessage(queue?: SessionQueueSnapshot) {
+  return queue?.messages.find(message => message.id === queue.submittingId && !message.steer)
+}
 
 /** 前端最多累积这么多页历史；再往一端拼就从另一端整页丢弃 */
 export const MAX_HISTORY_PAGES = 8

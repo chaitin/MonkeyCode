@@ -5,6 +5,68 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import type { SessionQueueSnapshot } from '@monkeyai/protocol'
+import type { SessionView } from '../src/features/sessions/types.ts'
+
+test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {
+  const dom = createMarkdownDom()
+  const { create } = createRequire(import.meta.url)('zustand')
+  const { createRoot } = await import('react-dom/client')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    './AssistantMessage': { AssistantMessage: ({ streaming }: { streaming: boolean }) => React.createElement('p', { 'data-streaming': streaming }, 'Previous answer') },
+    './ReplyFiles': { ReplyFiles: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let view: SessionView = emptyView('s', '/w')
+  const render = async (patch: Partial<SessionView>) => React.act(async () => {
+    view = { ...view, ...patch }
+    useSessions.setState({ views: { s: view } })
+    root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+  })
+  const queue: SessionQueueSnapshot = { paused: false, submittingId: 'q1', messages: [{ id: 'q1', text: 'First question', attachments: [{ name: 'image.png', path: 'uploads/image.png', isImage: true }] }] }
+  await render({ queue })
+  const pending = () => container.querySelector('[data-message-id="submitting:q1"]')
+  assert.equal(pending()?.getAttribute('data-role'), 'user')
+  assert.match(pending()!.textContent!, /First question/)
+  assert.match(pending()!.textContent!, /image.png/)
+  assert.match(pending()!.textContent!, /session.queue.submitting/)
+  assert.doesNotMatch(container.textContent!, /session.empty/)
+  assert.deepEqual(view.messages, [], 'displaying a submission must not create a history record')
+
+  await render({ status: 'running', messages: [{ id: 'previous', role: 'assistant', at: 1, parts: [{ type: 'text', text: 'Previous answer' }] }] })
+  assert.equal(container.querySelector('[data-streaming]')?.getAttribute('data-streaming'), 'false', 'submitting the next question does not restart the previous answer animation')
+  await render({ newerCursor: 'history' })
+  assert.equal(pending(), null, 'the submission belongs at the live tail, not inside older history')
+
+  await render({ newerCursor: null, queue: { paused: true, dispatchingId: 'q1', messages: queue.messages } })
+  assert.equal(pending(), null, 'unconfirmed submissions return to the queue for recovery')
+  await render({ queue: { ...queue, messages: [{ ...queue.messages[0], steer: { state: 'pending', order: 1 } }] } })
+  assert.equal(pending(), null, 'steering still waits for the engine to acknowledge it')
+
+  await render({ queue, messages: [] })
+  await render({ queue: { paused: false, messages: [] }, messages: [{ id: 'authoritative', role: 'user', at: 2, parts: [{ type: 'text', text: 'First question' }, { type: 'file', name: 'image.png', uri: 'uploads/image.png' }] }] })
+  assert.equal(pending(), null)
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
+  assert.ok(container.querySelector('[data-message-id="authoritative"]'))
+  assert.doesNotMatch(container.textContent!, /session.queue.submitting/)
+})
 
 // 消息流按行订阅：流式增量只让正在生成的那条消息重渲染，其它消息的 AssistantMessage 不再被调用。
 

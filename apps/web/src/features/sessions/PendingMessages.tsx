@@ -6,6 +6,7 @@ import type { QueuedMessage, SessionQueueRequest, SessionQueueSnapshot } from '@
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
+import { submittingMessage } from './transcript'
 import './pending-messages.css'
 
 interface Props {
@@ -23,7 +24,8 @@ export function PendingMessages({ sessionId, queue, error, disabled, onAction, o
   const inFlight = useRef(false)
   const [dragging, setDragging] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
-  const messages = queue?.messages ?? []
+  const submitting = submittingMessage(queue)
+  const messages = (queue?.messages ?? []).filter(message => message !== submitting)
   const locked = disabled || pending
   const uncertain = Boolean(queue?.dispatchingId && queue.dispatchingId !== queue.submittingId || messages.some(message => message.steer?.state === 'unconfirmed'))
   const act = async (request: SessionQueueRequest) => {
