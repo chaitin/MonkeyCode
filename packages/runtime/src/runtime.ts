@@ -382,8 +382,7 @@ export class Runtime {
         .onRequest(
           ...spec(M.configModelsSave),
           async ({ params }) => {
-            const item = await this.requireCatalog().saveModel(params.id ?? null, params.input)
-            if (!this.local.defaultModel()) this.local.setDefaultModel(item.id)
+            await this.requireCatalog().saveModel(params.id ?? null, params.input)
             return this.configView()
           },
         )

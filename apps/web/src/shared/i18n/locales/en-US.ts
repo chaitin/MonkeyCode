@@ -459,7 +459,7 @@ export default {
       supported: 'Supported',
       unsupported: 'Not supported',
       contextSummary: '{{size}} token context',
-      hint: 'New sessions use the default model. You can switch models within a session.',
+      hint: 'New sessions use your last-used model. You can switch models within a session.',
       source: { profile: 'Configured', none: 'Not configured' },
       teamTitle: 'System models',
       mineTitle: 'My models',

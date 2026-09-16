@@ -440,7 +440,7 @@ export default {
       supported: '支持',
       unsupported: '不支持',
       contextSummary: '上下文 {{size}} Token',
-      hint: '默认模型用于新会话，也可在会话中更换。',
+      hint: '新会话默认沿用上次使用的模型，也可在会话中更换。',
       source: { profile: '已配置', none: '未配置' },
       teamTitle: '系统模型',
       mineTitle: '我的模型',

@@ -13,6 +13,7 @@ import { connectorName } from '../sync/resources.ts'
 export interface McpServer extends EngineMcpServer {}
 
 export interface ProfilePreferences {
+  /** 最近成功新建会话或切换时选用的模型；沿用旧字段兼容已有默认选择。 */
   default_model_id?: string | null
   additional_directories?: string[]
   last_workspace?: string

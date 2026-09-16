@@ -368,6 +368,18 @@ export class SessionManager {
 
   // ---------- 模型配置 ----------
 
+  /** 只在新建会话或切换模型成功后记住选择；偏好写入失败不影响已生效的操作。 */
+  private rememberModel(model: string | undefined): void {
+    if (!model) return
+    try {
+      if (this.deps.local.defaultModel() === model) return
+      this.deps.local.setDefaultModel(model)
+      this.deps.clients.broadcast(M.configChanged.name, {})
+    } catch (error) {
+      this.deps.log('remember model: ' + String(error))
+    }
+  }
+
   private expertModel(expertId: string): string | undefined {
     const server = this.deps.resources?.serverExperts().find((e) => e.id === expertId)
     const id = server ? server.manifest?.default_model_id : config.getExperts(this.deps.profileDir).find((e) => e.id === expertId)?.default_model
@@ -493,6 +505,7 @@ export class SessionManager {
       this.watch(s, client)
       this.writeState(s, { model, thinking: selected, ...(r.contextWindow ? { context: { used: s.stored.context?.used ?? 0, window: r.contextWindow } } : {}) })
       s.modelConfigStale = this.stale(s, configuration, selected)
+      this.rememberModel(model)
       return { model: s.stored.model, thinking: selected, contextWindow: r.contextWindow ?? null }
     })
   }
@@ -586,7 +599,7 @@ export class SessionManager {
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const expertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
-    // 模型优先级：显式指定 > 专家的默认模型 > 全局默认
+    // 模型优先级：显式指定 > 专家的默认模型 > 最近成功使用的模型（不可用时由目录兜底）。
     const modelId = (typeof meta?.model === 'string' && meta.model) || (expertId ? this.expertModel(expertId) : undefined) || models.defaultId() || undefined
     const selectedThinking = meta && Object.hasOwn(meta, 'thinking') ? meta.thinking : modelId ? local.modelThinking()[modelId] : null
     const configuration = this.sessionConfig(modelId, (selectedThinking ?? null) as ModelThinking | null)
@@ -639,6 +652,7 @@ export class SessionManager {
       this.deps.clients.watch(stored.id, cx)
       this.resources.adopt(live, prepared.expert, resolved, resourceConfig, r.resources)
       await this.resources.queue(live)
+      this.rememberModel(modelId)
       return {
         sessionId: stored.id,
         modes: this.modeState(mode),
