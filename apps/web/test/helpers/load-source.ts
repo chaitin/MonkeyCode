@@ -27,7 +27,8 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
         if (name.endsWith('.png')) return '/logo.png'
         let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
         if (target) {
-          if (!extname(target)) target += existsSync(target + '.tsx') ? '.tsx' : '.ts'
+          // 目录导入落到 index 文件（如 @/services/acp）
+          if (!extname(target)) target = [target + '.tsx', target + '.ts', resolve(target, 'index.tsx'), resolve(target, 'index.ts')].find(existsSync) ?? target + '.ts'
           return load(target)
         }
         return createRequire(file)(name)

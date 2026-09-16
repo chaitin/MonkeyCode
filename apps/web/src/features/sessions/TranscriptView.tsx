@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown01Icon, File01Icon } from '@hugeicons/core-free-icons'
-import type { SessionFileChange } from '@monkeyai/protocol'
+import { isImageFile, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { Answer, Question } from '@/services/acp'
 import { describeTool } from '@/entities/tool-call/presentation'
+import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
@@ -203,6 +204,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
         />
       ))}
       {submitting && <UserMessage
+        sessionId={view.id}
         id={`submitting:${submitting.id}`}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
@@ -267,12 +269,15 @@ interface MessageRowProps {
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
 }
 
-function UserMessage({ id, parts, children }: { id: string; parts: ViewMessage['parts']; children: ReactNode }) {
+function UserMessage({ sessionId, id, parts, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; children: ReactNode }) {
   return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
     <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
       {parts.map((part, partIndex) =>
         part.type === 'text' ? (
           <span key={partIndex}>{part.text}</span>
+        ) : part.type === 'file' && isImageFile(part.name) ? (
+          // 附件在会话工作区里，经运行时按 file: URI 读成 data URL；进入视口才加载
+          <AttachmentImage key={partIndex} source={{ kind: 'workspace', sessionId, path: part.uri }} name={part.name} />
         ) : part.type === 'file' ? (
           <span key={partIndex} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
             <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
@@ -305,7 +310,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage id={message.id} parts={message.parts}>
+        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts}>
           <MessageFooter message={message} />
         </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction') ? (

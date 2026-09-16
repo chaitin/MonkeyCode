@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, symlink, realpath, access, utimes } from
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { SessionStore } from './sessions.ts'
 import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './workspace-files.ts'
 
@@ -164,4 +165,20 @@ test('viewing a parent repository does not execute filters from a nested submodu
   await utimes(file, new Date(), new Date(Date.now() + 2000))
   await workspaceChanges(f.store, 's')
   await assert.rejects(access(join(sub, 'FILTER_EXECUTED')), { code: 'ENOENT' })
+})
+
+test('workspace reads accept file URIs for uploaded images, return data URLs, and allow images up to 8MB', async (t) => {
+  const f = await fixture(t)
+  const uploads = join(f.cwd, '.monkeyai', 'uploads', 'attachment-ab12')
+  await mkdir(uploads, { recursive: true })
+  await writeFile(join(uploads, '1-shot.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(3 * 1024 * 1024)]))
+  const viaUri = await readWorkspaceFile(f.store, 's', pathToFileURL(join(uploads, '1-shot.png')).href)
+  assert.equal(viaUri.kind, 'image', 'a sent attachment referenced by its file URI is readable')
+  assert.ok(viaUri.kind === 'image' && viaUri.imageUrl?.startsWith('data:image/png;base64,'))
+  assert.equal((await readWorkspaceFile(f.store, 's', '.monkeyai/uploads/attachment-ab12/1-shot.png')).kind, 'image', 'queued attachments use workspace-relative paths')
+  await writeFile(join(f.cwd, 'big.txt'), Buffer.alloc(3 * 1024 * 1024, 97))
+  assert.deepEqual(await readWorkspaceFile(f.store, 's', 'big.txt'), { path: join(f.cwd, 'big.txt'), kind: 'unavailable', reason: 'too_large' }, 'text keeps the 2MB cap')
+  await writeFile(join(uploads, 'huge.png'), Buffer.alloc(9 * 1024 * 1024))
+  assert.equal((await readWorkspaceFile(f.store, 's', '.monkeyai/uploads/attachment-ab12/huge.png')).kind, 'unavailable', 'images beyond 8MB are not sent over')
+  await assert.rejects(readWorkspaceFile(f.store, 's', pathToFileURL(join(f.root, 'elsewhere.png')).href), /outside the workspace/, 'file URIs never escape the workspace')
 })

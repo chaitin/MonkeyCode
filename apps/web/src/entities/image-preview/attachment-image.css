@@ -1,0 +1,74 @@
+/* 消息流里的缩略图：固定高度的小块，按比例裁切；读不到时是带图标的文件名 chip */
+.attachment-image[data-variant='thumb'] {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, currentColor 15%, transparent);
+  border-radius: 8px;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+  transition: border-color 120ms;
+}
+.attachment-image[data-variant='thumb']:disabled {
+  cursor: default;
+}
+.attachment-image[data-variant='thumb'][data-state='ready']:hover,
+.attachment-image[data-variant='thumb'][data-state='ready']:focus-visible {
+  border-color: color-mix(in oklab, currentColor 45%, transparent);
+}
+.attachment-image[data-variant='thumb'] > img {
+  display: block;
+  height: 72px;
+  width: auto;
+  max-width: 200px;
+  object-fit: cover;
+}
+.attachment-image-fallback {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.attachment-image[data-state='unavailable'] .attachment-image-fallback {
+  opacity: 0.7;
+}
+.attachment-image-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+/* 输入框和队列里的 chip：沿用所在处的文字样式，只是可点；点击时才读取 */
+.attachment-image[data-variant='chip'] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+.attachment-image[data-variant='chip']:hover,
+.attachment-image[data-variant='chip']:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.attachment-image[data-variant='chip'][data-state='loading'] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.attachment-image[data-variant='chip'] > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}

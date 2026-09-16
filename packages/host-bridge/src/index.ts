@@ -25,6 +25,9 @@ export interface FileAttachment {
   size?: number
 }
 
+/** 发送前的本地附件预览：图片读成 data URL；不是图片、太大或读不到时给出原因 */
+export type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailable'; reason: 'unsupported' | 'too_large' | 'missing' }
+
 export interface AppInfo {
   name: string
   version: string
@@ -167,6 +170,8 @@ export interface HostApi {
   resolveDroppedFiles(files: File[]): Promise<FileAttachment[]>
   /** 粘贴本地文件或剪贴板图片；没有本地路径的内容由宿主暂存。 */
   resolvePastedFiles(files: File[]): Promise<FileAttachment[]>
+  /** 发送前的图片附件预览：只读图片扩展名的普通文件，有大小上限；浏览器版不支持 */
+  previewAttachment(uri: string): Promise<AttachmentPreview>
   /**
    * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
    * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
@@ -330,6 +335,7 @@ export function createBrowserHost(): HostApi {
     pickFiles: async () => [],
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
+    previewAttachment: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },

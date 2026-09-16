@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, posix, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { isImageFile } from '@monkeyai/protocol'
 
 export interface AttachmentSource {
   path: string
@@ -26,7 +27,6 @@ export async function discardQueuedAttachments(workspace: string, files: Attachm
 }
 
 const UPLOADS = '.monkeyai/uploads'
-const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i
 
 async function subdirectory(parent: string, name: string): Promise<string> {
   const directory = join(parent, name)
@@ -82,7 +82,7 @@ export async function stageAttachments(workspace: string, files: AttachmentSourc
         throw new Error('attachment_copy_failed: ' + name)
       }
       signal?.throwIfAborted()
-      references.push({ name, path: `${UPLOADS}/${basename(batch)}/${filename}`, isImage: IMAGE_EXTENSION.test(file.path) })
+      references.push({ name, path: `${UPLOADS}/${basename(batch)}/${filename}`, isImage: isImageFile(file.path) })
     }
     return { references, discard }
   } catch (error) {

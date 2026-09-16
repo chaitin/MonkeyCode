@@ -56,6 +56,7 @@ const host: HostApi = {
     }))
     return ipcRenderer.invoke('attachments:paste', sources)
   },
+  previewAttachment: (uri) => ipcRenderer.invoke('attachments:preview', uri),
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
   htmlPreview: {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),

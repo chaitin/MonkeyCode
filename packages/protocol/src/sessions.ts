@@ -72,6 +72,10 @@ export interface WorkspaceChange { path: string; previousPath?: string; operatio
 export interface WorkspaceChanges { git: boolean; files: WorkspaceChange[] }
 export interface WorkspaceDiff { path: string; diff: string; truncated: boolean; untracked: boolean }
 
+/** 附件与预览按扩展名判断是否为图片；运行时和界面共用一份 */
+export const IMAGE_FILE_PATTERN = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i
+export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(name)
+
 /** 工具输出随会话更新与历史分页下发的上限；超出的部分按需经 `_monkeyai/session/tool_output` 读取 */
 export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 

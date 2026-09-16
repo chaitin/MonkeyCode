@@ -2,7 +2,7 @@
 export const PROTOCOL_VERSION = '0.1.0'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
-export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS } from './sessions.ts'
+export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export type { LocalMcpServer, MaskedMcpKeys } from './mcp'

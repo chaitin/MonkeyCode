@@ -1,9 +1,9 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { QueuedMessage, SessionPermissionMode, SkillCommand } from '@monkeyai/protocol'
+import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { host } from '@/services/host'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
+import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ComposerMenu } from './ComposerMenu'
 import { SkillCommandMenu } from './SkillCommandMenu'
 import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
@@ -33,6 +34,8 @@ export interface ComposerHandle {
 interface ComposerProps {
   ref?: Ref<ComposerHandle>
   draftKey: string
+  /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
+  sessionId?: string
   modelControl: ReactNode
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
   skillCommands?: SkillCommand[]
@@ -70,6 +73,7 @@ export function ConversationComposer(props: ComposerProps) {
 function ComposerBody({
   ref,
   draftKey,
+  sessionId,
   modelControl,
   capabilityControl,
   skillCommands = [],
@@ -512,8 +516,16 @@ function ComposerBody({
               <ul className="composer-attachments" aria-label={t('composer.attachments')}>
                 {visibleFiles.map((file) => (
                   <li key={file.uri} className="composer-file" title={file.name}>
-                    <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.6} />
-                    <span className="composer-file-name">{file.name}</span>
+                    {/* 图片不预读：点文件名才读取并放大。排队的附件已在工作区里经会话读，未发送的还在原位由宿主读 */}
+                    {isImageFile(file.name) && (file.queued ? sessionId : true)
+                      ? <AttachmentImage variant="chip" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name}>
+                          <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} />
+                          <span className="composer-file-name">{file.name}</span>
+                        </AttachmentImage>
+                      : <>
+                          <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
+                          <span className="composer-file-name">{file.name}</span>
+                        </>}
                     {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
                     <Button
                       type="button"

@@ -1,6 +1,7 @@
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import type { WorkspaceChange, WorkspaceChanges, WorkspaceDiff, WorkspaceDirectory } from '@monkeyai/protocol'
 import { previewFile } from './file-preview.ts'
 import type { SessionStore } from './sessions.ts'
@@ -16,9 +17,20 @@ async function workspaceRoot(store: SessionStore, id: string): Promise<string> {
   return realpath(session.cwd)
 }
 
+/** 消息里的附件引用是 file: URI，转成路径后与绝对路径同样处理；转不了的原样交给后面的校验拒绝 */
+function fromFileUri(input: string): string {
+  if (!input.startsWith('file:')) return input
+  try {
+    return fileURLToPath(input)
+  } catch {
+    return input
+  }
+}
+
 function inputPath(store: SessionStore, id: string, root: string, input: string): string {
+  const path = typeof input === 'string' ? fromFileUri(input) : input
   const original = resolve(store.get(id)!.cwd)
-  return typeof input === 'string' && isAbsolute(input) && inside(original, resolve(input)) ? resolve(root, relative(original, resolve(input))) : input
+  return typeof path === 'string' && isAbsolute(path) && inside(original, resolve(path)) ? resolve(root, relative(original, resolve(path))) : path
 }
 
 /** 浏览入口只访问会话工作区；逐层检查，连目录符号链接也不跟随。 */

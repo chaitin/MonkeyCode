@@ -117,8 +117,8 @@ for (const dark of [false, true]) test(`real dialog supports fit, zoom, pointer 
   assert.equal(defaultPrevented, true, 'must replace the broken upstream modal')
   const dialog = document.querySelector('[role="dialog"]')!
   assert.ok(dialog && !container.contains(dialog), 'Dialog uses a portal, escaping the preview clipping')
-  const viewport = dialog.querySelector<HTMLElement>('.mermaid-viewer-viewport')!
-  const diagram = dialog.querySelector<HTMLElement>('.mermaid-viewer-diagram')!
+  const viewport = dialog.querySelector<HTMLElement>('.zoom-viewer-viewport')!
+  const diagram = dialog.querySelector<HTMLElement>('.zoom-viewer-content')!
   assert.ok(diagram.textContent!.includes('Last node'))
   const initial = diagram.style.transform
   assert.match(initial, /scale\(0\.046\)/)

@@ -14,7 +14,7 @@ import {
   dialog,
   type OpenDialogOptions,
 } from 'electron'
-import { fileAttachments, PastedAttachments } from './attachments'
+import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, none, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
@@ -200,6 +200,7 @@ function onReady(): void {
   handle('attachments:resolve', raw, (_event, paths) => fileAttachments(paths))
   const pastedAttachments = new PastedAttachments(app.getPath('temp'))
   handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
+  handle('attachments:preview', raw, (_event, uri) => previewAttachment(uri))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   createTray()

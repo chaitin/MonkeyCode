@@ -15,6 +15,8 @@ test('a submitting message appears as a user bubble until the authoritative echo
   const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    // 缩略图会读取附件；这里只关心消息流本身
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -80,6 +82,8 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   const renders: Record<string, number> = {}
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    // 缩略图会读取附件；这里只关心消息流本身
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     react: React,
     'react/jsx-runtime': await import('react/jsx-runtime'),
     'react-i18next': fakeTranslation(),
@@ -181,6 +185,8 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
   const Scroller = ({ children }: { children?: React.ReactNode }) => React.createElement('div', { className: 'chat-scroll', ref: (el: HTMLElement | null) => { scrollRef.current = el } }, children)
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    // 缩略图会读取附件；这里只关心消息流本身
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     react: React,
     'react/jsx-runtime': await import('react/jsx-runtime'),
     'react-i18next': fakeTranslation(),
@@ -245,6 +251,8 @@ test('steer footer keeps one message time while distinguishing waiting and unapp
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
+    // 缩略图会读取附件；这里只关心消息流本身
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},

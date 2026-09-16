@@ -64,6 +64,7 @@ function fixture() {
     './composer.css': {},
     './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
     './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     './skill-commands': skillModule.exports,
     './drafts': drafts,
   }
@@ -106,6 +107,7 @@ function fixture() {
         props,
         edit: async (message: protocol.QueuedMessage) => { queuedMessages.set(message.id, message); nodes(); await props.ref.current.editQueuedMessage(message) },
         mainButtons: () => nodes().filter(node => node.type === 'button' && node.props.className === 'composer-send'),
+        find: (type: string) => nodes().filter(node => node.type === type),
         statusButtons: () => elements(nodes().find(node => node.props.className === 'composer-status')).filter(node => node.type === 'button'),
         inputs: () => nodes().filter(node => node.type === 'textarea'),
         useSkill: () => {
@@ -796,4 +798,23 @@ test('the context ring opens a menu with the compaction action when a session ca
   assert.equal(elements(busy.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem').props.disabled, true)
   const plain = fixture().mount('context-plain', { context: { used: 10, size: 100 } })
   assert.equal(elements(plain.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem'), undefined, 'new conversations have no compaction menu')
+})
+
+test('image attachments open a viewer from their chip: new files are read through the host and queued ones through the session', async () => {
+  const f = fixture()
+  f.files([{ name: 'shot.png', uri: 'file:///tmp/shot.png', size: 10 }, { name: 'notes.md', uri: 'file:///tmp/notes.md', size: 5 }])
+  const composer = f.mount('images', { sessionId: 's1' })
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
+  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'chip', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become clickable, read by the host when opened')
+  const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
+  await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
+  assert.deepEqual(editing.filenames(), ['a.png', 'b.txt'])
+  assert.deepEqual(editing.find('AttachmentImage').map((node) => node.props.source), [{ kind: 'workspace', sessionId: 's1', path: '.monkeyai/uploads/attachment-1/1-a.png' }], 'queued attachments already live in the workspace and are read through the session')
+  // 新对话没有会话；排队附件不可能出现，本地文件仍走宿主
+  const fresh = f.mount('fresh')
+  fresh.button('composer.addAttachment').props.onClick()
+  await tick()
+  assert.deepEqual(fresh.find('AttachmentImage').map((node) => node.props.source), [{ kind: 'host', uri: 'file:///tmp/shot.png' }])
 })

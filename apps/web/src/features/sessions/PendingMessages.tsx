@@ -6,6 +6,7 @@ import type { QueuedMessage, SessionQueueRequest, SessionQueueSnapshot } from '@
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
+import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { submittingMessage } from './transcript'
 import './pending-messages.css'
 
@@ -72,7 +73,9 @@ export function PendingMessages({ sessionId, queue, error, disabled, onAction, o
           <span className="pending-grip" title={t('session.queue.reorderHint')} aria-hidden="true">{submitting || steering ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
-            {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => <span key={file.path} title={file.name}>{file.name}</span>)}</div>}
+            {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
+              ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path }} name={file.name}><span>{file.name}</span></AttachmentImage>
+              : <span key={file.path} title={file.name}>{file.name}</span>)}</div>}
             {(submitting || unknown || steering) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : unknown ? 'session.queue.uncertain' : 'session.queue.steering')}</span>}
           </div>
           <div className="pending-actions">

@@ -110,6 +110,7 @@ export function SessionPage() {
               queueEventSeq={view.queueSeq}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={accountId + ':' + view.id}
+              sessionId={view.id}
               running={running}
               activity={activity}
               activitySlot={view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : undefined}

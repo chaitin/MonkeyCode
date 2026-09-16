@@ -138,6 +138,8 @@ SessionView
 
 Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 
+图片附件在三处可以放大查看：消息流里用户消息的附件显示 72px 高的小缩略图，进入视口才读取；输入框里待发送的附件和待发送队列里的附件保持文件名 chip，不预读，点文件名才读取并直接打开查看器。两种形态都由 `entities/image-preview` 提供，结果按来源缓存在内存里（不进 sessions store，有容量上限），读不到时保留文件名并提示原因。已发送和排队的附件都在会话工作区 `.monkeyai/uploads/` 下，经 `_monkeyai/workspace/read` 读成 data URL（接受 `file:` URI 或工作区相对路径，图片上限 8MB，文本仍 2MB）；发送前的附件还在原位置，由宿主的 `attachments:preview` 读取，只读图片扩展名的普通文件并有同样的大小上限，浏览器版不支持。放大用 `shared/ui/ZoomViewer`，与 Mermaid 图共用同一个缩放查看器（滚轮缩放、拖动平移、键盘操作）。主界面 CSP 不变，只依赖已放行的 data URL；模型回复里的远程或本地路径图片与工具结果里的图片尚未接入。
+
 ## 5. 技术栈落地
 
 | 层 | 选型 | 备注 |

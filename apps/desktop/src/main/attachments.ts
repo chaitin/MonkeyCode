@@ -1,9 +1,40 @@
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ErrorCode } from '@monkeyai/protocol'
+
+/** 与 host-bridge 的 AttachmentPreview 一致；这里不引入 host-bridge，运行时测试会直接编译本文件，不能带进浏览器降级代码 */
+type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailable'; reason: 'unsupported' | 'too_large' | 'missing' }
+
+const PREVIEW_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.avif': 'image/avif' }
+/** 与运行时的图片预览上限一致 */
+const MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+
+/** 发送前的图片附件预览。路径来自本进程自己给出的 file: URI；只读图片扩展名的普通文件，整张读成 data URL */
+export async function previewAttachment(uri: unknown): Promise<AttachmentPreview> {
+  let path: string
+  try {
+    if (typeof uri !== 'string' || !uri.startsWith('file:')) throw new Error('not a file uri')
+    path = fileURLToPath(uri)
+  } catch {
+    throw new Error(ErrorCode.attachmentInvalidPaths)
+  }
+  if (!isAbsolute(path) || path.includes('\0')) throw new Error(ErrorCode.attachmentInvalidPaths)
+  const type = PREVIEW_TYPES[extname(path).toLowerCase()]
+  if (!type) return { kind: 'unavailable', reason: 'unsupported' }
+  let info
+  try {
+    info = await stat(path)
+  } catch {
+    return { kind: 'unavailable', reason: 'missing' }
+  }
+  if (!info.isFile()) return { kind: 'unavailable', reason: 'missing' }
+  if (info.size > MAX_PREVIEW_BYTES) return { kind: 'unavailable', reason: 'too_large' }
+  const data = await readFile(path)
+  return { kind: 'image', dataUrl: `data:${type};base64,${data.toString('base64')}` }
+}
 
 // 文件选择只返回元数据；内容由 runtime 在发送时复制到会话工作区。
 export function fileAttachment(path: string) {

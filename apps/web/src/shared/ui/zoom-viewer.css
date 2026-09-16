@@ -1,0 +1,19 @@
+.zoom-viewer {
+  display: flex;
+  flex-direction: column;
+  width: min(96vw, 1280px);
+  max-width: calc(100vw - 2rem);
+  height: min(88svh, 960px);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.zoom-viewer-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+.zoom-viewer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoom-viewer-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--background); }
+.zoom-viewer-viewport[data-dragging] { cursor: grabbing; }
+.zoom-viewer-viewport:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.zoom-viewer-content { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; }
+.zoom-viewer-content > svg, .zoom-viewer-content > div > svg { display: block; max-width: none; max-height: none; }
+.zoom-viewer-content > img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; }
+.zoom-viewer-hint { flex-shrink: 0; padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; }

@@ -20,6 +20,8 @@ async function fixture(t: any) {
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/services/host': { host: { kind: 'web' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
+    // 缩略图组件替身：记下来源，真实读取在 image-preview 自己的测试里
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name, source, variant }: { name: string; source: { path: string; sessionId: string }; variant: string }) => createElement('span', { className: 'pending-image', 'data-path': source.path, 'data-session': source.sessionId, 'data-variant': variant }, name) },
   })
   const { PendingMessages } = loader.load(loader.source('features/sessions/PendingMessages.tsx'))
   const container = document.createElement('div')
@@ -121,6 +123,7 @@ test('restored edits reacquire their hold before saving, and cancellation waits 
     './ComposerMenu': { ComposerMenu: () => null },
     './SkillCommandMenu': { SkillCommandMenu: () => null },
     './drafts': drafts,
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
     '@/services/host': { host: { kind: 'web' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
   })
@@ -175,4 +178,16 @@ test('a submitted steer remains readable with a waiting status and no duplicate 
   await f.setQueue({ paused: true, messages: [{ id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'unconfirmed', order: 12 } }] })
   assert.match(f.container.textContent!, /session.queue.uncertain/)
   assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.resend"]'))
+})
+
+test('queued image attachments are clickable chips read through the session while other files stay as names', async t => {
+  const f = await fixture(t)
+  await f.setQueue({ paused: false, messages: [{ id: 'a', text: 'With files', attachments: [{ name: 'shot.png', path: '.monkeyai/uploads/attachment-1/1-shot.png', isImage: true }, { name: 'doc.pdf', path: '.monkeyai/uploads/attachment-1/2-doc.pdf', isImage: false }] }] })
+  const image = f.container.querySelector<HTMLElement>('.pending-image')!
+  assert.equal(image.textContent, 'shot.png')
+  assert.equal(image.dataset.path, '.monkeyai/uploads/attachment-1/1-shot.png')
+  assert.equal(image.dataset.session, 's')
+  assert.equal(image.dataset.variant, 'chip', 'the queue keeps a plain chip that opens the viewer on click')
+  assert.deepEqual([...f.container.querySelectorAll('.pending-files > span')].map(node => node.textContent), ['shot.png', 'doc.pdf'])
+  assert.equal(f.container.querySelectorAll('.pending-image').length, 1, 'non-image files get no thumbnail')
 })
