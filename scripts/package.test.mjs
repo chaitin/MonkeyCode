@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment, verifyMacSigning } from './package.mjs'
 import { binaryMatchesTarget, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
@@ -39,6 +39,37 @@ test('package defaults to the host and applies Linux aliases and explicit archit
 
 test('ambiguous targets and unsupported options fail before any build begins', () => {
   for (const args of [['-l', '-m'], ['--x64', '--arm64'], ['--ia32'], ['--linux', 'appimage'], ['--publish', 'always']]) assert.throws(() => parsePackageArgs(args, mac))
+})
+
+test('macOS installers require a distribution signature while directory-only and other-platform builds retain their existing flow', () => {
+  for (const arch of ['arm64', 'x64']) {
+    const args = packageCommands('/project', { os: 'mac', arch, dir: false }).at(-1).args
+    assert.ok(args.includes('--config.forceCodeSigning=true'))
+    assert.ok(args.includes('--config.mac.type=distribution'))
+  }
+  for (const target of [{ os: 'mac', arch: 'arm64', dir: true }, { os: 'win', arch: 'x64', dir: false }, { os: 'linux', arch: 'x64', dir: false }]) {
+    assert.equal(packageCommands('/project', target).at(-1).args.some(arg => arg.includes('forceCodeSigning')), false)
+    verifyMacSigning('/missing-project', target, () => { throw new Error('codesign should not run') })
+  }
+})
+
+test('macOS signature verification checks the publisher and app identity, and rejects invalid release output', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  const calls = []
+  for (const arch of ['arm64', 'x64']) {
+    verifyMacSigning(root, { os: 'mac', arch }, (command, args) => { calls.push({ command, args }) })
+  }
+  assert.equal(calls[0].command, 'codesign')
+  assert.deepEqual(calls[0].args.slice(0, 4), ['--verify', '--deep', '--strict', '-R'])
+  assert.match(calls[0].args[4], /identifier "com\.chaitin\.monkeyai"/)
+  assert.match(calls[0].args[4], /certificate leaf\[subject\.OU\] = "8Z56KX83T3"/)
+  assert.match(calls[0].args[4], /certificate leaf\[field\.1\.2\.840\.113635\.100\.6\.1\.13\] exists/)
+  assert.equal(calls[0].args.at(-1), join(root, 'apps/desktop/dist/mac-arm64/MonkeyAI.app'))
+  assert.equal(calls[1].args.at(-1), join(root, 'apps/desktop/dist/mac/MonkeyAI.app'))
+  const rejected = Object.assign(new Error('codesign rejected the app'), { stderr: 'code failed to satisfy specified code requirement(s)' })
+  assert.throws(() => verifyMacSigning(root, { os: 'mac', arch: 'arm64' }, () => { throw rejected }), error => error.cause === rejected && /Developer ID/.test(error.message))
 })
 
 function binary(os, arch) {

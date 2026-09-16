@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
 import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
-import { verifyFuses } from './package-fuses.mjs'
+import { electronBinary, verifyFuses } from './package-fuses.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -44,8 +44,23 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
     { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []), ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
+}
+
+// 钥匙串按签名身份识别更新；发行包不能混入 ad-hoc、开发证书或其他团队签名的版本。
+const MAC_RELEASE_REQUIREMENT = 'identifier "com.chaitin.monkeyai" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "8Z56KX83T3"'
+
+export function verifyMacSigning(project, target, run = execFileSync) {
+  if (target.os !== 'mac' || target.dir) return
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const app = electronBinary(join(project, 'apps/desktop/dist'), target, productName)
+  try {
+    run('codesign', ['--verify', '--deep', '--strict', '-R', '=' + MAC_RELEASE_REQUIREMENT, app], { encoding: 'utf8', stdio: 'pipe' })
+  } catch (error) {
+    throw new Error(`macOS 安装包必须使用团队 8Z56KX83T3 的 Developer ID 签名，且应用标识为 com.chaitin.monkeyai。请检查签名证书；本地目录测试可使用 --dir。\n${String(error.stderr ?? error.message).trim()}`, { cause: error })
+  }
+  console.log('[package] macOS 发行签名身份核对通过')
 }
 
 export function writePackageChecksums(project, target) {
@@ -63,7 +78,7 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
-    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\n产物位于 apps/desktop/dist；只打包，不发布。')
+    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
@@ -82,6 +97,7 @@ async function main() {
   for (const command of commands.slice(1)) run(command)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
+  verifyMacSigning(root, target)
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
   console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)
