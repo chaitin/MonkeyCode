@@ -5,6 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
+  CheckmarkSquare02Icon,
   Delete02Icon,
   Edit02Icon,
   FolderAddIcon,
@@ -78,6 +79,11 @@ function groupSessions(sessions: SessionSummary[]): { key: GroupKey; items: Sess
 export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
   s.title || (s.isDefaultWorkspace ? fallback : s.cwd.split('/').pop() || s.id)
 
+/** 执行中的会话不能删除，也就不能被选中 */
+const selectable = (s: SessionSummary) => s.status !== 'running'
+
+const EMPTY_SELECTION: ReadonlySet<string> = new Set()
+
 export function AppSidebar() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -96,21 +102,120 @@ export function AppSidebar() {
   }, [ready, projectsLoaded, projectsError, loadProjects])
   const rename = useSessions((s) => s.rename)
   const remove = useSessions((s) => s.remove)
+  const removeMany = useSessions((s) => s.removeMany)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
+  // 多选：⌘/Ctrl 点击切换、Shift 点击从上次点的那条选到这条；有选中时底部出现操作条
+  const [selected, setSelected] = useState<ReadonlySet<string>>(EMPTY_SELECTION)
+  const [lastPicked, setLastPicked] = useState<string | null>(null)
+  const [confirmingMany, setConfirmingMany] = useState(false)
+  const [deletingMany, setDeletingMany] = useState(false)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? sessions.filter((s) => sessionLabel(s, t('nav.newSession')).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)) : sessions
   }, [sessions, query, t])
   const groups = useMemo(() => groupSessions(filtered.filter((session) => !projects.some((project) => project.id === session.projectId))), [filtered, projects])
-  const visibleProjects = projects.filter(
-    (project) =>
-      !query.trim() || (project.name + ' ' + project.cwd).toLowerCase().includes(query.trim().toLowerCase()) || filtered.some((session) => session.projectId === project.id),
+  const projectRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return projects
+      .filter((project) => !q || (project.name + ' ' + project.cwd).toLowerCase().includes(q) || filtered.some((session) => session.projectId === project.id))
+      .map((project) => {
+        const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
+        // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
+        const expanded = project.expanded ?? active
+        const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(q)
+        const tasks = (nameMatches ? sessions : filtered).filter((session) => session.projectId === project.id)
+        return { project, active, expanded, open: expanded || Boolean(q), tasks }
+      })
+  }, [projects, query, filtered, sessions, pathname])
+  const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions])
+  /** 当前实际显示的会话顺序：项目下展开的任务在前，时间分组在后；Shift 选段按它算 */
+  const visibleOrder = useMemo(
+    () => [...projectRows.flatMap((row) => (row.open ? row.tasks.map((s) => s.id) : [])), ...groups.flatMap((group) => group.items.map((s) => s.id))],
+    [projectRows, groups],
   )
+  const selectableVisible = useMemo(() => visibleOrder.filter((id) => selectable(byId.get(id)!)), [visibleOrder, byId])
+
+  const clearSelection = () => {
+    setSelected(EMPTY_SELECTION)
+    setLastPicked(null)
+  }
+  // 搜索词变化、会话开始运行或被删掉后，看不见或不能删的项不再算选中
+  useEffect(() => {
+    const allowed = new Set(selectableVisible)
+    setSelected((prev) => {
+      if (!prev.size) return prev
+      const kept = [...prev].filter((id) => allowed.has(id))
+      return kept.length === prev.size ? prev : new Set(kept)
+    })
+  }, [selectableVisible])
+  useEffect(() => {
+    if (!selected.size) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      event.preventDefault()
+      clearSelection()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selected.size])
+
+  const toggle = (session: SessionSummary, range: boolean) => {
+    if (!selectable(session)) return
+    setSelected((prev) => {
+      const next = new Set(prev)
+      const from = lastPicked ? visibleOrder.indexOf(lastPicked) : -1
+      const to = visibleOrder.indexOf(session.id)
+      if (range && from >= 0 && to >= 0 && from !== to) {
+        const on = !prev.has(session.id)
+        for (const id of visibleOrder.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+          if (!selectable(byId.get(id)!)) continue
+          if (on) next.add(id)
+          else next.delete(id)
+        }
+        return next
+      }
+      if (next.has(session.id)) next.delete(session.id)
+      else next.add(session.id)
+      return next
+    })
+    setLastPicked(session.id)
+  }
+  const allSelected = selectableVisible.length > 0 && selectableVisible.every((id) => selected.has(id))
+  const selectAll = () => setSelected(allSelected ? EMPTY_SELECTION : new Set(selectableVisible))
+
+  const deleteSelected = () => {
+    setConfirmingMany(false)
+    const ids = [...selected].filter((id) => byId.has(id) && selectable(byId.get(id)!))
+    if (!ids.length) return
+    // 当前打开的会话在其中时先离开，避免会话页在删除过程中读到空态
+    const current = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
+    if (current && ids.includes(current)) void navigate('/', { replace: true, flushSync: true })
+    setDeletingMany(true)
+    removeMany(ids)
+      .then((result) => {
+        if (!result) return
+        // 失败的仍在列表里并保持选中，成功的随列表消失
+        if (result.failed.length) notifyError(new Error(t('nav.deletePartialFailed', { deleted: result.deleted.length, failed: result.failed.length })), t('nav.deleteFailed'))
+        else clearSelection()
+      })
+      .catch((err: unknown) => notifyError(err, t('nav.deleteFailed')))
+      .finally(() => setDeletingMany(false))
+  }
+
   const renderSession = (session: SessionSummary) => (
-    <SessionSidebarItem key={session.id} session={session} pathname={pathname} onRename={() => setRenaming(session)} onDelete={() => setDeleting(session)} />
+    <SessionSidebarItem
+      key={session.id}
+      session={session}
+      pathname={pathname}
+      selected={selected.has(session.id)}
+      onSelect={(range) => toggle(session, range)}
+      onOpen={clearSelection}
+      onRename={() => setRenaming(session)}
+      onDelete={() => setDeleting(session)}
+    />
   )
 
   const groupLabel: Record<GroupKey, string> = {
@@ -181,45 +286,36 @@ export function AppSidebar() {
               </Button>
             )}
             <SidebarMenu>
-              {visibleProjects.map((project) => {
-                const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
-                // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
-                const expanded = project.expanded ?? active
-                const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(query.trim().toLowerCase())
-                const tasks = (nameMatches ? sessions : filtered).filter((session) => session.projectId === project.id)
-                return (
-                  <SidebarMenuItem key={project.id}>
-                    <SidebarMenuButton
-                      title={project.cwd}
-                      aria-expanded={expanded || !!query.trim()}
-                      onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
-                      className={cn('sidebar-project-toggle', active && 'font-medium')}
-                    >
-                      <HugeiconsIcon icon={expanded || query.trim() ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
-                      <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
-                      <span className="truncate">{project.name}</span>
-                    </SidebarMenuButton>
-                    <SidebarMenuAction
-                      showOnHover
-                      className="sidebar-project-action"
-                      aria-label={t('projects.newTaskIn', { name: project.name })}
-                      title={t('projects.newTask')}
-                      onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
-                    >
-                      <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
-                    </SidebarMenuAction>
-                    {(expanded || query.trim()) && tasks.length > 0 && (
-                      <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border">{tasks.map(renderSession)}</SidebarMenu>
-                    )}
-                  </SidebarMenuItem>
-                )
-              })}
+              {projectRows.map(({ project, active, expanded, open, tasks }) => (
+                <SidebarMenuItem key={project.id}>
+                  <SidebarMenuButton
+                    title={project.cwd}
+                    aria-expanded={open}
+                    onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
+                    className={cn('sidebar-project-toggle', active && 'font-medium')}
+                  >
+                    <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
+                    <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
+                    <span className="truncate">{project.name}</span>
+                  </SidebarMenuButton>
+                  <SidebarMenuAction
+                    showOnHover
+                    className="sidebar-project-action"
+                    aria-label={t('projects.newTaskIn', { name: project.name })}
+                    title={t('projects.newTask')}
+                    onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
+                  >
+                    <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
+                  </SidebarMenuAction>
+                  {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border">{tasks.map(renderSession)}</SidebarMenu>}
+                </SidebarMenuItem>
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
         {sessions.length === 0 && projects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
-        {query.trim() && groups.length === 0 && visibleProjects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
+        {query.trim() && groups.length === 0 && projectRows.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
 
         {groups.map((group) => (
           <SidebarGroup key={group.key} className="sidebar-section">
@@ -232,6 +328,22 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter>
+        {selected.size > 0 && (
+          <div className="sidebar-selection-bar" role="toolbar" aria-label={t('nav.selection')}>
+            <span className="sidebar-selection-count" aria-live="polite">
+              {t('nav.selectedCount', { count: selected.size })}
+            </span>
+            <Button type="button" variant="ghost" size="xs" disabled={deletingMany} onClick={selectAll}>
+              {t(allSelected ? 'nav.selectNone' : 'nav.selectAll')}
+            </Button>
+            <Button type="button" variant="destructive" size="xs" disabled={deletingMany} onClick={() => setConfirmingMany(true)}>
+              {t('nav.delete')}
+            </Button>
+            <Button type="button" variant="ghost" size="xs" disabled={deletingMany} onClick={clearSelection}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        )}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton isActive={settingsOpen} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
@@ -247,17 +359,28 @@ export function AppSidebar() {
 
       <RenameDialog session={renaming} onClose={() => setRenaming(null)} onSave={(title) => rename(renaming!.id, title)} />
 
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+      <AlertDialog
+        open={deleting !== null || confirmingMany}
+        onOpenChange={(open) => {
+          if (open) return
+          setDeleting(null)
+          setConfirmingMany(false)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('nav.deleteTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('nav.deleteDesc')}</AlertDialogDescription>
+            <AlertDialogTitle>{confirmingMany ? t('nav.deleteManyTitle', { count: selected.size }) : t('nav.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmingMany ? t('nav.deleteManyDesc') : t('nav.deleteDesc')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
+                if (confirmingMany) {
+                  deleteSelected()
+                  return
+                }
                 const s = deleting
                 setDeleting(null)
                 if (!s) return
@@ -277,7 +400,15 @@ export function AppSidebar() {
   )
 }
 
-function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { session: SessionSummary; pathname: string; onRename(): void; onDelete(): void }) {
+function SessionSidebarItem({ session: s, pathname, selected, onSelect, onOpen, onRename, onDelete }: {
+  session: SessionSummary
+  pathname: string
+  selected: boolean
+  onSelect(range: boolean): void
+  onOpen(): void
+  onRename(): void
+  onDelete(): void
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
@@ -285,12 +416,20 @@ function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { sess
   const to = `/sessions/${s.id}`
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={pathname === to} render={<NavLink to={to} onClick={event => {
-        // 保留修饰键和中键的链接行为；普通点击立即切换，不被 token 更新抢占。
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-        event.preventDefault()
-        void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
-      }} />} title={s.cwd}>
+      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} render={<NavLink to={to}
+        // Shift 点击时不让浏览器选中文字
+        onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
+        onClick={event => {
+          if (event.defaultPrevented || event.button !== 0 || event.altKey) return
+          event.preventDefault()
+          // ⌘/Ctrl 点击切换选中，Shift 点击选一段，都不打开会话；普通点击立即切换并清掉多选，不被 token 更新抢占。
+          if (event.metaKey || event.ctrlKey || event.shiftKey) {
+            onSelect(event.shiftKey)
+            return
+          }
+          onOpen()
+          void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
+        }} />} title={s.cwd}>
         <span className="min-w-0 flex-1 truncate">{sessionLabel(s, t('nav.newSession'))}</span>
         <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>
@@ -307,8 +446,12 @@ function SessionSidebarItem({ session: s, pathname, onRename, onDelete }: { sess
             <HugeiconsIcon icon={FolderOpenIcon} size={16} />
             {t('nav.revealWorkspace')}
           </DropdownMenuItem>
+          <DropdownMenuItem disabled={!selectable(s)} title={t('nav.selectHint')} onClick={() => onSelect(false)}>
+            <HugeiconsIcon icon={CheckmarkSquare02Icon} size={16} />
+            {t(selected ? 'nav.deselect' : 'nav.selectMore')}
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" disabled={s.status === 'running'} onClick={onDelete}>
+          <DropdownMenuItem variant="destructive" disabled={!selectable(s)} onClick={onDelete}>
             <HugeiconsIcon icon={Delete02Icon} size={16} />
             {t('nav.delete')}
           </DropdownMenuItem>

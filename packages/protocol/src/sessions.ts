@@ -113,6 +113,12 @@ export type MessagePart =
   | { type: 'file'; name: string; uri: string }
   | CompactionPart
 
+/** `_monkeyai/sessions/delete` 的结果：失败的会话仍在本机，原因是运行时的错误文本 */
+export interface SessionsDeleteResult {
+  deleted: string[]
+  failed: { sessionId: string; reason: string }[]
+}
+
 /** `_monkeyai/session/compact` 的结果 */
 export interface SessionCompactResult {
   /** 压缩后的上下文用量；引擎没有报告时沿用会话已有的值 */

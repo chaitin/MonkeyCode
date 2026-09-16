@@ -28,6 +28,11 @@ export function saveDraft(key: string, draft: Draft): void {
   else drafts.delete(key)
 }
 
+/** 会话删除后丢掉它的草稿；键是 `<账号>:<会话>`，按后缀匹配 */
+export function forgetSessionDrafts(sessionId: string): void {
+  for (const key of [...drafts.keys()]) if (key.endsWith(':' + sessionId)) drafts.delete(key)
+}
+
 /** 清空草稿；给前缀时只清以它开头的键 */
 export function clearDrafts(prefix?: string): void {
   if (prefix === undefined) {

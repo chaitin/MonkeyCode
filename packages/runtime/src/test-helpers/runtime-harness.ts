@@ -64,6 +64,8 @@ export interface HarnessOptions extends FakeEngineOptions {
   /** 复用已有 profile 目录：用来验证运行时重启后恢复会话 */
   root?: string
   engine?: Engine
+  /** 宿主释放原生资源的回调；批量删除测试用它核对每个会话都通知了宿主 */
+  onSessionDeleted?: (sessionId: string) => void
 }
 
 export async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
@@ -107,7 +109,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   await config.refresh()
   const engine = options.engine ?? fakeEngine(root, { env: options.env, readyTimeoutMs: options.readyTimeoutMs, logFile })
   const logs: string[] = []
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line) })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted })
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) return
@@ -122,7 +124,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry) : []
 
   const client = (name: string, handlers: ClientHandlers = {}) => {
-    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[] }
+    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[] }
     const connection = acp
       .client({ name })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
@@ -133,6 +135,13 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
         (p) => p as SessionStateNotification,
         ({ params }) => {
           received.states.push(params)
+        },
+      )
+      .onNotification(
+        M.sessionDeleted.name,
+        (p) => p as { sessionId: string },
+        ({ params }) => {
+          received.deleted.push(params.sessionId)
         },
       )
       .onNotification(

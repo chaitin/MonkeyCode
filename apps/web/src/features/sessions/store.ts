@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionCompactResult, SessionHistoryPage, SessionOutline, SessionStateNotification, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { SessionCompactResult, SessionHistoryPage, SessionOutline, SessionStateNotification, SessionsDeleteResult, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -9,7 +9,7 @@ import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
-import { clearDrafts } from './drafts'
+import { clearDrafts, forgetSessionDrafts } from './drafts'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -65,6 +65,8 @@ interface SessionsState {
   compact(id: string): Promise<SessionCompactResult | undefined>
   rename(id: string, title: string): Promise<void>
   remove(id: string): Promise<void>
+  /** 批量删除；返回运行时的成功与失败清单，只移除成功的。连接已更换时为 undefined */
+  removeMany(ids: string[]): Promise<SessionsDeleteResult | undefined>
 }
 
 // 限制首次挂载的 Markdown 数量；完整历史仍通过游标向前、向后分页读取。
@@ -185,6 +187,23 @@ export const useSessions = create<SessionsState>((set, get) => {
     }
   }
 
+  /** 会话已从本机删除（本客户端或其它客户端删的）：清掉投影、提醒、草稿、缓冲和列表项 */
+  const dropSessions = (ids: string[]) => {
+    const gone = new Set(ids)
+    if (!gone.size) return
+    for (const id of gone) {
+      interactions.cancelAll(id)
+      attention.running.delete(id)
+      attention.clear(id)
+      forgetView(id)
+      forgetSessionDrafts(id)
+      historyBuffers.delete(id)
+      historyLoads.delete(id)
+      streamingUpdates.delete(id)
+    }
+    set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), sessions: st.sessions.filter((s) => !gone.has(s.id)) }))
+  }
+
   const onDisconnect = () => {
     for (const id of [...streamingUpdates.keys()]) flushStreaming(id)
     clearStreaming()
@@ -213,6 +232,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   setHandlers({
     onUpdate,
     onSessionState,
+    onSessionDeleted: (sessionId) => dropSessions([sessionId]),
     onPermission: interactions.onPermission,
     onQuestion: interactions.onQuestion,
     onRequestCancelled: interactions.onRequestCancelled,
@@ -528,16 +548,23 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     remove: async (id) => {
+      const current = connection.epoch()
       const agent = await connect()
+      if (!connection.current(current)) return
       await agent.request(methods.agent.session.delete, { sessionId: id })
-      attention.running.delete(id)
-      attention.clear(id)
-      forgetView(id)
-      set((st) => {
-        const views = { ...st.views }
-        delete views[id]
-        return { views, sessions: st.sessions.filter((s) => s.id !== id) }
-      })
+      if (connection.current(current)) dropSessions([id])
+    },
+
+    removeMany: async (ids) => {
+      const sessionIds = [...new Set(ids)]
+      if (!sessionIds.length) return { deleted: [], failed: [] }
+      const current = connection.epoch()
+      const agent = await connect()
+      if (!connection.current(current)) return undefined
+      const result = await agent.request<SessionsDeleteResult>('_monkeyai/sessions/delete', { sessionIds })
+      if (!connection.current(current)) return undefined
+      dropSessions(result.deleted)
+      return result
     },
   }
 })

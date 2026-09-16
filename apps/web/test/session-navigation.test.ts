@@ -72,14 +72,14 @@ test('sidebar navigation commits before the click returns while another session 
   const active = () => container.querySelector('main')?.getAttribute('data-session')
   assert.equal(active(), 'a')
   const link = container.querySelector<HTMLAnchorElement>('a[href="/sessions/b"]')!
+  // 修饰键点击是多选手势：不导航，也不交给浏览器；这里两条会话都在运行中，所以选不上，只验证不切页
   const modified = new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })
-  // 观察是否保留浏览器默认动作，然后取消 JSDOM 不支持的新窗口导航。
   let intercepted = false
   const preventNativeNavigation = (event: Event) => { intercepted = event.defaultPrevented; event.preventDefault() }
   container.addEventListener('click', preventNativeNavigation)
   link.dispatchEvent(modified)
   container.removeEventListener('click', preventNativeNavigation)
-  assert.equal(intercepted, false)
+  assert.equal(intercepted, true)
   assert.equal(active(), 'a')
   let chunks = 0
   await React.act(async () => {

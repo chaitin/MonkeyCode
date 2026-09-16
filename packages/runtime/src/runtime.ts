@@ -6,6 +6,7 @@ import {
   type AgentApp,
 } from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
+import type { SessionsDeleteResult } from '@monkeyai/protocol'
 import type { Engine } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
@@ -29,6 +30,8 @@ import { inspectSkillImports } from './store/skill-import.ts'
 export const RUNTIME_VERSION = '0.1.0'
 /** 关停时给会话收尾的总预算；加上引擎 stop 的 6s 必须小于宿主的 10s 强杀 */
 const CLOSE_SESSIONS_TIMEOUT_MS = 2_500
+/** 批量删除的并发上限：每个会话的收尾都可能要等引擎取消和销毁 */
+const DELETE_CONCURRENCY = 4
 
 /** 方法表条目 → onRequest 的 (方法名, 参数校验) 两个参数；校验失败以 ACP invalidParams 返回 */
 function spec<P>(entry: MethodSpec<P>): [string, (params: unknown) => P] {
@@ -203,11 +206,29 @@ export class Runtime {
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
-          await this.sessions.deleteSession(params.sessionId)
-          this.store.delete(params.sessionId)
-          this.onSessionDeleted?.(params.sessionId)
+          await this.deleteSession(params.sessionId)
           return {}
         })
+        // 批量删除：一个会话失败不影响其余；成功与失败分别汇报，客户端只移除成功的。
+        .onRequest(
+          ...spec(M.sessionsDelete),
+          async ({ params }) => {
+            const result: SessionsDeleteResult = { deleted: [], failed: [] }
+            const pending = [...params.sessionIds]
+            const worker = async () => {
+              for (let id = pending.shift(); id !== undefined; id = pending.shift()) {
+                try {
+                  await this.deleteSession(id)
+                  result.deleted.push(id)
+                } catch (error) {
+                  result.failed.push({ sessionId: id, reason: (error as Error).message })
+                }
+              }
+            }
+            await Promise.all(Array.from({ length: Math.min(DELETE_CONCURRENCY, pending.length) }, worker))
+            return result
+          },
+        )
         .onRequest(methods.agent.session.close, async ({ params }) => {
           await this.sessions.closeSession(params.sessionId)
           return {}
@@ -588,6 +609,14 @@ export class Runtime {
   }
 
   /** 给所有连着的客户端发一条扩展通知 */
+  /** 删除一个会话：引擎收尾、删本机目录、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理 */
+  private async deleteSession(id: string): Promise<void> {
+    await this.sessions.deleteSession(id)
+    this.store.delete(id)
+    this.onSessionDeleted?.(id)
+    this.broadcast(M.sessionDeleted.name, { sessionId: id })
+  }
+
   private broadcast(method: string, params: unknown): void {
     this.clients.broadcast(method, params)
   }

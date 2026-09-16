@@ -1,0 +1,127 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import * as errors from '../src/shared/errors.ts'
+
+// 侧栏多选沿用文件管理器手势：⌘/Ctrl 点击切换、Shift 选段、普通点击照常打开并清空；执行中的不能选；确认后一次批量请求并先离开当前会话。
+test('modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request', { timeout: 15000 }, async t => {
+  const dom = createMarkdownDom()
+  const require = createRequire(import.meta.url)
+  const { createRoot } = await import('react-dom/client')
+  const { create } = require('zustand')
+  const { methods } = require('@agentclientprotocol/sdk')
+  const { createMemoryRouter, Outlet, useParams } = require('react-router')
+  let router: any
+  const roots: ReturnType<typeof createRoot>[] = []
+  const requests: { method: string; params: any }[] = []
+  const Pass = ({ children }: any) => React.createElement('div', null, children)
+  // 按钮替身把 DOM 属性透传给渲染元素，选中标记 data-selected 才能落到链接上
+  const Button = ({ children, render, isActive, showOnHover, variant, size, ...props }: any) => React.isValidElement(render)
+    ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
+    : React.createElement('button', props, children)
+  const AlertDialog = ({ open, children }: any) => (open ? React.createElement('div', { role: 'alertdialog' }, children) : null)
+  const projects = { projects: [], loaded: true, error: null, load() {}, setExpanded: async () => {} }
+  const dependencies: Record<string, any> = {
+    'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
+    'react-i18next': fakeTranslation(),
+    zustand: { create },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/acp': {
+      connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/sessions/delete' ? { deleted: params.sessionIds, failed: [] } : {} } }),
+      disconnect() {}, methods, setHandlers() {},
+    },
+    '@/services/host': { host: {} },
+    '@/shared/errors': errors,
+    '@/shared/hotkeys/Shortcut': { Shortcut: () => null },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    '@/features/projects/store': { useProjects: (select: any) => select(projects) },
+    '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
+    '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
+    '@/entities/account/store': { useAuth: { getState: () => ({ hydrate: async () => {} }) } },
+    '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
+    '@/shared/i18n': { initI18n: async () => {} },
+    './compose': { composeStores() {} },
+    './providers': { Providers: Pass },
+    './router': { get router() { return router } },
+  }
+  for (const name of ['button', 'sidebar', 'dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' || key === 'SidebarMenuButton' ? Button : Pass })
+  // 菜单项始终渲染成可点的按钮，行菜单里的“选择多个…”才能被触发
+  dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
+  dependencies['@monkeyai/ui/components/alert-dialog'] = new Proxy({}, { get: (_, key) => key === 'AlertDialog' ? AlertDialog : key === 'AlertDialogAction' || key === 'AlertDialogCancel' ? Button : Pass })
+  const loader = createSourceLoader(dependencies)
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
+  const session = (id: string, status = 'idle') => ({ id, cwd: '/w', title: id, status, updatedAt: new Date().toISOString() })
+  useSessions.setState({ ready: true, sessions: [session('a'), session('b', 'running'), session('c'), session('d')], views: { a: emptyView('a', '/w') } })
+  function Session() {
+    const { id } = useParams()
+    return React.createElement('main', { 'data-session': id })
+  }
+  router = createMemoryRouter([{ element: React.createElement(React.Fragment, null, React.createElement(AppSidebar), React.createElement(Outlet)), children: [{ path: '/sessions/:id', element: React.createElement(Session) }, { path: '/', element: React.createElement('main', { 'data-session': 'home' }) }] }], { initialEntries: ['/sessions/a'] })
+  const container = document.createElement('div')
+  container.id = 'root'
+  document.body.append(container)
+  t.after(async () => {
+    await React.act(async () => { useSessions.getState().reset(); roots.forEach(root => root.unmount()) })
+    router.dispose()
+    dom.close()
+  })
+  await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
+  const active = () => container.querySelector('main')?.getAttribute('data-session')
+  const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
+  const selected = () => [...container.querySelectorAll<HTMLAnchorElement>('a[data-selected="true"]')].map(node => node.getAttribute('href')!.slice('/sessions/'.length))
+  const toolbar = () => container.querySelector<HTMLElement>('[role="toolbar"]')
+  const toolbarButton = (label: string) => [...toolbar()!.querySelectorAll('button')].find(node => node.textContent === label)!
+  const menuItem = (id: string, label: string) => [...link(id).parentElement!.querySelectorAll('button')].find(node => node.textContent === label)!
+  const click = async (node: Element, init: MouseEventInit = {}) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })) })
+
+  assert.equal(toolbar(), null)
+  await click(link('a'), { ctrlKey: true })
+  assert.deepEqual(selected(), ['a'])
+  assert.equal(active(), 'a', 'a modifier click selects without opening')
+  assert.match(toolbar()!.textContent!, /count=1/)
+  await React.act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  assert.deepEqual(selected(), [])
+  assert.equal(toolbar(), null, 'Escape clears the selection')
+
+  await click(link('a'), { metaKey: true })
+  await click(link('d'), { shiftKey: true })
+  assert.deepEqual(selected(), ['a', 'c', 'd'], 'Shift selects the visible range and skips the running session')
+  assert.match(toolbar()!.textContent!, /count=3/)
+  await click(link('c'), { ctrlKey: true })
+  assert.deepEqual(selected(), ['a', 'd'])
+  await click(link('c'), { shiftKey: true })
+  assert.deepEqual(selected(), ['a', 'c', 'd'], 'Shift from the last pick re-selects the range')
+  await click(link('b'), { ctrlKey: true })
+  assert.deepEqual(selected(), ['a', 'c', 'd'], 'running sessions ignore the selection gesture')
+  assert.equal(active(), 'a')
+  assert.equal(menuItem('b', 'nav.selectMore').disabled, true)
+
+  await click(link('c'))
+  assert.equal(active(), 'c', 'a plain click still opens the session')
+  assert.deepEqual(selected(), [])
+  assert.equal(toolbar(), null, 'opening a session drops the selection')
+
+  await click(menuItem('a', 'nav.selectMore'))
+  assert.deepEqual(selected(), ['a'], 'the row menu is the discoverable entry')
+  assert.equal(menuItem('a', 'nav.deselect').disabled, false)
+  await click(toolbarButton('nav.selectAll'))
+  assert.deepEqual(selected(), ['a', 'c', 'd'])
+  assert.equal(container.querySelector('[role="alertdialog"]'), null)
+  await click(toolbarButton('nav.delete'))
+  const dialog = container.querySelector('[role="alertdialog"]')!
+  assert.match(dialog.textContent!, /nav.deleteManyTitle count=3/)
+  await click([...dialog.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  assert.equal(active(), 'home', 'the open session was among the deleted ones, so the page left first')
+  await React.act(async () => { await new Promise(resolve => setImmediate(resolve)) })
+  assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params), [{ sessionIds: ['a', 'c', 'd'] }], 'one request carries every selected id')
+  assert.deepEqual(useSessions.getState().sessions.map((s: any) => s.id), ['b'])
+  assert.equal(toolbar(), null, 'the selection is gone after a full success')
+  assert.ok(link('b'))
+})

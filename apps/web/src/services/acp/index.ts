@@ -49,6 +49,8 @@ export type RequestCancelledHandler = (info: RequestCancelled) => void
 let handlers: {
   onUpdate: SessionUpdateHandler
   onSessionState: (state: SessionStateNotification) => void
+  /** 会话已从本机删除，本客户端或其它客户端删的都会收到 */
+  onSessionDeleted?: (sessionId: string) => void
   onResourcesChanged?: (state: SessionResourceState) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
@@ -97,6 +99,8 @@ export function requestTimeout(method: string): number | null {
     method === '_monkeyai/session/model/set' ||
     // 压缩上下文要跑一次完整的摘要模型调用
     method === '_monkeyai/session/compact' ||
+    // 批量删除逐个等引擎收尾
+    method === '_monkeyai/sessions/delete' ||
     method.startsWith('_monkeyai/resources/') ||
     method.startsWith('_monkeyai/session/resources')
   )
@@ -218,6 +222,11 @@ export function connect(): Promise<acp.ClientContext> {
           ({ params }) => {
             if (active()) handlers.onRequestCancelled(params)
           },
+        )
+        .onNotification(
+          '_monkeyai/session/deleted',
+          (p) => p as { sessionId: string },
+          ({ params }) => { if (active()) handlers.onSessionDeleted?.(params.sessionId) },
         )
         .onNotification(
           '_monkeyai/session/resources/changed',

@@ -46,6 +46,7 @@ function fixture() {
   const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
     store: module.useSessions,
+    loader,
     handlers,
     requests,
     setReader: (reader: typeof readPage) => {
@@ -977,4 +978,32 @@ test('compaction marks the view busy until the runtime answers and applies the r
   await assert.rejects(f.store.getState().compact('s'), /session_running/)
   assert.equal(f.store.getState().views.s.compacting, false)
   assert.equal(f.store.getState().views.s.configuring, false)
+})
+
+test('deleting sessions drops projections, drafts and list entries, keeps failures, and follows deletions announced by the runtime', async () => {
+  const f = fixture()
+  const drafts = f.loader.load(f.loader.source('features/sessions/drafts.ts'))
+  const summary = (id: string) => ({ id, cwd: '/workspace', title: id, status: 'idle', updatedAt: '' })
+  await f.store.getState().open('s')
+  f.store.setState({ sessions: [summary('s'), summary('t'), summary('u'), summary('v')] })
+  drafts.saveDraft('acct:s', { text: 'draft s', files: [] })
+  drafts.saveDraft('acct:t', { text: 'draft t', files: [] })
+  drafts.saveDraft('acct:v', { text: 'draft v', files: [] })
+  f.setResponder((method, params) => (method === '_monkeyai/sessions/delete' ? { deleted: params.sessionIds.filter((id: string) => id !== 'u'), failed: [{ sessionId: 'u', reason: 'busy' }] } : {}))
+  const result = await f.store.getState().removeMany(['s', 't', 'u', 's'])
+  assert.deepEqual(f.requests.at(-1), { method: '_monkeyai/sessions/delete', params: { sessionIds: ['s', 't', 'u'] } }, 'duplicates are sent once')
+  assert.deepEqual(result, { deleted: ['s', 't'], failed: [{ sessionId: 'u', reason: 'busy' }] })
+  assert.deepEqual(f.store.getState().sessions.map((s: { id: string }) => s.id), ['u', 'v'], 'only sessions the runtime deleted leave the list')
+  assert.equal(f.store.getState().views.s, undefined)
+  assert.equal(drafts.peekDraft('acct:s'), undefined)
+  assert.equal(drafts.peekDraft('acct:t'), undefined)
+  assert.deepEqual(drafts.peekDraft('acct:v')?.text, 'draft v')
+  assert.deepEqual(await f.store.getState().removeMany([]), { deleted: [], failed: [] })
+  assert.equal(f.requests.filter((r) => r.method === '_monkeyai/sessions/delete').length, 1, 'an empty selection does not reach the runtime')
+  // 另一个客户端删掉的会话也要从列表消失；单个删除同样清草稿
+  f.handlers.onSessionDeleted('u')
+  assert.deepEqual(f.store.getState().sessions.map((s: { id: string }) => s.id), ['v'])
+  await f.store.getState().remove('v')
+  assert.deepEqual(f.store.getState().sessions, [])
+  assert.equal(drafts.peekDraft('acct:v'), undefined)
 })

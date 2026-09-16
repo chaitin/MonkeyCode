@@ -104,3 +104,28 @@
 .sidebar-popup [data-slot='dropdown-menu-item'] {
   font-size: 12px;
 }
+
+/* 多选：⌘/Ctrl 点击或 Shift 点击选中的行，左侧一道主色竖条加浅底；底部操作条只在有选中时出现 */
+.app-sidebar [data-sidebar='menu-button'][data-selected] {
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+.app-sidebar [data-sidebar='menu-button'][data-selected]:hover {
+  background: color-mix(in oklab, var(--primary) 18%, transparent);
+}
+.app-sidebar .sidebar-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid var(--sidebar-border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-selection-count {
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
+  white-space: nowrap;
+}

@@ -122,10 +122,12 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | 方向 | 方法族 | 用途 |
 |---|---|---|
 | client → runtime | `session/new` `session/load` `session/prompt` `session/cancel` `session/list` `session/delete` `session/set_mode`（标准） | 会话生命周期与权限模式 |
+| client → runtime | `_monkeyai/sessions/delete` | 批量删除：去重、上限 200，运行时按并发上限逐个收尾并汇报成功与失败清单；不存在的会话按已删除处理 |
 | client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
 | client → runtime | `_monkeyai/session/*`（rename、model、thinking、compact、resources、skills、files、question） | 会话内的模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*` `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
+| runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主同时经 HostLink 释放该会话的浏览器、终端与预览 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
 | runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |
 

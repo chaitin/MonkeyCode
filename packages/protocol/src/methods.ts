@@ -88,6 +88,19 @@ const request = <P>(name: `_monkeyai/${string}`, summary: string, params: (value
 const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', summary, passthrough<P>())
 
 const session = { sessionId: 'string' } as const
+const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
+/** 一次批量删除的会话数上限 */
+export const MAX_SESSIONS_DELETE = 200
+
+/** 去重后返回新对象：重复的 id 只删一次，也只通知一次 */
+function sessionsDeleteParams(value: unknown): { sessionIds: string[] } {
+  const input = shape<{ sessionIds: string[] }>({ sessionIds: 'string[]' })(value)
+  const sessionIds = [...new Set(input.sessionIds)]
+  if (!sessionIds.length) throw new InvalidParams('missing_sessionIds')
+  if (sessionIds.length > MAX_SESSIONS_DELETE) throw new InvalidParams('too_many_sessionIds')
+  if (sessionIds.some((id) => !SESSION_ID.test(id))) throw new InvalidParams('invalid_sessionIds')
+  return { ...input, sessionIds }
+}
 const byId = { id: 'string' } as const
 
 function queueParams(value: unknown): SessionQueueRequest {
@@ -117,6 +130,7 @@ export const MONKEYAI_METHODS = {
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
+  sessionsDelete: request<{ sessionIds: string[] }>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理', sessionsDeleteParams),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
@@ -173,6 +187,7 @@ export const MONKEYAI_METHODS = {
 
   // ---------- 运行时 → 客户端 ----------
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
+  sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
   sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),
   sessionQuestion: method<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', 'runtime→client', '引擎向用户提问（请求，需要回答）', passthrough()),
