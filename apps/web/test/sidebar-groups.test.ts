@@ -173,22 +173,12 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await click(toolbarButton('nav.pin'))
   await until(() => requests.length === 2 && container.querySelector('[role="toolbar"]') === null)
   assert.deepEqual(requests.map(r => r.params).sort((x, y) => x.sessionId.localeCompare(y.sessionId)), [{ sessionId: 'b', pinned: true }, { sessionId: 'c', pinned: true }])
-  assert.ok(label('nav.pinned')!.parentElement!.querySelector('button[title="/p"]'), 'the project task is pinned into a project folder in the pinned group')
-  // 项目里的会话收在置顶组的项目文件夹里，可折叠；不属于项目的直接列出
+  // 置顶组平铺：项目里的会话和不属于项目的一样直接列出，没有项目文件夹
+  const pinnedGroup = label('nav.pinned')!.parentElement!
+  assert.equal(pinnedGroup.querySelector('button[title="/p"]'), null, 'the pinned group has no project folder')
+  assert.ok(pinnedGroup.contains(link('b')) && pinnedGroup.contains(link('c')), 'both pinned sessions list directly under the pinned label')
+  assert.equal(link('b')!.textContent, 'b', 'pinned rows stay single-line')
   const folderIn = (group: HTMLElement) => group.querySelector<HTMLButtonElement>('button[title="/p"]')!
-  const pinnedFolder = folderIn(label('nav.pinned')!.parentElement!)
-  assert.equal(pinnedFolder.getAttribute('aria-expanded'), 'false', 'folders start collapsed')
-  assert.equal(pinnedFolder.textContent, 'p', 'the folder only names the project')
-  assert.equal(link('b'), null, 'a collapsed folder hides its sessions')
-  assert.ok(link('c') && !pinnedFolder.parentElement!.contains(link('c')), 'sessions without a project sit outside the folder')
-  await click(pinnedFolder)
-  assert.equal(pinnedFolder.getAttribute('aria-expanded'), 'true')
-  assert.ok(pinnedFolder.parentElement!.contains(link('b')))
-  assert.equal(link('b')!.textContent, 'b', 'rows inside the folder stay single-line')
-  await click(pinnedFolder)
-  assert.equal(link('b'), null, 'collapsing hides them again')
-  await click(pinnedFolder)
-  assert.ok(link('b'))
   await modifierClick(link('a')!)
   await modifierClick(link('b')!)
   assert.ok(toolbarButton('nav.unpin'), 'an all-pinned selection offers unpinning')

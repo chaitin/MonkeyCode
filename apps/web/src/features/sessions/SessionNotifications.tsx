@@ -33,6 +33,8 @@ export function SessionNotifications() {
     toast.dismiss(target.id)
   }
   const announce = (notice: SessionNotice, target: SessionNotificationTarget, viewing: boolean) => {
+    // 中断只点亮侧栏圆点，不进队列；这里守一下让类型收窄
+    if (notice.kind === 'interrupted') return
     shown.current.set(notice.sessionId, { notice })
     const state = useSessions.getState()
     const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]

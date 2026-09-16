@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
-import { sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
+import { sessionBadgeStatus, sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
 import * as errors from '../src/shared/errors.ts'
 
 test('header and sidebar use the same request, execution, completion and error priority', () => {
@@ -17,6 +17,18 @@ test('header and sidebar use the same request, execution, completion and error p
   assert.equal(sessionDisplayStatus('idle', false, false, { kind: 'success' } as any), 'success')
   assert.equal(sessionDisplayStatus('idle', false, false, { kind: 'error' } as any), 'error')
   assert.equal(sessionDisplayStatus('idle', false, false), null)
+})
+
+test('the sidebar dot only reflects pending requests, execution and unread outcomes, never persisted interrupted or error states', () => {
+  assert.equal(sessionBadgeStatus('interrupted', false, false), null, 'a session interrupted before this launch has nothing new to show')
+  assert.equal(sessionBadgeStatus('error', false, false), null)
+  assert.equal(sessionBadgeStatus('interrupted', false, false, { kind: 'interrupted' } as any), 'interrupted', 'an interruption seen in this launch shows until the session is opened')
+  assert.equal(sessionBadgeStatus('error', false, false, { kind: 'error' } as any), 'error')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any), 'success')
+  assert.equal(sessionBadgeStatus('interrupted', true, false, { kind: 'interrupted' } as any), 'awaitingApproval', 'requests outrank everything')
+  assert.equal(sessionBadgeStatus('running', false, true), 'awaitingInput')
+  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), 'running')
+  assert.equal(sessionBadgeStatus('idle', false, false), null)
 })
 
 test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', async t => {

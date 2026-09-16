@@ -11,7 +11,8 @@ export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'er
 export interface SessionNotice {
   id: string
   sessionId: string
-  kind: 'success' | 'request' | 'error'
+  /** interrupted 只点亮侧栏圆点，不进提醒队列 */
+  kind: 'success' | 'request' | 'error' | 'interrupted'
   request?: 'approval' | 'input'
   requestId?: string
   scope: SessionNotificationScope | null

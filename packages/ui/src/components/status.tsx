@@ -6,14 +6,14 @@ import { Badge } from './badge'
 import { cn } from '@monkeyai/ui/lib/utils'
 
 export type StatusProps = ComponentProps<typeof Badge> & {
-  status: 'online' | 'offline' | 'maintenance' | 'degraded'
+  status: 'online' | 'offline' | 'maintenance' | 'degraded' | 'paused'
 }
 
 export function Status({ className, status, ...props }: StatusProps) {
   return <Badge variant="secondary" className={cn('group/status inline-flex items-center gap-2 overflow-visible', status, className)} {...props} />
 }
 
-const colors = 'group-[.online]/status:bg-emerald-500 group-[.offline]/status:bg-red-500 group-[.maintenance]/status:bg-blue-500 group-[.degraded]/status:bg-amber-500'
+const colors = 'group-[.online]/status:bg-emerald-500 group-[.offline]/status:bg-red-500 group-[.maintenance]/status:bg-blue-500 group-[.degraded]/status:bg-amber-500 group-[.paused]/status:bg-zinc-400'
 
 export function StatusIndicator({ className, pulse = true, ...props }: HTMLAttributes<HTMLSpanElement> & { pulse?: boolean }) {
   return <span aria-hidden="true" className={cn('relative flex size-2 shrink-0', className)} {...props}>
@@ -24,7 +24,7 @@ export function StatusIndicator({ className, pulse = true, ...props }: HTMLAttri
 
 export type StatusLabels = Partial<Record<StatusProps['status'], string>>
 
-const DEFAULT_LABELS: Required<StatusLabels> = { online: 'Online', offline: 'Offline', maintenance: 'Maintenance', degraded: 'Degraded' }
+const DEFAULT_LABELS: Required<StatusLabels> = { online: 'Online', offline: 'Offline', maintenance: 'Maintenance', degraded: 'Degraded', paused: 'Paused' }
 
 /** 没有传 children 时按状态显示文案；应用层通过 labels 传入翻译，默认是英文 */
 export function StatusLabel({ className, children, labels, ...props }: HTMLAttributes<HTMLSpanElement> & { labels?: StatusLabels }) {
@@ -34,5 +34,6 @@ export function StatusLabel({ className, children, labels, ...props }: HTMLAttri
     <span className="hidden group-[.offline]/status:block">{text.offline}</span>
     <span className="hidden group-[.maintenance]/status:block">{text.maintenance}</span>
     <span className="hidden group-[.degraded]/status:block">{text.degraded}</span>
+    <span className="hidden group-[.paused]/status:block">{text.paused}</span>
   </>}</span>
 }

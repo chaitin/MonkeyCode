@@ -33,6 +33,11 @@ export function createAttention(options: AttentionOptions) {
     const notice: SessionNotice = { id: nextId('notice'), sessionId, kind, request, requestId, scope: get().notificationScope, ...(kind === 'error' ? { message: get().views[sessionId]?.error } : {}) }
     set((state) => ({ attention: { ...state.attention, [sessionId]: notice }, notifications: [...state.notifications.filter((item) => item.sessionId !== sessionId), notice] }))
   }
+  /** 只点亮侧栏圆点、不进提醒队列：中断是用户自己停止或断线造成的，不值得弹窗 */
+  const mark = (sessionId: string, kind: SessionNotice['kind']) => {
+    const notice: SessionNotice = { id: nextId('notice'), sessionId, kind, scope: get().notificationScope }
+    set((state) => ({ attention: { ...state.attention, [sessionId]: notice } }))
+  }
   /** 审批或提问的出现与消失同步到 attention */
   const syncRequest = (id: string) => {
     const view = get().views[id]
@@ -54,9 +59,10 @@ export function createAttention(options: AttentionOptions) {
     options.cancelInteractions(id)
     if (status === 'idle' && !continuing) notify(id, 'success')
     else if (status === 'error') notify(id, 'error')
+    else if (status === 'interrupted') mark(id, 'interrupted')
     else clear(id)
   }
-  return { running, clear, notify, syncRequest, trackStatus }
+  return { running, clear, notify, mark, syncRequest, trackStatus }
 }
 
 export type Attention = ReturnType<typeof createAttention>

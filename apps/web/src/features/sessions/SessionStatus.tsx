@@ -3,7 +3,8 @@ import { Status, StatusIndicator, StatusLabel, type StatusProps } from '@monkeya
 import type { DisplayStatus } from './session-status'
 
 const variants: Record<DisplayStatus, StatusProps['status']> = {
-  running: 'maintenance', success: 'online', error: 'offline', interrupted: 'degraded', awaitingApproval: 'degraded', awaitingInput: 'degraded',
+  // 黄色只留给需要你回应的请求；中断是中性的灰色
+  running: 'maintenance', success: 'online', error: 'offline', interrupted: 'paused', awaitingApproval: 'degraded', awaitingInput: 'degraded',
 }
 
 export function SessionStatusBadge({ status, compact = false }: { status: DisplayStatus | null; compact?: boolean }) {

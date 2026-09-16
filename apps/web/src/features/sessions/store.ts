@@ -231,6 +231,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     revealQueued.clear()
     historyBuffers.clear()
     historyLoads.clear()
+    // 断线时正在运行的会话都被中断：点亮圆点，进入会话即清
+    for (const id of attention.running) attention.mark(id, 'interrupted')
     attention.running.clear()
     sessionsHooks.onReset()
     set((st) => ({
@@ -418,12 +420,14 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     open: async (id) => {
       const view = get().views[id]
-      // 停在历史中间的区间是不变的，回来时原样保留；区间在最新的用最新页刷新尾部，没有区间的拉最新页
-      if (view && view.newerCursor !== null && view.messages.length) {
+      // 停在历史中间的区间是不变的，回来时原样保留；但审批和提问卡片只在最新区间显示，有待处理的就回到最新。
+      // 区间在最新的用最新页刷新尾部，没有区间的拉最新页
+      const pending = Boolean(view?.ask || view?.question)
+      if (view && view.newerCursor !== null && view.messages.length && !pending) {
         pruneViews(id)
         return
       }
-      await loadHistory(id, view?.messages.length ? 'refresh' : 'latest', null)
+      await loadHistory(id, view?.messages.length && view.newerCursor === null ? 'refresh' : 'latest', null)
       if (get().views[id]) pruneViews(id)
     },
     loadOlder: async (id) => {

@@ -38,6 +38,7 @@ export function SessionPage() {
   const ready = useSessions((s) => s.ready)
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const open = useSessions((s) => s.open)
+  const acknowledge = useSessions((s) => s.acknowledge)
   const send = useSessions((s) => s.send)
   const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
@@ -60,9 +61,10 @@ export function SessionPage() {
   useEffect(() => {
     if (!ready || !id) return
     setLoadError(null)
-    open(id).catch((err: Error) => setLoadError(err.message))
+    // 进入会话就算看过：完成、出错、中断的圆点在这里清掉，不依赖窗口焦点；待处理的请求要回答后才清
+    open(id).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
     void queue({ sessionId: id, action: 'get' }).catch(() => {})
-  }, [ready, id, open, queue])
+  }, [ready, id, open, acknowledge, queue])
 
   if (!view) {
     return (

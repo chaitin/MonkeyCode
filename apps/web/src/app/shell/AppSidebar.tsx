@@ -54,7 +54,7 @@ import {
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { sessionDisplayStatus } from '@/features/sessions/session-status'
+import { sessionBadgeStatus } from '@/features/sessions/session-status'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
 import { useProjects } from '@/features/projects/store'
@@ -131,7 +131,7 @@ export function AppSidebar() {
   // 搜索时归档组自动展开，命中的归档会话才看得见
   const showArchived = archivedOpen || Boolean(query.trim())
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions])
-  const pinnedTree = useMemo(() => splitByProject(groups.pinned, projects), [groups.pinned, projects])
+  // 归档组跨项目、又不常看，属于项目的收进文件夹才知道来自哪里；置顶组是常用入口，直接平铺
   const archivedTree = useMemo(() => splitByProject(groups.archived, projects), [groups.archived, projects])
   const folderOpen = (key: string) => expandedFolders.has(key) || Boolean(query.trim())
   const toggleFolder = (key: string) =>
@@ -143,17 +143,17 @@ export function AppSidebar() {
     })
   /** 当前实际显示的会话顺序：置顶、项目下展开的任务、时间分组、展开的归档；Shift 选段按它算 */
   const visibleOrder = useMemo(() => {
-    const tree = (group: string, { folders, loose }: ReturnType<typeof splitByProject<{ id: string }>>) => [
-      ...folders.flatMap((folder) => (folderOpen(`${group}:${folder.project.id}`) ? folder.items.map((s) => s.id) : [])),
-      ...loose.map((s) => s.id),
+    const archived = [
+      ...archivedTree.folders.flatMap((folder) => (folderOpen(`archived:${folder.project.id}`) ? folder.items.map((s) => s.id) : [])),
+      ...archivedTree.loose.map((s) => s.id),
     ]
     return [
-      ...tree('pinned', pinnedTree),
+      ...groups.pinned.map((s) => s.id),
       ...projectRows.flatMap((row) => (row.open ? row.tasks.map((s) => s.id) : [])),
       ...groups.time.flatMap((group) => group.items.map((s) => s.id)),
-      ...(showArchived ? tree('archived', archivedTree) : []),
+      ...(showArchived ? archived : []),
     ]
-  }, [groups, projectRows, showArchived, pinnedTree, archivedTree, expandedFolders, query])
+  }, [groups, projectRows, showArchived, archivedTree, expandedFolders, query])
   const selectableVisible = useMemo(() => visibleOrder.filter((id) => selectable(byId.get(id)!)), [visibleOrder, byId])
 
   const clearSelection = () => {
@@ -264,11 +264,11 @@ export function AppSidebar() {
     />
   )
 
-  /** 置顶组和归档组跨项目：属于项目的会话收进可折叠的项目文件夹，其余直接列出 */
-  const renderTree = (group: 'pinned' | 'archived', { folders, loose }: { folders: ProjectFolder<{ id: string; name: string; cwd: string }>[]; loose: SessionSummary[] }) => (
+  /** 归档组跨项目：属于项目的会话收进可折叠的项目文件夹，其余直接列出 */
+  const renderArchived = ({ folders, loose }: { folders: ProjectFolder<{ id: string; name: string; cwd: string }>[]; loose: SessionSummary[] }) => (
     <SidebarMenu>
       {folders.map(({ project, items }) => {
-        const key = `${group}:${project.id}`
+        const key = `archived:${project.id}`
         const open = folderOpen(key)
         return (
           <SidebarMenuItem key={project.id} className="sidebar-folder">
@@ -321,7 +321,7 @@ export function AppSidebar() {
           <SidebarGroup className="sidebar-section">
             <SidebarGroupLabel>{t('nav.pinned')}</SidebarGroupLabel>
             <SidebarGroupContent>
-              {renderTree('pinned', pinnedTree)}
+              <SidebarMenu>{groups.pinned.map((session) => renderSession(session))}</SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         )}
@@ -416,7 +416,7 @@ export function AppSidebar() {
             </SidebarGroupLabel>
             {showArchived && (
               <SidebarGroupContent>
-                {renderTree('archived', archivedTree)}
+                {renderArchived(archivedTree)}
               </SidebarGroupContent>
             )}
           </SidebarGroup>
@@ -517,7 +517,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-  const status = useSessions(state => sessionDisplayStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
+  const status = useSessions(state => sessionBadgeStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))

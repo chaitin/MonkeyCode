@@ -684,7 +684,10 @@ test('interrupted tasks never report success and terminal errors replace pending
   const f = fixture()
   f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, finish: false, eventSeq: 1 })
   f.handlers.onSessionState({ sessionId: 's', state: { status: 'interrupted' }, finish: true, eventSeq: 2 })
-  assert.deepEqual(f.store.getState().notifications, [])
+  assert.deepEqual(f.store.getState().notifications, [], 'an interruption never toasts')
+  assert.equal(f.store.getState().attention.s.kind, 'interrupted', 'but it lights the sidebar dot')
+  f.store.getState().acknowledge('s')
+  assert.equal(f.store.getState().attention.s, undefined, 'opening the session clears it')
   const question = f.handlers.onQuestion({ sessionId: 's', requestId: 'q', questions: [] })
   f.handlers.onSessionState({ sessionId: 's', state: { status: 'error', lastError: 'failed' }, finish: true, eventSeq: 3 })
   assert.deepEqual(await question, { cancelled: true })
@@ -1032,4 +1035,28 @@ test('pinning and archiving update the list optimistically, settle on the runtim
   assert.equal(f.store.getState().sessions[1].pinned, true)
   f.handlers.onSessionState({ sessionId: 't', state: { pinned: false }, finish: false, eventSeq: 7 })
   assert.equal(f.store.getState().sessions[1].pinned, undefined)
+})
+
+test('a disconnect marks every running session as interrupted for the sidebar, and opening a session with a pending request returns to the latest page', async () => {
+  const f = fixture()
+  f.store.setState({ ready: true, sessions: [{ id: 's', title: 'Session', status: 'running', cwd: '/workspace', updatedAt: '' }, { id: 't', title: 'Idle', status: 'idle', cwd: '/workspace', updatedAt: '' }] })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, finish: false, eventSeq: 1 })
+  f.handlers.onDisconnect()
+  assert.equal(f.store.getState().attention.s?.kind, 'interrupted')
+  assert.equal(f.store.getState().attention.t, undefined, 'idle sessions were not interrupted')
+  assert.deepEqual(f.store.getState().notifications, [])
+  f.store.getState().reset()
+
+  const g = fixture()
+  await g.store.getState().open('s')
+  const permission = g.handlers.onPermission({ sessionId: 's', toolCall: { toolCallId: 'tool' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] })
+  // 模拟停在历史中间：区间还有更新的一页
+  g.store.setState((state: any) => ({ views: { ...state.views, s: { ...state.views.s, newerCursor: 'more' } } }))
+  g.requests.length = 0
+  await g.store.getState().open('s')
+  assert.equal(g.store.getState().views.s.newerCursor, null, 'the pending approval pulls the view back to the latest page')
+  assert.ok(g.requests.some((r) => r.method === '_monkeyai/session/messages' && !r.params.cursor), 'the latest page was re-read')
+  assert.ok(g.store.getState().views.s.ask, 'the permission callback survives the reload')
+  g.store.getState().answer('s', 'allow')
+  await permission
 })
