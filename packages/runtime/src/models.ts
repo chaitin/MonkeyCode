@@ -1,3 +1,4 @@
+import { gatewayModel, upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import type { ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
@@ -22,7 +23,7 @@ export function validateThinking(protocol: ModelProtocol, value: ModelThinking |
   return thinkingPreference(value, capabilities)
 }
 
-/** 身份和默认选择都用资源 id；只有协议边界使用服务端下发的 model。 */
+/** 身份和默认选择都用资源 id；只有协议边界使用网关调用标识 上游型号@资源id，能力匹配用上游型号。 */
 export class ModelRegistry {
   private readonly local: LocalConfig
   private readonly catalog: ConfigSync | null
@@ -48,10 +49,10 @@ export class ModelRegistry {
     const gateway = this.catalog?.gateway()
     const key = this.catalog?.key()
     if (!m || !gateway || !key) return null
-    const preference = validateThinking(m.protocol, thinking, m.model, gateway.base_url)
+    const preference = validateThinking(m.protocol, thinking, upstreamModel(m), gateway.base_url)
     return {
       name: m.id,
-      model: m.model,
+      model: gatewayModel(m),
       type: ENGINE_PROTOCOL[m.protocol],
       base_url: gateway.base_url,
       api_key: key.api_key,

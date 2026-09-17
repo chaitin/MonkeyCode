@@ -27,7 +27,7 @@ export interface ModelCapabilities {
 
 export interface AgentModel extends ModelCapabilities {
   id: string
-  /** 服务端下发的网关调用标识，原样传给 engine.model */
+  /** 服务端下发的网关调用标识，新版为 model_id@id；送入引擎前经 model-gateway 统一成 上游型号@资源id */
   model: string
   display_name: string
   protocol: ModelProtocol

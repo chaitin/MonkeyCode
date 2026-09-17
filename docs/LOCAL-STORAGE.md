@@ -10,7 +10,7 @@
 - `GET /api/v1/models` 返回 `{version, models, model_gateway}`，支持独立的 ETag / 304。
 - `POST /api/v1/models` 创建个人模型；`GET/PUT/DELETE /api/v1/models/{id}` 读取、修改、删除自己的模型。
 - `AgentModel.id` 是资源身份，默认选择、会话、专家配置均引用这个 ID。
-- `AgentModel.model` 是网关调用标识，原样送入 engine 的 `model_config.model`。当前服务端令它等于 id，客户端不依赖二者永远相等。
+- `AgentModel.model` 是网关调用标识，新版服务端下发 `model_id@id`。运行时经 `@monkeyai/protocol/model-gateway` 统一成 `上游型号@资源id` 后送入 engine 的 `model_config.model`：服务端已拼好的原样保留，只给上游型号的补上 `@id`，只给 id 的保持裸 id。思考能力匹配只用去掉后缀的上游型号。
 - `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。
 - `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
 - 归属按 `ownership_type=system|user` 与 `user.id` 判断。自己的个人模型可编辑，分享来的只展示与调用。

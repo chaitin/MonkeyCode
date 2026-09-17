@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { AgentModel, GatewayKey, ModelDirectory, UserModelInput } from '@monkeyai/protocol'
 import { AgentApi } from './api.ts'
 import { ConfigSync, validateDirectory } from '../sync/config-sync.ts'
+import { gatewayModel, upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { ModelRegistry, validateThinking } from '../models.ts'
 import { LocalConfig } from '../store/local-config.ts'
 
@@ -125,7 +126,7 @@ test('same names preserve distinct identities, ownership and opaque gateway mode
     ['shared', 'anthropic'],
   ]) {
     const config = f.registry.runtimeConfig(id)!
-    assert.equal(config.model, `gateway-${id}`)
+    assert.equal(config.model, `gateway-${id}@${id}`)
     assert.equal(config.type, type)
     assert.equal(config.base_url, 'https://gateway.invalid/v1')
     assert.equal(config.api_key, 'synthetic-gateway-key')
@@ -133,6 +134,31 @@ test('same names preserve distinct identities, ownership and opaque gateway mode
   assert.equal(f.registry.runtimeConfig('Same name'), null)
   assert.equal(JSON.stringify(f.registry.list()).includes('synthetic-gateway-key'), false)
   assert.deepEqual(readdirSync(f.profile), [])
+})
+
+test('gateway model is upstream@id for every directory format and thinking follows the upstream model', async (t) => {
+  const f = fixture(t)
+  f.setDirectory({
+    version: 'v2',
+    model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' },
+    models: [
+      { ...model('bare', 'anthropic', 'system', other), model: 'deepseek-reasoner' },
+      { ...model('joined', 'anthropic', 'system', other), model: 'deepseek-reasoner@joined' },
+      { ...model('legacy', 'anthropic', 'system', other), model: 'legacy' },
+      { ...model('versioned', 'anthropic', 'system', other), model: 'gemini-1.5-pro@001' },
+    ],
+  })
+  await f.sync.refresh()
+  assert.equal(f.registry.runtimeConfig('bare')?.model, 'deepseek-reasoner@bare')
+  assert.equal(f.registry.runtimeConfig('joined')?.model, 'deepseek-reasoner@joined')
+  assert.equal(f.registry.runtimeConfig('legacy')?.model, 'legacy', 'a directory that only carries the id has no upstream name to prepend')
+  assert.equal(f.registry.runtimeConfig('versioned')?.model, 'gemini-1.5-pro@001@versioned', 'an @ inside the upstream name is not a suffix')
+  assert.equal(upstreamModel({ id: 'joined', model: 'deepseek-reasoner@joined' }), 'deepseek-reasoner')
+  assert.equal(upstreamModel({ id: 'versioned', model: 'gemini-1.5-pro@001' }), 'gemini-1.5-pro@001')
+  assert.equal(gatewayModel({ id: 'joined', model: 'deepseek-reasoner@joined' }), 'deepseek-reasoner@joined')
+  assert.deepEqual(f.registry.runtimeConfig('joined', { enabled: true, effort: 'xhigh' })?.thinking, { enabled: true, effort: 'xhigh' }, 'DeepSeek through the Anthropic protocol keeps its own efforts')
+  assert.throws(() => f.registry.runtimeConfig('versioned', { enabled: true, effort: 'xhigh' }))
+  assert.equal(JSON.stringify(f.registry.list()).includes('@bare'), false, 'the listing keeps the directory value; only the engine config is rewritten')
 })
 
 test('invocation thinking stays independent from the model directory and otherwise defaults to medium', async (t) => {
@@ -165,7 +191,7 @@ test('POST creates duplicate names, PUT retains blank keys and stable references
   await f.sync.saveModel(a.id, { ...input, display_name: 'Renamed', api_key: '' })
   assert.equal(f.registry.defaultId(), a.id)
   assert.equal(f.edits.get(a.id)?.api_key, 'synthetic-upstream-key')
-  assert.equal(f.registry.runtimeConfig(a.id)?.model, `gateway-${a.id}`)
+  assert.equal(f.registry.runtimeConfig(a.id)?.model, `gateway-${a.id}@${a.id}`)
   const edit = await f.sync.getModel(a.id)
   assert.equal(edit.model_id, 'upstream-name')
   assert.equal('api_key' in edit, false)
@@ -283,7 +309,7 @@ test('user-shaped model responses load and preserve system, mine and shared owne
   assert.equal(list[0].user.id, other)
   assert.equal(list[1].user.id, owner)
   assert.deepEqual(list[2].user, { id: other, name: 'Colleague' })
-  assert.equal(f.registry.runtimeConfig('own')?.model, 'gateway-own')
+  assert.equal(f.registry.runtimeConfig('own')?.model, 'gateway-own@own')
   assert.equal((await f.sync.getModel('own')).user?.id, owner)
   const saved = await f.sync.saveModel('own', { ...input, display_name: 'Updated', api_key: '' })
   assert.equal(saved.user?.id, owner)

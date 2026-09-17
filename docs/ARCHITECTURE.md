@@ -233,7 +233,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 ```
 
 模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。
-`models[].id` 用于客户端引用，`models[].model` 用于网关调用，`display_name` 可重复。
+`models[].id` 用于客户端引用，`models[].model` 用于网关调用（统一成 `上游型号@资源id` 后送入引擎），`display_name` 可重复。
 归属使用服务端的 `ownership_type` 和 `user.id`。个人模型创建和编辑通过服务端 API，
 `UserModelInput.model_id` 表示上游型号，不能用于替换调用目录中的 `model`。
 字段与本地文件归属详见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。

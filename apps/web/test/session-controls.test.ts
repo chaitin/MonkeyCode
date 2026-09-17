@@ -178,7 +178,7 @@ test('reselecting a model restores its remembered level or off choice by resourc
     assert.deepEqual(f.calls[0].args, ['shared', preference])
     assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
   }
-  assert.deepEqual(thinking.thinkingChoices({ protocol: 'openai_responses', model: 'gpt' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(thinking.thinkingChoices({ id: 'gpt-id', protocol: 'openai_responses', model: 'gpt@gpt-id' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
 test('failed changes and account switches cannot save a choice for the new account', async () => {
