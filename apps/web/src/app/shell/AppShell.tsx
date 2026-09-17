@@ -13,7 +13,8 @@ import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
-// 标题栏用系统原生的；会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
+// 桌面端由 main.tsx 的 .app-titlebar 充当标题栏，这里只按 --titlebar-height 让出高度。
+// 会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
   const navigate = useNavigate()
   const { show: openSettings } = useSettingsDialog()
@@ -52,9 +53,9 @@ export function AppShell() {
   )
 
   return (
-    <SidebarProvider open={sidebarOpen} onOpenChange={(open) => update({ sidebarOpen: open })}>
+    <SidebarProvider className="app-shell" open={sidebarOpen} onOpenChange={(open) => update({ sidebarOpen: open })}>
       <AppSidebar />
-      <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden">
+      <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">
           <Panel id="conversation" defaultSize="40%" minSize="25%" className="min-w-0">
             <div className="h-full min-w-0 overflow-x-hidden overflow-y-auto">

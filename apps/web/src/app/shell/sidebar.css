@@ -6,6 +6,9 @@
 
 .app-sidebar[data-slot='sidebar-container'] {
   border-right-width: 0;
+  /* 顶部让出页面标题条 */
+  top: var(--titlebar-height);
+  height: calc(100svh - var(--titlebar-height));
 }
 
 .app-sidebar .sidebar-brand {

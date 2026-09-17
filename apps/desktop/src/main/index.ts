@@ -6,6 +6,7 @@ import {
   BrowserWindow,
   Menu,
   nativeImage,
+  nativeTheme,
   net,
   protocol,
   screen,
@@ -55,6 +56,12 @@ function registerWebProtocol(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+
+// 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
+// Windows / Linux 的按钮区颜色对应 globals.css 里 --sidebar / --sidebar-foreground 两套主题值；macOS 的红绿灯由系统绘制，没有颜色可设。
+const THEMED_TITLE_BAR = process.platform !== 'darwin'
+const TITLE_BAR_COLORS = { light: { color: '#fafafa', symbolColor: '#0a0a0a' }, dark: { color: '#171717', symbolColor: '#fafafa' } }
+const titleBarColors = () => TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
 let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -79,6 +86,8 @@ function createWindow(): void {
     show: false,
     title: 'MonkeyAI',
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: THEMED_TITLE_BAR ? titleBarColors() : true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -93,6 +102,23 @@ function createWindow(): void {
   win.on('closed', () => {
     mainWindow = null
   })
+  if (THEMED_TITLE_BAR) {
+    // 主题切换（设置页或系统）后同步按钮区颜色，否则会和页面标题条出现色差
+    const applyTitleBarColors = () => win.setTitleBarOverlay(titleBarColors())
+    nativeTheme.on('updated', applyTitleBarColors)
+    win.on('closed', () => nativeTheme.off('updated', applyTitleBarColors))
+  }
+  // 没有菜单就没有它自带的快捷键；Windows / Linux 的开发构建保留 F12 / Ctrl+Shift+I 和 Ctrl+R / F5
+  if (!app.isPackaged && process.platform !== 'darwin') {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      const key = input.key.toLowerCase()
+      if (key === 'f12' || (input.control && input.shift && key === 'i')) win.webContents.toggleDevTools()
+      else if (key === 'f5' || (input.control && !input.shift && key === 'r')) win.webContents.reload()
+      else return
+      event.preventDefault()
+    })
+  }
   // 关窗只是收进托盘，应用继续常驻；真正退出走托盘菜单或 Cmd+Q
   win.on('close', (event) => {
     if (quitting) return
@@ -207,6 +233,8 @@ function onReady(): void {
   handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
+  // macOS 的应用菜单在系统菜单栏里，编辑快捷键靠它；Windows / Linux 的默认菜单挂在窗口顶部，只剩 Reload、DevTools 一类开发项，整个去掉
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
   createTray()
   createWindow()
   setupUpdater()

@@ -27,6 +27,8 @@ async function bootstrap(): Promise<void> {
     onUncaughtError: (error, info) => console.error('[web] uncaught render error', error, info.componentStack),
   }).render(
     <StrictMode>
+      {/* 桌面端的页面标题条，红绿灯或原生按钮叠在它上面；浏览器里高度为 0 */}
+      <div className="app-titlebar" aria-hidden />
       <Providers>
         <RouterProvider router={router} />
       </Providers>

@@ -6,6 +6,8 @@
 /* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
    在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
 :root {
+  /* 桌面端隐藏系统标题栏后，顶部这一段由页面充当标题栏；浏览器里没有这个环境变量，高度为 0 */
+  --titlebar-height: env(titlebar-area-height, 0px);
   --chat-text-body: 15px;
   --chat-text-inline: 14px;
   --chat-text-detail: 13px;
@@ -27,6 +29,22 @@
   --chat-prose-color: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --chat-emphasis-color: color-mix(in oklab, var(--foreground) 95%, var(--background));
   --chat-inline-code-bg: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+
+/* 页面标题条：只负责拖动窗口，不放控件；颜色与侧栏一致。macOS 的红绿灯直接叠在上面，Windows / Linux 的按钮区颜色由桌面主进程按同一套主题值设置 */
+.app-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: var(--titlebar-height);
+  background: var(--sidebar);
+  -webkit-app-region: drag;
+}
+.app-shell {
+  padding-top: var(--titlebar-height);
+}
+.app-viewport {
+  height: calc(100svh - var(--titlebar-height));
 }
 
 .chat-page {

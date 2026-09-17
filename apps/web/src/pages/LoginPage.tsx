@@ -69,7 +69,7 @@ export function LoginPage() {
   )
 
   return (
-    <main className="relative flex h-svh items-center justify-center bg-background text-foreground">
+    <main className="app-viewport relative mt-(--titlebar-height) flex items-center justify-center bg-background text-foreground">
       <LanguageSwitch className="absolute top-4 right-4" />
 
       {/* noValidate：地址允许不带协议，校验由 normalizeServerUrl 做，不让浏览器的 type=url 规则拦截提交 */}
