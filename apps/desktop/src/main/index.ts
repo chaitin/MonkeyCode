@@ -114,17 +114,9 @@ function createWindow(): void {
     nativeTheme.on('updated', applyTitleBarColors)
     win.on('closed', () => nativeTheme.off('updated', applyTitleBarColors))
   }
-  // 没有菜单就没有它自带的快捷键；Windows / Linux 的开发构建保留 F12 / Ctrl+Shift+I 和 Ctrl+R / F5
-  if (!app.isPackaged && process.platform !== 'darwin') {
-    win.webContents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown') return
-      const key = input.key.toLowerCase()
-      if (key === 'f12' || (input.control && input.shift && key === 'i')) win.webContents.toggleDevTools()
-      else if (key === 'f5' || (input.control && !input.shift && key === 'r')) win.webContents.reload()
-      else return
-      event.preventDefault()
-    })
-  }
+  // Windows / Linux 的菜单画在窗口顶部，视觉上不要；只隐藏不删除，菜单里的快捷键才不会跟着没。
+  // DevTools 和重新加载全部由默认菜单的 accelerator 提供（Ctrl+Shift+I、Ctrl+R），不再手动补 F12 / F5。
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false)
   // 关窗只是收进托盘，应用继续常驻；真正退出走托盘菜单或 Cmd+Q
   win.on('close', (event) => {
     if (quitting) return
@@ -263,8 +255,8 @@ function onReady(): void {
   handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
-  // macOS 的应用菜单在系统菜单栏里，编辑快捷键靠它；Windows / Linux 的默认菜单挂在窗口顶部，只剩 Reload、DevTools 一类开发项，整个去掉
-  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
+  // 三个平台都保留 Electron 默认菜单：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。
+  // Windows / Linux 不想要窗口顶部那条菜单栏，改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
   createTray()
   // 更新器要装在窗口之前：前端产物损坏时第一个 404 紧跟着 loadURL 就到，兜底对话框那时就得能拿到更新入口
   updater = setupUpdater(applyTrayMenu)
