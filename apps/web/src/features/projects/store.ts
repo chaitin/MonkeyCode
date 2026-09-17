@@ -14,6 +14,9 @@ interface ProjectsState {
   setExpanded(id: string, expanded: boolean): Promise<void>
   /** 调整顺序：插到 beforeId 前面，null 表示末尾；先改界面，运行时返回的完整顺序为准 */
   move(id: string, beforeId: string | null): Promise<void>
+  rename(id: string, name: string): Promise<void>
+  /** 只移除这条项目书签；它下面的会话保留，回到按时间分组的主列表 */
+  remove(id: string): Promise<void>
 }
 
 export const useProjects = create<ProjectsState>((set, get) => {
@@ -73,6 +76,20 @@ export const useProjects = create<ProjectsState>((set, get) => {
       const agent = await connect()
       if (current !== generation) return
       const projects = await agent.request<Project[]>('_monkeyai/projects/move', { id, beforeId })
+      if (current === generation) set({ projects })
+    },
+    rename: async (id, name) => {
+      const current = generation
+      const agent = await connect()
+      if (current !== generation) return
+      const project = await agent.request<Project>('_monkeyai/projects/update', { id, name })
+      if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+    },
+    remove: async (id) => {
+      const current = generation
+      const agent = await connect()
+      if (current !== generation) return
+      const projects = await agent.request<Project[]>('_monkeyai/projects/remove', { id })
       if (current === generation) set({ projects })
     },
   }

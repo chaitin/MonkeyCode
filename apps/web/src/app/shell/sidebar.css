@@ -86,9 +86,10 @@
 .app-sidebar .sidebar-project-action {
   color: var(--muted-foreground);
 }
+/* 和会话行的 ⋯ 一样大：同一个列表里同一个入口，不该有两种尺寸 */
 .app-sidebar .sidebar-project-action > svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .app-sidebar .sidebar-project-tasks {
   margin: 2px 0 4px 16px;

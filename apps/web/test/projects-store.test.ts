@@ -100,3 +100,42 @@ test('reordering applies immediately and settles on the order the runtime return
   await settling
   assert.deepEqual(store.getState().projects.map((p: { id: string }) => p.id), ['c', 'a', 'b'], 'the runtime order wins over the optimistic one')
 })
+
+test('renaming replaces only its own project and removing settles on the list the runtime returns', async () => {
+  const a = { id: 'a', name: 'A', cwd: '/workspace/a', createdAt: '' }
+  const b = { id: 'b', name: 'B', cwd: '/workspace/b', createdAt: '' }
+  const calls: { method: string; params: unknown }[] = []
+  const store = fixture(async (method, params) => {
+    calls.push({ method, params })
+    if (method === '_monkeyai/projects/list') return [a, b]
+    if (method === '_monkeyai/projects/update') return { ...a, name: 'Renamed' }
+    if (method === '_monkeyai/projects/remove') return [b]
+    return null
+  })
+  await store.getState().load()
+  await store.getState().rename('a', 'Renamed')
+  assert.deepEqual(calls.at(-1), { method: '_monkeyai/projects/update', params: { id: 'a', name: 'Renamed' } })
+  assert.deepEqual(store.getState().projects, [{ ...a, name: 'Renamed' }, b], 'the other project is untouched')
+  await store.getState().remove('a')
+  assert.deepEqual(calls.at(-1), { method: '_monkeyai/projects/remove', params: { id: 'a' } })
+  assert.deepEqual(store.getState().projects, [b])
+})
+
+test('account changes discard a pending rename or removal', async () => {
+  let resolve!: (value: unknown) => void
+  const store = fixture(async (method) =>
+    method === '_monkeyai/projects/list'
+      ? [{ id: 'a', name: 'A', cwd: '/workspace/a', createdAt: '' }]
+      : new Promise((done) => {
+          resolve = done
+        }),
+  )
+  await store.getState().load()
+  const removing = store.getState().remove('a')
+  await tick()
+  store.getState().reset()
+  resolve([])
+  await removing
+  assert.deepEqual(store.getState().projects, [], 'a late response cannot repopulate another account’s list')
+  assert.equal(store.getState().loaded, false)
+})

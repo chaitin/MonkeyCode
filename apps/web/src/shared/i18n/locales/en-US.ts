@@ -274,6 +274,12 @@ export default {
     empty: 'Create your first project',
     newTask: 'New task',
     newTaskIn: '{{name}} · New task',
+    optionsFor: '{{name}} · Project options',
+    renameTitle: 'Rename project',
+    remove: 'Remove project',
+    removeTitle: 'Remove “{{name}}”?',
+    removeDesc: 'This removes the project from the sidebar only. The folder stays, and its tasks are kept and return to the main list.',
+    removeFailed: 'Could not remove the project',
     moveFailed: 'Could not reorder the projects',
     notFound: 'Project not found. Choose a project from the sidebar.',
     errors: {

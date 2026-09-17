@@ -59,9 +59,23 @@ export class ProjectStore {
     const projects = this.list()
     const index = projects.findIndex((project) => project.id === input.id)
     if (index < 0) throw new Error('project_not_found')
-    const project: Project = { ...projects[index], ...(typeof input.expanded === 'boolean' ? { expanded: input.expanded } : {}) }
+    let name: string | undefined
+    if (input.name !== undefined) {
+      name = input.name.trim()
+      if (!name || name.length > 80) throw new Error('project_name_invalid')
+    }
+    const project: Project = { ...projects[index], ...(name ? { name } : {}), ...(typeof input.expanded === 'boolean' ? { expanded: input.expanded } : {}) }
     projects[index] = project
     writeJson(this.file, projects)
     return project
+  }
+
+  /** 只删这条书签。会话自己记着 projectId，但侧栏按现有项目分组，匹配不上就回到主列表，所以不动会话。 */
+  remove(id: string): Project[] {
+    const projects = this.list()
+    const rest = projects.filter((project) => project.id !== id)
+    if (rest.length === projects.length) throw new Error('project_not_found')
+    writeJson(this.file, rest)
+    return rest
   }
 }

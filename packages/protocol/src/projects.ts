@@ -13,9 +13,10 @@ export interface ProjectInput {
   cwd: string
 }
 
-/** 修改项目的展示状态；只改给出的字段 */
+/** 修改项目的展示信息；只改给出的字段 */
 export interface ProjectUpdate {
   id: string
+  name?: string
   expanded?: boolean
 }
 

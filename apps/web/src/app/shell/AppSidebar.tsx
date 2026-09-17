@@ -57,6 +57,7 @@ import { useSessions, type SessionSummary } from '@/features/sessions/store'
 import { sessionBadgeStatus } from '@/features/sessions/session-status'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
+import type { Project } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
@@ -88,7 +89,11 @@ export function AppSidebar() {
   const loadProjects = useProjects((s) => s.load)
   const setExpanded = useProjects((s) => s.setExpanded)
   const moveProject = useProjects((s) => s.move)
+  const renameProject = useProjects((s) => s.rename)
+  const removeProject = useProjects((s) => s.remove)
   const [creatingProject, setCreatingProject] = useState(false)
+  const [renamingProject, setRenamingProject] = useState<Project | null>(null)
+  const [removingProject, setRemovingProject] = useState<Project | null>(null)
   useEffect(() => {
     if (ready && !projectsLoaded && !projectsError) void loadProjects()
   }, [ready, projectsLoaded, projectsError, loadProjects])
@@ -380,15 +385,30 @@ export function AppSidebar() {
                       <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <span className="truncate">{project.name}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuAction
-                      showOnHover
-                      className="sidebar-project-action"
-                      aria-label={t('projects.newTaskIn', { name: project.name })}
-                      title={t('projects.newTask')}
-                      onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}
-                    >
-                      <HugeiconsIcon icon={NoteEditIcon} size={14} strokeWidth={1.6} />
-                    </SidebarMenuAction>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
+                        <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="right" align="start" className="sidebar-popup">
+                        <DropdownMenuItem onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}>
+                          <HugeiconsIcon icon={NoteEditIcon} size={16} />
+                          {t('projects.newTask')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void host.revealInFolder(project.cwd)}>
+                          <HugeiconsIcon icon={FolderOpenIcon} size={16} />
+                          {t('nav.revealWorkspace')}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => setRenamingProject(project)}>
+                          <HugeiconsIcon icon={Edit02Icon} size={16} />
+                          {t('nav.rename')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem variant="destructive" onClick={() => setRemovingProject(project)}>
+                          <HugeiconsIcon icon={Delete02Icon} size={16} />
+                          {t('projects.remove')}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                     {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
                   </SidebarMenuItem>
               ))}
@@ -460,6 +480,37 @@ export function AppSidebar() {
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`, { flushSync: true })} />}
 
       <RenameDialog session={renaming} onClose={() => setRenaming(null)} onSave={(title) => rename(renaming!.id, title)} />
+      <NameDialog
+        title={t('projects.renameTitle')}
+        value={renamingProject?.name ?? ''}
+        open={renamingProject !== null}
+        onClose={() => setRenamingProject(null)}
+        onSave={(name) => renameProject(renamingProject!.id, name)}
+      />
+      <AlertDialog open={removingProject !== null} onOpenChange={(open) => !open && setRemovingProject(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('projects.removeTitle', { name: removingProject?.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('projects.removeDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const project = removingProject
+                setRemovingProject(null)
+                if (!project) return
+                // 项目页正打开着这个项目时先离开，页面读不到项目会报“项目不存在”
+                if (pathname === `/projects/${project.id}`) void navigate('/', { replace: true, flushSync: true })
+                removeProject(project.id).catch((err: unknown) => notifyError(err, t('projects.removeFailed')))
+              }}
+            >
+              {t('projects.remove')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={deleting !== null || confirmingMany}
@@ -576,6 +627,54 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
         </DropdownMenuContent>
       </DropdownMenu>
     </SidebarMenuItem>
+  )
+}
+
+/** 只改一个名字的弹窗；会话那个绑定了 SessionSummary，项目用这个 */
+function NameDialog({ title, value, open, onClose, onSave }: { title: string; value: string; open: boolean; onClose: () => void; onSave: (name: string) => Promise<void> }) {
+  const { t } = useTranslation()
+  const [name, setName] = useState(value)
+  const [busy, setBusy] = useState(false)
+  // 受控打开：每次换目标就把当前名字填回去
+  useEffect(() => {
+    if (open) setName(value)
+  }, [open, value])
+  const submit = async () => {
+    const next = name.trim()
+    if (!next) return
+    setBusy(true)
+    try {
+      await onSave(next)
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className="flex flex-col gap-4"
+        >
+          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim()}>
+              {t('common.save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

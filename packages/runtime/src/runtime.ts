@@ -213,6 +213,10 @@ export class Runtime {
           ...spec(M.projectsMove),
           ({ params }) => projectRequest(() => this.projects.move(params)),
         )
+        .onRequest(
+          ...spec(M.projectsRemove),
+          ({ params }) => projectRequest(() => this.projects.remove(params.id)),
+        )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
         .onRequest(methods.agent.session.list, () => ({

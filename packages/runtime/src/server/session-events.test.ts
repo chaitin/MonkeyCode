@@ -547,6 +547,30 @@ test('tasks created from a project preserve its ID and folder in history and ses
   assert.equal(list.sessions.find((session) => session.sessionId === task.sessionId)?._meta?.projectId, project.id)
 })
 
+test('renaming a project keeps its tasks and removing it keeps them too, only dropping the bookmark', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const project = await agent.request<Project>('_monkeyai/projects/create', { name: 'Project', cwd: f.root })
+  f.engine.createSession = async () => ({ sessionId: 'project-task', model: 'wire-model' })
+  const task = await agent.request(acp.methods.agent.session.new, { cwd: project.cwd, mcpServers: [], _meta: { projectId: project.id, model: 'model' } })
+  await agent.request(acp.methods.agent.session.close, { sessionId: task.sessionId })
+
+  const renamed = await agent.request<Project>('_monkeyai/projects/update', { id: project.id, name: 'Renamed' })
+  assert.equal(renamed.name, 'Renamed')
+  assert.equal(renamed.cwd, project.cwd, 'renaming never moves the folder')
+  const afterRename = await agent.request(acp.methods.agent.session.list, {})
+  assert.equal(afterRename.sessions.find((s) => s.sessionId === task.sessionId)?._meta?.projectId, project.id)
+
+  assert.deepEqual(await agent.request('_monkeyai/projects/remove', { id: project.id }), [])
+  assert.deepEqual(await agent.request('_monkeyai/projects/list', {}), [])
+  const afterRemove = await agent.request(acp.methods.agent.session.list, {})
+  const kept = afterRemove.sessions.find((s) => s.sessionId === task.sessionId)
+  assert.ok(kept, 'removing the bookmark must not delete the tasks that used it')
+  assert.equal(kept._meta?.projectId, project.id, 'the stale ID stays on the session; the sidebar groups by existing projects')
+  const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: task.sessionId })
+  assert.equal(page.session.cwd, project.cwd, 'the task keeps working in the same folder')
+})
+
 test('raw engine content and interactions are journaled while ACP and history reads stay out of the log', async (t) => {
   const f = await fixture(t)
   const prompt = f.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: 'session', prompt: [{ type: 'text', text: 'Question' }] })

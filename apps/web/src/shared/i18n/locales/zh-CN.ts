@@ -255,6 +255,12 @@ export default {
     empty: '创建第一个项目',
     newTask: '新建任务',
     newTaskIn: '{{name}} · 新建任务',
+    optionsFor: '{{name}} · 项目选项',
+    renameTitle: '重命名项目',
+    remove: '移除项目',
+    removeTitle: '移除项目“{{name}}”？',
+    removeDesc: '只移除侧栏里的这条项目。文件夹不动，它下面的任务也都保留，会回到主列表。',
+    removeFailed: '移除项目失败',
     moveFailed: '调整项目顺序失败',
     notFound: '项目不存在，请从侧栏选择项目。',
     errors: {
