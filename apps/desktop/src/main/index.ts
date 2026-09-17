@@ -21,7 +21,8 @@ import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, none, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
-import { isTrustedNavigation, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
+import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
+import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
@@ -29,7 +30,7 @@ import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { resolveLocale } from './locale'
 import { trayMenuTemplate } from './tray-menu'
-import { setupUpdater } from './updater'
+import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
@@ -47,10 +48,13 @@ if (webDevUrl && !isTrustedNavigation(webDevUrl, webDevUrl)) throw new Error('MO
 if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MONKEYAI_DEBUG_PORT)
 
 // app://monkeyai/<path> → webDir/<path>，找不到的路径回落到 index.html（SPA 路由）
-function registerWebProtocol(): void {
+function registerWebProtocol(onPayloadMissing: (requestUrl: string) => void): void {
   protocol.handle(WEB_SCHEME, async (request) => {
     const resource = await resolveWebResource(webDir, request.url)
-    if ('status' in resource) return new Response(null, { status: resource.status })
+    if ('status' in resource) {
+      if (resource.status === 404 && isWebPayloadMissing(request.url)) onPayloadMissing(request.url)
+      return new Response(null, { status: resource.status })
+    }
     return net.fetch(pathToFileURL(resource.path).toString())
   })
 }
@@ -65,6 +69,8 @@ const titleBarColors = () => TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 
 let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
+let updater: UpdaterHandle | null = null
+let payloadReported = false
 
 function showMainWindow(): void {
   if (!mainWindow) {
@@ -147,10 +153,34 @@ function createWindow(): void {
   void win.loadURL(webDevUrl ?? WEB_URL)
 }
 
-/** 托盘菜单按当前语言生成；语言在设置页改了就重建 */
-function applyTrayMenu(): void {
+/** 托盘菜单按当前语言和更新状态生成；语言在设置页改了、更新状态变了都要重建 */
+function applyTrayMenu(status = updater?.getStatus()): void {
   const locale = resolveLocale(readPrefs().locale, app.getLocale())
-  tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, { show: showMainWindow, quit: () => app.quit() })))
+  const actions = {
+    show: showMainWindow,
+    quit: () => app.quit(),
+    checkUpdate: () => updater?.check(),
+    downloadUpdate: () => updater?.download(),
+    installUpdate: () => updater?.install(),
+  }
+  // 更新器没真正启用时（更新源缺失或配置有误）check/download/install 都是空实现，这一项不能出现在菜单里
+  tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, actions, updater?.active ? status : undefined)))
+}
+
+// 前端产物缺失时窗口只有一片白，控制台里就一条 404：渲染进程起不来，设置页和更新弹窗都不存在。
+// 这时用原生对话框说明情况，并把更新交给主进程自己的入口（对话框按钮和托盘菜单）完成。
+function reportMissingWebPayload(requestUrl: string): void {
+  if (payloadReported) return
+  payloadReported = true
+  writeLog('error', 'main', `web payload missing, renderer cannot start: ${requestUrl}`)
+  // 只有真能走通的更新通道才给「检查更新」；否则按钮点了没反应，而这个对话框只弹一次，用户就彻底没出路了
+  const state = updater?.getStatus().state
+  const canUpdate = updater?.active === true && state !== 'unsupported' && state !== 'unconfigured'
+  const { title, message, detail, buttons, updateIndex, cancelId } = webPayloadDialog(resolveLocale(readPrefs().locale, app.getLocale()), canUpdate)
+  void dialog.showMessageBox({ type: 'error', title, message, detail, buttons, defaultId: 0, cancelId, noLink: true }).then(({ response }) => {
+    if (response === updateIndex) updater?.check()
+    else app.quit()
+  })
 }
 
 function createTray(): void {
@@ -202,7 +232,7 @@ function onReady(): void {
   }))
   setupDiagnosticsIpc(runtimeStatus)
 
-  registerWebProtocol()
+  registerWebProtocol(reportMissingWebPayload)
   setupPrefs()
   setupAccounts()
   setupRuntime()
@@ -236,8 +266,9 @@ function onReady(): void {
   // macOS 的应用菜单在系统菜单栏里，编辑快捷键靠它；Windows / Linux 的默认菜单挂在窗口顶部，只剩 Reload、DevTools 一类开发项，整个去掉
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
   createTray()
+  // 更新器要装在窗口之前：前端产物损坏时第一个 404 紧跟着 loadURL 就到，兜底对话框那时就得能拿到更新入口
+  updater = setupUpdater(applyTrayMenu)
   createWindow()
-  setupUpdater()
   setupSessionNotifications(() => mainWindow)
 
   app.on('activate', showMainWindow)

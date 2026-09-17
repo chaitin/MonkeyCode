@@ -13,14 +13,26 @@ const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 const version = (args: unknown[]): [string] => [text(args[0], ErrorCode.invalidUpdateVersion, 64)]
 const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], ErrorCode.invalidUpdatePreference)]
 
-export function setupUpdater(): void {
+/** 不经渲染进程的更新入口：托盘菜单和前端产物损坏时的兜底对话框都用它 */
+export interface UpdaterHandle {
+  /** 更新通道是否真的可用。false 时下面三个方法都是空实现，界面不能给出点了没反应的入口。
+   *  注意不能用 status.state 判断：更新源配置有误时它是 'error'，而真实控制器检查失败时也是 'error'，后者重试有意义。 */
+  active: boolean
+  getStatus(): UpdateStatus
+  check(): void
+  download(): void
+  install(): void
+}
+
+export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
   const broadcast = (status: UpdateStatus) => {
     for (const win of BrowserWindow.getAllWindows()) {
       try { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('update:state', status) } catch {}
     }
+    onStatus(status)
   }
-  const inactive = (state: 'unsupported' | 'unconfigured' | 'error', message?: string) => {
+  const inactive = (state: 'unsupported' | 'unconfigured' | 'error', message?: string): UpdaterHandle => {
     let status: UpdateStatus = { state, message, revision: 0, autoDownload: preferences.autoDownload }
     handle('update:status', none, () => status)
     handle('update:check', none, () => status)
@@ -32,6 +44,7 @@ export function setupUpdater(): void {
       broadcast(status)
       return status
     })
+    return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {} }
   }
   if (!app.isPackaged) return inactive('unsupported')
   const override = process.env.MONKEYAI_UPDATE_URL
@@ -100,4 +113,15 @@ export function setupUpdater(): void {
   const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
   timer.unref()
   app.once('will-quit', () => { clearInterval(timer); clearTimeout(reminder); controller.dispose() })
+  // 托盘和兜底对话框的调用都可能来得不是时候（版本对不上、还没下载完），控制器会拒绝，这里咽掉即可
+  return {
+    active: true,
+    getStatus: () => controller.getStatus(),
+    check: () => { void controller.check(true) },
+    download: () => {
+      const { version: target } = controller.getStatus()
+      if (target) void controller.download(target).catch(() => {})
+    },
+    install: () => { try { controller.install() } catch {} },
+  }
 }

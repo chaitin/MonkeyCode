@@ -19,7 +19,13 @@ function loadModule(path, dependencies = {}) {
 }
 
 const { resolveLocale } = loadModule(join(desktop, 'locale.ts'))
-const { trayMenuTemplate } = loadModule(join(desktop, 'tray-menu.ts'), { './locale': { resolveLocale } })
+const { trayMenuTemplate, trayUpdateItem } = loadModule(join(desktop, 'tray-menu.ts'), { './locale': { resolveLocale } })
+const { webPayloadDialog } = loadModule(join(desktop, 'web-payload.ts'), { './locale': { resolveLocale } })
+
+const actions = () => {
+  const calls = []
+  return { calls, actions: Object.fromEntries(['show', 'quit', 'checkUpdate', 'downloadUpdate', 'installUpdate'].map(name => [name, () => calls.push(name)])) }
+}
 
 test('locale resolution prefers the saved preference and falls back to the system language', () => {
   assert.equal(resolveLocale('zh-CN', 'en-US'), 'zh-CN')
@@ -31,13 +37,61 @@ test('locale resolution prefers the saved preference and falls back to the syste
 })
 
 test('tray menu labels follow the locale and keep the same actions', () => {
-  const calls = []
-  const actions = { show: () => calls.push('show'), quit: () => calls.push('quit') }
-  const zh = trayMenuTemplate('zh-CN', actions)
-  const en = trayMenuTemplate('en-US', actions)
+  const { calls, actions: handlers } = actions()
+  const zh = trayMenuTemplate('zh-CN', handlers)
+  const en = trayMenuTemplate('en-US', handlers)
   assert.deepEqual(zh.map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '退出'])
   assert.deepEqual(en.map((item) => item.label ?? item.type), ['Show MonkeyAI', 'separator', 'Quit'])
   zh[0].click()
   en[2].click()
   assert.deepEqual(calls, ['show', 'quit'])
+})
+
+// 渲染进程挂掉（前端产物损坏白屏）时托盘是唯一的更新入口，每个状态都必须给出下一步动作。
+test('the tray exposes the whole update flow without the renderer', () => {
+  const { calls, actions: handlers } = actions()
+  const item = (status) => trayUpdateItem('zh-CN', handlers, status)
+  assert.deepEqual(item({ state: 'idle' }), { label: '检查更新…', click: handlers.checkUpdate })
+  assert.equal(item({ state: 'checking' }).label, '正在检查更新…')
+  assert.equal(item({ state: 'checking' }).enabled, false)
+  assert.equal(item({ state: 'available', version: '26.917.4', canDownload: true }).label, '下载更新 26.917.4')
+  assert.equal(item({ state: 'downloading', progress: { percent: 41.6 } }).label, '正在下载更新 42%')
+  assert.equal(item({ state: 'downloading' }).enabled, false)
+  assert.equal(item({ state: 'downloaded', version: '26.917.4' }).label, '重启并安装 26.917.4')
+  assert.equal(item({ state: 'installing' }).enabled, false)
+  assert.equal(item({ state: 'error', message: 'network' }).label, '检查更新…')
+  item({ state: 'idle' }).click()
+  item({ state: 'available', version: '26.917.4', canDownload: true }).click()
+  item({ state: 'downloaded', version: '26.917.4' }).click()
+  assert.deepEqual(calls, ['checkUpdate', 'downloadUpdate', 'installUpdate'])
+  assert.equal(trayUpdateItem('en-US', handlers, { state: 'downloaded', version: '26.917.4' }).label, 'Restart and Install 26.917.4')
+})
+
+test('the update entry stays out of the menu when updating cannot work, and skipped versions fall back to checking', () => {
+  const { actions: handlers } = actions()
+  for (const state of ['unsupported', 'unconfigured']) {
+    assert.equal(trayUpdateItem('zh-CN', handlers, { state }), null)
+    assert.deepEqual(trayMenuTemplate('zh-CN', handlers, { state }).map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '退出'])
+  }
+  assert.equal(trayUpdateItem('zh-CN', handlers, undefined), null)
+  // 跳过或稍后提醒的版本 canDownload 为 false，不能给出一个点了就报错的下载项
+  assert.equal(trayUpdateItem('zh-CN', handlers, { state: 'available', version: '26.917.4', canDownload: false }).label, '检查更新…')
+  assert.equal(trayUpdateItem('zh-CN', handlers, { state: 'downloaded' }).label, '检查更新…')
+  const menu = trayMenuTemplate('zh-CN', handlers, { state: 'idle' })
+  assert.deepEqual(menu.map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '检查更新…', 'separator', '退出'])
+})
+
+test('the blank-window dialog offers updating only when the updater can actually run', () => {
+  const recoverable = webPayloadDialog('zh-CN', true)
+  assert.deepEqual(recoverable.buttons, ['检查更新', '退出'])
+  assert.equal(recoverable.updateIndex, 0)
+  assert.equal(recoverable.cancelId, 1)
+  assert.match(recoverable.detail, /托盘/)
+  const terminal = webPayloadDialog('zh-CN', false)
+  assert.deepEqual(terminal.buttons, ['退出'])
+  assert.equal(terminal.updateIndex, -1, '没有可用的更新通道时，不能给一个点了没反应的按钮')
+  assert.equal(terminal.cancelId, 0)
+  assert.match(terminal.detail, /重新下载/)
+  assert.deepEqual(webPayloadDialog('en-US', true).buttons, ['Check for Updates', 'Quit'])
+  assert.equal(webPayloadDialog('en-US', false).updateIndex, -1)
 })

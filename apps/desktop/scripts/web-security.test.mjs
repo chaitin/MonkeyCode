@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isTrustedNavigation, resolveWebResource } from '../src/main/web-security.ts'
+import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource } from '../src/main/web-security.ts'
 
 test('main-window navigation uses the configured app authority, including before the first page loads', () => {
   for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s?view=files#latest']) assert.equal(isTrustedNavigation(url), true)
@@ -19,6 +19,34 @@ test('development navigation permits only its HTTP(S) origin', () => {
     assert.equal(isTrustedNavigation(url, dev), false, url)
   }
   for (const invalid of ['app://monkeyai/', 'file:///tmp/page', 'data:text/html,test', 'invalid', 'http://user@localhost:5180/']) assert.equal(isTrustedNavigation(invalid, invalid), false)
+})
+
+// 产物损坏时页面全白、控制台只有一条 404，主进程要靠这个判断决定是否弹兜底对话框；
+// favicon 这类顺带请求缺了页面照常能用，误判会把正常启动的应用也拦下来。
+test('only the document and the build output count as a broken frontend payload', () => {
+  for (const url of ['app://monkeyai/', 'app://monkeyai/index.html', 'app://monkeyai/sessions/s', 'app://monkeyai/sessions/s?view=files#latest', 'app://monkeyai/assets/index-1s6xy5CH.js', 'app://monkeyai/assets/index-B1Yps9ve.css']) {
+    assert.equal(isWebPayloadMissing(url), true, url)
+  }
+  for (const url of ['app://monkeyai/favicon.ico', 'app://monkeyai/apple-touch-icon.png', 'app://monkeyai/licenses/source-han-sans-OFL.txt', 'app://attacker/assets/index.js', 'https://example.com/assets/index.js', 'file:///assets/index.js', 'app://monkeyai/%ZZ.js', 'invalid']) {
+    assert.equal(isWebPayloadMissing(url), false, url)
+  }
+})
+
+test('every SPA route that cannot reach index.html is reported as a broken payload', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'monkeyai-web-payload-'))
+  t.after(() => rm(temp, { recursive: true, force: true }))
+  const root = join(await realpath(temp), 'web')
+  // 这次线上事故的产物形态：只有 public/ 下的 licenses，index.html 和 assets/ 都没拷进去
+  await mkdir(join(root, 'licenses'), { recursive: true })
+  await writeFile(join(root, 'licenses/source-han-sans-OFL.txt'), 'license')
+  for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s', 'app://monkeyai/assets/index-1s6xy5CH.js']) {
+    assert.deepEqual(await resolveWebResource(root, url), { status: 404 }, url)
+    assert.equal(isWebPayloadMissing(url), true, url)
+  }
+  // 同一份产物里存在的文件照常返回，不会被当成损坏
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/licenses/source-han-sans-OFL.txt'), { path: join(root, 'licenses/source-han-sans-OFL.txt') })
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/favicon.ico'), { status: 404 })
+  assert.equal(isWebPayloadMissing('app://monkeyai/favicon.ico'), false)
 })
 
 test('static resources reject sibling-prefix traversal, bad authorities and malformed paths while retaining SPA routes', async t => {

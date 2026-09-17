@@ -263,28 +263,39 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       (run, delay) => { const handle = { run, delay, cleared: false, unref() {} }; timers.push(handle); return handle },
       value => { if (value) value.cleared = true },
     )
-    module.exports.setupUpdater()
-    return { handlers, lifecycle, emitted, timers, feeds, prefs: () => prefs, cleared: () => cleared }
+    const handle = module.exports.setupUpdater()
+    return { handlers, lifecycle, emitted, timers, feeds, handle, prefs: () => prefs, cleared: () => cleared }
   }
   // 覆盖的更新地址只接受 HTTPS；回环地址允许 http 供本机联调
   const insecure = setup(true, '', { MONKEYAI_UPDATE_URL: 'http://updates.example.test/mac/arm64' })
   assert.equal(insecure.handlers.get('update:status')().state, 'error')
   assert.match(insecure.handlers.get('update:status')().message, /HTTPS/)
   assert.equal(insecure.feeds.length, 0)
+  // 更新源配置有误时拿到的是空实现。托盘和白屏兜底对话框只能按 active 判断能不能给出更新入口：
+  // 这里的 state 也是 'error'，但和“检查失败、重试有意义”的 'error' 不是一回事，点了永远不会有反应。
+  assert.equal(insecure.handle.active, false)
+  insecure.handle.check()
+  insecure.handle.download()
+  insecure.handle.install()
+  assert.equal(insecure.feeds.length, 0, '空实现不能真的去联网')
   for (const url of ['https://user:secret@updates.example.test/mac/arm64', 'ftp://updates.example.test/mac/arm64']) assert.equal(setup(true, '', { MONKEYAI_UPDATE_URL: url }).feeds.length, 0)
   for (const url of ['http://127.0.0.1:8080/mac/arm64', 'http://localhost:8080/mac/arm64', 'http://[::1]:8080/mac/arm64', 'https://updates.example.test/mac/arm64']) {
     const override = setup(true, '', { MONKEYAI_UPDATE_URL: url })
     assert.deepEqual(override.feeds, [{ provider: 'generic', url }])
     assert.notEqual(override.handlers.get('update:status')().state, 'error')
+    assert.equal(override.handle.active, true)
   }
   const dev = setup(false)
   assert.equal(dev.handlers.get('update:status')().state, 'unsupported')
+  assert.equal(dev.handle.active, false)
   assert.throws(() => dev.handlers.get('update:download')(null, '26.909.1'), /update_not_available/)
   dev.handlers.get('update:auto-download')(null, true)
   assert.equal(dev.prefs().updates.autoDownload, true)
   const missing = setup(true, 'provider: generic\nurl: https://updates.monkeyai.example.com/mac/arm64\n')
   assert.equal(missing.handlers.get('update:status')().state, 'unconfigured')
+  assert.equal(missing.handle.active, false)
   const live = setup(true, 'provider: generic\nurl: https://updates.example.test/mac/arm64\n')
+  assert.equal(live.handle.active, true)
   await tick()
   assert.equal(live.emitted.at(-1).prompt, true)
   live.handlers.get('update:skip')(null, '26.909.1')

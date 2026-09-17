@@ -134,6 +134,17 @@ jobs:
             pnpm --filter @monkeyai/desktop smoke:resources
           fi
 
+      # 前端产物缺失时窗口一片白、渲染进程发不出任何 IPC，只有主进程还能提示和更新。
+      # 这条链路平时不会被触发，不在 CI 里跑就只能等下一次事故才发现它坏了。
+      - name: Verify blank-window recovery
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            xvfb-run -a pnpm --filter @monkeyai/desktop smoke:payload
+          else
+            pnpm --filter @monkeyai/desktop smoke:payload
+          fi
+
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
