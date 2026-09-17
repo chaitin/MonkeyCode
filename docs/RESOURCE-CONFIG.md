@@ -1,0 +1,568 @@
+# 资源下发与通知（规则 / 技能 / MCP / 专家）
+
+> 本文是 `resource_config` 的权威契约：字段语义、磁盘布局、下发时机、通知链路与失败语义。
+> 边界与不变量见 [ARCHITECTURE.md](ARCHITECTURE.md)；文件归属与写入方见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。
+> 要改本文描述的任何形状，先改本文再改代码。
+
+## 0. 四条不变量
+
+1. **三类资源都不作为消息正文注入。** 规则、技能、MCP、专家一律经 `resource_config` 下发，不进 prompt 附件、不生成规则上下文缓存。
+2. **正文物化成文件，配置只给「路径 + 版本 + 开关」。** 版本目录名就是内容摘要，所以换版本永远是新建目录 + 原子 rename，不存在原地改写。
+3. **全量下发。** 三个资源列表都是整个账号目录，每项自带 `enabled`；不是增量 patch，也不是只发选中的。
+4. **生效状态只以引擎快照为准。** 运行时不臆断资源是否装载成功，`ResourceSnapshot` 是唯一真相来源，客户端的展示与阻塞判断都基于它。
+
+组装与下发集中在两个文件，其它模块不得自行拼 `resource_config`：
+
+| 文件 | 职责 |
+|---|---|
+| `packages/runtime/src/sync/resource-library.ts` | 账号资源目录 → 物化文件 → `configuration()` 生成 `resource_config`；资源包租约与 GC |
+| `packages/runtime/src/server/session-resources.ts` | 会话级协调：激活时下发、变化时热更新、快照合并、状态广播 |
+
+## 1. 磁盘布局
+
+根目录 `<R>` = `<profileDir>/runtime/ohmyagent`（`store/resource-paths.ts`），既是引擎的工作目录，也是所有 `path` 字段的落点。
+
+```text
+<R>/
+  rules/
+    .monkeyai-managed.json                受管文件索引；清理时只删索引里的路径
+    .catalog.json                         人类可读清单，永不作为离线权威或引擎配置
+    .directory.json                       规则目录的冷启动缓存（见 §5 规则）
+    team/<uuid>.md                        团队规则正文
+    user/<uuid>.md                        个人服务端规则正文
+    user/local/my-rules.md                「我的规则」
+  skills/
+    team|shared/<skillId>/<package_sha256>/    服务端技能包（解压后）
+    user/local/<name>/
+      resource.json                       { id, name, description, version, origin, scope }
+      <version>/SKILL.md …                本机导入的技能包
+  experts/
+    .packages.json                        专家私有技能包的归属记录（见 §6 回收）
+    user/local.json                       本机专家定义（LocalExpertDefinition[]）
+    team|shared/<uuid>/<version>/         运行时现编的专家包
+    user/local/<id>/<version>/
+      expert.json                         schema_version 1
+      agents/expert.md                    prompt
+      rules/<n>.md                        专家私有规则（不在 resource_config.rules 里）
+      skills/<n>/SKILL.md …               专家自带技能，整包拷入
+  connectors/user/local.enc.json          本机 MCP，AES 加密；凭据不进 renderer
+  <kind>/.catalog.json                    每类一份人类可读清单
+  .resource-versions.json                 GC 账本：运行时曾经发布过的版本目录
+```
+
+目录名里的 `team | user | shared` 由 `resourceGroup()` 从 `ResourceCategory` 映射（`mine` 写成 `user`）；本机资源多一层 `local`。
+非法字符的 id 经 `storageId()` 换成 `sha256(id)`，所以目录名永远安全。
+
+写入全部走「临时路径 + rename」：`publishPackage()` 写 `<path>.<uuid>` 再 rename，`syncRuleFiles()` 写 `<path>.<uuid>.tmp` 再 rename，内容相同不重写。
+删除只允许发生在 `ResourceLibrary.owned()` 匹配的路径上（`(skills|experts)/(team|user|shared)/(local/)?<id>/<64 位十六进制>`），用户手放进去的文件不会被误删。
+
+## 2. `resource_config` 字段表
+
+权威定义在 `packages/runtime/src/engines/types.ts`（`EngineResourceConfig`）。序列化后原样作为 `session/create.resource_config` 与 `session/resources/update.resource_config`。
+
+| 字段 | 类型 | 必填 | 语义 |
+|---|---|:--:|---|
+| `revision` | number | ✓ | 每会话单调递增，从 `(meta.resourceRevision ?? 0) + 1` 起。引擎在快照里回显生效到哪一版 |
+| `rules` | `EngineResourceRef[]` | ✓ | 全量。团队规则在前、个人在后，保留各组内的源顺序 |
+| `skills` | `EngineResourceRef[]` | ✓ | 全量，但排除当前专家自带的技能（已打进专家包） |
+| `experts` | `EngineResourceRef[]` | ✓ | 全量，选中的那个排在数组末尾 |
+| `builtin_tools` | `ToolFilter` | ✓ | 内置工具白/黑名单 |
+| `mcp_config.servers` | `EngineMcpServer[]` | ✓ | 本机 MCP + 已解析的服务端 connector，按 `name` 去重 |
+
+### `EngineResourceRef`
+
+| 字段 | 类型 | 语义 |
+|---|---|---|
+| `id` | string | 见 [§9 键空间](#9-id-与键空间速查) |
+| `path` | string | 绝对路径。规则是 `.md` 文件，技能/专家是**版本目录** |
+| `version` | string | 规则 = `sha256(正文)`；技能/专家 = 包内容摘要（= 目录名） |
+| `enabled` | boolean | 本会话是否启用 |
+
+### `EngineMcpServer`
+
+| 字段 | 类型 | 语义 |
+|---|---|---|
+| `name` | string | 本机 MCP 用用户填的名字；服务端 connector 用 `connectorName(uuid)` = `'c' + base36(uuid)` |
+| `transport` | `'stdio' \| 'streamable-http'` | |
+| `command` / `args` / `env` | string / string[] / Record | stdio 用 |
+| `url` / `headers` | string / Record | streamable-http 用 |
+| `connector` | `{ id?, provider }` | 服务端 connector 才有，当前两个值都是 connector uuid |
+| `tool_filter` | `ToolFilter` | 服务器级白/黑名单 |
+| `enabled` | boolean | 运行时一定覆盖写 |
+| `tool_states` | `Record<string, boolean>` | 单个工具开关，运行时一定覆盖写（可能是 `{}`） |
+
+`ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在、拒绝 `mcp__` 前缀与 `Skill` / `SkillSearch` / `Workflow` / `StructuredOutput` 这几个基础设施工具名。
+
+### 五条组装规则
+
+1. **团队规则恒 `enabled: true`。** 会话开关改不了，`validateRuleChange()` 直接拒绝（`团队规则自动生效，不能在会话中修改`）。个人规则默认跟随专家的 `rule_ids`。
+2. **专家自带技能不出现在顶层 `skills`。** 它们随专家包一起下发，客户端把它们显示为锁定项（快照里 `source: 'active_expert'`）。
+3. **专家私有规则不出现在 `rules`。** 只有"对话里可见"的规则（服务端规则 + 我的规则）走 `resource_config.rules`，这样个人规则在会话里仍可单独开关；其余留在专家包的 `rules/<n>.md` 里，属于专家自己的指令。
+4. **选谁当专家不在 `resource_config` 里。** 由 `session/create.expert_id` 决定；`experts[]` 只负责把整个候选目录交给引擎。
+5. **专家声明的工具过滤与显式过滤求交集。** 显式 `tool_filter` 在 OMA 内部会覆盖专家默认值，所以运行时先在 `configuration()` 里取交集；交集为空则整个 server 置 `enabled: false`。
+
+## 3. 下发样例
+
+场景：选了团队专家「后端评审」，启用 1 条团队规则 + 1 个服务端技能，关掉「我的规则」和本机技能，接了 1 个本机 stdio MCP 和 1 个服务端 connector。摘要值为可读性做了截断，真实值是 64 位十六进制；`<R>` 是绝对路径。
+
+### `session/create`
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "session/create",
+  "params": {
+    "cwd": "/Users/max/dev/demo",
+    "model": "0a91f4c7-2e5d-4b18-9c33-77ab01de2f40",
+    "permission_mode": "auto",
+    "model_config": {
+      "name": "0a91f4c7-2e5d-4b18-9c33-77ab01de2f40",
+      "model": "claude-sonnet-5@0a91f4c7-2e5d-4b18-9c33-77ab01de2f40",
+      "type": "anthropic",
+      "base_url": "https://gateway.example.com/v1",
+      "api_key": "<网关调用密钥>",
+      "context_window": 200000,
+      "max_output": 64000,
+      "supports_images": true,
+      "thinking": { "enabled": true, "effort": "medium" }
+    },
+    "resource_config": {
+      "revision": 1,
+      "rules": [
+        {
+          "id": "rule/server/7f3a9c1e-4b2d-4f8a-9e10-2c5b6d7a8f01",
+          "path": "<R>/rules/team/7f3a9c1e-4b2d-4f8a-9e10-2c5b6d7a8f01.md",
+          "version": "75663772b51b41a5…469f8ad0",
+          "enabled": true
+        },
+        {
+          "id": "rule/local/my-rules",
+          "path": "<R>/rules/user/local/my-rules.md",
+          "version": "3ab0c4915de27f8b…a1c9",
+          "enabled": false
+        }
+      ],
+      "skills": [
+        {
+          "id": "skill/server/2b8e4d10-9a71-4f0c-b2e6-5d8c31a09b44",
+          "path": "<R>/skills/team/2b8e4d10-9a71-4f0c-b2e6-5d8c31a09b44/9c2f77ba…e310",
+          "version": "9c2f77ba…e310",
+          "enabled": true
+        },
+        {
+          "id": "skill/local/changelog",
+          "path": "<R>/skills/user/local/changelog/41d0e88c…7a52",
+          "version": "41d0e88c…7a52",
+          "enabled": false
+        }
+      ],
+      "experts": [
+        {
+          "id": "code-reviewer",
+          "path": "<R>/experts/user/local/code-reviewer/be71a04f…2d19",
+          "version": "be71a04f…2d19",
+          "enabled": true
+        },
+        {
+          "id": "b41d7c02-5e93-41a8-8f77-0c6d2e14bb90",
+          "path": "<R>/experts/team/b41d7c02-5e93-41a8-8f77-0c6d2e14bb90/ea3c9017…8b44",
+          "version": "ea3c9017…8b44",
+          "enabled": true
+        }
+      ],
+      "builtin_tools": { "whitelist": [], "blacklist": ["WebSearch"] },
+      "mcp_config": {
+        "servers": [
+          {
+            "name": "fs",
+            "transport": "stdio",
+            "command": "npx",
+            "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/max/dev"],
+            "env": { "LOG_LEVEL": "info" },
+            "tool_filter": { "whitelist": [], "blacklist": [] },
+            "enabled": true,
+            "tool_states": { "write_file": false }
+          },
+          {
+            "name": "c9bbhb2cv7pv6fqyg5jcxh2rtr",
+            "transport": "streamable-http",
+            "url": "https://mcp.example.com/gateway/9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f",
+            "headers": {
+              "Authorization": "Bearer <网关调用密钥>",
+              "X-MonkeyAI-Resource-Version": "5e1d93af…0c77"
+            },
+            "tool_filter": { "whitelist": ["search_issues", "create_issue"], "blacklist": [] },
+            "connector": {
+              "id": "9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f",
+              "provider": "9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f"
+            },
+            "enabled": true,
+            "tool_states": {}
+          }
+        ]
+      }
+    },
+    "expert_id": "b41d7c02-5e93-41a8-8f77-0c6d2e14bb90",
+    "interactive": true,
+    "execution_mode": "interactive"
+  }
+}
+```
+
+响应：
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "session_id": "sess_9f2c1a4b",
+    "model": "claude-sonnet-5@0a91f4c7-2e5d-4b18-9c33-77ab01de2f40",
+    "context_window": 200000,
+    "expert_id": "b41d7c02-5e93-41a8-8f77-0c6d2e14bb90",
+    "resources": { "revision": 1, "state_version": 3, "items": [] }
+  }
+}
+```
+
+恢复会话走同一个方法，只是 `cwd` 换成 `resume: <sessionId>`；引擎不支持 `sessionResources` 能力时 `createSession()` 直接拒绝，提示重新构建 OhMyAgent。
+
+### `session/resources/update`
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 31,
+  "method": "session/resources/update",
+  "params": {
+    "session_id": "sess_9f2c1a4b",
+    "resource_config": { "revision": 2, "rules": [], "skills": [], "experts": [], "builtin_tools": {}, "mcp_config": { "servers": [] } }
+  }
+}
+```
+
+整包替换，不是 patch。结果被运行时忽略，紧接着一定会发一次 `session/resources/list` 取真实状态。允许在轮次进行中调用。
+
+## 4. 引擎回传的 `ResourceSnapshot`
+
+同时是 `session/resources/list` 的结果、`session/create` 结果里的 `resources`，以及 `session/resources/changed` 通知的 params（通知多一个 `session_id`）。定义在 `packages/protocol/src/runtime-resources.ts`。
+
+```ts
+interface ResourceSnapshot {
+  revision: number        // 生效到哪一版 resource_config
+  state_version: number   // 单调递增；小于等于已有值的快照直接丢弃
+  items: RuntimeResourceItem[]
+}
+
+interface RuntimeResourceItem {
+  id: string
+  kind: 'rule' | 'skill' | 'expert' | 'tool' | 'mcp_server'
+  name: string
+  source?: string      // 'active_expert' = 专家自带，客户端锁定不可关
+  parent_id?: string   // MCP 工具 = 'mcp-server/<urlencode(server name)>'
+  version?: string
+  digest?: string      // 规则必须 digest === version，否则视为未生效
+  enabled: boolean
+  available: boolean
+  status: string
+  reason?: string
+}
+```
+
+item 的 id 约定（客户端就是按这个匹配的）：
+
+| kind | 匹配方式 |
+|---|---|
+| `rule` / `skill` / `expert` | `id` 与 `resource_config` 里的 `id` 一致 |
+| `tool`（内置） | `id` 前缀 `builtin-tool/`，`name` 是工具名 |
+| `mcp_server` | 按 `name` 匹配 server 名 |
+| `tool`（MCP） | `parent_id` = `mcp-server/<urlencode(server name)>` |
+
+`status` 与 `reason` 的已知取值（`apps/web/src/widgets/capabilities/capability-choices.ts` 的 `problem()` 是唯一解释方）：
+
+| 值 | 位置 | 客户端表现 |
+|---|---|---|
+| `preparing` / `connecting` | status | 显示"正在连接/准备" |
+| `draining` | status | 显示"正在收尾" |
+| `session_policy` / `filtered` | reason | 显示"受限"，并锁定开关 |
+| `duplicate_skill_name` | reason | 技能命令重名，需要先在设置里解决 |
+| `not_discovered` | reason | MCP 工具没被发现 |
+| `resource_disabled` / `tool_disabled` | reason | 用户自己关的，不报错 |
+| `workflow_internal` | reason | 内部技能，不在选择列表里出现 |
+| 其余 `enabled && !available` | — | 显示"不可用" |
+
+样例：
+
+```json
+{
+  "session_id": "sess_9f2c1a4b",
+  "revision": 2,
+  "state_version": 17,
+  "items": [
+    { "id": "rule/server/7f3a9c1e-4b2d-4f8a-9e10-2c5b6d7a8f01", "kind": "rule", "name": "团队编码规范",
+      "version": "75663772…8ad0", "digest": "75663772…8ad0", "enabled": true, "available": true, "status": "ready" },
+
+    { "id": "skill/server/2b8e4d10-9a71-4f0c-b2e6-5d8c31a09b44", "kind": "skill", "name": "pdf-report",
+      "version": "9c2f77ba…e310", "enabled": true, "available": false, "status": "preparing" },
+    { "id": "skill/local/changelog", "kind": "skill", "name": "changelog",
+      "enabled": false, "available": true, "status": "ready", "reason": "resource_disabled" },
+    { "id": "skill/expert/review-checklist", "kind": "skill", "name": "review-checklist",
+      "source": "active_expert", "enabled": true, "available": true, "status": "ready" },
+
+    { "id": "expert/b41d7c02-5e93-41a8-8f77-0c6d2e14bb90", "kind": "expert", "name": "后端评审",
+      "version": "ea3c9017…8b44", "enabled": true, "available": true, "status": "ready" },
+
+    { "id": "builtin-tool/Bash", "kind": "tool", "name": "Bash",
+      "enabled": true, "available": true, "status": "ready" },
+    { "id": "builtin-tool/WebSearch", "kind": "tool", "name": "WebSearch",
+      "enabled": false, "available": true, "status": "ready", "reason": "tool_disabled" },
+
+    { "id": "mcp-server/fs", "kind": "mcp_server", "name": "fs",
+      "enabled": true, "available": true, "status": "ready" },
+    { "id": "mcp-tool/fs/read_file", "kind": "tool", "name": "read_file",
+      "parent_id": "mcp-server/fs", "enabled": true, "available": true, "status": "ready" },
+    { "id": "mcp-tool/fs/write_file", "kind": "tool", "name": "write_file",
+      "parent_id": "mcp-server/fs", "enabled": false, "available": true, "status": "ready", "reason": "tool_disabled" },
+
+    { "id": "mcp-server/c9bbhb2cv7pv6fqyg5jcxh2rtr", "kind": "mcp_server", "name": "c9bbhb2cv7pv6fqyg5jcxh2rtr",
+      "enabled": true, "available": false, "status": "connecting" }
+  ]
+}
+```
+
+快照在两处按 `state_version` 去重：引擎客户端的 `rememberResources()` 和会话侧的 `accept()`，旧快照一律丢弃，不会把过期状态盖回去。
+
+## 5. 各类资源的物化细节
+
+### 规则
+
+`syncRuleFiles()`（`store/rule-files.ts`）把正文写成 Markdown，**与任何会话的开关无关**——目录里有的就物化，会话只决定 `enabled`。
+
+- 文件名：服务端规则用小写 uuid，非 uuid 的 referenceId 用 `sha256(rule.id)`；「我的规则」固定 `user/local/my-rules.md`。
+- `version = sha256(正文)`，内容没变不重写文件。
+- `.monkeyai-managed.json` 记录受管路径；只有服务端规则目录已就绪（`rulesReady()`）时才清理消失的规则，否则保留，避免网络故障期间删掉正文。
+- 所有会话共享同一份原文件，不按会话复制；引擎在接受资源更新前同步读取规则，每次模型请求动态生成系统提示。
+- 目录本身缓存在 `rules/.directory.json`（只有元信息与正文，没有凭据）。`rulesReady()` 的语义是"这台机器知不知道账号有哪些规则"，它一旦为假就会拦住所有会话发送（见 §8），所以不能让一次请求失败等于"不知道"：拉取失败时退回这份缓存，正文本来也还在磁盘上。从来没成功拉过的情况仍然为假——那才是真的不知道。每次刷新仍是完整 GET，成功即覆盖。
+
+### 技能
+
+两个来源，落点都是「内容摘要目录」：
+
+- **服务端**：`ResourceSync.downloadSkill()`。校验 `id` 形如 `[a-zA-Z0-9_-]{1,64}`、`package_sha256` 为 64 位十六进制；下载上限 20 MiB，解压上限 500 文件 / 50 MiB；sha256 不匹配直接失败；包内任意深度的 `SKILL.md` 所在层被当作根，其余路径穿越条目跳过。解到 `skills/<group>/<id>/<package_sha256>/`。
+- **本机导入**：`importSkill()`（`engines/ohmyagent/config.ts`）。要求根目录就有 `SKILL.md`，frontmatter 的 `name` 必须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`；`publishPackage()` 按内容摘要建版本目录，旁边写 `resource.json`。
+
+`skillMeta()` 从 frontmatter 取 `name` / `description` / `visibility`；`invokable = visibility !== 'internal' && name 不含空白和斜杠`，决定这个技能能不能当 `/命令` 用。技能包读取有指纹缓存（文件名 + 大小 + mtime），总量上限 64 MiB，按最久未用淘汰。
+
+### 专家
+
+专家包是运行时**现编**的（`resource-library.ts` 的 `refresh()`），不是服务端下发的成品：
+
+```text
+expert.json        { schema_version: 1, id, name, description, category, tags,
+                     prompt_file: 'agents/expert.md', default_model, builtin_tools,
+                     rules: [{ name: 'rule/<id>', path: 'rules/<n>.md' }],
+                     skills: [{ path: 'skills/<n>' }],
+                     connector_providers: [{ identifier, required, tool_filter }] }
+agents/expert.md   prompt 原文
+rules/<n>.md       专家私有规则（对话里可见的规则被剔除，走 resource_config.rules）
+skills/<n>/…       专家自带技能，整包拷入
+```
+
+编包失败（规则或技能不可用、专家本身 `available: false`）时该专家 `enabled: false` 并带 `error`，路径指向 `.unavailable/<hash>`，不会让整个目录组装失败。本机专家 id 与服务端专家 id 冲突时 `refresh()` 直接抛错。
+
+版本号按编包输入缓存：`[定义, 私有规则正文摘要, 每个技能包的版本]` 没变就沿用上次算出的版本，跳过对整包字节的重新哈希——`refreshCatalogs()` 在每次设置写入和每次新建会话都会走到，不能每次都把所有专家包重算一遍。版本目录被回收过也能按同一版本原样重建，因为指纹涵盖了包里的全部内容。
+
+### MCP
+
+`configuration()` 把两个来源合并：
+
+- **本机**：`connectors/user/local.enc.json`，AES 加密。客户端看到的是遮蔽视图——`headers` / `env` 的值一律空串，`maskedKeys` 告诉编辑器哪些键在磁盘上有值（不变量 5）。
+- **服务端 connector**：先经 `POST /api/v1/resources/resolve` 解析，再拼成 streamable-http server。只有同时满足「有网关调用密钥」和 `isCallableConnector()`（`mcp_gateway.authentication = api_key`、`transport = streamable_http`、`required_scope = mcp:invoke`、`capabilities` 含 `invoke`、`authorization_status ∈ {authorized, not_required}`、URL 是 http(s)）才会进入 `servers`。
+
+`X-MonkeyAI-Resource-Version` = `sha256([credential_id, credential.revision, credential.config_revision, connector.tools_version, connector.tools])`。OMA 在只有 tool_filter 变化时会复用旧连接，这个头变了才会重连并重新发现工具——重新授权或 schema 变更靠它生效。
+
+`enabled` 的最终值 = `!policyDisabled && (prefs.enabled['mcp/' + name] ?? 默认值)`，其中 `policyDisabled` 表示解析结果里这个 connector 一个可用工具都没有。
+
+## 6. 下发时机与并发规则
+
+只有两个时机，都在 `SessionResources`：
+
+| 时机 | 调用 | revision |
+|---|---|---|
+| 新建会话 / 引擎重启后激活 | `session/create` 带 `resource_config` | 新建固定 1；激活用 `(meta.resourceRevision ?? 0) + 1` |
+| 之后任何变化 | `session/resources/update` | `max(已生效, 本实例已发出过) + 1` |
+
+revision 越过"已发出过"的值，而不只是"已生效"的值：一次失败之后重算出的配置内容不同，若沿用同一个 revision，引擎回的快照就分不清生效的是哪一份。激活会重置这个计数，因为引擎实例是新的。
+
+热更新走 `queue()`，规则如下：
+
+- **同会话串行。** 请求在途期间的改动只置 `resourceWanted`，当前请求结束后再跑一轮。
+- **指纹去重。** 发之前算 `sha256(JSON.stringify({ ...config, revision: 0 }))`，与上次相同且没有错误就跳过——纯粹的 revision 自增不会产生请求。
+- **重算前后校验版本。** 解析连接器是异步的，回来后若 `resourcePreferencesRevision` 或资源目录 `revision` 变了，丢弃这一轮重新算。
+- **实例号作废在途请求。** 引擎退出、会话关闭、重新激活都会 `++instanceSeq`，旧的在途请求发现实例号不符直接返回。
+- **失败保留原请求做幂等重试，但只在选择与目录都没动过时。** pending 带一个 `{ preferences, catalog }` 戳；对不上就作废重算。出错往往正是某个资源引起的，如果重试一直发那份出错的配置，用户"关掉它"的自救操作就永远发不出去。另外两种丢弃条件：引擎快照的 `revision` 已等于 pending 的 revision（其实已生效），或引擎回 `-32602`（参数被拒，重试无意义）。作废与丢弃都会释放那一版的租约。
+- **租约保护版本目录。** `retain(sessionId + '/' + revision)` 登记这一版引用的包路径，引擎快照确认没有 `preparing` 项后才 `settled()` 释放。
+
+回收（`collect()`）的前提是 `canPrunePackages()`：技能与专家两个目录都拉到了，此时 `packagePaths()` 才涵盖当前在用的全部包。清单缺失的专家**不**让整体回收停摆——它上一轮的技能包由 `experts/.packages.json` 里的归属记录继续保护（跨进程重启也有效），否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
+
+## 7. 更新通知
+
+### 四条触发链
+
+| 起点 | 路径 |
+|---|---|
+| 服务端目录变化 | `ConfigSync` 每 5 分钟按 ETag 轮询 `/api/v1/models`、`/api/v1/{rules,skills,experts,connectors}` → 内容有变 `emit('changed')` → `SessionManager.applyConfigChange()` → `SessionResources.apply()` |
+| 手动刷新 | `_monkeyai/config/sync` → `ConfigSync.refresh()` → `apply()` |
+| 本机配置变化 | `_monkeyai/config/{mcp,rules,experts}/set`、`config/skills/import\|remove`、所有 `_monkeyai/resources/*` 写操作 → handler 内直接 `apply()` |
+| 会话内改选择 | `_monkeyai/session/resources/set` → `change()` → 存 meta → `queue()` |
+
+`apply()` 做三件事：`refreshCatalogs()` 重新物化并刷新内存视图 → 广播 `_monkeyai/config/changed` → 给**每个活动会话**排一次热更新。
+`applyConfigChange()` 在此之上还会把各会话的模型配置标记为待应用，空闲会话立即 `session/switchModel`，运行中的挂到轮次结束。
+`ConfigSync` 的 `status` 事件（同步中/失败/密钥轮换）也会单独广播一次 `_monkeyai/config/changed`。
+
+各资源目录独立刷新：技能下载失败不会阻止模型或规则更新，错误汇总进 `ConfigStatus.error` 供设置页展示。
+解析被服务端回 404 说明本地目录过期（目录只在启动时和每 5 分钟刷新），运行时会立即同步一次并按新目录重试一次，仍失败才给出「所选资源已在服务端删除或变更」。
+
+### 引擎侧状态回流
+
+```text
+引擎  --session/resources/changed-->  Engine.dispatch  --'resourcesChanged'-->  SessionResources.accept()
+                                                                                      |
+运行时 --session/resources/list-->  引擎（每次 update 后补查一次）                      v
+                                                          广播 _monkeyai/session/resources/changed
+```
+
+客户端另有两个入口：`_monkeyai/session/resources` 主动补查（返回同一个 `SessionResourceState`），以及 `_monkeyai/config/get` 里的资源目录视图。资源通知独立于对话事件日志，不进 `events.jsonl`、不占历史分页。
+
+### `_monkeyai/session/resources/changed` 载荷
+
+```json
+{
+  "sessionId": "sess_9f2c1a4b",
+  "instance": 12,
+  "updating": false,
+  "error": null,
+  "preferencesRevision": 4,
+  "snapshot": { "revision": 2, "state_version": 17, "items": [] },
+  "preferences": {
+    "enabled": {
+      "rule/server/7f3a9c1e-4b2d-4f8a-9e10-2c5b6d7a8f01": true,
+      "rule/local/my-rules": false,
+      "skill/server/2b8e4d10-9a71-4f0c-b2e6-5d8c31a09b44": true,
+      "skill/local/changelog": false,
+      "mcp/fs": true,
+      "mcp/c9bbhb2cv7pv6fqyg5jcxh2rtr": true
+    },
+    "tool_states": { "fs": { "write_file": false } },
+    "builtin_tools": { "whitelist": [], "blacklist": ["WebSearch"] },
+    "connector_bindings": { "9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f": "c0a5f731-8e44-4b19-9d02-6f3a7c15e880" }
+  },
+  "expert": {
+    "id": "b41d7c02-5e93-41a8-8f77-0c6d2e14bb90",
+    "name": "后端评审",
+    "description": "评审 Go/TS 服务端改动",
+    "skills": [{ "id": "skill/expert/review-checklist", "name": "review-checklist", "description": "评审清单", "invokable": true }],
+    "ruleIds": ["7f3a9c1e-4b2d-4f8a-9e10-2c5b6d7a8f01"],
+    "connectors": [{ "connector_id": "9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f", "required": true, "tool_allowlist": ["search_issues", "create_issue"], "tool_denylist": [] }],
+    "scope": "team", "origin": "server", "ownership_type": "system"
+  },
+  "connectors": [],
+  "connectorIssues": []
+}
+```
+
+`expert` 是**安全摘要**：只含当前角色的名称、说明和自带技能，客户端不用候选目录猜测当前身份。
+`updating: true` 表示有一轮热更新在途，界面据此显示"正在应用设置"。
+
+### 会话内修改选择
+
+`_monkeyai/session/resources/set` 的 `change` 有四种（`ResourcePreferenceChange`）：
+
+```jsonc
+// 规则 / 技能 / 整个 MCP server 的开关
+{ "kind": "resource", "id": "skill/local/changelog", "enabled": true }
+
+// MCP server 里的单个工具
+{ "kind": "mcp_tool", "server": "fs", "name": "write_file", "enabled": true }
+
+// 内置工具；whitelist 非空时才往 whitelist 里加，否则只动 blacklist
+{ "kind": "builtin_tool", "name": "WebSearch", "enabled": false }
+
+// 给 independent 授权的 connector 选凭证；会顺带启用该 server 并清掉旧的 tool_states
+{ "kind": "connector_credential", "connectorId": "9d54e6b1-…", "credentialId": "c0a5f731-…" }
+```
+
+返回值就是上面的 `SessionResourceState`。会被拒绝的改动：团队规则、专家必需的 connector（`专家必需的工具不能关闭`）、未授权或不存在的凭证。
+选择保存在会话 `meta.resourcePreferences`，`resourcePreferencesRevision` 自增；关闭、恢复与默认值变化都不会覆盖它。
+
+### 新建会话时一次性带上选择
+
+```json
+{
+  "method": "session/new",
+  "params": {
+    "cwd": "/Users/max/dev/demo",
+    "_meta": {
+      "projectId": "p_3f81",
+      "mode": "auto",
+      "model": "0a91f4c7-2e5d-4b18-9c33-77ab01de2f40",
+      "profile": "b41d7c02-5e93-41a8-8f77-0c6d2e14bb90",
+      "resourceChanges": [
+        { "kind": "resource", "id": "skill/local/changelog", "enabled": false },
+        { "kind": "mcp_tool", "server": "fs", "name": "write_file", "enabled": false }
+      ]
+    }
+  }
+}
+```
+
+`profile` 就是 expert id；`resourceChanges` 最多 1000 条，在首次 `session/create` **之前**逐条应用到默认偏好上。
+`_monkeyai/resources/preferences/set` 只改新会话的默认值，不影响已有会话；新会话创建时复制一份自己的选择（`capturePreferences()`）。
+
+## 8. 失败与阻塞语义
+
+| 情况 | 行为 |
+|---|---|
+| 所选规则未生效 | `ruleProblem()` 报「规则尚未生效：…」，并**直接拦住 `session/prompt`**。判定条件：快照里该规则缺失、`!enabled`、`!available`、或 `version !== digest` |
+| 规则目录拉不到 | 有冷启动缓存就用缓存的规则照常运行；从来没拉到过才报「规则尚未加载」并拦住发送。团队规则是强制的，不能悄悄以空规则跑起来 |
+| 连接器有 blocking issue | `connectorProblem()` 给出可读原因（需要选凭证 / 需要重新授权 / 工具不可用 / 专家依赖不可用），同样拦住发送 |
+| 资源热更新失败 | `state.error` 带上原因，界面提示；请求保留做幂等重试，不影响已有轮次 |
+| 本机 MCP 读不出来 | 不阻止会话，作为非阻塞 issue `local_mcp_unreadable` 上报；**保存时拒绝覆盖**，避免拿空配置盖掉用户凭证 |
+| 技能包不可用 | 该技能 `error: 'skill_package_unavailable'`，路径指向 `.unavailable/<hash>`，只标状态不阻塞 |
+| 引擎退出 | 实例号作废、快照与指纹清空、租约释放，等下次激活重新下发 |
+
+## 9. ID 与键空间速查
+
+| 资源 | `resource_config` 的 id | 偏好 `enabled` 的键 | path | version |
+|---|---|---|---|---|
+| 服务端规则 | `rule/server/<uuid>` | 同 id | `<R>/rules/{team,user}/<uuid>.md` | `sha256(正文)` |
+| 我的规则 | `rule/local/my-rules` | 同 id | `<R>/rules/user/local/my-rules.md` | `sha256(正文)` |
+| 服务端技能 | `skill/server/<id>` | 同 id | `<R>/skills/<group>/<id>/<pkg sha256>/` | `package_sha256` |
+| 本机技能 | `skill/local/<SKILL.md name>` | 同 id | `<R>/skills/user/local/<name>/<version>/` | 包内容摘要 |
+| 服务端专家 | `<uuid>` | —（由 `expert_id` 选定） | `<R>/experts/<group>/<uuid>/<version>/` | 编包内容摘要 |
+| 本机专家 | `[a-z0-9][a-z0-9_-]{0,63}` | — | `<R>/experts/user/local/<id>/<version>/` | 编包内容摘要 |
+| 本机 MCP | server `name` | `mcp/<name>` | — | — |
+| 服务端 connector | `c<base36(uuid)>` | `mcp/c<base36(uuid)>` | — | 目录指纹走 header |
+| 内置工具 | — | 不用 `enabled`，走 `builtin_tools` | — | — |
+| MCP 单个工具 | — | `tool_states[<server name>][<tool>]` | — | — |
+
+`tool_states` 的第一层键是 **server name**（不带 `mcp/` 前缀）；`connector_bindings` 是 `connector uuid → credential uuid`。
+`ResourcePreferences` 经 `validateResourcePreferences()` 校验：键非空且不超过 256 字节、值必须是布尔、`connector_bindings` 两端都必须是合法 uuid。
+
+## 10. 代码索引
+
+| 关注点 | 位置 |
+|---|---|
+| `resource_config` / 快照类型 | `packages/runtime/src/engines/types.ts`、`packages/protocol/src/runtime-resources.ts` |
+| 目录 → 物化 → 组装 | `packages/runtime/src/sync/resource-library.ts` |
+| 会话协调、热更新、广播 | `packages/runtime/src/server/session-resources.ts` |
+| 服务端目录拉取与技能下载 | `packages/runtime/src/sync/resources.ts` |
+| ETag 轮询与网关密钥 | `packages/runtime/src/sync/config-sync.ts` |
+| 规则文件物化 | `packages/runtime/src/store/rule-files.ts` |
+| 版本目录发布 | `packages/runtime/src/store/resource-package.ts` |
+| 本机 MCP / 偏好 / 遮蔽 | `packages/runtime/src/store/local-config.ts`、`packages/protocol/src/mcp.ts` |
+| 本机技能与专家定义 | `packages/runtime/src/engines/ohmyagent/config.ts` |
+| 引擎 RPC 与事件分发 | `packages/runtime/src/engines/ohmyagent/engine.ts` |
+| ACP 扩展方法表 | `packages/protocol/src/methods.ts` |
+| 快照 → 界面选择项 | `apps/web/src/widgets/capabilities/capability-choices.ts` |

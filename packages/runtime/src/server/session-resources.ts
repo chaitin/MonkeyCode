@@ -271,7 +271,9 @@ export class SessionResources {
     const resourceConfig = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences, resolved.connectors)
     const instance = s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
-    s.resourcePending = undefined
+    // 激活按 meta 里已生效的 revision 起算，之前那个引擎实例上发过的尝试不再计入
+    s.resourceAttempt = undefined
+    this.clearPending(s)
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
       const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig })
@@ -309,6 +311,11 @@ export class SessionResources {
       while (s.resourceWanted && current()) {
         s.resourceWanted = false
         try {
+          // 失败后保留的请求只在选择与目录都没动过时原样重试。用户改了开关就必须作废：
+          // 否则重试会一直发那份出错的配置，而"关掉出错的资源"这个自救操作永远发不出去。
+          const stamp = this.pendingStamp(s)
+          const previous = s.resourcePendingStamp
+          if (s.resourcePending && (previous?.preferences !== stamp.preferences || previous?.catalog !== stamp.catalog)) this.clearPending(s, true)
           let config = s.resourcePending
           if (!config) {
             const preferences = structuredClone(this.preferences(s)), version = s.stored.resourcePreferencesRevision, catalogVersion = this.library.revision
@@ -320,12 +327,14 @@ export class SessionResources {
             if (!current()) return
             if (version !== s.stored.resourcePreferencesRevision || catalogVersion !== this.library.revision) { s.resourceWanted = true; continue }
             this.rememberConnections(s, resolved)
-            config = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), s.resourceExpert, this.preferences(s), resolved.connectors)
+            config = this.library.configuration(this.nextRevision(s), this.apiKey(), s.resourceExpert, this.preferences(s), resolved.connectors)
           }
           const signature = this.fingerprint(config)
           if (signature === s.resourceSignature && !s.resourceError && !retryRules) continue
           retryRules = false
           s.resourcePending = config
+          s.resourcePendingStamp = this.pendingStamp(s)
+          s.resourceAttempt = Math.max(s.resourceAttempt ?? 0, config.revision)
           this.library.retain(s.stored.id, config, s.resourceExpert)
           await engine.updateResources(s.stored.id, config)
           if (!current()) return
@@ -344,8 +353,7 @@ export class SessionResources {
                 this.accepted(s, pending)
                 s.resourceWanted = true
               } else if ((error as { code?: number }).code === -32602) {
-                s.resourcePending = undefined
-                this.library.discard(s.stored.id, pending.revision)
+                this.clearPending(s, true)
               }
               this.accept(s, snapshot)
             } catch { /* Keep the exact request for an idempotent retry. */ }
@@ -368,7 +376,8 @@ export class SessionResources {
     s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
     s.resourceSignature = undefined
-    s.resourcePending = undefined
+    s.resourceAttempt = undefined
+    this.clearPending(s)
     this.library.release(s.stored.id)
     this.notify(s)
   }
@@ -396,9 +405,29 @@ export class SessionResources {
     return createHash('sha256').update(JSON.stringify({ ...config, revision: 0 })).digest('hex')
   }
 
+  /** 保留的请求是按哪一版选择与目录算出来的 */
+  private pendingStamp(s: LiveSession): { preferences: number; catalog: number } {
+    return { preferences: s.stored.resourcePreferencesRevision ?? 1, catalog: this.library.revision }
+  }
+
+  /**
+   * 下一次热更新用的 revision。已生效的和已发出过的都要越过：
+   * 一次失败之后重算出的配置内容不同，若沿用同一个 revision，引擎回的快照就分不清生效的是哪一份。
+   */
+  private nextRevision(s: LiveSession): number {
+    return Math.max(s.stored.resourceRevision ?? 0, s.resourceAttempt ?? 0) + 1
+  }
+
+  /** 清掉保留的请求；discard 为真时连同它占用的资源包租约一起放掉 */
+  private clearPending(s: LiveSession, discard = false): void {
+    if (discard && s.resourcePending) this.library.discard(s.stored.id, s.resourcePending.revision)
+    s.resourcePending = undefined
+    s.resourcePendingStamp = undefined
+  }
+
   private accepted(s: LiveSession, config: EngineResourceConfig): void {
     s.resourceSignature = this.fingerprint(config)
-    s.resourcePending = undefined
+    this.clearPending(s)
     s.resourceError = undefined
     this.deps.writeState(s, { resourceRevision: config.revision, resourceIds: this.ids(config) })
   }

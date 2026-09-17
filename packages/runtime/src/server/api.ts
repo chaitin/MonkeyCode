@@ -71,6 +71,15 @@ export class Catalog<T extends { version: string }> {
   fetchedAt: string | null = null
   private etag: string | null = null
 
+  /**
+   * 冷启动种子：用上次成功拉取的正文垫底，服务端暂时不可达时不至于变成"什么都不知道"。
+   * 不带 ETag，所以下一次刷新照样是完整 GET；拉到就被覆盖，只在失败时才留着用。
+   */
+  seed(value: T): void {
+    if (this.value) return
+    this.value = value
+  }
+
   async refresh(api: AgentApi, path: string, validate: (value: unknown) => T): Promise<boolean> {
     const response = await api.fetch(path, { headers: this.value && this.etag ? { 'if-none-match': this.etag } : {} })
     if (response.status === 304) {

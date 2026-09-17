@@ -166,6 +166,38 @@ test('unchanged skill packages are not re-read or re-hashed on refresh; edits in
   assert.equal(resources.skills[0].error, 'skill_package_unavailable', 'a modified package is rejected, not silently accepted from cache')
 })
 
+test('an expert package is only repacked when its own inputs change', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-expert-pack-cache-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const skill = installSkill(root, '---\nname: review\ndescription: Review\n---\nBody')
+  const definition = { id: 'reviewer', name: 'Reviewer', description: '', prompt: 'Review code.', default_model: '', builtin_tools: {}, skill_ids: [skill.id], rule_ids: [], connectors: [] }
+  setExperts(root, [definition])
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  const first = resources.expert('reviewer')!.version
+  const packed = resources.stats.expertPacks
+  // 刷新目录很频繁（每次设置写入、每次新建会话都会走到），不能每次都重算整包字节
+  resources.refresh()
+  assert.equal(resources.stats.expertPacks, packed, 'unchanged inputs must not rehash the package contents')
+  assert.equal(resources.expert('reviewer')!.version, first)
+  // 版本目录被回收过也要能按同一个版本原样重建
+  rmSync(resources.expert('reviewer')!.path, { recursive: true, force: true })
+  resources.refresh()
+  assert.equal(resources.stats.expertPacks, packed)
+  assert.equal(resources.expert('reviewer')!.version, first)
+  assert.equal(existsSync(join(resources.expert('reviewer')!.path, 'expert.json')), true)
+  // 自带技能的正文变了，版本必须跟着变
+  installSkill(root, '---\nname: review\ndescription: Review\n---\nBody changed')
+  resources.refresh()
+  const second = resources.expert('reviewer')!.version
+  assert.equal(resources.stats.expertPacks, packed + 1)
+  assert.notEqual(second, first)
+  setExperts(root, [{ ...definition, prompt: 'Review carefully.' }])
+  resources.refresh()
+  assert.equal(resources.stats.expertPacks, packed + 2)
+  assert.notEqual(resources.expert('reviewer')!.version, second)
+})
+
 test('the version ledger is only rewritten when its content changes', async t => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-resource-ledger-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

@@ -73,6 +73,10 @@ export interface LiveSession {
   resourceError?: string
   resourceTask?: Promise<void>
   resourcePending?: EngineResourceConfig
+  /** resourcePending 是按哪一版会话选择与资源目录算出来的；对不上就不能再原样重试 */
+  resourcePendingStamp?: { preferences: number; catalog: number }
+  /** 本实例发出过的最大 resource_config revision：内容不同的两次请求不能共用一个 revision */
+  resourceAttempt?: number
   resourceWanted?: boolean
   resourceInstance?: number
 }

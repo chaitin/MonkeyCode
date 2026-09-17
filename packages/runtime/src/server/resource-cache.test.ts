@@ -22,7 +22,8 @@ function fixture(t: TestContext) {
     const hash = createHash('sha256').update(bytes).digest('hex')
     return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(resourceFolder(profile, 'skills', 'team', name === 'normal' ? name : 'expert-' + createHash('sha256').update('expert/' + name).digest('hex')), hash, 'SKILL.md') }
   })
-  let downloads = 0, failedCatalog = '', failManifest = false, removed = false
+  const rule = { id: '33333333-3333-4333-8333-333333333333', name: 'Team', content: 'TEAM_RULE', sha256: createHash('sha256').update('TEAM_RULE').digest('hex'), required: true, ownership_type: 'system' as const, user: null }
+  let downloads = 0, failedCatalog = '', failManifest = false, removed = false, skillsRemoved = false
   t.mock.method(globalThis, 'fetch', async (value: string, options: RequestInit = {}) => {
     const path = new URL(value).pathname
     const item = packages.find((item) => item.skill.download_path === path)
@@ -36,11 +37,12 @@ function fixture(t: TestContext) {
     }
     const kind = path.split('/').at(-1)!
     if (kind === failedCatalog) return new Response(null, { status: 503 })
-    const version = removed ? 'v2' : 'v1'
+    const version = removed ? 'v2' : skillsRemoved ? 'v3' : 'v1'
     if (new Headers(options.headers).get('if-none-match') === version) return new Response(null, { status: 304 })
     const data: Record<string, unknown[]> = {
-      models: [], rules: [], connectors: [],
-      skills: removed ? [] : [packages[0].skill],
+      models: [], connectors: [],
+      rules: removed ? [] : [rule],
+      skills: removed || skillsRemoved ? [] : [packages[0].skill],
       experts: removed ? [] : [{ id: 'expert', name: 'Expert', version: 'v1', manifest_path: '/api/v1/experts/expert/manifest', available: true, issues: [] }],
     }
     assert.ok(kind in data, `Unexpected fixture request: ${path}`)
@@ -65,10 +67,11 @@ function fixture(t: TestContext) {
     rmSync(profile, { recursive: true, force: true })
   })
   return {
-    boot, packages, downloads: () => downloads,
+    boot, packages, rule, downloads: () => downloads,
     setFailedCatalog: (value: string) => { failedCatalog = value },
     setFailedManifest: (value: boolean) => { failManifest = value },
     removeResources: () => { removed = true },
+    removeSkills: () => { skillsRemoved = true },
   }
 }
 
@@ -121,6 +124,46 @@ test('failed expert manifests preserve private skill caches, while confirmed rem
   f.removeResources()
   await second.catalog.refresh()
   assert.ok(f.packages.every((item) => !existsSync(item.path)), 'a confirmed empty catalog must still remove obsolete packages')
+})
+
+test('a failed rules catalog falls back to the cached directory instead of forgetting the account rules', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  assert.deepEqual(first.resources.serverRules().map((item) => item.content), ['TEAM_RULE'])
+  await first.runtime.shutdown()
+  f.setFailedCatalog('rules')
+  const second = f.boot()
+  await second.catalog.refresh()
+  assert.equal(second.catalog.status().state, 'error', 'the failure is still reported')
+  assert.equal(second.resources.rulesReady(), true, 'an unreachable directory is not the same as an account without rules')
+  assert.deepEqual(second.resources.serverRules().map((item) => item.content), ['TEAM_RULE'], 'sessions keep applying the rules this machine already has')
+  f.setFailedCatalog('')
+  await second.catalog.refresh()
+  assert.equal(second.catalog.status().state, 'ok')
+})
+
+test('a rules catalog that was never loaded still blocks instead of running without rules', async (t) => {
+  const f = fixture(t)
+  f.setFailedCatalog('rules')
+  const boot = f.boot()
+  await boot.catalog.refresh()
+  assert.equal(boot.resources.rulesReady(), false, 'without any cache the runtime must not claim it knows the rules')
+  assert.deepEqual(boot.resources.serverRules(), [])
+})
+
+test('an obsolete package is still collected while an expert manifest keeps failing', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  assert.ok(f.packages.every((item) => existsSync(item.path)))
+  await first.runtime.shutdown()
+  f.setFailedManifest(true)
+  f.removeSkills()
+  const second = f.boot()
+  await second.catalog.refresh()
+  assert.equal(existsSync(f.packages[0].path), false, 'one broken manifest must not stall collection for every other package')
+  assert.equal(existsSync(f.packages[1].path), true, 'the private package of the expert whose manifest failed is still protected')
 })
 
 test('an empty catalog recovered after a startup failure still triggers cache cleanup', async (t) => {

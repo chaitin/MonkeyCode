@@ -61,6 +61,55 @@ test('explicit skills wait for preparation and cancelling never sends a delayed 
   assert.deepEqual(messages, ['/slow first task'], 'cancellation prevents a late send after the skill becomes ready')
 })
 
+test('a rejected resource update never pins the session to the configuration that failed', { timeout: 10000 }, async t => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-resource-retry-'))
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [{
+    id: 'model', model: 'wire-model', display_name: 'Model', ownership_type: 'system', user: { id: '', name: 'Owner' }, protocol: 'openai_responses', context_window_tokens: 32000, max_output_tokens: 2000, supports_vision: false, credit_multiplier: 1,
+  }] }))
+  const catalog = new ConfigSync({ api: new AgentApi('https://server.invalid', async () => 'access-token'), userId: 'owner', deviceName: 'fixture', keys: { get: () => ({ id: 'key', api_key: 'gateway-secret', key_prefix: 'key', scopes: [], expires_at: null }), set: async () => {} } })
+  await catalog.refresh()
+  const local = new LocalConfig(profile, Buffer.alloc(32))
+  local.setMcp([{ name: 'workspace', transport: 'streamable-http', url: 'https://mcp.invalid' }])
+  const updates: EngineResourceConfig[] = []
+  const configured = new Map<string, EngineResourceConfig>()
+  let failing = false, stateVersion = 0
+  const info = { name: 'fixture', version: 'latest', protocolVersion: '1', capabilities: ['sessionResources'] }
+  const engine = Object.assign(new EventEmitter(), {
+    info, start: async () => info, stop: async () => {}, destroySession: async () => {},
+    createSession: async (p: EngineCreateSessionParams) => {
+      configured.set('retry-session', p.resourceConfig)
+      return { sessionId: 'retry-session', model: p.model, resources: { revision: p.resourceConfig.revision, state_version: ++stateVersion, items: [] } }
+    },
+    // 拒绝的更新不改变引擎里的生效版本，也不发 resourcesChanged：运行时只能靠补查发现它没生效
+    updateResources: async (id: string, config: EngineResourceConfig) => {
+      updates.push(structuredClone(config))
+      if (failing) throw new Error('engine rejected the update')
+      configured.set(id, config)
+    },
+    listResources: async (id: string) => ({ revision: configured.get(id)!.revision, state_version: ++stateVersion, items: [] }),
+  }) as unknown as Engine
+  const runtime = new Runtime({ profileDir: profile, engine, local, configSync: catalog })
+  const connection = acp.client({ name: 'fixture' }).connect(runtime.app)
+  t.after(async () => { connection.close(); await runtime.shutdown(); catalog.stop(); rmSync(profile, { recursive: true, force: true }) })
+  const session = await connection.agent.request(acp.methods.agent.session.new, { cwd: profile, mcpServers: [], _meta: { model: 'model' } })
+  const set = (enabled: boolean) => connection.agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId: session.sessionId, change: { kind: 'resource', id: 'mcp/workspace', enabled } })
+  failing = true
+  const failed = await set(false)
+  assert.ok(failed.error, 'the rejection reaches the client instead of looking applied')
+  assert.equal(updates.at(-1)!.mcp_config.servers[0].enabled, false)
+  // 出错往往正是某个资源引起的，用户关掉它的那一步必须真的发出去，否则自救路径也被锁住
+  const again = await set(true)
+  assert.ok(again.error)
+  assert.equal(updates.length, 2)
+  assert.equal(updates.at(-1)!.mcp_config.servers[0].enabled, true, 'a retry must carry the current selection, not the configuration that failed')
+  assert.ok(updates.at(-1)!.revision > updates.at(-2)!.revision, 'attempts with different contents never share a revision')
+  failing = false
+  const recovered = await set(false)
+  assert.equal(recovered.error, null)
+  assert.equal(configured.get(session.sessionId)!.mcp_config.servers[0].enabled, false)
+  assert.equal(JSON.parse(readFileSync(join(profile, 'runtime', 'sessions', session.sessionId, 'meta.json'), 'utf8')).resourceRevision, updates.at(-1)!.revision)
+})
+
 test('runtime serializes busy resource updates, reconciles lost acknowledgements, and persists no credentials', { timeout: 10000 }, async t => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-resource-updates-'))
   t.mock.method(globalThis, 'fetch', async () => Response.json({ version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [{

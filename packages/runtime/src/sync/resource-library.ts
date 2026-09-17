@@ -40,7 +40,9 @@ export class ResourceLibrary {
   /** 已读取过的包：路径 → 文件指纹、内容与版本。刷新时只比对指纹，没变化不重读不重哈希 */
   private readonly packages = new Map<string, CachedPackage>()
   private cachedBytes = 0
-  readonly stats = { packageReads: 0, packageHits: 0 }
+  /** 专家包上次的编包输入与得出的版本：输入没变就不重新哈希整包内容 */
+  private readonly expertVersions = new Map<string, { key: string; version: string }>()
+  readonly stats = { packageReads: 0, packageHits: 0, expertPacks: 0 }
   private leases = new Map<string, { paths: Set<string>; config?: EngineResourceConfig }>()
   private readonly root: string
   private readonly ledger: string
@@ -93,8 +95,8 @@ export class ResourceLibrary {
     return { entries, version }
   }
 
-  private publish(kind: 'skills' | 'experts', id: string, files: ZipEntry[], category: ResourceCategory, origin: ResourceOrigin): { path: string; version: string } {
-    const published = publishPackage(resourceFolder(this.profileDir, kind, category, id, origin), files)
+  private publish(kind: 'skills' | 'experts', id: string, files: ZipEntry[], category: ResourceCategory, origin: ResourceOrigin, version?: string): { path: string; version: string } {
+    const published = publishPackage(resourceFolder(this.profileDir, kind, category, id, origin), files, version)
     this.known.add(published.path)
     this.current.add(published.path)
     return published
@@ -152,6 +154,8 @@ export class ResourceLibrary {
       try {
         if (!available) throw new Error('expert_unavailable')
         const files: ZipEntry[] = [{ name: 'agents/expert.md', data: Buffer.from(d.prompt) }]
+        // 编包输入的指纹：定义本身 + 私有规则正文 + 每个技能包的版本。它们不变，包内容就不变。
+        const inputs: string[] = []
         // Visible rules use resource_config.rules so personal rules remain selectable.
         // Private, expert-only rules remain part of the expert's own instructions.
         const conversationRuleIds = new Set([...this.rules.map(r => r.referenceId), 'local/my-rules'])
@@ -160,13 +164,15 @@ export class ResourceLibrary {
           if (!rule) throw new Error('expert_rule_unavailable')
           const path = 'rules/' + index + '.md'
           files.push({ name: path, data: Buffer.from(rule.content) })
+          inputs.push(hash(rule.content))
           return { name: 'rule/' + id, path }
         })
         const skillRefs = d.skill_ids.map((id, index) => {
           const source = server ? this.source?.expertSkillPackages().find(s => s.expert_id === d.id && serverSkillId(s.id) === id)?.package_dir : skillPackages.get(id)
           if (!source) throw new Error('expert_skill_unavailable')
           const path = 'skills/' + index
-          const contents = this.packageFiles(source).entries
+          const { entries: contents, version } = this.packageFiles(source)
+          inputs.push(version)
           const meta = skillMeta(contents.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
           skills.push({ id, name: meta.name, description: meta.description, invokable: meta.invokable })
           files.push(...contents.map(f => ({ ...f, name: path + '/' + f.name })))
@@ -176,7 +182,13 @@ export class ResourceLibrary {
           prompt_file: 'agents/expert.md', default_model: d.default_model, builtin_tools: d.builtin_tools,
           rules: ruleRefs, skills: skillRefs, connector_providers: d.connectors.map(c => ({ identifier: c.connector_id, required: c.required ?? false, tool_filter: { whitelist: c.tool_allowlist ?? [], blacklist: c.tool_denylist ?? [] } })) }
         files.push({ name: 'expert.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') })
-        return { id: d.id, ...this.publish('experts', d.id, files, ownership.scope!, ownership.origin!), ...ownership, definition: d, skills, server, enabled }
+        // 输入指纹没变就沿用上次的版本号，跳过对整包字节的重新哈希；版本目录被回收过也能按同一版本重建
+        const key = JSON.stringify([d, inputs])
+        const remembered = this.expertVersions.get(d.id)
+        if (remembered?.key !== key) this.stats.expertPacks++
+        const published = this.publish('experts', d.id, files, ownership.scope!, ownership.origin!, remembered?.key === key ? remembered.version : undefined)
+        this.expertVersions.set(d.id, { key, version: published.version })
+        return { id: d.id, ...published, ...ownership, definition: d, skills, server, enabled }
       } catch (error) {
         return { id: d.id, ...ownership, path: join(this.root, '.unavailable', hash(d.id)), version: 'unavailable', definition: d, skills, server, enabled: false, error: (error as Error).message }
       }
@@ -345,11 +357,12 @@ export class ResourceLibrary {
 
   private collect(): void {
     const keep = new Set([...this.current, ...[...this.leases.values()].flatMap(l => [...l.paths])])
-    for (const path of this.known) {
-      if (this.source && !this.source.canPrunePackages()) break
-      if (keep.has(path)) continue
-      if (this.owned(path)) rmSync(path, { recursive: true, force: true })
-      this.known.delete(path)
+    if (!this.source || this.source.canPrunePackages()) {
+      for (const path of this.known) {
+        if (keep.has(path)) continue
+        if (this.owned(path)) rmSync(path, { recursive: true, force: true })
+        this.known.delete(path)
+      }
     }
     // settled / release 每次都会走到这里；账本内容没变就不重写文件
     const entries = [...this.known].map(path => relative(this.root, path))

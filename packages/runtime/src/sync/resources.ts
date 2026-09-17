@@ -18,6 +18,7 @@ import {
 import { dirname, join, relative } from 'node:path'
 import type { AgentConnector, MCPGateway, ResourceCategory, ResourceOwnership, ResourceIssue, ResolveResourcesInput, SkillContent } from '@monkeyai/protocol'
 import { AgentApi, Catalog } from '../server/api.ts'
+import { readJson, writeJson } from '../store/files.ts'
 import { readZip } from '../store/zip.ts'
 
 /** UUID 保持完整身份，压缩为短名称，给引擎的 MCP 工具名称留出空间。 */
@@ -121,18 +122,65 @@ export interface ResourceSyncOptions {
 type ResourceKind = 'rules' | 'skills' | 'experts' | 'connectors'
 type Document = ResourceBundle & { version: string }
 
+/**
+ * 规则目录的冷启动缓存。规则正文本来就以明文 Markdown 落在 `rules/` 下，这里不多暴露任何东西，
+ * 但它让"规则目录这一刻拉不到"不再等于"这台机器不知道有哪些规则"——后者会让所有会话都发不出消息。
+ * 只作为失败时的垫底：每次刷新仍是完整 GET，拉到就覆盖。
+ */
+const rulesCacheFile = (profileDir: string) => join(resourceRoot(profileDir), 'rules', '.directory.json')
+
+function readRulesCache(profileDir: string): Document | null {
+  try {
+    const value = readJson<Document>(rulesCacheFile(profileDir))
+    return value && typeof value.version === 'string' && Array.isArray(value.rules) ? value : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 专家私有技能包的归属记录。清单拉不到时运行时不知道某个专家挂着哪些包，
+ * 没有这份记录就只能整体停掉回收（一个长期坏掉的清单会让所有历史版本无声堆积）。
+ * 只有元信息，没有凭据。
+ */
+const expertPackagesFile = (profileDir: string) => join(resourceRoot(profileDir), 'experts', '.packages.json')
+
+type ExpertPackage = AgentSkill & { package_dir: string; expert_id: string }
+
+function readExpertPackages(profileDir: string): ExpertPackage[] {
+  try {
+    const value = readJson<ExpertPackage[]>(expertPackagesFile(profileDir))
+    if (!Array.isArray(value)) return []
+    // 上一轮就已经被回收掉的目录不再登记，免得把不存在的路径一直带进账本
+    return value.filter(item => item && typeof item.expert_id === 'string' && typeof item.package_dir === 'string' && existsSync(item.package_dir))
+  } catch {
+    return []
+  }
+}
+
 export class ResourceSync {
   private readonly o: ResourceSyncOptions
   private readonly catalogs = new Map<ResourceKind, Catalog<Document>>()
   private skills: (ResourceRow & { package_dir: string | null; tags: { id: string; name: string }[] })[] = []
   private experts: (ResourceRow & { manifest: ExpertManifest | null; available: boolean; issues: unknown[] })[] = []
-  private expertSkills: (AgentSkill & { package_dir: string; expert_id: string })[] = []
+  private expertSkills: ExpertPackage[] = []
   private rules: (ResourceRow & { content: string })[] = []
   private connections: AgentConnector[] = []
+  private rulesCache: string | null = null
+  private expertPackagesCache: string | null = null
   lastError: string | null = null
 
   constructor(o: ResourceSyncOptions) {
     this.o = o
+    this.expertSkills = readExpertPackages(o.profileDir)
+    this.expertPackagesCache = JSON.stringify(this.expertSkills)
+    const cached = readRulesCache(o.profileDir)
+    if (cached) {
+      const catalog = new Catalog<Document>()
+      catalog.seed(cached)
+      this.catalogs.set('rules', catalog)
+      this.rulesCache = JSON.stringify(cached)
+    }
   }
   async resolve(input: ResolveResourcesInput): Promise<ExpertManifest> {
     const result = await this.o.api.request<ExpertManifest>('/api/v1/resources/resolve', 'POST', input)
@@ -153,11 +201,18 @@ export class ResourceSync {
           catalog = new Catalog<Document>()
           this.catalogs.set(kind, catalog)
         }
-        await catalog.refresh(this.o.api, `/api/v1/${kind}`, (value) => {
-          const doc = value as Document
-          if (!doc || typeof doc.version !== 'string' || !Array.isArray(doc[kind])) throw new Error(`Invalid ${kind} directory`)
-          return doc
-        })
+        try {
+          await catalog.refresh(this.o.api, `/api/v1/${kind}`, (value) => {
+            const doc = value as Document
+            if (!doc || typeof doc.version !== 'string' || !Array.isArray(doc[kind])) throw new Error(`Invalid ${kind} directory`)
+            return doc
+          })
+        } catch (error) {
+          // 规则目录拉不到时退回上一次的正文：宁可用旧规则，也不能让运行时"以为这台机器没有规则"，
+          // 那会让所有会话在 rulesReady() 上被拦住，或者更糟——带着空规则跑起来。
+          if (kind !== 'rules' || !catalog.value) throw error
+          errors.push((error as Error).message)
+        }
         return { kind, bundle: catalog.value! }
       }),
     )
@@ -184,7 +239,18 @@ export class ResourceSync {
         required: false,
         updated_at: '',
       })
-      if (kind === 'rules') this.rules = (bundle.rules ?? []).map((r) => ({ ...row(r, 'rule', r.sha256), required: r.required, content: r.content }))
+      if (kind === 'rules') {
+        this.rules = (bundle.rules ?? []).map((r) => ({ ...row(r, 'rule', r.sha256), required: r.required, content: r.content }))
+        const serialized = JSON.stringify(bundle)
+        if (serialized !== this.rulesCache) {
+          try {
+            writeJson(rulesCacheFile(this.o.profileDir), bundle)
+            this.rulesCache = serialized
+          } catch (error) {
+            errors.push(`规则目录缓存：${(error as Error).message}`)
+          }
+        }
+      }
       if (kind === 'connectors') this.connections = (bundle.connectors ?? []).map(c => ({ ...c, ...resourcePresentation(c, this.o.userId) }))
       // 即使目录 304 也检查文件和清单，下载失败可在下次刷新恢复。
       if (kind === 'skills') {
@@ -214,6 +280,9 @@ export class ResourceSync {
               errors.push(`Expert ${e.name}: ${(error as Error).message}`)
             }
           }
+          // 清单这轮没拉到：把上一轮已下载的技能包原样登记，免得被回收后又要重新下载。
+          // 这些包仍然算"在用"，但专家自己保持不可用（manifest 为空 → canConfigure 为假）。
+          if (!manifest) packages.push(...this.expertSkills.filter(s => s.expert_id === e.id))
           let skillsReady = true
           for (const skill of manifest?.skills ?? []) {
             try {
@@ -232,6 +301,15 @@ export class ResourceSync {
         }
         this.experts = next
         this.expertSkills = packages
+        const serialized = JSON.stringify(packages)
+        if (serialized !== this.expertPackagesCache) {
+          try {
+            writeJson(expertPackagesFile(this.o.profileDir), packages)
+            this.expertPackagesCache = serialized
+          } catch (error) {
+            errors.push(`专家技能包归属：${(error as Error).message}`)
+          }
+        }
       }
     }
     this.lastError = errors.join('; ') || null
@@ -346,7 +424,12 @@ export class ResourceSync {
   packagePaths(): string[] {
     return [...this.skills.flatMap(s => s.package_dir ? [s.package_dir] : []), ...this.expertSkills.map(s => s.package_dir)]
   }
+  /**
+   * 两个目录都拉到了就可以回收：此时 packagePaths() 已经涵盖当前在用的全部包。
+   * 清单缺失的专家不再让整体回收停摆——它上一轮的包由 packagePaths() 继续保护，
+   * 否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
+   */
   canPrunePackages(): boolean {
-    return Boolean(this.catalogs.get('skills')?.value && this.catalogs.get('experts')?.value && this.experts.every(e => e.manifest))
+    return Boolean(this.catalogs.get('skills')?.value && this.catalogs.get('experts')?.value)
   }
 }
