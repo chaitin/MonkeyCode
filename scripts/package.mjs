@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -63,6 +63,42 @@ export function verifyMacSigning(project, target, run = execFileSync) {
   console.log('[package] macOS 发行签名身份核对通过')
 }
 
+/** 产物里前端文件的位置；与 electron-builder.yml 的 extraResources（../web/dist → web）对应 */
+export function webPayloadDir(output, target, productName = 'MonkeyAI') {
+  if (target.os === 'mac') return join(output, target.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents/Resources/web')
+  const unpacked = target.os === 'win'
+    ? target.arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked'
+    : target.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'
+  return join(output, unpacked, 'resources/web')
+}
+
+/** index.html 里引用的根路径资源；vite 的 base 是 '/'，app://monkeyai/ 同样按根解析 */
+export function indexReferences(html) {
+  return [...html.matchAll(/(?:src|href)\s*=\s*["'](\/[^"'>]*)["']/g)].map(match => match[1])
+}
+
+/** 前端产物缺失或不完整的问题列表；空数组表示应用能正常启动 */
+export function webPayloadProblems(directory) {
+  const index = join(directory, 'index.html')
+  if (!existsSync(index)) return [`缺少 ${index}`]
+  const references = indexReferences(readFileSync(index, 'utf8'))
+  if (!references.length) return [`${index} 没有引用任何脚本或样式`]
+  // 主进程按 decodeURIComponent 后的 pathname 找文件（web-security.ts），这里用同样的方式还原
+  const decode = reference => { try { return decodeURIComponent(reference) } catch { return reference } }
+  return references.filter(reference => !existsSync(join(directory, decode(reference)))).map(reference => `index.html 引用的 ${reference} 不在产物里`)
+}
+
+// 前端产物 apps/web/dist 由所有目标共用，而 vite build 会先清空它再拷 public/，最后才写 index.html 和 assets/。
+// 同时打包多个平台时，另一个目标的 vite build 可能正好在 electron-builder 拷贝 extraResources 的途中清空这个目录，
+// 拷进去的就只剩 public/ 下的文件。这样的包能通过签名、fuses 和公证，装上却是白屏：
+// app://monkeyai/ 找不到 index.html，只在控制台留下一条 404。
+export function verifyWebPayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const problems = webPayloadProblems(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  if (problems.length) throw new Error(`产物缺少前端文件，安装后会白屏：\n  ${problems.join('\n  ')}\n同时打包多个平台会互相清空 apps/web/dist，请逐个执行 pnpm package。`)
+  console.log('[package] 前端产物核对通过')
+}
+
 export function writePackageChecksums(project, target) {
   if (target.dir) return
   const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -95,6 +131,7 @@ async function main() {
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
+  verifyWebPayload(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
   verifyMacSigning(root, target)

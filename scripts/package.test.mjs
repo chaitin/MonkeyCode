@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, verifyMacSigning } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment, verifyMacSigning, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
 import { binaryMatchesTarget, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
@@ -70,6 +70,53 @@ test('macOS signature verification checks the publisher and app identity, and re
   assert.equal(calls[1].args.at(-1), join(root, 'apps/desktop/dist/mac/MonkeyAI.app'))
   const rejected = Object.assign(new Error('codesign rejected the app'), { stderr: 'code failed to satisfy specified code requirement(s)' })
   assert.throws(() => verifyMacSigning(root, { os: 'mac', arch: 'arm64' }, () => { throw rejected }), error => error.cause === rejected && /Developer ID/.test(error.message))
+})
+
+const INDEX = '<!doctype html><html><head>\n<script type="module" crossorigin src="/assets/index-1s6xy5CH.js"></script>\n<link rel="stylesheet" crossorigin href="/assets/index-B1Yps9ve.css">\n</head><body><div id="root"></div></body></html>'
+
+test('the packaged frontend is located next to the app on every platform and matches the configured extra resource', () => {
+  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'arm64' }), '/out/mac-arm64/MonkeyAI.app/Contents/Resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'x64' }), '/out/mac/MonkeyAI.app/Contents/Resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'x64' }), '/out/win-unpacked/resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'arm64' }), '/out/win-arm64-unpacked/resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'x64' }), '/out/linux-unpacked/resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'arm64' }), '/out/linux-arm64-unpacked/resources/web')
+  const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
+  assert.match(yml, /- from: \.\.\/web\/dist\n {4}to: web\n/, 'extraResources 改了目标目录，webPayloadDir 要同步')
+})
+
+test('a frontend left incomplete by a concurrent build fails packaging instead of shipping a white screen', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  const target = { os: 'mac', arch: 'arm64' }
+  const web = webPayloadDir(join(root, 'apps/desktop/dist'), target)
+  // 并行打包翻车时的实际产物：vite build 刚清空 dist 并拷完 public/，index.html 和 assets/ 都还没写出来
+  mkdirSync(join(web, 'licenses'), { recursive: true })
+  writeFileSync(join(web, 'licenses/source-han-sans-OFL.txt'), 'license')
+  assert.deepEqual(webPayloadProblems(web), [`缺少 ${join(web, 'index.html')}`])
+  assert.throws(() => verifyWebPayload(root, target), /白屏/)
+
+  // index.html 到位但 assets/ 只拷了一半，同样打不开
+  writeFileSync(join(web, 'index.html'), INDEX)
+  mkdirSync(join(web, 'assets'), { recursive: true })
+  writeFileSync(join(web, 'assets/index-B1Yps9ve.css'), 'body{}')
+  assert.deepEqual(webPayloadProblems(web), ['index.html 引用的 /assets/index-1s6xy5CH.js 不在产物里'])
+  assert.throws(() => verifyWebPayload(root, target), /白屏/)
+
+  writeFileSync(join(web, 'assets/index-1s6xy5CH.js'), 'export {}')
+  assert.deepEqual(webPayloadProblems(web), [])
+  verifyWebPayload(root, target)
+})
+
+test('an index without any script or stylesheet is rejected, and other targets are checked independently', t => {
+  const web = temporary(t)
+  writeFileSync(join(web, 'index.html'), '<!doctype html><html><body><div id="root"></div></body></html>')
+  assert.deepEqual(webPayloadProblems(web), [`${join(web, 'index.html')} 没有引用任何脚本或样式`])
+  // 相对路径和外链不是本地产物，不参与核对
+  writeFileSync(join(web, 'index.html'), '<script src="https://cdn.example.com/a.js"></script><link href="./b.css">')
+  assert.deepEqual(webPayloadProblems(web), [`${join(web, 'index.html')} 没有引用任何脚本或样式`])
+  assert.deepEqual(webPayloadProblems(join(web, 'missing')), [`缺少 ${join(web, 'missing/index.html')}`])
 })
 
 function binary(os, arch) {
