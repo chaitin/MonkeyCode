@@ -506,6 +506,24 @@ test('renaming publishes local title state and protects it from later generated 
   )
 })
 
+test('rejected project requests carry their reason instead of an Internal error envelope', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const reason = async (params: unknown) => {
+    const error = await agent.request('_monkeyai/projects/create', params).then(() => null, (e: unknown) => e)
+    assert.ok(error instanceof acp.RequestError, 'the client receives a structured request error')
+    assert.equal(error.code, -32602, 'a rejected folder is invalid input, not an internal failure')
+    assert.notEqual(error.message, 'Internal error')
+    return (error.data as { reason?: string } | undefined)?.reason
+  }
+  await agent.request('_monkeyai/projects/create', { name: 'Project', cwd: f.root })
+  assert.equal(await reason({ name: 'Again', cwd: f.root }), 'project_folder_exists')
+  assert.equal(await reason({ name: 'Missing', cwd: join(f.root, 'absent') }), 'project_folder_invalid')
+  assert.equal(await reason({ name: ' ', cwd: f.root }), 'project_name_invalid')
+  const notFound = await agent.request('_monkeyai/projects/move', { id: 'absent', beforeId: null }).then(() => null, (e: unknown) => e)
+  assert.equal((notFound as acp.RequestError).data && ((notFound as acp.RequestError).data as { reason?: string }).reason, 'project_not_found')
+})
+
 test('tasks created from a project preserve its ID and folder in history and session listings', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent

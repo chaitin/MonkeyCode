@@ -4,6 +4,10 @@ import { isAbsolute, join } from 'node:path'
 import type { Project, ProjectInput, ProjectMove, ProjectUpdate } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 
+/** 存储抛出的原因码。界面按它显示具体提示，所以运行时边界必须把它放进错误的结构化字段，
+ * 不能让 ACP 把普通 Error 包成 Internal error 信封 —— 那样原因就只剩在 data.details 里没人读。 */
+export const PROJECT_ERRORS: readonly string[] = ['project_name_invalid', 'project_folder_invalid', 'project_folder_exists', 'project_not_found']
+
 export class ProjectStore {
   private readonly file: string
 

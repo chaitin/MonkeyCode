@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
+import { errorMessage } from '@/shared/errors'
 import { host } from '@/services/host'
 import { useProjects } from './store'
 
@@ -36,7 +37,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
       if (!path) return
       setFolder(path)
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
     } finally {
       setPicking(false)
     }
@@ -50,7 +51,8 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
       onCreated(project)
       onClose()
     } catch (err) {
-      const message = (err as Error).message
+      // 原因码在 ACP 错误的结构化字段里；读 err.message 只会拿到 Invalid params / Internal error 这类信封
+      const message = errorMessage(err)
       const code = message.match(/project_(name_invalid|folder_invalid|folder_exists)/)?.[0]
       setError(code ? t('projects.errors.' + code) : message)
       setBusy(false)

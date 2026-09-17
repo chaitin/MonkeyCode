@@ -13,7 +13,7 @@ async function fixture(t: any, kind = 'electron') {
   const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
   globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
   let pick: () => Promise<string | null> = async () => null
-  let createError: Error | undefined
+  let createError: unknown
   const submitted: ProjectInput[] = []
   const created: unknown[] = []
   let closed = 0
@@ -48,7 +48,7 @@ async function fixture(t: any, kind = 'electron') {
   const submit = async () => React.act(async () => {
     document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
   })
-  return { folder, name, browse, fill, submit, submitted, created, closed: () => closed, setPicker: (fn: typeof pick) => { pick = fn }, setCreateError: (error?: Error) => { createError = error } }
+  return { folder, name, browse, fill, submit, submitted, created, closed: () => closed, setPicker: (fn: typeof pick) => { pick = fn }, setCreateError: (error?: unknown) => { createError = error } }
 }
 
 test('a project folder can be typed without a native picker and only the suggested name follows the path', async t => {
@@ -102,13 +102,18 @@ test('choosing a folder updates the editable path, preserves custom names and ha
 test('a rejected manually entered path remains editable and can be corrected and submitted again', async t => {
   const f = await fixture(t)
   await f.fill(f.folder(), '/missing/folder')
-  f.setCreateError(new Error('project_folder_invalid'))
+  // 运行时的原因码在 ACP 错误的结构化字段里，message 只是信封；直接读 message 会把 Invalid params 显示给用户
+  f.setCreateError(Object.assign(new Error('Invalid params'), { code: -32602, data: { reason: 'project_folder_invalid' } }))
   await f.submit()
   assert.equal(document.querySelector('[role="alert"]')!.textContent, 'projects.errors.project_folder_invalid')
   assert.equal(f.folder().disabled, false)
   assert.equal(f.closed(), 0)
   await f.fill(f.folder(), '/workspace/existing')
   assert.equal(document.querySelector('[role="alert"]'), null)
+  // 旧版引擎只把原因塞进 data.details，同样要能认出来
+  f.setCreateError(Object.assign(new Error('Internal error'), { code: -32603, data: { details: 'project_folder_exists' } }))
+  await f.submit()
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'projects.errors.project_folder_exists')
   f.setCreateError()
   await f.submit()
   assert.deepEqual(f.submitted.at(-1), { name: 'existing', cwd: '/workspace/existing' })

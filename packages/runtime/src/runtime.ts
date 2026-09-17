@@ -18,7 +18,7 @@ import { SessionManager } from './server/session-manager.ts'
 import { type LocalConfig, type McpServer } from './store/local-config.ts'
 import { ModelRegistry, validateThinking } from './models.ts'
 import { SessionStore } from './store/sessions.ts'
-import { ProjectStore } from './store/projects.ts'
+import { PROJECT_ERRORS, ProjectStore } from './store/projects.ts'
 import { previewSessionFile } from './store/file-preview.ts'
 import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './store/workspace-files.ts'
 import { inspectSkillImports } from './store/skill-import.ts'
@@ -43,6 +43,18 @@ function spec<P>(entry: MethodSpec<P>): [string, (params: unknown) => P] {
       throw error
     }
   }]
+}
+
+/** 项目存储用原因码当 message；原样抛出会被 ACP 包成 Internal error，界面只能显示信封。
+ * 意料之外的错误（文件损坏、写入失败）不在表里，保持原样上报。 */
+function projectRequest<T>(run: () => T): T {
+  try {
+    return run()
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : ''
+    if (PROJECT_ERRORS.includes(reason)) throw RequestError.invalidParams({ reason })
+    throw error
+  }
 }
 
 function bounded<T>(task: Promise<T>, ms: number): Promise<T | undefined> {
@@ -191,15 +203,15 @@ export class Runtime {
         )
         .onRequest(
           ...spec(M.projectsCreate),
-          ({ params }) => this.projects.create(params),
+          ({ params }) => projectRequest(() => this.projects.create(params)),
         )
         .onRequest(
           ...spec(M.projectsUpdate),
-          ({ params }) => this.projects.update(params),
+          ({ params }) => projectRequest(() => this.projects.update(params)),
         )
         .onRequest(
           ...spec(M.projectsMove),
-          ({ params }) => this.projects.move(params),
+          ({ params }) => projectRequest(() => this.projects.move(params)),
         )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
