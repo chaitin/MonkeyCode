@@ -18,12 +18,18 @@
 .update-dialog .update-release-notes .paragraph-node {
   margin: 0.3em 0;
 }
+.update-dialog .update-release-notes .inline-code {
+  font-size: 1em;
+}
 .update-dialog .update-release-notes .list-node {
   margin-block: 0.4em;
   padding-inline-start: 1.35em;
 }
 .update-dialog .update-release-notes .list-item {
   margin-block: 0.3em;
+}
+.update-dialog .update-release-notes .list-item .list-node {
+  margin-block: 0.3em 0;
 }
 .update-dialog .update-progress {
   display: block;

@@ -3,7 +3,7 @@ import MarkdownRender, { setCustomComponents, withMarkstreamComponentDisplay, ty
 import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
-import { CODE_BLOCK_OPTIONS, StreamingCodeBlock } from './CodeBlock'
+import { CODE_BLOCK_OPTIONS, CompactCodeBlocksContext, StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
 import { MermaidBlock } from './MermaidBlock'
 import { MarkdownImage, MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
@@ -108,6 +108,8 @@ const codeBlockProps: NodeRendererCodeBlockProps = {
 
 interface MarkdownProps {
   text: string
+  /** 文档保留阅读间距；会话正文和思考过程显式使用紧凑排版。 */
+  variant?: 'document' | 'chat'
   /** 正在流式输出：解析器把未闭合的语法当作进行中，代码块暂不高亮 */
   streaming?: boolean
   className?: string
@@ -117,7 +119,7 @@ interface MarkdownProps {
 
 export type { MarkdownImages } from './MarkdownImage'
 
-export const Markdown = memo(function Markdown({ text, streaming = false, className, images }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, variant = 'document', streaming = false, className, images }: MarkdownProps) {
   const isDark = useIsDark()
   const indexKey = useId()
 
@@ -131,23 +133,25 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   }, [])
 
   return (
-    <div className={cn('markdown text-[length:var(--chat-text-body)] leading-relaxed', className)} onClick={onClick}>
+    <div className={cn('markdown', variant === 'chat' ? 'markdown-chat text-[length:var(--chat-text-body)]' : 'text-base', 'leading-relaxed', className)} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
-      <MarkdownRender
-        customId={CUSTOM_ID}
-        indexKey={indexKey}
-        customMarkdownIt={configureParser}
-        content={text}
-        final={!streaming}
-        fade={false}
-        smoothStreaming={false}
-        // 内置虚拟窗口只能前进，回看长回复会留下空白；保留分批渲染，不移除已加载正文。
-        maxLiveNodes={0}
-        isDark={isDark}
-        themes={CODE_THEMES}
-        codeBlockOptions={CODE_BLOCK_OPTIONS}
-        codeBlockProps={codeBlockProps}
-      />
+        <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
+          <MarkdownRender
+            customId={CUSTOM_ID}
+            indexKey={indexKey}
+            customMarkdownIt={configureParser}
+            content={text}
+            final={!streaming}
+            fade={false}
+            smoothStreaming={false}
+            // 内置虚拟窗口只能前进，回看长回复会留下空白；保留分批渲染，不移除已加载正文。
+            maxLiveNodes={0}
+            isDark={isDark}
+            themes={CODE_THEMES}
+            codeBlockOptions={CODE_BLOCK_OPTIONS}
+            codeBlockProps={codeBlockProps}
+          />
+        </CompactCodeBlocksContext.Provider>
       </MarkdownImageContext.Provider>
     </div>
   )

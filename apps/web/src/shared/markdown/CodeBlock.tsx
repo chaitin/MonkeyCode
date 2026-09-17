@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react'
 import { CodeBlockNode, PreCodeNode, getLanguageIcon, languageMap, resolveLanguageId, type CodeBlockNodeProps, type CodeBlockOptions } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 
@@ -21,18 +22,21 @@ const PRE_STYLE = {
   fontFamily: CODE_BLOCK_OPTIONS.fontFamily,
 } as React.CSSProperties
 
+export const CompactCodeBlocksContext = createContext(false)
+
 function displayLanguage(lang: string): string {
   if (!lang) return languageMap[''] || 'Plain Text'
   return languageMap[lang] || lang.charAt(0).toUpperCase() + lang.slice(1)
 }
 
 export function StreamingCodeBlock(props: CodeBlockNodeProps) {
+  const compactEnabled = useContext(CompactCodeBlocksContext)
   // 闭合围栏解析出的 code 带着结束行的换行（"a\nb\n"），高亮面板会把它画成多出来的空行；
   // 未闭合时没有这个换行，素文本也不画它。只去掉这一个换行，内容里真正的空行保留，
   // 否则高亮完成时块会长高一行，滚到底的视图跟着跳一下。
   const code = (props.node.code ?? '').replace(/\n$/, '')
   const node = code === props.node.code ? props.node : { ...props.node, code }
-  const compact = !node.diff && code.trimEnd().split('\n').length <= 3
+  const compact = compactEnabled && !node.diff && code.trimEnd().split('\n').length <= 3
   const options = props.codeBlockOptions ?? CODE_BLOCK_OPTIONS
   const padding = compact ? 4 : (options.padding ?? CODE_BLOCK_OPTIONS.padding)
   const lang = resolveLanguageId(node.language)

@@ -129,25 +129,46 @@
   --blockquote-border-color: var(--mk-border);
   --ms-font-sans: var(--font-sans);
   --ms-font-mono: var(--font-mono);
-  --ms-text-label: var(--chat-text-meta);
-  color: var(--chat-prose-color);
+  /* 引用、表格会嵌套新的 renderer，正文颜色必须沿父节点继承。 */
+  color: inherit;
 }
 
-/* 思源黑体正文减轻字重，避免段内强调和行内代码同时抢占视觉重心。 */
+/* 字体与主题共用；文档保留库的阅读间距，会话单独收紧排版。 */
 .markdown {
-  font-weight: 350;
+  font-family: var(--font-sans);
+  font-weight: 400;
+  color: var(--mk-fg);
 }
-.markstream-react .strong-node {
+.markdown-chat {
+  font-weight: 350;
+  color: var(--chat-prose-color);
+}
+.markdown-chat .strong-node {
   font-weight: 550;
   color: var(--chat-emphasis-color);
 }
 
-/* 聊天气泡里的排版比文档紧凑一些 */
-.markstream-react .paragraph-node {
+/* 段落与顶层列表共用间距；列表项首尾不再额外叠加段落留白。 */
+.markdown-chat .paragraph-node,
+.markdown-chat .list-node {
   margin: 0.5em 0;
 }
-.markstream-react .heading-node {
+.markdown-chat .list-item {
+  margin-block: 0.25em;
+}
+.markdown-chat .list-item .list-node {
+  margin-block: 0.25em 0;
+}
+.markdown .list-item > .paragraph-node:first-child {
+  margin-block-start: 0;
+}
+.markdown .list-item > .paragraph-node:last-child {
+  margin-block-end: 0;
+}
+.markdown-chat .heading-node {
   margin: 1em 0 0.5em;
+}
+.markstream-react .heading-node {
   font-weight: 600;
   color: var(--mk-fg);
 }
@@ -165,6 +186,9 @@
 .markstream-react .blockquote-node .strong-node {
   color: inherit;
 }
+.markdown-chat .blockquote-node {
+  margin-block: 0.75em;
+}
 /* markstream 给正文块开了 content-visibility: auto，离开视口的块按写死的 600px 占位：滚动高度随视口位置抖动，
    往前拼接时的锚定和跳转定位都做不准。消息流的区间有上限（八页），直接让正文块真实布局。 */
 .markstream-react.markdown-renderer {
@@ -176,10 +200,13 @@
   padding-inline-start: var(--markdown-list-gutter, calc(3ch + 0.5em));
 }
 .markstream-react .inline-code {
+  background: color-mix(in oklab, var(--mk-muted) 60%, transparent);
+  font-family: var(--font-mono);
+}
+.markdown-chat .inline-code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--chat-inline-code-bg);
-  font-family: var(--font-mono);
   font-size: min(1em, var(--chat-text-inline));
   font-weight: 400;
 }
@@ -190,7 +217,7 @@
   font-size: inherit;
   line-height: inherit;
 }
-.markstream-react .footnote-node {
+.markdown-chat .footnote-node {
   font-size: var(--chat-text-meta);
 }
 .markstream-react .link-node {

@@ -47,7 +47,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     <>
       {blocks.map((block, index) =>
         block.type === 'text' ? (
-          <Markdown key={block.index} text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} />
+          <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} />
         ) : block.type === 'compaction' ? (
           <CompactionNotice key={block.index} part={block.part} />
         ) : (
@@ -139,7 +139,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
         <span className="execution-thought-label">{t(streaming ? 'session.thoughtStreaming' : 'session.thought')}</span>
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
       </CollapsibleTrigger>
-      <CollapsibleContent>{open && <Markdown text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
+      <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
     </Collapsible>
   )
 }
