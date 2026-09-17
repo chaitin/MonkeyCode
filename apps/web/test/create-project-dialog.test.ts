@@ -1,0 +1,116 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import type { ProjectInput } from '@monkeyai/protocol'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+async function fixture(t: any, kind = 'electron') {
+  const dom = createMarkdownDom()
+  const window = document.defaultView!
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
+  const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+  globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
+  let pick: () => Promise<string | null> = async () => null
+  let createError: Error | undefined
+  const submitted: ProjectInput[] = []
+  const created: unknown[] = []
+  let closed = 0
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/host': { host: { kind, pickFolder: () => pick() } },
+    './store': { useProjects: (selector: any) => selector({ create: async (input: ProjectInput) => {
+      submitted.push(input)
+      if (createError) throw createError
+      return { id: 'project', ...input, createdAt: '' }
+    } }) },
+  })
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const root = createRoot(document.createElement('div'))
+  const { CreateProjectDialog } = loader.load(loader.source('features/projects/CreateProjectDialog.tsx'))
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : Reflect.deleteProperty(globalThis, name))
+    dom.close()
+  })
+  await React.act(async () => root.render(React.createElement(CreateProjectDialog, { onClose: () => { closed++ }, onCreated: (project: unknown) => created.push(project) })))
+  const folder = () => document.getElementById('project-folder') as HTMLInputElement
+  const name = () => document.getElementById('project-name') as HTMLInputElement
+  const browse = () => document.querySelector<HTMLButtonElement>('button[aria-label="composer.chooseProjectFolder"]')!
+  const fill = async (input: HTMLInputElement, value: string) => React.act(async () => {
+    assert.ok(input)
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  const submit = async () => React.act(async () => {
+    document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+  })
+  return { folder, name, browse, fill, submit, submitted, created, closed: () => closed, setPicker: (fn: typeof pick) => { pick = fn }, setCreateError: (error?: Error) => { createError = error } }
+}
+
+test('a project folder can be typed without a native picker and only the suggested name follows the path', async t => {
+  const f = await fixture(t, 'browser')
+  assert.equal(f.folder().disabled, false)
+  assert.equal(f.browse().disabled, true)
+  await f.fill(f.folder(), '/workspace/first')
+  assert.equal(f.name().value, 'first')
+  await f.fill(f.folder(), '/workspace/second/')
+  assert.equal(f.name().value, 'second')
+  await f.fill(f.name(), ' My project ')
+  await f.fill(f.folder(), '   ')
+  assert.equal(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true)
+  await f.submit()
+  assert.deepEqual(f.submitted, [])
+  await f.fill(f.folder(), '  /workspace/a folder with spaces  ')
+  assert.equal(f.name().value, ' My project ')
+  await f.submit()
+  assert.deepEqual(f.submitted, [{ name: 'My project', cwd: '/workspace/a folder with spaces' }])
+  assert.equal(f.created.length, 1)
+  assert.equal(f.closed(), 1)
+})
+
+test('choosing a folder updates the editable path, preserves custom names and handles cancellation and failure', async t => {
+  const f = await fixture(t)
+  let resolve!: (path: string | null) => void
+  f.setPicker(() => new Promise(done => { resolve = done }))
+  await React.act(async () => f.browse().click())
+  assert.equal(f.folder().disabled, true)
+  await React.act(async () => resolve('/workspace/chosen'))
+  assert.equal(f.folder().value, '/workspace/chosen')
+  assert.equal(f.name().value, 'chosen')
+  await f.fill(f.folder(), '/workspace/edited')
+  assert.equal(f.name().value, 'edited')
+  await f.fill(f.name(), 'Custom name')
+  f.setPicker(async () => 'C:\\Workspace\\Second project\\')
+  await React.act(async () => f.browse().click())
+  assert.equal(f.folder().value, 'C:\\Workspace\\Second project\\')
+  assert.equal(f.name().value, 'Custom name')
+  f.setPicker(async () => null)
+  await React.act(async () => f.browse().click())
+  assert.equal(f.folder().value, 'C:\\Workspace\\Second project\\')
+  assert.equal(f.name().value, 'Custom name')
+  f.setPicker(async () => { throw new Error('Picker unavailable') })
+  await React.act(async () => f.browse().click())
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'Picker unavailable')
+  assert.equal(f.folder().disabled, false)
+  assert.deepEqual(f.submitted, [], 'choosing a folder must not submit the form')
+})
+
+test('a rejected manually entered path remains editable and can be corrected and submitted again', async t => {
+  const f = await fixture(t)
+  await f.fill(f.folder(), '/missing/folder')
+  f.setCreateError(new Error('project_folder_invalid'))
+  await f.submit()
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'projects.errors.project_folder_invalid')
+  assert.equal(f.folder().disabled, false)
+  assert.equal(f.closed(), 0)
+  await f.fill(f.folder(), '/workspace/existing')
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  f.setCreateError()
+  await f.submit()
+  assert.deepEqual(f.submitted.at(-1), { name: 'existing', cwd: '/workspace/existing' })
+  assert.equal(f.closed(), 1)
+})
