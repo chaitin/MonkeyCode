@@ -111,6 +111,8 @@ export interface SessionView {
   scrollTarget?: { messageId: string; token: number }
   /** 本客户端正在等待入队确认。 */
   sending: boolean
+  /** 本轮工具执行的进度快照：按更大的 sequence 原地替换，轮次结束即清除。瞬态，不进历史 */
+  toolProgress?: { summary: string; sequence: number }
   /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
   outline?: SessionOutlineEntry[]
 }

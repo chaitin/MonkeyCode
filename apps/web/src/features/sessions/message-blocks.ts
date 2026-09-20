@@ -9,6 +9,11 @@ export interface ProcessBlock {
   type: 'process'
   index: number
   steps: ProcessStep[]
+  /**
+   * 段标题上显示的小结。引擎按工具批次生成，一轮里可能有好几批；
+   * 这里只取最新拿到的那句当标题，随执行推进自己刷新，不按批次把执行过程切碎。
+   */
+  summary?: string
 }
 export type AssistantBlock = { type: 'text'; index: number; text: string } | ProcessBlock | { type: 'compaction'; index: number; part: CompactionPart }
 
@@ -16,7 +21,7 @@ export type AssistantBlock = { type: 'text'; index: number; text: string } | Pro
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
 
 /** 只合并相邻的过程步骤，正文仍留在原来的时间位置。源下标让流式追加时的展开状态保持稳定。 */
-export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<string, { name?: string }>): AssistantBlock[] {
+export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<string, { name?: string; summary?: string }>): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
   parts.forEach((part, index) => {
     if (part.type === 'file') return
@@ -30,13 +35,14 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
       return
     }
     if (part.type === 'thought' && !part.text.trim()) return
-    if (part.type === 'tool_call') {
-      const tool = toolCalls[part.toolCallId]
-      if (!tool || PLAN_TOOLS.has(tool.name ?? '')) return
-    }
+    const tool = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+    if (part.type === 'tool_call' && (!tool || PLAN_TOOLS.has(tool.name ?? ''))) return
     const previous = blocks.at(-1)
     if (previous?.type === 'process') previous.steps.push({ index, part })
     else blocks.push({ type: 'process', index, steps: [{ index, part }] })
+    // 标题取段内最后拿到的那句小结：执行推进时它自己往前刷，收起后停在最后做完的事上
+    const current = blocks.at(-1)!
+    if (current.type === 'process' && tool?.summary) current.summary = tool.summary
   })
   return blocks
 }

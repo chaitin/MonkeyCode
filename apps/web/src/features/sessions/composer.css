@@ -727,6 +727,26 @@
   color: var(--muted-foreground);
 }
 
-/* 后台任务提示：和状态行同样式，可点 */
-.composer-background { cursor: pointer; border: 0; background: transparent; padding: 0; font: inherit; color: inherit; }
-.composer-background:hover .composer-activity-label { text-decoration: underline; text-underline-offset: 2px; }
+/* 后台任务提示：同一状态行位置上唯一可点的变体，命中区和圆角对齐 TaskProgress 的触发行 */
+.composer-background {
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  /* 只重置按钮自带的字体族：写成 font: inherit 会连 .composer-activity 的 11px 一起冲掉，
+     这一行就会比同位置其它状态大一号（旧写法一直如此）。 */
+  font-family: inherit;
+  color: inherit;
+  text-align: left;
+}
+.composer-background:hover {
+  background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+.composer-background:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+/* 后台是次要活动：图标跟着文字走弱一档，不跟输入框正文抢 */
+.composer-background .composer-activity-icon {
+  color: var(--muted-foreground);
+}

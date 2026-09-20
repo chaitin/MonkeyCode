@@ -15,7 +15,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import { TOOL_OUTPUT_PREVIEW_CHARS, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -40,7 +40,7 @@ function errorReason(error: unknown): string {
 }
 import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
-import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
+import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
 import type { HostResources } from './host-resources.ts'
@@ -87,6 +87,8 @@ export class SessionManager {
   private readonly approvals: ApprovalQueue
   private readonly sessions = new Map<string, LiveSession>()
   private restartPending = false
+  /** 工具小结展示开关。prefs.json 每次读都是一次同步 IO，缓存起来；改设置时由 refreshDisplayPreferences 作废 */
+  private toolSummaries?: boolean
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -231,6 +233,41 @@ export class SessionManager {
         }
       }
     })
+  }
+
+  /** 展示偏好改了：下次用到时重新读盘 */
+  refreshDisplayPreferences(): void {
+    this.toolSummaries = undefined
+  }
+
+  private showToolSummaries(): boolean {
+    this.toolSummaries ??= this.deps.local.displayPreferences().tool_summaries
+    return this.toolSummaries
+  }
+
+  /**
+   * 发给客户端的工具卡：输出截断，关掉展示开关时连带摘掉批次小结。
+   * 投影一律照记，所以这里只是不给看——开关再打开，历史依旧完整。
+   */
+  private clientTool(tool: StoredToolCall): StoredToolCall {
+    const preview = previewToolCall(tool)
+    if (preview.summary === undefined || this.showToolSummaries()) return preview
+    const stripped = { ...preview }
+    delete stripped.summary
+    return stripped
+  }
+
+  /**
+   * 引擎的工具摘要。两者都不走 session/update：进度条是瞬态可覆盖的，批次小结要补挂到已发出的工具卡上，
+   * 而 ACP 的更新流是只增不改的。只发给打开了本会话的连接——子会话的进度不能兜底塞给主会话的客户端。
+   */
+  private notifyToolSummary(s: LiveSession, outcome: EngineEventOutcome): void {
+    if (!this.showToolSummaries()) return
+    const sessionId = s.stored.id
+    for (const cx of this.deps.clients.targets(sessionId)) {
+      if (outcome.progress) void cx.notify(M.sessionToolProgress.name, { sessionId, ...outcome.progress }).catch(() => {})
+      if (outcome.toolSummary) void cx.notify(M.sessionToolSummary.name, { sessionId, ...outcome.toolSummary }).catch(() => {})
+    }
   }
 
   /** 审批或提问不再需要用户回答（引擎撤回或运行时代答）：让客户端收掉卡片；审批附带工具调用 ID，客户端按它匹配卡片 */
@@ -381,6 +418,7 @@ export class SessionManager {
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
     if (outcome.unhandled) this.deps.log(`unhandled engine event: ${outcome.unhandled}`)
     if (outcome.lastError !== undefined) this.writeState(s, { lastError: outcome.lastError })
+    if (outcome.progress || outcome.toolSummary) this.notifyToolSummary(s, outcome)
     for (const update of outcome.updates) this.notifyClient(s, update, outcome.toolOutput, !child)
     // 子会话再派子代理时它自己也是父会话
     this.trackTasks(s, ev)
@@ -748,7 +786,7 @@ export class SessionManager {
   /** 分页历史：工具输出只带头部，全文按需读取 */
   page(id: string, options: { limit?: number; cursor?: string; direction?: HistoryDirection }): SessionHistoryPage {
     const page = this.deps.store.page(id, options)
-    return { ...page, toolCalls: Object.fromEntries(Object.entries(page.toolCalls).map(([key, tool]) => [key, previewToolCall(tool)])) }
+    return { ...page, toolCalls: Object.fromEntries(Object.entries(page.toolCalls).map(([key, tool]) => [key, this.clientTool(tool)])) }
   }
 
   /** 后台命令：get 读引擎里的实时输出（引擎不在或任务已不在引擎里时只有记录），cancel 让引擎停止，状态经任务通知回来 */
@@ -915,7 +953,7 @@ export class SessionManager {
     if (this.deps.clients.messageSnapshots(cx)) {
       // 同步排入整页快照后再让出，避免新回复的增量越过尚未发出的消息基线。
       await Promise.all(page.messages.map(m => {
-        const toolCalls = Object.fromEntries(m.parts.flatMap(part => part.type === 'tool_call' && page.toolCalls[part.toolCallId] ? [[part.toolCallId, previewToolCall(page.toolCalls[part.toolCallId])]] : []))
+        const toolCalls = Object.fromEntries(m.parts.flatMap(part => part.type === 'tool_call' && page.toolCalls[part.toolCallId] ? [[part.toolCallId, this.clientTool(page.toolCalls[part.toolCallId])]] : []))
         return cx.notify(M.sessionMessage.name, { sessionId: id, message: m, toolCalls, eventSeq: page.eventSeq })
       }))
     } else for (const m of page.messages) {

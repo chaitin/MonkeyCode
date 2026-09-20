@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
-import { applyMessage, applyPage, applyState, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
+import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
 
@@ -205,10 +205,16 @@ test('pages replace, prepend, append, refresh the tail by overlap and are capped
   assert.equal(latest.toolCalls.t.outputTruncated, true)
   assert.deepEqual(latest.pages, [{ older: 'c3', newer: null, firstId: 'm3' }])
   // 往前拼：加在前面，尾部和 newerCursor 不变
-  const older = applyPage(latest, page(['m1', 'm2'], 'c1', 'c3'), 'older', [])
+  const running = { ...latest, toolProgress: { summary: '正在运行测试', sequence: 2 } }
+  const older = applyPage(running, page(['m1', 'm2'], 'c1', 'c3'), 'older', [])
   assert.deepEqual(ids(older), ['m1', 'm2', 'm3', 'm4'])
   assert.equal(older.olderCursor, 'c1')
   assert.equal(older.newerCursor, null)
+  // 往前拼不换区间，视图仍停在最新：进度条留着，否则要等下一次快照（最长 2 分钟）才回来
+  assert.deepEqual(older.toolProgress, running.toolProgress)
+  // 换区间 / 跳转 / 刷新则必须清掉：它只描述当前这一轮
+  assert.equal(applyPage(running, page(['m7'], 'c7', 'c8'), 'jump', []).toolProgress, undefined)
+  assert.equal(applyPage(running, page(['m3', 'm4'], 'c3', null), 'latest', []).toolProgress, undefined)
   // 跳转：整段替换，停在历史中间；加载期间来的正文只留标记
   const jumped = applyPage(older, page(['m7'], 'c7', 'c8'), 'jump', [{ type: 'update', value: text('x'), seq: 21 }])
   assert.deepEqual(ids(jumped), ['m7'])
@@ -301,4 +307,42 @@ test('compaction updates append a record to the current reply or start a standal
   // 停在历史中间时只记"有新消息"
   const older = { ...view, newerCursor: 'more', newMessages: false }
   assert.equal(applyUpdate(older, compaction('10', { kind: 'manual' }), i).newMessages, true)
+})
+
+test('tool progress replaces in place by sequence, ignores stale snapshots, and clears when the turn ends', () => {
+  const progress = (summary: string, sequence: number) => ({ sessionId: 's', summary, sequence })
+  let view = emptyView('s', '/w')
+  view = applyToolProgress(view, progress('正在读取认证实现', 0))
+  assert.deepEqual(view.toolProgress, { summary: '正在读取认证实现', sequence: 0 })
+  view = applyToolProgress(view, progress('正在运行测试', 3))
+  assert.deepEqual(view.toolProgress, { summary: '正在运行测试', sequence: 3 })
+  // 迟到的旧快照不能盖掉更新的；相同 sequence 同样丢弃
+  assert.equal(applyToolProgress(view, progress('过期', 1)), view)
+  assert.equal(applyToolProgress(view, progress('同号', 3)), view)
+  // 轮次结束就收掉，别让上一轮的进度停在输入框上方
+  assert.equal(applyState(view, { sessionId: 's', state: { status: 'idle' }, finish: true, eventSeq: 1 }).toolProgress, undefined)
+  // 还在跑的状态通知不清
+  assert.deepEqual(applyState(view, { sessionId: 's', state: { status: 'running' }, finish: false, eventSeq: 1 }).toolProgress, view.toolProgress)
+  // 停在历史区间时不显示当前进度
+  const older = { ...view, toolProgress: undefined, newerCursor: 'c' }
+  assert.equal(applyToolProgress(older, progress('不该出现', 9)), older)
+})
+
+test('a batch summary attaches to the tool cards it names and ignores ids that have not arrived', () => {
+  const i = ids()
+  let view = emptyView('s', '/w')
+  view = applyUpdate(view, tool('t1', { title: 'Read' }, { messageId: 'a1' }), i)
+  view = applyUpdate(view, tool('t2', { title: 'Grep' }, { messageId: 'a1' }), i)
+  const summary = { sessionId: 's', summary: '检查了认证实现', toolCallIds: ['t1', 't2', 'missing'] }
+  const next = applyToolSummary(view, summary)
+  assert.deepEqual(next.toolCalls.t1.summary, '检查了认证实现')
+  assert.deepEqual(next.toolCalls.t2.summary, '检查了认证实现')
+  assert.equal(next.toolCalls.missing, undefined)
+  // 重复到达不再造新对象，避免白刷一次渲染
+  assert.equal(applyToolSummary(next, summary), next)
+  // 一个都没命中就原样返回
+  assert.equal(applyToolSummary(view, { ...summary, toolCallIds: ['nope'] }), view)
+  // 后续的工具更新不能把小结抹掉
+  const after = applyUpdate(next, toolUpdate('t1', { status: 'completed', rawOutput: 'done' }, { messageId: 'a1' }), i)
+  assert.equal(after.toolCalls.t1.summary, '检查了认证实现')
 })

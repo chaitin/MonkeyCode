@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionStateNotification } from '@monkeyai/protocol'
+import type { SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Runtime } from '../runtime.ts'
@@ -126,7 +126,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry) : []
 
   const client = (name: string, handlers: ClientHandlers = {}) => {
-    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[] }
+    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[], toolProgress: [] as SessionToolProgressNotification[], toolSummaries: [] as SessionToolSummaryNotification[] }
     const connection = acp
       .client({ name })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
@@ -137,6 +137,20 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
         (p) => p as SessionStateNotification,
         ({ params }) => {
           received.states.push(params)
+        },
+      )
+      .onNotification(
+        M.sessionToolProgress.name,
+        (p) => p as SessionToolProgressNotification,
+        ({ params }) => {
+          received.toolProgress.push(params)
+        },
+      )
+      .onNotification(
+        M.sessionToolSummary.name,
+        (p) => p as SessionToolSummaryNotification,
+        ({ params }) => {
+          received.toolSummaries.push(params)
         },
       )
       .onNotification(

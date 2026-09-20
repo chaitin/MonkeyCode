@@ -176,6 +176,8 @@ export default {
     delete: 'Delete session',
     thought: 'Reasoning',
     thoughtStreaming: 'Thinking',
+    thoughtExpand: 'Expand reasoning',
+    thoughtCollapse: 'Collapse reasoning',
   },
   outline: { title: 'Outline', attachments_one: '{{count}} attachment', attachments_other: '{{count}} attachments' },
   tools: {
@@ -225,6 +227,7 @@ export default {
       creating: 'Creating task…',
       compacting: 'Compacting context…',
       background_one: '{{count}} background task running', background_other: '{{count}} background tasks running',
+      backgroundHint: 'View the running sub-agents and background commands',
     },
     modelContext: 'Model and context',
     noProject: 'General chat',
@@ -492,6 +495,9 @@ export default {
       light: 'Light',
       dark: 'Dark',
       language: 'Language',
+      toolSummaries: 'Tool summaries',
+      toolSummariesLabel: 'Show tool batch summaries and execution progress',
+      toolSummariesHint: 'Each batch of tools gets a one-line summary as its heading, and progress appears above the composer. Summaries come from the built-in agent; turning this off only hides them and leaves existing records untouched.',
     },
     restart: {
       needed: 'Restart the engine to apply changes.',

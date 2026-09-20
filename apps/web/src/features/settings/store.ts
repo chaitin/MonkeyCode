@@ -94,6 +94,8 @@ export interface ConfigView {
   /** 服务器返回的团队、自有或与我共享的资源，只读 */
   server: { rules: ServerRule[]; skills: ServerSkill[]; experts: ServerExpert[]; connectors: ServerConnector[] }
   workspace: { additional_directories: string[]; last_workspace: string }
+  /** 纯展示偏好，不下发给引擎 */
+  display: { tool_summaries: boolean }
   experts: Expert[]
   skills: SkillInfo[]
   skillsDir: string
@@ -147,6 +149,7 @@ interface SettingsState {
   deleteModel(id: string): Promise<void>
   rememberThinking(model: string, thinking: ModelThinking): Promise<void>
   saveMcp(servers: McpServer[]): Promise<void>
+  saveDisplay(patch: { tool_summaries?: boolean }): Promise<void>
   saveExperts(experts: Omit<Expert, 'source'>[]): Promise<void>
   syncNow(): Promise<void>
   restartEngine(): Promise<void>
@@ -344,6 +347,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       )
     },
     saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }),
+    saveDisplay: (patch) => apply('_monkeyai/config/display/set', patch),
     saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
     syncNow: async () => {
       await apply('_monkeyai/config/sync', {}, false)

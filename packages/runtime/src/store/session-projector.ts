@@ -2,6 +2,7 @@ import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
+import { toolUseSummary } from '../engines/ohmyagent/tool-summary.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
 import { applyTaskNotification, launchAgentTask, settleTask, stopForegroundTasks } from './session-tasks.ts'
 import { splitAttachmentMessage } from './attachments.ts'
@@ -255,6 +256,20 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
       applyTaskNotification(state.info, data, Date.parse(event.at))
       appendText(pending(state, event), 'thought', taskNotificationText(data))
       break
+    // 批次小结在整批工具跑完后才到，此时后续正文可能已经追加：挂回工具记录本身，不做成新的消息片段。
+    // 这样它跟着工具卡进同一条回放记录，steer 中途换消息也不会与自己的工具卡走散。
+    // 展示开关只管下发，投影一律照记：关掉再打开，历史仍然完整。
+    case 'tool_use_summary': {
+      const turn = state.pending
+      const summary = toolUseSummary(data)
+      if (!turn || !summary) break
+      for (const id of summary.toolCallIds) {
+        const tool = turn.toolCalls[id]
+        if (tool) tool.summary = summary.summary
+      }
+      break
+    }
+    // tool_progress_summary 是瞬态进度快照，不进历史，这里故意不处理
     case 'compaction': {
       // 轮次中的自动压缩留在当前回复里；空闲时的手动压缩自成一条记录
       const part = compactionPart(data)

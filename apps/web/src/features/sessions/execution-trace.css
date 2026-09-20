@@ -34,7 +34,9 @@
 .execution-summary-label {
   white-space: nowrap;
 }
-.execution-summary-count {
+/* 副标题位：调用次数或引擎给的小结。小结长度不受控，min-width:0 让它先于标签被压缩并省略 */
+.execution-summary-count,
+.execution-summary-detail {
   display: inline-block;
   min-width: 0;
   overflow: hidden;
@@ -121,6 +123,11 @@
   line-height: 1.7;
   opacity: 0.9;
   overflow-wrap: anywhere;
+}
+/* 整段只有思考时正文直接内联：左缘对齐触发行的文字（5 内边距 + 12 箭头 + 7 间距）。
+   必须写在 .execution-thought-text 之后——那条规则的 padding 简写会把 padding-left 冲掉。 */
+.execution-thought-solo {
+  padding-left: 24px;
 }
 .execution-tool {
   min-width: 0;

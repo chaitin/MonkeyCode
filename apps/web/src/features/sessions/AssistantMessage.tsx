@@ -92,13 +92,23 @@ function ExecutionTrace({
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
   const failed = calls.filter((call) => call.status === 'failed').length
+  // 整段只有思考时不套第二层折叠：外层直接当这段思考的标题，正文内联。
+  // 判断放在组件内部而不是分发处，这样块从纯思考长出工具时只是换渲染分支，不会重挂载丢掉展开状态。
+  const thoughts = block.steps.every(({ part }) => part.type === 'thought') ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-trace">
-      <CollapsibleTrigger className="execution-summary" title={t(open ? 'session.executionCollapse' : 'session.executionExpand')}>
+      <CollapsibleTrigger className="execution-summary" title={t(thoughts !== null ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
         <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
-        <span className="execution-summary-label">{t('session.executionProcess')}</span>
-        {calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>}
+        <span className="execution-summary-label">{thoughts !== null ? t(executing ? 'session.thoughtStreaming' : 'session.thought') : t('session.executionProcess')}</span>
+        {/* 副标题位放引擎生成的批次小结，没有才退回调用次数。
+            纯思考这里什么都不放：原始思考流截出来的半句话不值得占这个位置，点开就能看全文。 */}
+        {thoughts === null &&
+          (block.summary ? (
+            <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
+          ) : (
+            calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>
+          ))}
         {active && !open && (
           <span className="execution-running" role="status" aria-label={t('status.running')}>
             <Spinner />
@@ -107,7 +117,8 @@ function ExecutionTrace({
         {failed > 0 && <span className="execution-failed">{t('session.executionFailures', { count: failed })}</span>}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        {open && (
+        {open && thoughts !== null && <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text execution-thought-solo" />}
+        {open && thoughts === null && (
           <ol className="execution-steps">
             {block.steps.map(({ part, index }) => (
               <li key={index} className="execution-step">

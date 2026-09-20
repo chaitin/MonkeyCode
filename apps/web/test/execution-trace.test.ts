@@ -192,3 +192,78 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const renderHistory = f.renderer(elements(history).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace'))
   assert.equal(renderHistory().props.open, false, 'historical steps start collapsed while another reply is running')
 })
+
+test('the batch summary takes the sub-heading slot from the call count, leaving the trace label fixed', () => {
+  const f = fixture()
+  const parts = [
+    { type: 'tool_call', toolCallId: 'read' },
+    { type: 'tool_call', toolCallId: 'grep' },
+  ]
+  const plain = { read: { id: 'read', name: 'Read', title: 'Read notes', status: 'completed' }, grep: { id: 'grep', name: 'Grep', title: 'Grep', status: 'completed' } }
+  const row = (toolCalls: Record<string, unknown>) => {
+    const block = blocks.groupAssistantParts(parts as any, toolCalls as any)[0]
+    const traceElement = elements(f.assistant({ parts, toolCalls, running: false, streaming: false })).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+    const rendered = f.renderer({ type: traceElement.type, props: { ...traceElement.props, block } })()
+    const pick = (className: string) => elements(rendered).find((node) => node.props?.className === className)
+    return { label: pick('execution-summary-label'), count: pick('execution-summary-count'), detail: pick('execution-summary-detail') }
+  }
+  // 小结没到（或引擎生成失败、开关关掉）时维持原样：固定标签 + 调用次数
+  const before = row(plain)
+  assert.equal(before.label.props.children, 'session.executionProcess')
+  assert.equal(before.count.props.children, 'session.executionCalls')
+  assert.equal(before.detail, undefined)
+  // 小结到了就占掉调用次数那个位置，标签不动；挂 title 供悬停看全文，超长由 CSS 省略
+  const summarised = {
+    read: { ...plain.read, summary: '检查了认证实现' },
+    grep: { ...plain.grep, summary: '检查了认证实现' },
+  }
+  const after = row(summarised)
+  assert.equal(after.label.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
+  assert.equal(after.count, undefined, '小结顶掉了没信息量的调用次数')
+  assert.equal(after.detail.props.children, '检查了认证实现')
+  assert.equal(after.detail.props.title, '检查了认证实现')
+})
+
+test('a block with only thinking collapses to one layer: the heading becomes the thought label and the text inlines', () => {
+  const f = fixture()
+  const parts = [{ type: 'thought', text: '先看一眼工作区里有什么，再决定怎么搭工程。' }]
+  const label = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-label')
+  const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
+  const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
+
+  // 执行中：正文自动展开并内联，不再套第二层折叠，也不重复显示首行预览
+  const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
+  const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const open = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })()
+  assert.equal(open.props.open, true)
+  assert.equal(label(open).props.children, 'session.thoughtStreaming')
+  assert.equal(trigger(open).props.title, 'session.thoughtCollapse')
+  assert.equal(elements(open).some((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep'), false, '纯思考不再套第二层折叠')
+  assert.equal(elements(open).filter((node) => node.type === 'ol').length, 0, '一条思考不值得排成列表')
+  assert.equal(detail(open), undefined, '思考不占副标题位')
+  const markdown = elements(open).find((node) => node.type === 'Markdown')
+  assert.equal(markdown.props.text, parts[0].text)
+  assert.equal(markdown.props.className, 'execution-thought-text execution-thought-solo')
+
+  // 结束收起：标题回到「思考过程」，副标题位放正文预览（换行折成一行）
+  const doneTree = f.assistant({ parts, toolCalls: {}, running: false, streaming: false })
+  const doneTrace = elements(doneTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const closed = f.renderer({ type: doneTrace.type, props: { ...doneTrace.props } })()
+  assert.equal(closed.props.open, false)
+  assert.equal(label(closed).props.children, 'session.thought')
+  assert.equal(trigger(closed).props.title, 'session.thoughtExpand')
+  assert.equal(detail(closed), undefined, '收起时也不放预览：原始思考流截出的半句话没有信息量')
+  assert.equal(elements(closed).some((node) => node.type === 'Markdown'), false)
+
+  // 同一个块长出工具后立刻回到执行过程形态——组件类型不变，所以不会重挂载丢掉展开状态
+  const mixed = f.assistant({
+    parts: [...parts, { type: 'tool_call', toolCallId: 'read' }],
+    toolCalls: { read: { id: 'read', name: 'Read', title: 'Read notes', status: 'completed' } },
+    running: false,
+    streaming: false,
+  })
+  const mixedTrace = elements(mixed).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  assert.equal(mixedTrace.type, doneTrace.type, '仍是同一个组件，React 不会卸载重建')
+  const grown = f.renderer({ type: mixedTrace.type, props: { ...mixedTrace.props, block: { ...mixedTrace.props.block }, } })()
+  assert.equal(label(grown).props.children, 'session.executionProcess')
+})

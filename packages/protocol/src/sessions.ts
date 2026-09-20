@@ -95,6 +95,8 @@ export interface StoredToolCall {
   isError?: boolean
   startedAt: number
   endedAt?: number
+  /** 引擎为这一批工具生成的展示小结；同批每个工具卡都带同一句，界面用最新的那句当执行过程的标题 */
+  summary?: string
 }
 
 /** `_monkeyai/session/tool_output`：读取某次工具调用的完整输出 */
@@ -310,6 +312,27 @@ export interface SessionOutlineEntry {
 export interface SessionOutline {
   eventSeq: number
   entries: SessionOutlineEntry[]
+}
+
+/**
+ * 引擎在一批工具执行途中给出的进度快照。瞬态：不写会话消息、不进历史分页，
+ * 客户端按更大的 sequence 原地替换当前进度条，轮次结束（状态不再是 running）即清除。
+ * sequence 只在单轮内单调，跨轮会从头计数。
+ */
+export interface SessionToolProgressNotification {
+  sessionId: string
+  summary: string
+  sequence: number
+}
+
+/**
+ * 一批工具全部完成后的展示小结。历史里随 StoredToolCall 一起持久化，
+ * 这条通知只负责把它实时补到已经发出去的工具卡上。
+ */
+export interface SessionToolSummaryNotification {
+  sessionId: string
+  summary: string
+  toolCallIds: string[]
 }
 
 export interface SessionStateNotification {

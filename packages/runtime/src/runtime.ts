@@ -411,6 +411,16 @@ export class Runtime {
           },
         )
         .onRequest(
+          ...spec(M.configDisplaySet),
+          async ({ params }) => {
+            this.local.setDisplayPreferences(params)
+            // 纯展示开关，不下发给引擎；只让会话侧下次读到新值
+            this.sessions.refreshDisplayPreferences()
+            this.broadcast(M.configChanged.name, {})
+            return this.configView()
+          },
+        )
+        .onRequest(
           ...spec(M.runtimeStatus),
           () => ({
             serverUrl: this.configSync?.serverUrl,
@@ -707,6 +717,7 @@ export class Runtime {
         connectors: (this.resources?.connectors() ?? []).map(c => ({ ...c, runtimeName: connectorName(c.id) })),
       },
       workspace: { additional_directories: this.local.additionalDirectories(), last_workspace: this.local.lastWorkspace() },
+      display: this.local.displayPreferences(),
       experts: [
         ...(this.resources?.serverExperts() ?? []).flatMap(e => {
           const compiled = this.library.experts.find(c => c.id === e.id)

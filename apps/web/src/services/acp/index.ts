@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionMessageNotification, SessionStateNotification, SessionResourceState } from '@monkeyai/protocol'
+import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import type { BrowserSessionState } from '@monkeyai/protocol/browser'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
@@ -59,6 +59,10 @@ let handlers: {
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
   onRequestCancelled: RequestCancelledHandler
+  /** 本轮工具执行的进度快照：原地替换当前进度条，轮次结束由状态通知清除 */
+  onToolProgress?: (progress: SessionToolProgressNotification) => void
+  /** 一批工具完成后的展示小结，补挂到已收到的工具卡上 */
+  onToolSummary?: (summary: SessionToolSummaryNotification) => void
   /** 通道意外关闭（运行时退出/重启）；主动 disconnect 不触发 */
   onDisconnect: () => void
   /** 运行时的本地/团队配置变了（同步完成、密钥轮换），UI 该重新拉配置 */
@@ -232,6 +236,16 @@ export function connect(): Promise<acp.ClientContext> {
           ({ params }) => {
             if (active()) handlers.onRequestCancelled(params)
           },
+        )
+        .onNotification(
+          '_monkeyai/session/tool_progress',
+          (p) => p as SessionToolProgressNotification,
+          ({ params }) => { if (active()) handlers.onToolProgress?.(params) },
+        )
+        .onNotification(
+          '_monkeyai/session/tool_summary',
+          (p) => p as SessionToolSummaryNotification,
+          ({ params }) => { if (active()) handlers.onToolSummary?.(params) },
         )
         .onNotification(
           '_monkeyai/session/deleted',

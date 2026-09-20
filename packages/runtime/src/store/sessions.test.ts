@@ -662,3 +662,49 @@ test('pinned and archived flags persist only while set, survive reloads, and put
   assert.equal(legacy.get('older')?.archivedAt, undefined)
   assert.deepEqual(legacy.list().map((s) => [s.id, s.pinned, s.archivedAt]), [['newer', undefined, undefined], ['older', undefined, undefined]])
 })
+
+test('a batch summary attaches to the tools it names, survives a rebuild, and never invents a message of its own', async t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'check auth')
+  event(f.store, 'tool_call', { id: 'read', name: 'Read', input: { path: '/a' } }, 'read')
+  event(f.store, 'tool_result', { content: 'ok' }, 'read')
+  event(f.store, 'tool_call', { id: 'grep', name: 'Grep', input: { pattern: 'session' } }, 'grep')
+  event(f.store, 'tool_result', { content: 'ok' }, 'grep')
+  // 批次里混进一个不属于本轮的 id：不认识就跳过，不能凭空造工具卡
+  event(f.store, 'tool_use_summary', { summary: '检查了认证实现', tool_call_ids: ['read', 'grep', 'stale'] })
+  // 进度快照是瞬态的，投影一概不收
+  event(f.store, 'tool_progress_summary', { summary: '正在运行测试', sequence: 2, trigger: 'interval', active_tool_call_ids: ['grep'] })
+  event(f.store, 'model_done', { text: 'done' })
+  stop(f.store)
+
+  const page = f.store.page('session', {})
+  assert.equal(page.toolCalls.read.summary, '检查了认证实现')
+  assert.equal(page.toolCalls.grep.summary, '检查了认证实现')
+  assert.equal(page.toolCalls.stale, undefined)
+  // 小结挂在工具记录上，不作为消息片段，也不多出一条回复
+  assert.equal(page.messages.filter(m => m.role === 'assistant').length, 1)
+  assert.deepEqual(page.messages.at(-1)!.parts.map(p => p.type), ['tool_call', 'tool_call', 'text'])
+
+  // 原始事件都在 events.jsonl 里，删掉 replay 从头重建后结果必须一致
+  f.store.flushAll()
+  rmSync(f.path('replay.jsonl'), { force: true })
+  const reopened = new SessionStore(f.root)
+  await reopened.prepare('session')
+  const rebuilt = reopened.page('session', {})
+  assert.deepEqual(rebuilt.toolCalls.read, page.toolCalls.read)
+  assert.deepEqual(rebuilt.toolCalls.grep, page.toolCalls.grep)
+  reopened.flushAll()
+})
+
+test('a batch summary arriving with no turn in flight is dropped instead of starting an empty record', t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'hello')
+  event(f.store, 'model_delta', { text: 'hi' })
+  stop(f.store)
+  const before = f.store.page('session', {}).messages.length
+  // 轮次已经结束：迟到的小结既没有工具可挂，也不该催生一条新回复
+  event(f.store, 'tool_use_summary', { summary: '迟到的小结', tool_call_ids: ['gone'] })
+  assert.equal(f.store.page('session', {}).messages.length, before)
+})

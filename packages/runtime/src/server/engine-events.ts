@@ -5,6 +5,7 @@ import type { EngineEvent } from '../engines/types.ts'
 import { toolTitle, toolKind, toolLocations } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
+import { toolProgressSummary, toolUseSummary, type ToolProgressSummary, type ToolUseSummary } from '../engines/ohmyagent/tool-summary.ts'
 import type { StoredToolCall } from '../store/sessions.ts'
 
 // 引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。
@@ -30,6 +31,10 @@ export interface EngineEventOutcome {
   toolOutput?: ToolOutputMeta
   /** 需要写进会话元信息的错误 */
   lastError?: string
+  /** 工具执行进度快照。瞬态，不进 ACP 更新流，由调用方单独发一条扩展通知 */
+  progress?: ToolProgressSummary
+  /** 工具批次小结。历史由投影写在工具记录上，这里只管实时补发 */
+  toolSummary?: ToolUseSummary
   /** 无法识别的事件类型 */
   unhandled?: string
 }
@@ -159,6 +164,16 @@ export function translateEngineEvent(ev: EngineEvent, session: EngineEventSessio
     }
     case 'task_notification':
       return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: taskNotificationText(data) } })
+    // 两种工具摘要都不是 ACP 更新：进度条瞬态可覆盖，批次小结要补挂到已发出的工具卡上。
+    // 这里必须显式识别，否则会落到 default 一直刷 unhandled 日志——引擎在 stdio 模式下恒发它们。
+    case 'tool_progress_summary': {
+      const progress = toolProgressSummary(data)
+      return progress ? { updates: [], progress } : { updates: [] }
+    }
+    case 'tool_use_summary': {
+      const toolSummary = toolUseSummary(data)
+      return toolSummary ? { updates: [], toolSummary } : { updates: [] }
+    }
     case 'compaction': {
       // 记录压缩的时间位置与规模；跳过的手动压缩由请求结果告知客户端，微压缩不展示
       const part = compactionPart(data)

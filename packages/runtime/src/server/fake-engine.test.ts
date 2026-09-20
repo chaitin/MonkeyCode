@@ -333,3 +333,54 @@ test('batch deletion removes every listed session, notifies clients and the host
   await until(() => other.received.deleted.length === 4, 'the single deletion notice')
   assert.equal(other.received.deleted.at(-1), kept, 'single deletion announces itself the same way')
 })
+
+test('tool summaries reach the client as their own notifications, persist on the tool cards, and the display switch gates both', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  await c.prompt(sid, 'summary:检查了认证实现')
+
+  // 进度快照是瞬态的：走扩展通知，不占 session/update 的位置，也不进消息
+  assert.deepEqual(
+    c.received.toolProgress.map((p) => [p.sequence, p.summary]),
+    [[0, 'reading files'], [1, '检查了认证实现']],
+  )
+  // 批次小结点名本批的两个工具
+  assert.equal(c.received.toolSummaries.length, 1)
+  const summary = c.received.toolSummaries[0]
+  assert.equal(summary.summary, '检查了认证实现')
+  assert.equal(summary.toolCallIds.length, 2)
+  // 两者都不该混进 ACP 的正文/思考流，也不该塞进工具卡的标题或输出
+  const streamed = c.received.updates.flatMap((u) => {
+    const update = u.update
+    if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') && update.content.type === 'text') return [update.content.text]
+    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') return [JSON.stringify(update)]
+    return []
+  })
+  assert.equal(streamed.some((text) => text.includes('检查了认证实现')), false)
+  // 引擎恒发这两个事件，运行时认得它们就不会再刷 unhandled 日志
+  assert.equal(f.logs.some((line) => line.includes('unhandled engine event')), false)
+
+  // 历史里小结随工具卡一起回来
+  const page = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { toolCalls: Record<string, { summary?: string }> }
+  const tools = Object.values(page.toolCalls)
+  assert.equal(tools.length, 2)
+  assert.deepEqual(tools.map((tool) => tool.summary), ['检查了认证实现', '检查了认证实现'])
+
+  // 关掉开关：新一轮不再下发，历史也不再带小结——但记录本身没丢
+  await c.agent.request(M.configDisplaySet.name, { tool_summaries: false })
+  const before = { progress: c.received.toolProgress.length, summaries: c.received.toolSummaries.length }
+  await c.prompt(sid, 'summary:运行了测试')
+  assert.equal(c.received.toolProgress.length, before.progress)
+  assert.equal(c.received.toolSummaries.length, before.summaries)
+  const hidden = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { toolCalls: Record<string, { summary?: string }> }
+  assert.deepEqual([...new Set(Object.values(hidden.toolCalls).map((tool) => tool.summary))], [undefined])
+  assert.ok(Object.keys(hidden.toolCalls).length >= 4, '工具卡本身照常回放，只是不带小结')
+  assert.equal(f.logs.some((line) => line.includes('unhandled engine event')), false)
+
+  // 再打开就全回来了，包括关闭期间那一轮
+  await c.agent.request(M.configDisplaySet.name, { tool_summaries: true })
+  const restored = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { toolCalls: Record<string, { summary?: string }> }
+  assert.deepEqual([...new Set(Object.values(restored.toolCalls).map((tool) => tool.summary))].sort(), ['运行了测试', '检查了认证实现'].sort())
+})

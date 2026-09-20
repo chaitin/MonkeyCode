@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { SessionEvent } from '@monkeyai/protocol'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
 import { SessionStore } from '../store/sessions.ts'
+import { translateEngineEvent } from './engine-events.ts'
 
 test('real engine transport preserves original messages before projection and excludes credential configuration', { timeout: 10000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-raw-engine-'))
@@ -109,4 +110,40 @@ createInterface({input:process.stdin}).on('line', line => {
   assert.deepEqual(page.session.context, { used: 29581, window: 320000 })
   assert.equal(page.messages.length, 2)
   assert.deepEqual(page.messages[1].parts, [{ type: 'text', text: 'hello' }])
+})
+
+test('tool summaries translate into their own outcome fields and never report themselves as unhandled', () => {
+  const session = { id: 'session', streamed: '', updatedAt: '2026-09-08T00:00:00Z' }
+  const translate = (type: string, data: Record<string, unknown>) =>
+    translateEngineEvent({ session_id: 'session', type, data } as never, session, () => undefined)
+
+  // 引擎在 stdio 模式下恒发这两个事件，落到 default 就会一直刷 unhandled 日志
+  const progress = translate('tool_progress_summary', { summary: '正在运行测试', sequence: 4, trigger: 'interval', active_tool_call_ids: ['b'] })
+  assert.equal(progress.unhandled, undefined)
+  assert.deepEqual(progress.updates, [])
+  // 只往下传界面用得到的：那句话和判新旧的 sequence
+  assert.deepEqual(progress.progress, { summary: '正在运行测试', sequence: 4 })
+
+  const summary = translate('tool_use_summary', { summary: '  检查了认证实现  ', tool_call_ids: ['read', 'grep'] })
+  assert.equal(summary.unhandled, undefined)
+  assert.deepEqual(summary.toolSummary, { summary: '检查了认证实现', toolCallIds: ['read', 'grep'] })
+
+  // 摘要生成失败时引擎会发空串；空摘要和没有工具的批次都不该产生展示信号，但仍算已识别
+  for (const [type, data] of [
+    ['tool_use_summary', { summary: '', tool_call_ids: ['read'] }],
+    ['tool_use_summary', { summary: '有正文', tool_call_ids: [] }],
+    ['tool_progress_summary', { summary: '   ', sequence: 1 }],
+  ] as const) {
+    const outcome = translate(type, data)
+    assert.equal(outcome.unhandled, undefined, type)
+    assert.deepEqual(outcome.updates, [])
+    assert.equal(outcome.progress ?? outcome.toolSummary, undefined)
+  }
+
+  // sequence 缺失或非法时退回 0，不能变成 NaN 让界面的比较永远为假
+  assert.equal(translate('tool_progress_summary', { summary: 'x' }).progress!.sequence, 0)
+  assert.equal(translate('tool_progress_summary', { summary: 'x', sequence: 'nope' }).progress!.sequence, 0)
+
+  // 真正没见过的类型仍然要报出来
+  assert.equal(translate('some_future_event', {}).unhandled, 'some_future_event')
 })

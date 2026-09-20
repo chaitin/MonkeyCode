@@ -1,4 +1,4 @@
-import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
+import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
@@ -219,6 +219,27 @@ export function summaryFromUpdate(notification: SessionNotification): Partial<Se
   }
 }
 
+/**
+ * 工具执行的进度快照：原地替换，不追加。sequence 只在单轮内单调，
+ * 迟到的旧快照直接丢弃；停留在历史区间时不显示当前进度。
+ */
+export function applyToolProgress(view: SessionView, notification: SessionToolProgressNotification): SessionView {
+  if (view.newerCursor !== null) return view
+  if (view.toolProgress && notification.sequence <= view.toolProgress.sequence) return view
+  return { ...view, toolProgress: { summary: notification.summary, sequence: notification.sequence } }
+}
+
+/** 一批工具的小结：补挂到已经收到的工具卡上；工具卡还没到就忽略，历史页会带着小结一起回来。 */
+export function applyToolSummary(view: SessionView, notification: SessionToolSummaryNotification): SessionView {
+  const { summary, toolCallIds } = notification
+  const hit = toolCallIds.filter(id => view.toolCalls[id] && view.toolCalls[id].summary !== summary)
+  if (!hit.length) return view
+  return {
+    ...view,
+    toolCalls: { ...view.toolCalls, ...Object.fromEntries(hit.map(id => [id, { ...view.toolCalls[id], summary }])) },
+  }
+}
+
 /** 运行时的会话状态通知：更新元信息、队列和消息来源状态。 */
 export function applyState(view: SessionView, notification: SessionStateNotification): SessionView {
   const { state, queue, eventSeq, messageOrigins } = notification
@@ -230,6 +251,8 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(state.status ? { status: state.status } : {}),
+    // 轮次结束就收掉进度条：它只描述正在执行的这一批工具
+    ...(state.status && state.status !== 'running' ? { toolProgress: undefined } : {}),
     ...(state.title === undefined ? {} : { title: state.title }),
     ...(state.model ? { model: state.model } : {}),
     ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId } : {}),
@@ -361,6 +384,9 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     pages: pages!,
     olderCursor: olderCursor!,
     newerCursor: newerCursor!,
+    // 换区间、跳转、刷新都重来一遍：进度条只属于当前这一轮。
+    // 往前拼页（older）不换区间、视图仍停在最新，清了要等下一次快照（最长 2 分钟）才回来，所以留着。
+    ...(mode === 'older' ? {} : { toolProgress: undefined }),
     context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],

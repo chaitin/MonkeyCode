@@ -1,4 +1,5 @@
 import { setSessionsHooks } from '@/features/sessions/hooks'
+import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
 import { useBilling } from '@/features/billing/store'
 import { useAuth } from '@/entities/account/store'
@@ -8,6 +9,10 @@ export function composeStores(): void {
   // 同步清除积分，避免 React 的账号切换 effect 执行前闪出上一个账号的数据。
   useAuth.subscribe((next, previous) => {
     if (next.account?.id !== previous.account?.id || next.account?.server.url !== previous.account?.server.url) useBilling.getState().reset()
+  })
+  // 关掉工具小结开关时，运行时立刻停发，但已经画出来的进度条要等轮次结束才会消失。这里当场收掉。
+  useSettings.subscribe((next, previous) => {
+    if (previous.config?.display.tool_summaries !== false && next.config?.display.tool_summaries === false) useSessions.getState().clearToolProgress()
   })
   setSessionsHooks({
     onReset: () => { useSettings.getState().reset(); useBilling.getState().reset() },

@@ -125,10 +125,11 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | client → runtime | `_monkeyai/sessions/delete` | 批量删除：去重、上限 200，运行时按并发上限逐个收尾并汇报成功与失败清单；不存在的会话按已删除处理 |
 | client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
 | client → runtime | `_monkeyai/session/task` | 会话的后台命令：get 读引擎里的实时输出，cancel 停止；子代理用标准 `session/cancel` 停止 |
+| client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |
 | client → runtime | `_monkeyai/session/*`（rename、flags、model、thinking、compact、resources、skills、files、question） | 会话内的标题、置顶与归档、模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
-| client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
+| runtime → client | `_monkeyai/session/tool_progress` `_monkeyai/session/tool_summary` | 引擎的工具摘要。进度快照按 sequence 原地替换、轮次结束清除，不持久化；批次小结随工具记录落盘，实时补挂到已发出的工具卡。两者都受 `_monkeyai/config/display/set` 的 `tool_summaries` 开关控制 |
 | runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主同时经 HostLink 释放该会话的浏览器、终端与预览 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
 | runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |

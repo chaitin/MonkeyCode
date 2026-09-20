@@ -41,6 +41,8 @@ export type {
   SessionOutlineEntry,
   SessionStateNotification,
   SessionMessageNotification,
+  SessionToolProgressNotification,
+  SessionToolSummaryNotification,
   SessionUpdatePosition,
   QueuedAttachment,
   QueuedMessage,

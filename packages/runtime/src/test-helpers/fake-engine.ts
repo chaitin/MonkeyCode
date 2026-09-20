@@ -15,6 +15,7 @@
 //   bgagent:<描述>[:<毫秒>]               后台子代理：启动后本轮结束，过这么久（默认 80ms）task_notification 完成并触发一轮通知续跑
 //   resumeagent:<agentId>[:<毫秒>]       SendMessage 续跑同一个后台子代理，复用子会话并再次通知完成
 //   background:<描述>[:<毫秒>]            后台命令：Bash run_in_background，tool_result 是 {status:running,task_id}，过这么久通知完成
+//   summary:<小结>                        两个免审批工具，中途发 tool_progress_summary，整批完成后发 tool_use_summary
 //   hang                                  这一轮永不结束，直到 cancel / destroy
 //   crash                                 发出一段增量后 process.exit(1)
 //   其它                                  回显 "fake: <消息>"
@@ -220,7 +221,7 @@ function parse(message: string): { kind: string; arg: string } {
   const colon = line.indexOf(':')
   const kind = colon === -1 ? line : line.slice(0, colon)
   if (kind === 'echo') return { kind, arg: message.slice(message.indexOf(':') + 1) }
-  if (['tool', 'question', 'slow', 'error', 'hang', 'crash', 'agent', 'bgagent', 'resumeagent', 'background'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
+  if (['tool', 'question', 'slow', 'error', 'hang', 'crash', 'agent', 'bgagent', 'resumeagent', 'background', 'summary'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
   return { kind: 'default', arg: message }
 }
 
@@ -360,6 +361,23 @@ async function runTurn(s: Session, message: string): Promise<void> {
       if (!live()) return
       event(s, 'tool_result', approved ? { tool: name, content: output, is_error: false } : { tool: name, content: 'Error: permission denied', is_error: true }, toolCallId)
       text = approved ? 'tool finished' : 'tool was denied'
+      break
+    }
+    // 两个工具都不经审批，专门覆盖摘要事件的时序：进度快照在批次中途，批次小结在整批跑完之后。
+    // 真引擎在 stdio 模式下恒发它们（vendor root.go:2481 EnableToolUseSummaries: p.Stdio）。
+    case 'summary': {
+      const label = script.arg || 'checked the code'
+      const first = 'tc-' + randomUUID().slice(0, 8)
+      const second = 'tc-' + randomUUID().slice(0, 8)
+      event(s, 'model_start', null)
+      event(s, 'tool_call', { id: first, name: 'Read', input: { path: '/a' } }, first)
+      event(s, 'tool_progress_summary', { summary: 'reading files', sequence: 0, trigger: 'tool_start', active_tool_call_ids: [first], completed_tool_call_ids: [] })
+      event(s, 'tool_result', { tool: 'Read', content: 'a', is_error: false }, first)
+      event(s, 'tool_call', { id: second, name: 'Grep', input: { pattern: 'x' } }, second)
+      event(s, 'tool_result', { tool: 'Grep', content: 'b', is_error: false }, second)
+      event(s, 'tool_use_summary', { summary: label, tool_call_ids: [first, second] })
+      event(s, 'tool_progress_summary', { summary: label, sequence: 1, trigger: 'batch', active_tool_call_ids: [], completed_tool_call_ids: [first, second] })
+      text = 'summary finished'
       break
     }
     case 'question': {

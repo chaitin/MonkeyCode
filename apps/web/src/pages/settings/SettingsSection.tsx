@@ -1,7 +1,12 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
+import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import type { SettingsSectionId } from '@/features/settings/sections'
+import { useSettings } from '@/features/settings/store'
 import { LOCALES, setLocale } from '@/shared/i18n'
+import { errorMessage } from '@/shared/errors'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { AccountSection } from './sections/AccountSection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
@@ -12,7 +17,7 @@ import { RulesSection } from './sections/RulesSection'
 import { SkillsSection } from './sections/SkillsSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
-import { RefreshResources } from './shared'
+import { RefreshResources, useSettingsData } from './shared'
 import { BrowserConnectionSettings } from '@/features/browser-control/BrowserControl'
 
 const THEMES: Theme[] = ['system', 'light', 'dark']
@@ -22,9 +27,13 @@ function AppearanceSection() {
   const theme = usePrefs((s) => s.theme)
   const locale = usePrefs((s) => s.locale)
   const update = usePrefs((s) => s.update)
+  // 主题和语言是本机偏好，工具小结开关落在运行时配置里（运行时自己也要读它来决定发不发）
+  const { config } = useSettingsData()
+  const saveDisplay = useSettings((s) => s.saveDisplay)
+  const [savingDisplay, setSavingDisplay] = useState(false)
 
   return (
-    <div className="flex max-w-xl flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.theme')}</h3>
         <div className="flex gap-2">
@@ -53,6 +62,23 @@ function AppearanceSection() {
           ))}
         </div>
       </section>
+      <section className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
+        <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-muted-foreground">
+          <Checkbox
+            checked={config?.display.tool_summaries ?? true}
+            disabled={!config || savingDisplay}
+            onCheckedChange={(checked) => {
+              setSavingDisplay(true)
+              void saveDisplay({ tool_summaries: checked === true })
+                .catch((error) => toast.error(errorMessage(error)))
+                .finally(() => setSavingDisplay(false))
+            }}
+          />
+          {t('settings.appearance.toolSummariesLabel')}
+        </label>
+        <p className="text-[13px] text-muted-foreground">{t('settings.appearance.toolSummariesHint')}</p>
+      </section>
     </div>
   )
 }
@@ -77,8 +103,8 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const Section = SECTIONS[section]
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="max-w-3xl space-y-2">
+    <div className="flex w-full min-w-0 flex-col gap-6">
+      <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
           {isResourceSection && <RefreshResources />}

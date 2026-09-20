@@ -219,7 +219,7 @@ apps/web/src/
 | `_monkeyai/session/outline` | 整个会话的用户轮次与定位游标，供对话大纲使用 |
 | `_monkeyai/session/tool_output` | 工具输出全文 |
 | `_monkeyai/config/get` `_monkeyai/resources/*` | 生效配置快照（模型、技能、专家、工具）与资源编辑 |
-| 通知：`session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 完整方法表见 `packages/protocol/src/methods.ts` |
+| 通知：`session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` `_monkeyai/session/tool_progress` `_monkeyai/session/tool_summary` `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 完整方法表见 `packages/protocol/src/methods.ts` |
 
 **宿主能力（前端 ↔ main，经 `@monkeyai/host-bridge` 的 HostApi）**，只有宿主的事：
 

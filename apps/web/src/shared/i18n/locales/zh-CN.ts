@@ -159,6 +159,8 @@ export default {
     delete: '删除会话',
     thought: '思考过程',
     thoughtStreaming: '正在思考',
+    thoughtExpand: '展开思考过程',
+    thoughtCollapse: '收起思考过程',
   },
   outline: { title: '对话大纲', attachments: '{{count}} 个附件' },
   tools: {
@@ -207,6 +209,7 @@ export default {
       creating: '正在创建任务…',
       compacting: '正在压缩上下文…',
       background: '{{count}} 个后台任务运行中',
+      backgroundHint: '查看正在跑的子代理与后台命令',
     },
     modelContext: '模型与上下文',
     noProject: '普通对话',
@@ -474,6 +477,9 @@ export default {
       light: '浅色',
       dark: '深色',
       language: '语言',
+      toolSummaries: '工具小结',
+      toolSummariesLabel: '显示工具批次小结与执行进度',
+      toolSummariesHint: '开启后，每批工具会带一句小结作为标题，输入框上方显示执行进度。小结由内置 Agent 生成，关闭只是不再显示，不影响已有记录。',
     },
     restart: {
       needed: '更改将在重启引擎后生效。',

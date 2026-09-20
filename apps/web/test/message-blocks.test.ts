@@ -80,3 +80,49 @@ test('compaction records form their own block between text and activity without 
   )
   assert.deepEqual(blocks[1], { type: 'compaction', index: 1, part: compaction })
 })
+
+test('tool batches stay in one process block and the heading follows the newest summary', () => {
+  const parts: MessagePart[] = [
+    { type: 'thought', text: 'Look at auth' },
+    { type: 'tool_call', toolCallId: 'read' },
+    { type: 'tool_call', toolCallId: 'grep' },
+    { type: 'tool_call', toolCallId: 'test' },
+  ]
+  // 第一批拿到小结、第二批还在跑：仍然是一段，标题先停在已经做完的那句上
+  const mid = groupAssistantParts(parts, {
+    read: { name: 'Read', summary: '检查了认证实现' },
+    grep: { name: 'Grep', summary: '检查了认证实现' },
+    test: { name: 'Bash' },
+  })
+  assert.equal(mid.length, 1)
+  assert.equal(mid[0].type === 'process' && mid[0].summary, '检查了认证实现')
+  assert.deepEqual(mid[0].type === 'process' && mid[0].steps.map((s) => s.index), [0, 1, 2, 3])
+
+  // 第二批的小结到了，标题就地往前刷，段和展开状态都不动
+  const settled = groupAssistantParts(parts, {
+    read: { name: 'Read', summary: '检查了认证实现' },
+    grep: { name: 'Grep', summary: '检查了认证实现' },
+    test: { name: 'Bash', summary: '运行了测试' },
+  })
+  assert.equal(settled.length, 1)
+  assert.equal(settled[0].index, mid[0].index, '段的 key 不变，折叠状态不会被重挂载')
+  assert.equal(settled[0].type === 'process' && settled[0].summary, '运行了测试')
+})
+
+test('a batch whose summary never arrived does not blank out the heading or split the block', () => {
+  // 引擎生成小结失败时静默不发（tool_use_summary.go:280），后一批照常有小结：
+  // 标题停在最后拿到的那句，不会因为中间缺一批就清空或拆段
+  const blocks = groupAssistantParts(
+    [{ type: 'tool_call', toolCallId: 'a1' }, { type: 'tool_call', toolCallId: 'b1' }, { type: 'tool_call', toolCallId: 'c1' }],
+    { a1: { name: 'Read', summary: '检查了认证实现' }, b1: { name: 'Grep' }, c1: { name: 'Bash' } },
+  )
+  assert.equal(blocks.length, 1)
+  assert.equal(blocks[0].type === 'process' && blocks[0].summary, '检查了认证实现')
+})
+
+test('tools without any batch summary group exactly as before and keep the generic heading', () => {
+  const parts: MessagePart[] = [{ type: 'tool_call', toolCallId: 'a' }, { type: 'tool_call', toolCallId: 'b' }]
+  const blocks = groupAssistantParts(parts, { a: { name: 'Read' }, b: { name: 'Read' } })
+  assert.equal(blocks.length, 1)
+  assert.equal(blocks[0].type === 'process' && blocks[0].summary, undefined)
+})

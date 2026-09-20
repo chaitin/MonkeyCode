@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowDown01Icon, File01Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowDown01Icon, File01Icon, Robot01Icon } from '@hugeicons/core-free-icons'
 import { isImageFile, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -324,7 +324,13 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
         </div>
       ) : (
         <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">
-          {message.origin?.type === 'notification' && <div className="message-origin" title={t('session.backgroundHint')}>{t('session.backgroundContinuation')}</div>}
+          {/* 这一轮不是用户发起的：用压缩记录同款的居中分隔线标出来，兼作与上一轮的界线 */}
+          {message.origin?.type === 'notification' && (
+            <div className="message-origin" role="note" title={t('session.backgroundHint')}>
+              <HugeiconsIcon icon={Robot01Icon} size={12} strokeWidth={1.7} aria-hidden="true" />
+              <span>{t('session.backgroundContinuation')}</span>
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />

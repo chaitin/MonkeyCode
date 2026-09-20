@@ -10,4 +10,6 @@ export interface ToolCallView {
   output?: string
   outputTruncated?: boolean
   outputLength?: number
+  /** 引擎给这一批工具的展示小结；执行过程的标题取段内最新的那句 */
+  summary?: string
 }

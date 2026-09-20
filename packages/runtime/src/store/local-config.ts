@@ -20,6 +20,13 @@ export interface ProfilePreferences {
   last_workspace?: string
   model_thinking?: Record<string, ModelThinking>
   resources?: ResourcePreferences
+  display?: DisplayPreferences
+}
+
+/** 纯展示偏好：不下发给引擎，只决定运行时给客户端送什么 */
+export interface DisplayPreferences {
+  /** 工具批次小结与执行进度条。引擎无论如何都会生成它们，这里只决定要不要显示 */
+  tool_summaries?: boolean
 }
 
 export function validateResourcePreferences(value: ResourcePreferences): ResourcePreferences {
@@ -158,6 +165,14 @@ export class LocalConfig {
     const clean = validateResourcePreferences(value)
     this.patchPreferences({ resources: clean })
     return clean
+  }
+  displayPreferences(): Required<DisplayPreferences> {
+    return { tool_summaries: this.preferences().display?.tool_summaries ?? true }
+  }
+  setDisplayPreferences(patch: DisplayPreferences): Required<DisplayPreferences> {
+    if (patch.tool_summaries !== undefined && typeof patch.tool_summaries !== 'boolean') throw new Error('Invalid display preference')
+    this.patchPreferences({ display: { ...this.displayPreferences(), ...patch } })
+    return this.displayPreferences()
   }
   lastWorkspace(): string {
     return this.preferences().last_workspace ?? ''

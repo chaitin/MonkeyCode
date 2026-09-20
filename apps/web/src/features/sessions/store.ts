@@ -8,7 +8,7 @@ import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
-import { applyMessage, applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
+import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
@@ -40,6 +40,8 @@ interface SessionsState {
   /** 用户手动重试：清掉退避计时，立刻重连 */
   retryConnect(): Promise<void>
   reset(): void
+  /** 关掉工具小结开关时收掉还挂在屏幕上的进度条；运行时那边已经不再下发了 */
+  clearToolProgress(): void
   refresh(): Promise<void>
   open(id: string): Promise<void>
   /** 往前拼一页更早的消息；已到开头或正在加载时什么都不做 */
@@ -278,7 +280,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
           v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, status: v.status === 'running' ? 'interrupted' : v.status }]
+          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, toolProgress: undefined, status: v.status === 'running' ? 'interrupted' : v.status }]
         }),
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
@@ -293,6 +295,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     onPermission: interactions.onPermission,
     onQuestion: interactions.onQuestion,
     onRequestCancelled: interactions.onRequestCancelled,
+    onToolProgress: (progress) => patchView(progress.sessionId, (v) => applyToolProgress(v, progress)),
+    onToolSummary: (summary) => patchView(summary.sessionId, (v) => applyToolSummary(v, summary)),
     onDisconnect,
     onConfigChanged: () => sessionsHooks.onConfigChanged(),
     onResourcesChanged: (value) => sessionsHooks.onResourcesChanged(value),
@@ -448,6 +452,13 @@ export const useSessions = create<SessionsState>((set, get) => {
       sessionsHooks.onReset()
       set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null, subagent: null, subagentList: false })
     },
+
+    clearToolProgress: () =>
+      set((st) =>
+        Object.values(st.views).some((v) => v.toolProgress)
+          ? { views: Object.fromEntries(Object.entries(st.views).map(([id, v]) => [id, v.toolProgress ? { ...v, toolProgress: undefined } : v])) }
+          : st,
+      ),
 
     refresh: async () => {
       const current = connection.epoch()
