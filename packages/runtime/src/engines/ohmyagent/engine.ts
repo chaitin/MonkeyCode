@@ -222,7 +222,9 @@ export class OhmyagentEngine implements Engine {
   async createSession(params: EngineCreateSessionParams): Promise<EngineSession> {
     if (!this.info?.capabilities.includes('sessionResources')) throw new Error('引擎不支持会话资源配置，请重新构建最新版 OhMyAgent')
     const r = await this.live.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean; expert_id?: string; resources: ResourceSnapshot }>('session/create', {
-      ...(params.resume ? { resume: params.resume } : { cwd: params.cwd }),
+      // resume 也要带上 cwd：引擎自己记着这个会话当初的目录，不覆盖的话项目换了文件夹之后它还会回到旧路径
+      ...(params.resume ? { resume: params.resume } : {}),
+      ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.model ? { model: params.model } : {}),
       ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
       ...(params.modelConfig ? { model_config: params.modelConfig } : {}),

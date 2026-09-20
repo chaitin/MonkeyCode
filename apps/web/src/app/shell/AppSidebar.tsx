@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
+  Alert02Icon,
   Archive02Icon,
   ArchiveRestoreIcon,
   ArrowDown01Icon,
@@ -60,6 +61,7 @@ import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFo
 import type { Project } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
@@ -93,6 +95,7 @@ export function AppSidebar() {
   const removeProject = useProjects((s) => s.remove)
   const [creatingProject, setCreatingProject] = useState(false)
   const [renamingProject, setRenamingProject] = useState<Project | null>(null)
+  const [relocatingProject, setRelocatingProject] = useState<Project | null>(null)
   const [removingProject, setRemovingProject] = useState<Project | null>(null)
   useEffect(() => {
     if (ready && !projectsLoaded && !projectsError) void loadProjects()
@@ -375,15 +378,16 @@ export function AppSidebar() {
                   >
                     <ListDropIndicator placement={projectReorder.placement(project.id)} />
                     <SidebarMenuButton
-                      title={project.cwd}
+                      title={project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd}
                       aria-expanded={open}
                       {...projectReorder.handleProps(project.id)}
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
-                      className={cn('sidebar-project-toggle', active && 'font-medium')}
+                      className={cn('sidebar-project-toggle', active && 'font-medium', project.missing && 'is-missing')}
                     >
                       <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
-                      <HugeiconsIcon icon={FolderOpenIcon} size={15} strokeWidth={1.5} />
-                      <span className="truncate">{project.name}</span>
+                      {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
+                      <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
+                      <span className={cn('truncate', project.missing && 'text-muted-foreground')}>{project.name}</span>
                     </SidebarMenuButton>
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
@@ -403,12 +407,26 @@ export function AppSidebar() {
                           <HugeiconsIcon icon={Edit02Icon} size={16} />
                           {t('nav.rename')}
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setRelocatingProject(project)}>
+                          <HugeiconsIcon icon={Folder01Icon} size={16} />
+                          {t('projects.relocate')}
+                        </DropdownMenuItem>
                         <DropdownMenuItem variant="destructive" onClick={() => setRemovingProject(project)}>
                           <HugeiconsIcon icon={Delete02Icon} size={16} />
                           {t('projects.remove')}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                    {project.missing && (
+                      <button
+                        type="button"
+                        className="sidebar-project-missing"
+                        title={t('projects.missingHint', { cwd: project.cwd })}
+                        onClick={() => setRelocatingProject(project)}
+                      >
+                        {t('projects.missingAction')}
+                      </button>
+                    )}
                     {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
                   </SidebarMenuItem>
               ))}
@@ -478,6 +496,7 @@ export function AppSidebar() {
       </SidebarFooter>
       <SidebarRail />
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`, { flushSync: true })} />}
+      {relocatingProject && <RelocateProjectDialog project={relocatingProject} onClose={() => setRelocatingProject(null)} />}
 
       <RenameDialog session={renaming} onClose={() => setRenaming(null)} onSave={(title) => rename(renaming!.id, title)} />
       <NameDialog

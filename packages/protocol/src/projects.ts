@@ -6,6 +6,8 @@ export interface Project {
   createdAt: string
   /** 侧栏是否展开任务列表；未记录过时由客户端按是否为当前项目决定 */
   expanded?: boolean
+  /** cwd 当前不指向可用目录（被改名、移走或删掉了）。每次读取时现算，不落盘 —— 文件夹随时会在应用之外变动。 */
+  missing?: boolean
 }
 
 export interface ProjectInput {
@@ -13,10 +15,11 @@ export interface ProjectInput {
   cwd: string
 }
 
-/** 修改项目的展示信息；只改给出的字段 */
+/** 修改项目；只改给出的字段。项目的身份是 id，cwd 只是它当前指向哪个文件夹，所以换文件夹不影响它名下的任务。 */
 export interface ProjectUpdate {
   id: string
   name?: string
+  cwd?: string
   expanded?: boolean
 }
 

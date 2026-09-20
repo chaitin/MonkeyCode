@@ -27,18 +27,17 @@ import type { ResourceSync } from '../sync/resources.ts'
 import type { ResourceLibrary } from '../sync/resource-library.ts'
 import type { ModelRegistry } from '../models.ts'
 import type { LocalConfig } from '../store/local-config.ts'
-import type { ProjectStore } from '../store/projects.ts'
+import { folderAvailable, type ProjectStore } from '../store/projects.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
 import { stopAllTasks, taskOfNotification } from '../store/session-tasks.ts'
-
-const isDirectory = (path: string): boolean => {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
 import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
+
+/** ACP 的 invalid_params 把原因码放在 data.reason，message 只是 "Invalid params" 信封。
+ * 记进 lastError 的必须是原因码：转录里直接显示这个字符串，留下信封等于什么都没说。 */
+function errorReason(error: unknown): string {
+  const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  return typeof reason === 'string' ? reason : (error as Error).message
+}
 import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
 import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
@@ -527,6 +526,9 @@ export class SessionManager {
   }
 
   private async ensureActive(s: LiveSession): Promise<void> {
+    // 工作目录只在新建会话时校验过一次，之后文件夹随时会被改名或删掉。这里每次都复核：
+    // 引擎 resume 不校验 cwd，放过去只会让会话照常启动，直到第一次读写文件或跑命令才以 ENOENT 爆出来。
+    await this.checkWorkspace(s)
     const configuration = this.sessionConfig(s.stored.model, s.stored.thinking ?? null)
     await this.deps.ensureEngine()
     await s.configuring
@@ -541,6 +543,33 @@ export class SessionManager {
     await this.resources.activate(s, configuration)
     s.modelConfigStale = this.stale(s, configuration, s.stored.thinking ?? null)
     if (s.modelConfigStale) await this.applySessionConfig(s)
+  }
+
+  /** 工作目录还在不在。记在会话上，好让只读历史的路径认出这种失败并放行。 */
+  private async checkWorkspace(s: LiveSession): Promise<void> {
+    if (folderAvailable(s.stored.cwd)) {
+      s.workspaceError = undefined
+      return
+    }
+    // 项目被指到了新文件夹：会话跟着搬，而不是留在旧路径上失效。项目的身份是 id，路径只是它当前指向哪里，
+    // 所以不需要迁移已有数据 —— 每个会话在下次真正要用工作目录时自己接上，接完就落盘。
+    const project = s.stored.projectId ? this.deps.projects.get(s.stored.projectId) : undefined
+    // 一轮还在跑的时候不动它：那一轮的目录已经没了，注定要失败，重建实例只会让失败更难看。
+    // 此时 stored.cwd 保持不变，不留下"记录已经搬走、引擎还在旧目录"的中间状态，等空闲后下一次再接。
+    if (project && project.cwd !== s.stored.cwd && folderAvailable(project.cwd) && !s.turn && s.stored.status !== 'running') {
+      s.stored.cwd = project.cwd
+      this.writeState(s, { cwd: project.cwd })
+      // 引擎里那个实例还绑着旧目录，作废掉；后面的 ensureActive 会带上新 cwd 重新 resume
+      if (isActive(s)) {
+        await this.deps.engine.destroySession(s.stored.id).catch(() => {})
+        setPhase(s, 'created')
+      }
+      s.workspaceError = undefined
+      return
+    }
+    const reason = project ? 'project_folder_missing' : 'workspace_missing'
+    s.workspaceError = reason
+    throw RequestError.invalidParams({ reason, cwd: s.stored.cwd })
   }
 
   /** 会话配置与新输入串行；引擎成功后才提交该会话的设置。whileRunning：引擎支持轮次进行中应用的设置（目前只有权限模式），不用等会话空闲 */
@@ -792,10 +821,12 @@ export class SessionManager {
       const project = projects.get(projectId)
       if (!project) throw RequestError.resourceNotFound(projectId)
       if (project.cwd !== cwd) throw RequestError.invalidParams({ reason: 'project_folder_mismatch' })
+      // 项目的文件夹是在应用之外改名或删掉的，和用户随手填错一个路径不是一回事：界面要能提示去重新指定文件夹
+      if (!folderAvailable(cwd)) throw RequestError.invalidParams({ reason: 'project_folder_missing' })
     }
     // 非空的 cwd 必须是已存在的绝对目录，否则引擎会按自己的进程目录解析，之后的 realpath 只会给出难懂的 ENOENT；
     // 空字符串表示普通对话，由运行时创建默认工作区
-    if (cwd.trim() && !(isAbsolute(cwd) && isDirectory(cwd))) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
+    if (cwd.trim() && !(isAbsolute(cwd) && folderAvailable(cwd))) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const expertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
@@ -876,8 +907,9 @@ export class SessionManager {
     const s = this.must(id)
     this.watch(s, cx)
     try { await this.ensureActive(s) }
-    catch (error) { if (!s.connectorError) throw error; this.resources.notify(s) }
+    catch (error) { if (!s.connectorError && !s.workspaceError) throw error; this.resources.notify(s) }
     // Unavailable credentials do not prevent reading history or choosing another credential.
+    // 工作目录没了同理：历史都在本机记录里，读它不碰文件系统，没理由连看都不让看。
     // 有界回放；完整历史通过扩展方法的 cursor 分页读取。这条路径不记新事件。
     const page = this.deps.store.page(id, { limit: 100 })
     if (this.deps.clients.messageSnapshots(cx)) {
@@ -1210,7 +1242,7 @@ export class SessionManager {
         const pause = !known || !busy && !immediate && !submission.abort.signal.aborted
         this.saveQueue(s, { ...current, paused: pause ? true : current.paused, messages: current.messages.map(item => item.id === id ? { ...item, steer: known ? message.steer : item.steer ? { ...item.steer, state: 'unconfirmed' } : undefined } : item), ...(known ? { dispatchingId: undefined } : {}) })
         continueQueue = busy || submission.abort.signal.aborted
-        if (!busy && !submission.abort.signal.aborted) this.writeState(s, { ...(!steering && !this.busy(s) ? { status: 'error' as const } : {}), lastError: (error as Error).message })
+        if (!busy && !submission.abort.signal.aborted) this.writeState(s, { ...(!steering && !this.busy(s) ? { status: 'error' as const } : {}), lastError: errorReason(error) })
       }
       throw error
     } finally {

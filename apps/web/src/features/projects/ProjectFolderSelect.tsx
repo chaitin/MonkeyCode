@@ -88,9 +88,10 @@ export function ProjectFolderSelect({
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t('composer.savedProjects')}</DropdownMenuLabel>
             {projects.map((project) => (
-              <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick label={project.name} title={project.cwd}>
+              <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick label={project.name} title={project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd}>
                 <span className="composer-project-option">
                   <span>{project.name}</span>
+                  {project.missing && <span className="text-xs text-muted-foreground">{t('projects.missing')}</span>}
                 </span>
               </DropdownMenuRadioItem>
             ))}

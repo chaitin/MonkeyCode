@@ -29,6 +29,13 @@ test('unsupported thinking and running-session errors explain the available acti
   assert.equal(errors.friendlyError(new Error('Internal error'), t), '操作失败，未收到具体原因，请重试。')
 })
 
+test('a working folder that vanished is explained in prose instead of showing the raw reason code', () => {
+  const invalidParams = (reason: string) => ({ message: 'Invalid params', data: { reason } })
+  assert.equal(errors.friendlyError(invalidParams('project_folder_missing'), t), '项目文件夹不见了，可能被改名、移走或删掉了。在侧栏的项目菜单里重新指定文件夹，或把它放回原位。')
+  assert.equal(errors.friendlyError(invalidParams('workspace_missing'), t), '这个任务的工作目录不见了，可能被改名、移走或删掉了。')
+  assert.equal(errors.friendlyError(invalidParams('invalid_cwd'), t), '这个文件夹不可用，请选择一个已存在的文件夹。')
+})
+
 test('the shared reporter displays a detailed operation error and skips a previously reported turn failure', () => {
   const require = createRequire(import.meta.url)
   const ts = require('typescript')

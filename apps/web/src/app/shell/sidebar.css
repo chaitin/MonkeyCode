@@ -83,6 +83,26 @@
   width: 15px;
   height: 15px;
 }
+/* 文件夹不在了：图标要显眼，不能和普通项目一样是灰的 */
+.app-sidebar .sidebar-project-toggle.is-missing > svg:nth-child(2) {
+  color: var(--destructive);
+}
+/* 说明直接摆在行下面。光一个图标加 hover 才看得到的 tooltip，等于什么都没说。 */
+.app-sidebar .sidebar-project-missing {
+  display: block;
+  width: 100%;
+  margin: 1px 0 2px;
+  padding: 2px 8px 2px 33px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--destructive);
+  cursor: pointer;
+}
+.app-sidebar .sidebar-project-missing:hover {
+  background: var(--sidebar-accent);
+}
 .app-sidebar .sidebar-project-action {
   color: var(--muted-foreground);
 }

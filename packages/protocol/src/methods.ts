@@ -124,7 +124,7 @@ export const MONKEYAI_METHODS = {
   // ---------- 项目与会话 ----------
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
-  projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '改名或记住本机项目在侧栏是否展开', shape({ ...byId, name: 'string?', expanded: 'boolean?' })),
+  projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '改名、换文件夹，或记住本机项目在侧栏是否展开', shape({ ...byId, name: 'string?', cwd: 'string?', expanded: 'boolean?' })),
   projectsRemove: request<{ id: string }>('_monkeyai/projects/remove', '移除本机项目；只删这条书签，它下面的会话保留并回到主列表', shape({ ...byId })),
   projectsMove: request<ProjectMove>('_monkeyai/projects/move', '调整项目顺序：插到 beforeId 前面，null 表示末尾；返回完整列表', shape({ ...byId, beforeId: 'string|null' })),
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),

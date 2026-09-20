@@ -54,12 +54,20 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.resourceRevisionConflict]: 'errors.codes.resource_revision_conflict',
 }
 
+/** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */
+const REASON_KEYS: Record<string, string> = {
+  project_folder_missing: 'errors.codes.project_folder_missing',
+  workspace_missing: 'errors.codes.workspace_missing',
+  invalid_cwd: 'errors.codes.invalid_cwd',
+}
+
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
   // 跨 IPC 与前端自己的错误都以错误码为准，取到就翻译，不再匹配人类可读文案
   const code = errorCode(error)
   const key = code && CODE_KEYS[code]
   if (key) return t(key)
   const message = errorMessage(error)
+  if (REASON_KEYS[message]) return t(REASON_KEYS[message])
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
   if (unsupported) {
     const label = (value: string) => /^(minimal|low|medium|high|xhigh|max)$/.test(value) ? t('session.thinkingShort.' + value) : value

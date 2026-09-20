@@ -220,7 +220,8 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
       {atLatest && view.error && (
         <Alert variant="destructive" className="mr-12">
           <HugeiconsIcon icon={Alert02Icon} size={16} />
-          <AlertDescription className="break-all">{view.error}</AlertDescription>
+          {/* lastError 存的是原因码，直接显示只会给出 Invalid params 这类信封 */}
+          <AlertDescription className="break-all">{friendlyError(view.error, t)}</AlertDescription>
         </Alert>
       )}
       {view.loading === 'newer' && (

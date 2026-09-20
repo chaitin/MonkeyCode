@@ -15,6 +15,8 @@ interface ProjectsState {
   /** 调整顺序：插到 beforeId 前面，null 表示末尾；先改界面，运行时返回的完整顺序为准 */
   move(id: string, beforeId: string | null): Promise<void>
   rename(id: string, name: string): Promise<void>
+  /** 把项目指到另一个文件夹；id 不变，所以它名下的任务都还在，下次运行时切到新目录 */
+  relocate(id: string, cwd: string): Promise<Project>
   /** 只移除这条项目书签；它下面的会话保留，回到按时间分组的主列表 */
   remove(id: string): Promise<void>
 }
@@ -84,6 +86,15 @@ export const useProjects = create<ProjectsState>((set, get) => {
       if (current !== generation) return
       const project = await agent.request<Project>('_monkeyai/projects/update', { id, name })
       if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+    },
+    relocate: async (id, cwd) => {
+      const current = generation
+      const agent = await connect()
+      if (current !== generation) throw new Error('Account changed')
+      const project = await agent.request<Project>('_monkeyai/projects/update', { id, cwd })
+      if (current !== generation) throw new Error('Account changed')
+      set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+      return project
     },
     remove: async (id) => {
       const current = generation

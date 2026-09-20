@@ -65,6 +65,8 @@ export interface LiveSession {
   cancelling?: Promise<void>
   queueEdits?: Map<string, QueueEdit>
   announcedUserId?: string
+  /** 工作目录此刻不可用（多半是项目文件夹在应用之外被改名或删掉了）。读历史不受影响，但不能再开新一轮。 */
+  workspaceError?: string
   /** 资源协调器维护的字段（SessionResources） */
   resourceExpert?: CompiledExpert
   connectors?: AgentConnector[]

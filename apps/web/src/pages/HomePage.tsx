@@ -72,6 +72,8 @@ export function HomePage() {
   const [pickingFolder, setPickingFolder] = useState(false)
   const selectedProject = projects.find((project) => project.cwd === cwd)
   const missingProject = Boolean(projectId && !requestedProject)
+  // 书签还在但文件夹已经不在了：说清楚原因，而不是等 session/new 回一个原因码
+  const folderMissing = Boolean(selectedProject?.missing)
 
   const pick = async () => {
     if (pickingFolder) return
@@ -118,7 +120,7 @@ export function HomePage() {
             ref={composer}
             draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
-            disabled={!ready || busy || pickingFolder || missingProject || !selectedModel?.ready}
+            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}
             workspace={cwd}
@@ -145,6 +147,7 @@ export function HomePage() {
             onSubmit={start}
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??
+              (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
               configError ??
               config?.models.status?.error ??
               (connectError ? `${t('session.connectError')}: ${connectError}` : null)

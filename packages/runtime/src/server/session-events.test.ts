@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -569,6 +569,85 @@ test('renaming a project keeps its tasks and removing it keeps them too, only dr
   assert.equal(kept._meta?.projectId, project.id, 'the stale ID stays on the session; the sidebar groups by existing projects')
   const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: task.sessionId })
   assert.equal(page.session.cwd, project.cwd, 'the task keeps working in the same folder')
+})
+
+test('pointing a project at the folder it was moved to brings its existing tasks along, with no migration step', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const folder = join(f.root, 'project')
+  const moved = join(f.root, 'project-moved')
+  mkdirSync(folder)
+  const project = await agent.request<Project>('_monkeyai/projects/create', { name: 'Project', cwd: folder })
+  const creations: EngineCreateSessionParams[] = []
+  f.engine.createSession = async (params) => {
+    creations.push(params)
+    return { sessionId: 'project-task', model: 'wire-model' }
+  }
+  const task = await agent.request(acp.methods.agent.session.new, { cwd: project.cwd, mcpServers: [], _meta: { projectId: project.id, model: 'model' } })
+
+  renameSync(folder, moved)
+  const relocated = await agent.request<Project>('_monkeyai/projects/update', { id: project.id, cwd: moved })
+  assert.equal(relocated.id, project.id, 'the bookmark keeps its identity, so the task stays attached to it')
+  assert.equal(relocated.missing, undefined)
+
+  // 会话记录里还是旧路径，没有任何批量改写；它在下一次真正要用工作目录时自己接上
+  const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: task.sessionId, prompt: [{ type: 'text', text: 'Go' }] })
+  await f.messageSent
+  f.emit('turnStopped', { sessionId: 'project-task', stopReason: 'complete' })
+  await prompt
+
+  const resumed = creations.at(-1)!
+  assert.equal(resumed.resume, task.sessionId, 'the engine instance bound to the old folder is rebuilt, not reused')
+  assert.equal(resumed.cwd, relocated.cwd, 'resume carries the new folder; the engine would otherwise fall back to the one it recorded')
+  const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: task.sessionId })
+  assert.equal(page.session.cwd, relocated.cwd, 'and the move is persisted, so it survives a reload')
+})
+
+test('a project folder renamed behind the app fails loudly up front instead of deep inside the engine', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  const folder = join(f.root, 'project')
+  const renamed = join(f.root, 'project-renamed')
+  mkdirSync(folder)
+  const project = await agent.request<Project>('_monkeyai/projects/create', { name: 'Project', cwd: folder })
+  let resumes = 0
+  f.engine.createSession = async () => {
+    resumes++
+    return { sessionId: 'project-task', model: 'wire-model' }
+  }
+  const task = await agent.request(acp.methods.agent.session.new, { cwd: project.cwd, mcpServers: [], _meta: { projectId: project.id, model: 'model' } })
+
+  renameSync(folder, renamed)
+  const missing = (error: unknown) => JSON.stringify(error).includes('project_folder_missing')
+
+  assert.equal((await agent.request<Project[]>('_monkeyai/projects/list', {}))[0].missing, true, 'the sidebar can tell the bookmark went stale')
+  await assert.rejects(agent.request(acp.methods.agent.session.new, { cwd: project.cwd, mcpServers: [], _meta: { projectId: project.id, model: 'model' } }), missing)
+
+  // 引擎 resume 不校验 cwd，会话会照常起来，直到第一次读写文件才炸；这一轮必须在那之前就被拦下
+  const before = resumes
+  await assert.rejects(agent.request(acp.methods.agent.session.prompt, { sessionId: task.sessionId, prompt: [{ type: 'text', text: 'Go' }] }), missing)
+  assert.equal(resumes, before, 'the engine is never asked to work in a folder that is gone')
+
+  // 历史全在本机记录里，读它不碰文件系统，所以文件夹没了也照样能看
+  const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: task.sessionId })
+  assert.equal(page.session.cwd, project.cwd)
+
+  // 从待发送队列派发失败时，原因要记进 lastError：转录直接显示这个字符串，
+  // 留下 "Invalid params" 信封的话，用户看到的就是一句什么也没说的报错
+  await agent.request('_monkeyai/session/queue', { sessionId: task.sessionId, action: 'add', id: 'queued', text: 'Go', sendIfIdle: true })
+  let lastError: string | undefined
+  for (let i = 0; i < 200 && !lastError; i++) {
+    lastError = (await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: task.sessionId })).session.lastError
+    if (!lastError) await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.equal(lastError, 'project_folder_missing')
+
+  renameSync(renamed, folder)
+  assert.equal((await agent.request<Project[]>('_monkeyai/projects/list', {}))[0].missing, undefined, 'putting the folder back needs no repair step')
+  const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: task.sessionId, prompt: [{ type: 'text', text: 'Go' }] })
+  await f.messageSent
+  f.emit('turnStopped', { sessionId: 'project-task', stopReason: 'complete' })
+  await prompt
 })
 
 test('raw engine content and interactions are journaled while ACP and history reads stay out of the log', async (t) => {
