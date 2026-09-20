@@ -387,7 +387,7 @@ export function AppSidebar() {
                       <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
-                      <span className={cn('truncate', project.missing && 'text-muted-foreground')}>{project.name}</span>
+                      <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
                     </SidebarMenuButton>
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
@@ -593,7 +593,8 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
   const label = sessionLabel(s, t('nav.newSession'))
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
+      {/* 状态点是行里唯一占位置的右侧元素，⋯ 浮上来会正好压在它身上：有状态点时才给这一行留出右边距 */}
+      <SidebarMenuButton className={cn(status && 'md:pr-8')} isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
         // Shift 点击时不让浏览器选中文字
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
         onClick={event => {
@@ -607,7 +608,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
           }
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
         }} />} title={s.cwd}>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="sidebar-title"><span>{label}</span></span>
         <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>
       <DropdownMenu>
