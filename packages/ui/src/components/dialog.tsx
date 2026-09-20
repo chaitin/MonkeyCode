@@ -29,12 +29,14 @@ function DialogOverlay({
   ...props
 }: DialogPrimitive.Backdrop.Props) {
   // Base UI 默认省略嵌套遮罩；每层弹窗都需要遮住并隔开下层内容。
+  // 遮罩从标题条下沿开始：那三个窗口按钮由系统合成在网页之上，遮罩压不到它们，连标题栏一起压暗只会
+  // 让它们变成一块突兀的亮色；系统自己的模态也不动标题栏，开着弹窗照样能拖动窗口。
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       forceRender
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/20 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-x-0 bottom-0 top-(--titlebar-height) isolate z-50 bg-black/20 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -59,7 +61,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100svh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 text-sm wrap-anywhere text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-[calc(50%+var(--titlebar-height)/2)] left-1/2 z-50 grid max-h-[calc(100svh-var(--titlebar-height)-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 text-sm wrap-anywhere text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}

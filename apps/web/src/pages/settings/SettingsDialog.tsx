@@ -18,7 +18,7 @@ export function SettingsDialog() {
     <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(48rem,calc(100svh-2rem))] w-[calc(100%-2rem)] max-w-none flex-col gap-0 overflow-hidden bg-background p-0 text-foreground shadow-2xl sm:max-w-6xl"
+        className="flex h-[min(48rem,calc(100svh-var(--titlebar-height)-2rem))] w-[calc(100%-2rem)] max-w-none flex-col gap-0 overflow-hidden bg-background p-0 text-foreground shadow-2xl sm:max-w-6xl"
       >
         <div className="flex h-14 shrink-0 items-center gap-2 border-b px-5">
           <DialogTitle>{t('settings.title')}</DialogTitle>

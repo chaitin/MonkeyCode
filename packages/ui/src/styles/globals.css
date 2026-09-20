@@ -88,6 +88,8 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
+    /* 页面顶部被系统标题栏占掉的那一条：模态遮罩和居中弹窗都要避开它。桌面宿主按 env(titlebar-area-height) 覆盖。 */
+    --titlebar-height: 0px;
 }
 
 .dark {

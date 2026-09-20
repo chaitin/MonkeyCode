@@ -117,7 +117,7 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
       if (sending.current) details.cancel()
       else onClose()
     }}>
-      <DialogContent showCloseButton={false} className="flex max-h-[min(42rem,calc(100svh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent showCloseButton={false} className="flex max-h-[min(42rem,calc(100svh-var(--titlebar-height)-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{t('settings.skills.import')}</DialogTitle>
           <DialogDescription>
