@@ -227,3 +227,61 @@ test('the header sub-agent entry shows the running count, opens the task list, a
   await act(async () => { openButton!.click() })
   assert.deepEqual(shown, ['child'])
 })
+
+// 真实接线里 loadOutput 是 SubagentMenu 的内联箭头（每次渲染换身份），而读一次输出又会经 taskAction →
+// patchView 把整个 view 换掉，父链一路无 memo，于是父组件重渲染。把 loadOutput 放进 effect 依赖数组时，
+// 这两件事咬成自激循环：cleanup 作废在途结果、新 effect 立刻再读一次，输出永远停在 tasks.loadingOutput，
+// 请求频率退化成一次 IPC 往返。上面两个用例各缺一半条件（假 loadOutput 不写 store；真弹层没点过输出），
+// 结构上测不到，所以单列一条。
+test('reading a command output survives the re-render that reading itself causes, and does not loop', { timeout: 20000 }, async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { createElement: h, useState } = await import('react')
+  const reads: string[] = []
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@/shared/notify-error': { notifyError: () => {} },
+  })
+  const { TaskList } = loader.load(loader.source('entities/session-task/TaskList.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+
+  let nudge!: () => void
+  function Harness() {
+    // patchView 的等价物：换掉驱动渲染的 state，父组件重渲染 → 新的内联 loadOutput
+    const [, bump] = useState(0)
+    nudge = () => bump((n) => n + 1)
+    return h(TaskList, {
+      tasks: [process], active: true,
+      onOpenAgent: () => {}, onStop: async () => {},
+      loadOutput: async (id: string) => {
+        reads.push(id)
+        await Promise.resolve()
+        bump((n) => n + 1)
+        return 'vite ready in 312 ms'
+      },
+    })
+  }
+  await act(async () => root.render(h(Harness)))
+  const toggle = [...container.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'tasks.output')
+  assert.ok(toggle)
+  await act(async () => { toggle.click() })
+  for (let i = 0; i < 3; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  assert.equal(container.querySelector('.task-list-output')?.textContent, 'vite ready in 312 ms', 'the output must land, not stay on tasks.loadingOutput')
+  assert.equal(reads.length, 1, `one click must read once, not spin (read ${reads.length} times)`)
+
+  // 外部通知（流式文本、状态变化）也会换掉 view 身份；在途的读取不能因此被丢掉
+  const before = reads.length
+  await act(async () => { toggle.click() })          // 收起
+  await act(async () => { toggle.click() })          // 再展开，触发一次新的读取
+  await act(async () => { nudge() })                 // 读取在途时插入一次无关重渲染
+  for (let i = 0; i < 3; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+  assert.equal(container.querySelector('.task-list-output')?.textContent, 'vite ready in 312 ms', 'an unrelated re-render must not discard an in-flight read')
+  assert.equal(reads.length - before, 1, 'the unrelated re-render must not trigger an extra read')
+})

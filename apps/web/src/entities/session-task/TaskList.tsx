@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Robot01Icon, StopIcon, TerminalIcon } from '@hugeicons/core-free-icons'
@@ -8,7 +8,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
 import './task-list.css'
 
-// 会话发起的子代理和后台命令的列表，按运行中和已结束分组：会话页头的“子代理”入口用它。
+// 会话发起的子代理和后台命令的列表，按运行中和已结束分组：会话页头的“任务”入口用它。
 // 纯展示，数据和动作由上层传进来；子代理行打开子会话记录，后台命令能看实时输出、能停止。
 
 /** 运行中的命令输出每隔这么久刷一次 */
@@ -70,12 +70,17 @@ function TaskRow({ task, active, onOpenAgent, onStop, loadOutput }: { task: Sess
   const [stopping, setStopping] = useState(false)
   const running = task.status === 'running'
   const process = task.type === 'process'
+  // 上层是内联箭头函数，每次渲染都换身份，而读一次输出又会更新 store 把上层重渲染一遍。把它挂在 ref 上：
+  // 轮询的生命周期只由面板开合、任务身份和运行状态决定，不能因为回调换了身份就重启——否则 cleanup 会把
+  // current 置 false 吃掉还在路上的那次结果，输出永远停在“正在读取输出…”，而重启又立刻再读一次，空转不停。
+  const latest = useRef(loadOutput)
+  useEffect(() => { latest.current = loadOutput })
   // 输出面板打开时读一次；命令还在跑就定时刷新
   useEffect(() => {
     if (!showOutput || !process || !active) return
     let current = true
     const read = () =>
-      loadOutput(task.id).then(
+      latest.current(task.id).then(
         (text) => { if (current) setOutput({ text }) },
         () => { if (current) setOutput({ failed: true }) },
       )
@@ -85,7 +90,7 @@ function TaskRow({ task, active, onOpenAgent, onStop, loadOutput }: { task: Sess
       current = false
       if (timer) clearInterval(timer)
     }
-  }, [showOutput, process, active, running, task.id, loadOutput])
+  }, [showOutput, process, active, running, task.id])
   const duration = formatDuration((task.finishedAt ?? Date.now()) - task.startedAt)
   const stop = () => {
     setStopping(true)

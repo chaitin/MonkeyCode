@@ -121,7 +121,7 @@ export default {
     newMessages: '有新消息 · 回到最新',
     composer: '输入消息，Enter 发送，Shift+Enter 换行',
     send: '发送',
-    backgroundContinuation: '子代理回报后继续',
+    backgroundContinuation: '后台任务回报后继续',
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
     compaction: {
@@ -288,7 +288,7 @@ export default {
     },
   },
   tasks: {
-    title: '子代理', empty: '这个会话还没有子代理或后台命令', running: '运行中', finished: '已结束', runningCount: '{{count}} 个运行中',
+    title: '任务', empty: '这个会话还没有子代理或后台命令', running: '运行中', finished: '已结束', runningCount: '{{count}} 个运行中',
     agent: '子代理', process: '后台命令', background: '后台',
     status: { running: '运行中', completed: '已完成', error: '出错', stopped: '已停止', ready: '已就绪' },
     exitCode: '退出码 {{code}}', open: '查看记录', stop: '停止', stopFailed: '停止失败', loadFailed: '读取子代理记录失败',
