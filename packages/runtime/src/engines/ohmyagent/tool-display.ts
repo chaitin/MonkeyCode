@@ -10,7 +10,8 @@ function pick(input: unknown, keys: string[]): string | undefined {
 }
 
 export function toolTitle(name: string, input: unknown): string {
-  const target = pick(input, ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'name'])
+  const ids = name === 'ToolLoad' && input && typeof input === 'object' && 'ids' in input && Array.isArray(input.ids) ? input.ids.filter(id => typeof id === 'string').join(', ') : undefined
+  const target = ids || pick(input, ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'name', 'skill', 'id'])
   return target ? `${name} ${target.length > 120 ? target.slice(0, 120) + '…' : target}` : name
 }
 
@@ -22,7 +23,13 @@ export function toolKind(name: string): ToolKind {
     case 'McpListResources':
     case 'McpReadResource':
     case 'LSP':
+    case 'ToolSearch':
+    case 'SkillSearch':
       return name === 'Read' ? 'read' : 'search'
+    case 'ToolLoad':
+    case 'SkillLoad':
+    case 'Skill':
+      return 'read'
     case 'Write':
     case 'Edit':
     case 'NotebookEdit':

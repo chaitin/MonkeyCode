@@ -37,6 +37,17 @@ function fixture(t: any) {
 function startTurn(store: SessionStore, text: string) {
   store.record('session', { direction: 'out', message: { jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'session', message: text } } })
 }
+
+test('reopening old sessions preserves choices while removing infrastructure tool filters', t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  const resourcePreferences = { enabled: { review: false }, tool_states: { docs: { write: false } }, connector_bindings: {}, builtin_tools: { blacklist: ['Write', 'ToolSearch', 'ToolLoad', 'SkillLoad'] } }
+  writeFileSync(f.path('meta.json'), JSON.stringify({ ...metadata(), resourcePreferences, resourcePreferencesRevision: 4 }))
+  const reopened = new SessionStore(f.root)
+  const session = reopened.get('session')!
+  assert.deepEqual(session.resourcePreferences, { ...resourcePreferences, builtin_tools: { blacklist: ['Write'] } })
+  assert.equal(session.resourcePreferencesRevision, 4)
+})
 function event(store: SessionStore, type: string, data: Record<string, unknown>, toolCallId?: string) {
   store.record('session', {
     direction: 'in',

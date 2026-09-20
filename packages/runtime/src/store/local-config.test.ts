@@ -4,7 +4,32 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LocalConfig } from './local-config.ts'
+import { changeResourcePreferences, LocalConfig } from './local-config.ts'
+
+test('legacy infrastructure filters are cleaned on read while new attempts are rejected', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-infrastructure-filter-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32))
+  const connector = '00000000-0000-4000-8000-000000000001', credential = '00000000-0000-4000-8000-000000000002'
+  const infrastructure = ['ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput']
+  local.patchPreferences({ resources: { enabled: { review: false }, tool_states: { docs: { write: false } }, connector_bindings: { [connector]: credential }, builtin_tools: { whitelist: ['Read', ...infrastructure], blacklist: ['Write', ...infrastructure] } } })
+  const preferences = new LocalConfig(root, Buffer.alloc(32)).resourcePreferences()
+  assert.deepEqual(preferences.builtin_tools, { whitelist: ['Read'], blacklist: ['Write'] })
+  assert.deepEqual(preferences.enabled, { review: false })
+  assert.deepEqual(preferences.tool_states, { docs: { write: false } })
+  assert.deepEqual(preferences.connector_bindings, { [connector]: credential })
+  for (const name of infrastructure) {
+    assert.throws(() => changeResourcePreferences(preferences, { kind: 'builtin_tool', name, enabled: false }), /Invalid builtin tool name/)
+    assert.throws(() => local.setResourcePreferences({ ...preferences, builtin_tools: { whitelist: [name] } }), /Invalid builtin tool name/)
+  }
+  local.setResourcePreferences(changeResourcePreferences(preferences, { kind: 'builtin_tool', name: 'Grep', enabled: true }))
+  assert.deepEqual(local.resourcePreferences().builtin_tools.whitelist, ['Grep', 'Read'])
+  local.patchPreferences({ resources: { ...preferences, builtin_tools: { whitelist: ['ToolSearch'] } } })
+  const restricted = local.resourcePreferences()
+  assert.deepEqual(restricted.builtin_tools.whitelist, ['ToolSearch'], 'a restricted whitelist must not become unrestricted')
+  local.setResourcePreferences(changeResourcePreferences(restricted, { kind: 'builtin_tool', name: 'Read', enabled: true }))
+  assert.deepEqual(local.resourcePreferences().builtin_tools.whitelist, ['Read'])
+})
 
 test('profile preferences are isolated and MCP secrets survive restart without plaintext files', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-local-test-'))

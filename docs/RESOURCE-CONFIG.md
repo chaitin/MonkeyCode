@@ -91,7 +91,13 @@
 | `enabled` | boolean | 运行时一定覆盖写 |
 | `tool_states` | `Record<string, boolean>` | 单个工具开关，运行时一定覆盖写（可能是 `{}`） |
 
-`ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在、拒绝 `mcp__` 前缀与 `Skill` / `SkillSearch` / `Workflow` / `StructuredOutput` 这几个基础设施工具名。
+`ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在，拒绝 `mcp__` 前缀与 `ToolSearch` / `ToolLoad` / `SkillSearch` / `SkillLoad` / `Skill` / `Workflow` / `StructuredOutput` 这些基础设施工具名。界面不提供它们的开关；读取旧账号、会话和专家配置时移除历史黑白名单中的这些名称，新写入仍严格拒绝。
+
+Desktop 使用引擎内置的能力索引，继续按会话下发 `resource_config`。工具通过 `ToolSearch → ToolLoad` 按需加载，技能通过 `SkillSearch → SkillLoad` 加载；`Skill` 保留为历史别名。索引发现与刷新由 Agent 维护，Desktop 通过原有资源通知接收状态。
+
+`ResourceSnapshot` 可带 `capability_index`：`catalog_id`、可选 `view_id`、`resource_revision`、`generation`、`status`、`document_count`。运行时在创建响应、资源查询和变更通知中保留该字段，兼容未返回它的旧引擎；它用于诊断，不替代资源项的可用状态，也不进入聊天消息。会话之间仍各自维护资源版本、开关及凭证绑定。
+
+旧白名单若只含基础设施工具，保留原有限制，待用户选择实际工具后再清理；不能把它迁成表示“不限”的空白名单。
 
 ### 五条组装规则
 

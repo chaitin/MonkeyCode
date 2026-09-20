@@ -29,8 +29,6 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 ## 本地文件与写入方
 
-Config Server 的索引和认证令牌不落盘。macOS/Linux 每次服务启动创建独占临时目录存放 Socket，正常退出时删除；路径采用短临时路径以满足 Unix Socket 长度限制。Windows 使用带认证的本机随机 TCP 端口，无 Socket 文件。
-
 外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属，15 分钟有效，过期 / 撤权后回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。
 
 ```text

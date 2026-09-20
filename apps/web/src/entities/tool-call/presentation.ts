@@ -19,8 +19,10 @@ const ACTIONS: Record<string, string> = {
   WebFetch: 'webFetch',
   WebSearch: 'webSearch',
   Skill: 'skill',
+  SkillLoad: 'skillLoad',
   SkillSearch: 'skillSearch',
   ToolSearch: 'toolSearch',
+  ToolLoad: 'toolLoad',
   McpListResources: 'listResources',
   McpReadResource: 'readResource',
   EnterPlanMode: 'enterPlan',
@@ -50,6 +52,41 @@ export function inputRecord(input: unknown): Record<string, unknown> {
 export function inputText(input: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) if (typeof input[key] === 'string' && input[key]) return input[key] as string
   return ''
+}
+
+export function capabilityName(id: string): string {
+  const parts = id.split(':')
+  let names: string[]
+  if (parts[0] === 'tool' && parts[1] === 'builtin' && parts.length === 3) names = parts.slice(2)
+  else if (parts[0] === 'tool' && parts[1] === 'mcp' && parts.length === 4) names = parts.slice(2)
+  else if (parts[0] === 'skill' && parts[1] === 'root' && parts.length === 4) names = parts.slice(3)
+  else if (parts[0] === 'skill' && parts[1] === 'catalog' && parts.length === 3) names = parts.slice(2)
+  else return id
+  try { return names.map(decodeURIComponent).join(' / ') } catch { return id }
+}
+
+export function capabilityTargets(input: Record<string, unknown>): string[] {
+  if (Array.isArray(input.ids)) return input.ids.filter((id): id is string => typeof id === 'string').map(capabilityName)
+  const name = inputText(input, 'id', 'skill')
+  return name ? [capabilityName(name)] : []
+}
+
+export interface CapabilityResult { id: string; name: string; description?: string; status?: string }
+
+/** Keep legacy and partially streamed output readable through the raw fallback. */
+export function capabilityResults(output: string): CapabilityResult[] | null {
+  try {
+    const value = JSON.parse(output)
+    if (!Array.isArray(value?.results) || !value.results.every((item: CapabilityResult | null) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.description === undefined || typeof item.description === 'string') && (item.status === undefined || typeof item.status === 'string'))) return null
+    return value.results
+  } catch { return null }
+}
+
+export function loadedCapabilities(output: string): { loaded: string[]; alreadyLoaded: string[] } | null {
+  const match = output.match(/^(?:Loaded for the next model call: (.+?)\.)?(?: ?Already loaded: (.+)\.)?$/)
+  if (!match || !match[1] && !match[2]) return null
+  const names = (value?: string) => value ? value.split(', ').map(capabilityName) : []
+  return { loaded: names(match[1]), alreadyLoaded: names(match[2]) }
 }
 
 /** 只缩短工作区内部的路径，避免把同名的外部文件显示成项目文件。 */
@@ -95,6 +132,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       break
     case 'agent':
       summary = inputText(input, 'description', 'name', 'subagent_type', 'prompt')
+      break
+    case 'toolLoad':
+    case 'skillLoad':
+      summary = capabilityTargets(input).join(', ')
       break
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')

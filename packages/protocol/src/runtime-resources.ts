@@ -5,6 +5,25 @@ export interface ToolFilter {
   blacklist?: string[]
 }
 
+const infrastructureTools = new Set(['ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput'])
+
+/** Discovery, loading and protocol tools are controlled by the engine. */
+export function isInfrastructureTool(name: string): boolean {
+  return infrastructureTools.has(name)
+}
+
+/** Legacy persisted filters may contain tools that became infrastructure. */
+export function migrateToolFilter(filter: ToolFilter): ToolFilter {
+  if (![...(filter.whitelist ?? []), ...(filter.blacklist ?? [])].some(isInfrastructureTool)) return filter
+  const whitelist = filter.whitelist?.filter(name => !isInfrastructureTool(name))
+  // An empty whitelist means unrestricted. Keep a legacy discovery-only
+  // whitelist restrictive until the user selects an executable tool.
+  return { ...filter,
+    ...(filter.whitelist ? { whitelist: whitelist!.length ? whitelist : filter.whitelist } : {}),
+    ...(filter.blacklist ? { blacklist: filter.blacklist.filter(name => !isInfrastructureTool(name)) } : {}),
+  }
+}
+
 export interface ConnectorProviderRef {
   identifier: string
   required: boolean
@@ -57,6 +76,16 @@ export interface ResourceSnapshot {
   revision: number
   state_version: number
   items: RuntimeResourceItem[]
+  capability_index?: CapabilityIndexStatus
+}
+
+export interface CapabilityIndexStatus {
+  catalog_id: string
+  view_id?: string
+  resource_revision: number
+  generation: string
+  status: string
+  document_count: number
 }
 
 export interface ExpertSummary extends ResourceOwnership {

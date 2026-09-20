@@ -6,7 +6,7 @@ import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
-import { agentResult, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, readFileLines, searchMatches } from './presentation'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -138,6 +138,31 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
   )
 }
 
+function CapabilityOutput({ output, loading }: { output: string; loading: boolean }) {
+  const { t } = useTranslation()
+  const loaded = loading ? loadedCapabilities(output) : null
+  const candidates = loading ? null : capabilityResults(output)
+  return (
+    <Section title={t(loading ? 'tools.result' : 'tools.results')} copy={output}>
+      {loaded ? (
+        <dl className="tool-fields">
+          {loaded.loaded.length > 0 && <div><dt>{t('tools.loaded')}</dt><dd>{loaded.loaded.join(', ')}</dd></div>}
+          {loaded.alreadyLoaded.length > 0 && <div><dt>{t('tools.alreadyLoaded')}</dt><dd>{loaded.alreadyLoaded.join(', ')}</dd></div>}
+        </dl>
+      ) : candidates ? candidates.length ? (
+        <dl className="tool-fields">
+          {candidates.map((item, index) => (
+            <div key={item.id + '/' + index}>
+              <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id) : item.name}</dt>
+              <dd>{item.description}{item.status === 'deferred' || item.status === 'already_loaded' ? <span className="tool-match-meta"> {t(item.status === 'deferred' ? 'tools.availableToLoad' : 'tools.alreadyLoaded')}</span> : null}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : <p className="tool-empty">{t('tools.noMatches')}</p> : <ToolText text={output} />}
+    </Section>
+  )
+}
+
 /** 截断的输出只在展开的卡片里按需补全，全文留在组件状态里，不写回 store */
 function useFullOutput(call: ToolCallView, sessionId?: string) {
   const [full, setFull] = useState<string | null>(null)
@@ -173,9 +198,14 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const status = call.status === 'completed' ? 'completed' : call.status === 'failed' ? 'failed' : active ? 'running' : 'unfinished'
   const fields: { key: string; value: string; copy?: string }[] = []
   const search = action === 'glob' || action === 'grep'
+  const loadingCapability = action === 'toolLoad' || action === 'skillLoad'
+  if (loadingCapability) {
+    const targets = capabilityTargets(input)
+    if (targets.length) fields.push({ key: 'capabilities', value: targets.join(', ') })
+  }
   if (path || (search && cwd)) fields.push({ key: search ? 'folder' : 'file', value: displayPath(path || cwd, cwd), copy: path || cwd })
   const fieldNames = ['pattern', 'include', 'url', 'query', 'subagent_type', 'task_id', 'operation', 'to', 'name', 'skill']
-  for (const key of fieldNames) if (typeof input[key] === 'string') fields.push({ key, value: input[key] as string })
+  for (const key of fieldNames) if (typeof input[key] === 'string' && !(loadingCapability && key === 'skill')) fields.push({ key, value: input[key] as string })
   if (action === 'read' && typeof input.offset === 'number') fields.push({ key: 'startLine', value: String(input.offset + 1) })
   if (typeof input.limit === 'number') fields.push({ key: 'limit', value: String(input.limit) })
   if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
@@ -254,9 +284,11 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           <FileContent output={output} />
         ) : search ? (
           <SearchOutput output={output} files={action === 'glob'} cwd={cwd} />
+        ) : action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
+          <CapabilityOutput output={output} loading={action === 'toolLoad'} />
         ) : (
-          <Section title={t(action === 'agent' ? 'tools.agentResult' : 'tools.result')} copy={action === 'agent' ? agentResult(output) : output}>
-            <ToolText text={action === 'agent' ? agentResult(output) : output} prose={action === 'agent'} />
+          <Section title={t(action === 'agent' ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={action === 'agent' ? agentResult(output) : output}>
+            <ToolText text={action === 'agent' ? agentResult(output) : output} prose={action === 'agent' || action === 'skillLoad' || action === 'skill'} />
           </Section>
         )
       ) : (

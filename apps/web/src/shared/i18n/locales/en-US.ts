@@ -177,7 +177,7 @@ export default {
     actions: {
       command: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', patch: 'Apply changes', editNotebook: 'Edit notebook',
       glob: 'Find files', grep: 'Search content', code: 'Inspect code', agent: 'Delegate task', taskOutput: 'View task result', taskStop: 'Stop task',
-      webFetch: 'Read webpage', webSearch: 'Search the web', skill: 'Use skill', skillSearch: 'Find skills', toolSearch: 'Find tools',
+      webFetch: 'Read webpage', webSearch: 'Search the web', skill: 'Use skill', skillSearch: 'Find skills', toolSearch: 'Find tools', skillLoad: 'Load skill', toolLoad: 'Load tools',
       listResources: 'List resources', readResource: 'Read resource', enterPlan: 'Start planning', exitPlan: 'Finish planning', ask: 'Ask user',
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
@@ -186,11 +186,12 @@ export default {
     },
     fields: {
       file: 'File', folder: 'Search in', pattern: 'Pattern', include: 'File filter', url: 'URL', query: 'Query',
-      subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill',
+      subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill', capabilities: 'Load targets',
       startLine: 'Start line', limit: 'Line limit', timeout: 'Timeout', execution: 'Execution',
     },
     currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write',
     results: 'Search results', result: 'Result', agentResult: 'Task result', assignment: 'Assignment', instructions: 'Instructions',
+    loaded: 'Loaded', alreadyLoaded: 'Already loaded', availableToLoad: 'Available to load',
     before: 'Before', after: 'After', change: 'Change {{count}}', replaceAll: 'Replace all matches', patch: 'Patch',
     fileCount_one: '{{count}} file', fileCount_other: '{{count}} files', matchCount_one: '{{count}} match', matchCount_other: '{{count}} matches',
     bytes_one: '{{count}} byte', bytes_other: '{{count}} bytes', milliseconds: '{{count}} ms',

@@ -23,14 +23,18 @@ function stopped(engine: OhmyagentEngine): Promise<EngineTurnStopped> {
     engine.on('turnStopped', listener)
   })
 }
-/** MCP 工具是延迟工具：模型先用 ToolSearch 加载，下一次调用才能直接使用 */
+/** 搜索只返回候选项；模型显式加载后，下一轮才拿到 MCP Schema。 */
 const CALLS = {
   search: { id: 'search-call', type: 'function', function: { name: 'ToolSearch', arguments: '{"query":"echo"}' } },
+  load: { id: 'load-call', type: 'function', function: { name: 'ToolLoad', arguments: '' } },
+  skillSearch: { id: 'skill-search-call', type: 'function', function: { name: 'SkillSearch', arguments: '{"query":"review","match_mode":"exact"}' } },
+  skillLoad: { id: 'skill-load-call', type: 'function', function: { name: 'SkillLoad', arguments: '' } },
   echo: { id: 'echo-call', type: 'function', function: { name: 'mcp__workspace__echo', arguments: '{"text":"hello"}' } },
 }
-function reply(response: ServerResponse, call: keyof typeof CALLS | 'done' = 'done'): void {
+function reply(response: ServerResponse, call: keyof typeof CALLS | 'done' = 'done', args?: unknown): void {
   response.setHeader('Content-Type', 'text/event-stream')
-  const delta = call === 'done' ? { role: 'assistant', content: 'Completed.' } : { role: 'assistant', tool_calls: [{ index: 0, ...CALLS[call] }] }
+  const tool = call === 'done' ? null : CALLS[call]
+  const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, ...tool, function: { ...tool.function, ...((call === 'load' || call === 'skillLoad') && args ? { arguments: JSON.stringify(args) } : {}) } }] } : { role: 'assistant', content: 'Completed.' }
   response.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: null }] }) + '\n\n')
   response.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: call === 'done' ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }) + '\n\n')
   response.end('data: [DONE]\n\n')
@@ -55,10 +59,18 @@ async function fixture(t: TestContext) {
       }
       if (!Array.isArray(body.tools)) { reply(response); return }
       requests.push(body)
-      // 新一轮先搜索；搜索结果回来后 echo 已加载就调用它；echo 结果回来后结束。引擎会改写工具调用 id，只按内容判断
+      if (body.model === 'skill-tools') {
+        const turn = body.messages.slice(body.messages.findLastIndex((m: any) => m.role === 'user') + 1)
+        const loadedSkill = turn.some((m: any) => m.role === 'tool' && String(m.content).startsWith('# Skill: review'))
+        const result = turn.filter((m: any) => m.role === 'tool').map((m: any) => { try { return JSON.parse(m.content) } catch { return null } }).findLast((r: any) => Array.isArray(r?.results))
+        reply(response, loadedSkill || result?.results.length === 0 ? 'done' : result ? 'skillLoad' : 'skillSearch', result?.results.length ? { id: result.results[0].id, generation: result.generation } : undefined)
+        return
+      }
+      // 搜索结果中的 id / generation 必须原样交给 ToolLoad。
       const loaded = body.tools.some((t: any) => t.function.name === 'mcp__workspace__echo')
       const echoed = body.messages.some((m: any) => m.role === 'tool' && String(m.content).includes('in-flight call completed'))
-      reply(response, body.model !== 'busy-tools' ? 'done' : body.messages.at(-1).role === 'user' ? 'search' : loaded && !echoed ? 'echo' : 'done')
+      const search = body.messages.filter((m: any) => m.role === 'tool').map((m: any) => { try { return JSON.parse(m.content) } catch { return null } }).findLast((r: any) => r?.results?.some((item: any) => item.id === 'tool:mcp:workspace:echo'))
+      reply(response, body.model !== 'busy-tools' || echoed ? 'done' : loaded ? 'echo' : search ? 'load' : 'search', search ? { ids: ['tool:mcp:workspace:echo'], generation: search.generation } : undefined)
       return
     }
     mcpRequests.push({ method: body.method, authorization: request.headers.authorization })
@@ -95,27 +107,32 @@ async function fixture(t: TestContext) {
   return { profile, engine, url, model, requests, mcpRequests, messages, toolStarted, finishTool, toolCalls: () => toolCalls }
 }
 
-test('latest engine updates MCP during an active tool call, loads tools through ToolSearch on the first turn and rotates credentials', { timeout: 20000 }, async t => {
+test('latest engine discovers MCP on the first turn, loads it explicitly, and updates tools and credentials during use', { timeout: 20000 }, async t => {
   if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const f = await fixture(t)
   const config = empty()
   config.mcp_config.servers = [{ name: 'workspace', transport: 'streamable-http', url: f.url + '/mcp', headers: { Authorization: 'Bearer initial-fixture-secret' } }]
   const created = await f.engine.createSession({ cwd: f.profile, model: 'busy-tools', modelConfig: f.model('busy-tools'), permissionMode: 'bypassPermissions', resourceConfig: config })
+  assert.ok(created.resources?.capability_index?.generation, 'creation preserves index diagnostics')
   const done = stopped(f.engine)
   let ended = false
   void done.then(() => { ended = true })
   await f.engine.sendMessage(created.sessionId, 'Use echo, then finish.')
   await f.toolStarted.promise
   const echo = (tool: any) => tool.function.name === 'mcp__workspace__echo'
-  assert.ok(!f.requests[0].tools.some(echo), 'MCP tools are deferred until ToolSearch loads them')
+  assert.ok(!f.requests[0].tools.some(echo), 'MCP tools start deferred')
   assert.ok(f.requests[0].tools.some((tool: any) => tool.function.name === 'ToolSearch'))
-  assert.ok(f.requests[1].tools.some(echo), 'ToolSearch makes the MCP tool available on the next model call')
+  assert.ok(!f.requests[1].tools.some(echo), 'ToolSearch does not expose the MCP schema')
+  assert.ok(f.requests[2].tools.some(echo), 'ToolLoad exposes the schema on the next model call')
+  const ready = await f.engine.listResources(created.sessionId)
+  assert.notEqual(ready.capability_index?.generation, created.resources!.capability_index!.generation, 'discovery updates the published index')
   const next = structuredClone(config)
   next.revision = 2
   next.mcp_config.servers[0].tool_states = { echo: false }
   await f.engine.updateResources(created.sessionId, next)
   const disabled = await f.engine.listResources(created.sessionId)
   assert.equal(disabled.revision, 2)
+  assert.equal(disabled.capability_index?.resource_revision, 2)
   assert.ok(disabled.items.some(i => i.kind === 'tool' && i.reason === 'tool_disabled' && !i.available))
   assert.equal(ended, false, 'saving resources does not finish or cancel the active turn')
   f.finishTool.resolve()
@@ -182,12 +199,21 @@ test('compiled expert packages supply rules and skills, use latest tool semantic
     await new Promise(resolve => setTimeout(resolve, 20))
   }
   assert.ok((await f.engine.listResources(normal.sessionId)).items.some(i => i.kind === 'skill' && i.version === upgraded.skills[0].version && i.available))
+  await f.engine.switchModel(normal.sessionId, 'skill-tools', f.model('skill-tools'))
+  const beforeSkill = f.requests.length
   const upgradedDone = stopped(f.engine)
   await f.engine.sendMessage(normal.sessionId, 'What skills are available?')
   await upgradedDone
-  assert.match(JSON.stringify(f.requests.at(-1).messages), /RESOURCE_V2_MARKER/)
+  assert.ok(!JSON.stringify(f.requests[beforeSkill].messages).includes('RESOURCE_V2_MARKER'), 'skill catalog stays out of the initial prompt')
+  assert.ok(f.requests.slice(beforeSkill).some(request => JSON.stringify(request.messages).includes('RESOURCE_V2_MARKER')), 'SkillSearch sees asynchronously prepared metadata')
+  assert.match(JSON.stringify(f.requests.at(-1).messages), /Updated review instructions/)
   upgraded.revision = 3
   upgraded.skills[0].enabled = false
   await f.engine.updateResources(normal.sessionId, upgraded)
   assert.ok((await f.engine.listResources(normal.sessionId)).items.some(i => i.id === upgraded.skills[0].id && !i.available && !i.enabled))
+  const disabledDone = stopped(f.engine)
+  await f.engine.sendMessage(normal.sessionId, 'Search for review again.')
+  await disabledDone
+  const lastSearch = f.requests.at(-1).messages.filter((m: any) => m.role === 'tool').at(-1)
+  assert.deepEqual(JSON.parse(lastSearch.content).results, [], 'disabled skills are no longer discoverable')
 })

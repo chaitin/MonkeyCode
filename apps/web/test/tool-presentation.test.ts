@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, capabilityResults, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -37,6 +37,19 @@ test('relative paths preserve workspace boundaries, full external paths, and Win
   assert.equal(displayPath('C:\\Work\\a.ts', 'c:\\'), 'Work/a.ts')
   assert.equal(displayPath('/tmp/a.ts', '/'), 'tmp/a.ts')
   assert.equal(displayPath('/', '/'), '.')
+})
+
+test('capability loaders describe exact targets and preserve legacy skill calls', () => {
+  const input = { ids: ['tool:builtin:LSP', 'tool:mcp:my%20docs:find_issue'], generation: 'sha256:fixture' }
+  assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input }).action, 'toolLoad')
+  assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input }).summary, 'LSP, my docs / find_issue')
+  assert.equal(input.ids[1], 'tool:mcp:my%20docs:find_issue')
+  assert.equal(describeTool({ name: 'SkillLoad', title: 'SkillLoad', input: { id: 'skill:root:catalog%3Amine:review' } }).summary, 'review')
+  assert.equal(describeTool({ name: 'SkillLoad', title: 'SkillLoad', input: { id: 'skill:catalog:skill%2Flocal%2Freview' } }).summary, 'skill/local/review')
+  assert.equal(describeTool({ name: 'Skill', title: 'Skill', input: { skill: 'review' } }).summary, 'review')
+  assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input: { ids: ['tool:builtin:%invalid'] } }).summary, 'tool:builtin:%invalid')
+  assert.equal(capabilityResults('{"results":['), null)
+  assert.equal(capabilityResults('{"results":[{"id":"tool:builtin:LSP","name":null}]}'), null)
 })
 
 test('only a SendMessage that actually resumed an agent points back at it', () => {

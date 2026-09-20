@@ -237,7 +237,7 @@ export class OhmyagentEngine implements Engine {
   private rememberResources(id: string, value: ResourceSnapshot): ResourceSnapshot {
     const previous = this.snapshots.get(id)
     if (previous && previous.state_version >= value.state_version) return previous
-    const snapshot = { revision: value.revision, state_version: value.state_version, items: value.items }
+    const snapshot: ResourceSnapshot = { revision: value.revision, state_version: value.state_version, items: value.items, ...(value.capability_index ? { capability_index: value.capability_index } : {}) }
     this.snapshots.set(id, snapshot)
     return snapshot
   }

@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { migrateToolFilter } from '@monkeyai/protocol'
 import { OUTLINE_TEXT_CHARS, type HistoryDirection, type SessionEvent, type SessionHistoryPage, type SessionInfo, type SessionOutline, type SessionOutlineEntry, type StoredMessage, type StoredToolCall, type SessionStatus, type ToolStatus } from '@monkeyai/protocol'
 import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
@@ -105,6 +106,8 @@ function encodeLine(value: unknown): string {
   return JSON.stringify(value) + '\n'
 }
 function infoFrom(raw: SessionInfo): SessionInfo {
+  const preferences = raw.resourcePreferences ? structuredClone(raw.resourcePreferences) : undefined
+  if (preferences) preferences.builtin_tools = migrateToolFilter(preferences.builtin_tools)
   return {
     id: raw.id,
     projectId: raw.projectId,
@@ -119,7 +122,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     expertId: raw.expertId,
     resourceRevision: raw.resourceRevision,
     resourceIds: raw.resourceIds ? [...raw.resourceIds] : undefined,
-    resourcePreferences: raw.resourcePreferences ? structuredClone(raw.resourcePreferences) : undefined,
+    resourcePreferences: preferences,
     resourcePreferencesRevision: raw.resourcePreferencesRevision,
     thinking: raw.thinking ? { ...raw.thinking } : null,
     mode: raw.mode,

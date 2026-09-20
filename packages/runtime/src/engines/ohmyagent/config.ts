@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { load } from 'js-yaml'
+import { isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
 import type { LocalExpertDefinition, ResourceOwnership, ToolFilter } from '@monkeyai/protocol'
 import { readJson, writeJson } from '../../store/files.ts'
 import { localExpertsFile, localSkillsDir, resourceRoot } from '../../store/resource-paths.ts'
@@ -21,7 +22,7 @@ export function toolFilter(input: ToolFilter): ToolFilter {
   const out: ToolFilter = {}
   for (const key of ['whitelist', 'blacklist'] as const) {
     const names = input[key] ?? []
-    if (!Array.isArray(names) || names.some(n => typeof n !== 'string' || !n || n !== n.trim() || n.startsWith('mcp__') || ['Skill', 'SkillSearch', 'Workflow', 'StructuredOutput'].includes(n))) throw new Error('Invalid builtin tool name')
+    if (!Array.isArray(names) || names.some(n => typeof n !== 'string' || !n || n !== n.trim() || n.startsWith('mcp__') || isInfrastructureTool(n))) throw new Error('Invalid builtin tool name')
     out[key] = [...new Set(names)].sort()
   }
   return out
@@ -37,7 +38,7 @@ export function getExperts(profileDir: string): Expert[] {
   if (!existsSync(path)) return []
   const value = JSON.parse(readFileSync(path, 'utf8')) as LocalExpertDefinition[]
   if (!Array.isArray(value)) throw new Error('Invalid local expert catalog')
-  return value.map(e => ({ ...e, source: 'user' as const, origin: 'local' as const, scope: 'mine' as const })).sort((a, b) => a.id.localeCompare(b.id))
+  return value.map(e => ({ ...e, builtin_tools: migrateToolFilter(e.builtin_tools), source: 'user' as const, origin: 'local' as const, scope: 'mine' as const })).sort((a, b) => a.id.localeCompare(b.id))
 }
 
 export function setExperts(profileDir: string, experts: LocalExpertDefinition[], reservedIds = new Set<string>()): Expert[] {

@@ -123,6 +123,29 @@ test('details preserve errors, unfamiliar tools, empty results, and long or inco
   assert.ok(!agent.includes('&quot;agentId&quot;'))
 })
 
+test('capability cards show search candidates, load results and skill bodies in both languages', async () => {
+  for (const language of ['zh-CN', 'en-US']) {
+    const i18n = await locale(language)
+    const render = (tool: unknown) => renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool })))
+    const output = JSON.stringify({ generation: 'sha256:private-diagnostic', results: [{ id: 'tool:mcp:docs:search', name: 'mcp__docs__search', description: 'Search shared documents', status: 'deferred' }] })
+    const search = render(call('ToolSearch', { query: 'documents' }, output))
+    assert.ok(search.includes('docs / search') && search.includes('Search shared documents'))
+    assert.ok(search.includes(i18n.t('tools.availableToLoad')))
+    assert.ok(!search.includes('sha256:private-diagnostic'))
+    const loaded = render(call('ToolLoad', { ids: ['tool:mcp:docs:search'] }, 'Loaded for the next model call: tool:mcp:docs:search. Already loaded: tool:builtin:LSP.'))
+    assert.ok(loaded.includes(i18n.t('tools.fields.capabilities')))
+    assert.ok(loaded.includes(i18n.t('tools.loaded')) && loaded.includes(i18n.t('tools.alreadyLoaded')))
+    assert.ok(loaded.includes('docs / search') && loaded.includes('LSP'))
+    for (const name of ['SkillLoad', 'Skill']) {
+      const skill = render(call(name, { skill: 'review' }, '# Skill: review\n\nReview the current changes.'))
+      assert.ok(skill.includes(i18n.t('tools.instructions')) && skill.includes('Review the current changes.'))
+    }
+    assert.ok(render(call('SkillSearch', { query: 'missing' }, '{"results":[]}')).includes(i18n.t('tools.noMatches')))
+    assert.ok(render(call('ToolSearch', {}, '{partial')).includes('{partial'))
+    assert.ok(render(call('ToolLoad', {}, 'Error: stale generation', 'failed')).includes('Error: stale generation'))
+  }
+})
+
 function elements(node: any): any[] {
   if (Array.isArray(node)) return node.flatMap(elements)
   if (!node?.props) return []
