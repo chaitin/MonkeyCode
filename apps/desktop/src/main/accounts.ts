@@ -57,7 +57,10 @@ export function setLogoutHook(fn: () => Promise<void>): void {
 // 账号索引与各账号的登录态常驻内存：所有写入都经这里的函数并同步内存，只有启动和显式 reload 才读盘。
 // 终端每个按键都要确认当前账号仍在登录态，不能每次都去读文件。
 
-interface AccountsFile extends AccountList {
+// 落盘的是 Account。AccountList 里的 loggedIn 是按内存登录态现算的视图字段，存下来会变陈旧。
+interface AccountsFile {
+  accounts: Account[]
+  currentId: string | null
   lastServer: ServerConfig | null
 }
 
@@ -122,6 +125,11 @@ function writeAuth(accountId: string, file: AuthFile): void {
 function statusOf(f: AccountsFile): AuthStatus {
   const account = f.accounts.find((a) => a.id === f.currentId) ?? null
   return { loggedIn: account !== null, account, lastServer: account?.server ?? f.lastServer }
+}
+
+/** 给前端的账号列表：补上每个账号本机还有没有凭证，没有的切回去要重新登录 */
+function accountList(f: AccountsFile): AccountList {
+  return { accounts: f.accounts.map((a) => ({ ...a, loggedIn: isLoggedIn(a.id) })), currentId: f.currentId }
 }
 
 export function currentAccount(): Account | null {
@@ -299,7 +307,7 @@ function removeAccount(id: string): AccountList {
   authCache.delete(id)
   tokenRequests.delete(id)
   rmSync(profileDir(id), { recursive: true, force: true })
-  return { accounts: next.accounts, currentId: next.currentId }
+  return accountList(next)
 }
 
 export function setupAccounts(): void {
@@ -329,10 +337,7 @@ export function setupAccounts(): void {
     return r
   })
   app.on('before-quit', () => cancelAccountLogin())
-  handle('accounts:list', none, () => {
-    const f = accountsState()
-    return { accounts: f.accounts, currentId: f.currentId } satisfies AccountList
-  })
+  handle('accounts:list', none, () => accountList(accountsState()))
   const accountId = (args: unknown[]): [string] => {
     if (!isAccountId(args[0])) throw new Error(ErrorCode.invalidAccountId)
     return [args[0]]

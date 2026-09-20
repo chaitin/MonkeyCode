@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Account, AuthStatus as HostAuthStatus, ServerConfig } from '@monkeyai/host-bridge'
+import type { Account, AccountSummary, AuthStatus as HostAuthStatus, ServerConfig } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 
 // 登录态与账号列表的前端投影：账号是所有 feature 共用的实体，放在 entities 层。
@@ -11,7 +11,7 @@ interface AuthState {
   status: AuthStatus
   account: Account | null
   lastServer: ServerConfig | null
-  accounts: Account[]
+  accounts: AccountSummary[]
   hydrate(): Promise<void>
   login(server: ServerConfig): Promise<void>
   cancelLogin(): Promise<void>

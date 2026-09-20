@@ -37,7 +37,8 @@ function Authed() {
   return <Outlet key={`${accountId}:${serverUrl}`} />
 }
 
-// 已登录时进登录页会被弹回工作台；带 ?add=1 是"添加账号"，允许进入
+// 已登录时进登录页会被弹回工作台；带 ?add=1 是设置里的"添加账号"，允许进入。
+// 登录页自己按登录态决定要不要给"返回"，这个参数只管放行。
 function GuestOnly({ children }: { children: ReactNode }) {
   const status = useAuth((s) => s.status)
   const { search } = useLocation()

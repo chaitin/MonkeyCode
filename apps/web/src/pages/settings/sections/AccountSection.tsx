@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import type { AccountSummary } from '@monkeyai/host-bridge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@monkeyai/ui/components/alert-dialog'
+import { Button } from '@monkeyai/ui/components/button'
+import { useAuth } from '@/entities/account/store'
+import { AccountPicker } from '@/features/auth/AccountPicker'
+import { useSignIn } from '@/features/auth/useSignIn'
+import { notifyError } from '@/shared/notify-error'
+
+/** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号 */
+function confirmText(confirming: { kind: 'switch' | 'remove'; account: AccountSummary } | null, currentId: string | undefined) {
+  const prefix = 'settings.account.'
+  if (confirming?.kind === 'remove') {
+    return {
+      title: `${prefix}removeTitle`,
+      description: `${prefix}${confirming.account.id === currentId ? 'removeCurrentDesc' : 'removeDesc'}`,
+      action: `${prefix}remove`,
+    }
+  }
+  const relogin = confirming !== null && !confirming.account.loggedIn
+  return {
+    title: `${prefix}${relogin ? 'reLoginTitle' : 'switchTitle'}`,
+    description: `${prefix}${relogin ? 'reLoginDesc' : 'switchDesc'}`,
+    action: `${prefix}${relogin ? 'reLogin' : 'switch'}`,
+  }
+}
+
+// 账号中心：当前身份、本机账号列表、切换、移除。
+// 添加账号交给登录页（/login?add=1）：那边同样列着本机账号，也能直接返回这里。
+// 切换留在这里就地完成——账号真的换了，Authed 会按新账号重建整棵树，URL 上的 ?settings=account
+// 让设置停在这一页，新账号在列表里标着"当前"。
+export function AccountSection() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const account = useAuth((s) => s.account)
+  const accounts = useAuth((s) => s.accounts)
+  const logout = useAuth((s) => s.logout)
+  const removeAccount = useAuth((s) => s.removeAccount)
+  const signIn = useSignIn()
+  const [pending, setPending] = useState<string | null>(null)
+  // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会删掉本机数据
+  const [confirming, setConfirming] = useState<{ kind: 'switch' | 'remove'; account: AccountSummary } | null>(null)
+  // 宿主侧的退出、移除都可能失败（凭据撤销、目录删除），失败要让用户看到，不能静默
+  const report = (err: unknown) => notifyError(err, t('settings.account.actionFailed'))
+
+  const pick = (target: AccountSummary) => {
+    setPending(target.id)
+    void signIn.switchTo(target.id).then((result) => {
+      setPending(null)
+      // 换了账号就把路由带回工作台：原来的会话属于上一个账号，留在 /sessions/:id 会是一个不存在的会话。
+      if (result === 'switched') void navigate({ pathname: '/', search: '?settings=account' }, { replace: true })
+    })
+  }
+
+  const remove = (target: AccountSummary) => {
+    removeAccount(target.id)
+      .then(() => {
+        if (target.id === account?.id) void navigate('/login', { replace: true })
+      })
+      .catch(report)
+  }
+
+  // 关掉设置时不留下一个还在等浏览器回调的登录：用户以为自己放弃了，几分钟后账号却被换掉，比取消更意外。
+  // 登录成功导致的卸载（整棵树按新账号重建）时宿主那边已经没有待处理的登录，这里是空操作。
+  const busyRef = useRef(false)
+  useEffect(() => { busyRef.current = signIn.busy }, [signIn.busy])
+  useEffect(() => () => { if (busyRef.current) signIn.cancel() }, [signIn.cancel])
+
+  return (
+    <div className="flex max-w-xl flex-col gap-8">
+      <section className="flex flex-col gap-3">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
+          <dt className="text-muted-foreground">{t('settings.account.user')}</dt>
+          <dd>{account?.user.name ?? t('settings.account.notLoggedIn')}</dd>
+          <dt className="text-muted-foreground">{t('settings.account.server')}</dt>
+          <dd>
+            {account ? (
+              <>
+                <span>{t(account.server.kind === 'official' ? 'login.official' : 'login.private')}</span>
+                <span className="ml-2 text-muted-foreground">{account.server.url}</span>
+              </>
+            ) : (
+              '-'
+            )}
+          </dd>
+        </dl>
+        <div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={signIn.busy}
+            onClick={() => {
+              logout().then(() => navigate('/login', { replace: true })).catch(report)
+            }}
+          >
+            {t('nav.logout')}
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium">{t('settings.account.accounts')}</h3>
+        <p className="text-xs text-muted-foreground">{t('settings.account.accountsHint')}</p>
+        <AccountPicker
+          accounts={accounts}
+          currentId={account?.id ?? null}
+          onPick={(a) => setConfirming({ kind: 'switch', account: a })}
+          busyId={pending}
+          disabled={signIn.busy}
+          action={(a) => (
+            <Button variant="ghost" size="sm" className="text-destructive" disabled={signIn.busy} onClick={() => setConfirming({ kind: 'remove', account: a })}>
+              {t('settings.account.remove')}
+            </Button>
+          )}
+        />
+        {signIn.busy ? (
+          // 切到没有凭证的账号也会开浏览器，要能看到在等什么、能取消
+          <div className="flex flex-col gap-1">
+            <p className="text-sm">{t('login.busy')}</p>
+            <p className="text-xs text-muted-foreground">{t('login.browserHint')}</p>
+            <Button type="button" variant="link" size="sm" className="h-auto self-start p-0 text-xs" onClick={signIn.cancel}>
+              {t('login.cancel')}
+            </Button>
+          </div>
+        ) : (
+          <div>
+            <Button variant="outline" size="sm" onClick={() => void navigate('/login?add=1')}>
+              {t('nav.addAccount')}
+            </Button>
+            {signIn.error && <p className="mt-2 text-xs break-all text-destructive">{signIn.error}</p>}
+          </div>
+        )}
+      </section>
+
+      {/*
+        两个都是点下去就回不来的操作，共用一个确认框：
+        切换会停掉当前账号的运行时和终端（见 main 的 syncRuntimeToAccount / retainAccount），正在跑的任务就断了；
+        移除还会把这个账号的 profile 整个删掉（会话、技能包、内嵌浏览器数据）。
+      */}
+      <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription>{t(confirmText(confirming, account?.id).description)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant={confirming?.kind === 'remove' ? 'destructive' : 'default'}
+              onClick={() => {
+                const target = confirming
+                setConfirming(null)
+                if (!target) return
+                if (target.kind === 'remove') remove(target.account)
+                else pick(target.account)
+              }}
+            >
+              {t(confirmText(confirming, account?.id).action)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

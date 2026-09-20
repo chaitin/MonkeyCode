@@ -110,8 +110,16 @@ export interface AuthStatus {
   lastServer: ServerConfig | null
 }
 
+/**
+ * 账号加上现算的本机登录态。`loggedIn` 不落盘：它取决于 profile 里还有没有凭证，
+ * 退出登录会把凭证删掉但保留账号，这时切回去要重新走一遍浏览器登录。
+ */
+export interface AccountSummary extends Account {
+  loggedIn: boolean
+}
+
 export interface AccountList {
-  accounts: Account[]
+  accounts: AccountSummary[]
   currentId: string | null
 }
 
@@ -212,7 +220,10 @@ const readJson = <T>(key: string, fallback: T): T => {
   }
 }
 
-interface AccountsFile extends AccountList {
+// 落盘的是 Account，不带 loggedIn：那是返回给前端时才补的视图字段，存下来会变陈旧
+interface AccountsFile {
+  accounts: Account[]
+  currentId: string | null
   lastServer: ServerConfig | null
 }
 
@@ -248,6 +259,8 @@ export function createBrowserHost(): HostApi {
     const account = f.accounts.find((a) => a.id === f.currentId) ?? null
     return { loggedIn: account !== null, account, lastServer: account?.server ?? f.lastServer }
   }
+  // 浏览器降级实现没有凭证这回事，账号永远可以直接切回去
+  const listOf = (f: AccountsFile): AccountList => ({ accounts: f.accounts.map((a) => ({ ...a, loggedIn: true })), currentId: f.currentId })
   return {
     kind: 'browser',
     platform: 'web',
@@ -313,10 +326,7 @@ export function createBrowserHost(): HostApi {
       writeAccounts(f)
       return statusOf(f)
     },
-    listAccounts: async () => {
-      const f = readAccounts()
-      return { accounts: f.accounts, currentId: f.currentId }
-    },
+    listAccounts: async () => listOf(readAccounts()),
     switchAccount: async (id) => {
       const f = readAccounts()
       const account = f.accounts.find((a) => a.id === id)
@@ -332,7 +342,7 @@ export function createBrowserHost(): HostApi {
       f.accounts = f.accounts.filter((a) => a.id !== id)
       if (f.currentId === id) f.currentId = null
       writeAccounts(f)
-      return { accounts: f.accounts, currentId: f.currentId }
+      return listOf(f)
     },
     openExternal: async (url) => {
       window.open(url, '_blank', 'noopener,noreferrer')
