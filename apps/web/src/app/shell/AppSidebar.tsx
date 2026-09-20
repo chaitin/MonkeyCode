@@ -592,9 +592,8 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
   return (
-    <SidebarMenuItem>
-      {/* 状态点是行里唯一占位置的右侧元素，⋯ 浮上来会正好压在它身上：有状态点时才给这一行留出右边距 */}
-      <SidebarMenuButton className={cn(status && 'md:pr-8')} isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
+    <SidebarMenuItem className="sidebar-session">
+      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
         // Shift 点击时不让浏览器选中文字
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
         onClick={event => {
@@ -609,8 +608,10 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
         }} />} title={s.cwd}>
         <span className="sidebar-title"><span>{label}</span></span>
-        <SessionStatusBadge status={status} compact />
       </SidebarMenuButton>
+      {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
+          槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
+      {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact /></span>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />

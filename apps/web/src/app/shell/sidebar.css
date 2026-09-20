@@ -69,6 +69,43 @@
 .app-sidebar [data-sidebar='menu-action'] {
   top: 4px;
 }
+
+/* 会话行行尾常驻一个槽位，和 ⋯ 严丝合缝地重叠：静止时里面是状态点，鼠标浮上来或菜单展开时状态点
+   让开、⋯ 顶上来。槽位不随状态有无伸缩，所以整列标题的右边缘始终齐平。 */
+.app-sidebar .sidebar-session [data-sidebar='menu-button'] {
+  padding-right: 26px;
+}
+.app-sidebar .sidebar-status {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+/* compact 徽标自带 mr-1，在槽位里居中不需要 */
+.app-sidebar .sidebar-status > * {
+  margin-right: 0;
+}
+.app-sidebar .sidebar-session:is(:hover, :focus-within) .sidebar-status,
+.app-sidebar .sidebar-session:has([data-sidebar='menu-action'][aria-expanded='true']) .sidebar-status {
+  display: none;
+}
+/* 窄屏下 ⋯ 是常显的，抢不到同一个槽：状态点往左挪一格，行尾多留一格，两者并排 */
+@media (width < 48rem) {
+  .app-sidebar .sidebar-session [data-sidebar='menu-button'] {
+    padding-right: 50px;
+  }
+  .app-sidebar .sidebar-status {
+    right: 28px;
+  }
+  .app-sidebar .sidebar-session:is(:hover, :focus-within) .sidebar-status {
+    display: flex;
+  }
+}
 .app-sidebar [data-sidebar='menu-button'][data-active] {
   font-weight: 500;
 }
@@ -105,8 +142,9 @@
   display: inline-block;
   transition: transform 180ms ease;
 }
-.app-sidebar [data-sidebar='menu-item']:is(:hover, :focus-within) .sidebar-title,
-.app-sidebar [data-sidebar='menu-item']:has([data-sidebar='menu-action'][aria-expanded='true']) .sidebar-title {
+/* 会话行的行尾槽位是常驻的，⋯ 落在留白里压不到标题，不需要额外让位；项目行没有槽位，还得靠淡出躲开 */
+.app-sidebar [data-sidebar='menu-item']:not(.sidebar-session):is(:hover, :focus-within) .sidebar-title,
+.app-sidebar [data-sidebar='menu-item']:not(.sidebar-session):has([data-sidebar='menu-action'][aria-expanded='true']) .sidebar-title {
   --sidebar-title-fade: 34px;
   --sidebar-title-clear: 18px;
 }
@@ -252,6 +290,7 @@
   height: 26px;
   font-size: 12px;
 }
-.app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+.app-sidebar .sidebar-archived [data-sidebar='menu-action'],
+.app-sidebar .sidebar-archived .sidebar-status {
   top: 3px;
 }
