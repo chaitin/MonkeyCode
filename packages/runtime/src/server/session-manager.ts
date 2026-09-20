@@ -808,7 +808,9 @@ export class SessionManager {
     if (!isActive(s)) return { task: { ...task } }
     try {
       const info = await this.deps.engine.getTask(s.stored.id, task.id)
-      return { task: { ...task }, ...(info.result !== undefined ? { output: info.result.slice(0, TOOL_OUTPUT_PREVIEW_CHARS) } : {}) }
+      // 后台命令的输出要看最新的那一段：dev server 这类长跑进程的缓冲会一直涨，截开头等于把面板冻在
+      // 刚启动那几屏上，越跑越没用。取尾部，和工具调用的输出预览（那是已结束的一次性结果）相反。
+      return { task: { ...task }, ...(info.result !== undefined ? { output: info.result.slice(-TOOL_OUTPUT_PREVIEW_CHARS) } : {}) }
     } catch {
       return { task: { ...task } }
     }

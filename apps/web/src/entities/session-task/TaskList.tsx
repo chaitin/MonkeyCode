@@ -8,7 +8,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
 import './task-list.css'
 
-// 会话发起的子代理和后台命令的列表，按运行中和已结束分组：会话页头的“任务”入口用它。
+// 会话发起的子代理和后台命令的列表，按运行中和已结束分组：会话页头的“子任务”入口用它。
 // 纯展示，数据和动作由上层传进来；子代理行打开子会话记录，后台命令能看实时输出、能停止。
 
 /** 运行中的命令输出每隔这么久刷一次 */
@@ -79,11 +79,15 @@ function TaskRow({ task, active, onOpenAgent, onStop, loadOutput }: { task: Sess
   useEffect(() => {
     if (!showOutput || !process || !active) return
     let current = true
-    const read = () =>
-      latest.current(task.id).then(
-        (text) => { if (current) setOutput({ text }) },
-        () => { if (current) setOutput({ failed: true }) },
+    // 一次读取可能比刷新间隔还慢（输出大或引擎忙），迟到的旧快照不能盖掉新的
+    let seq = 0
+    const read = () => {
+      const mine = ++seq
+      return latest.current(task.id).then(
+        (text) => { if (current && mine === seq) setOutput({ text }) },
+        () => { if (current && mine === seq) setOutput({ failed: true }) },
       )
+    }
     void read()
     const timer = running ? setInterval(() => void read(), OUTPUT_REFRESH_MS) : undefined
     return () => {
