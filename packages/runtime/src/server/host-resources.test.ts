@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HostResources } from './host-resources.ts'
+import { selectedPreloadTools } from '../engines/ohmyagent/preload.ts'
 import type { Engine, EngineResourceConfig } from '../engines/types.ts'
 import type { LiveSession } from './live-session.ts'
 import type { ResourcePreferences } from '@monkeyai/protocol'
@@ -39,6 +40,13 @@ test('the host decorates only ephemeral engine configuration and exposes no cred
   assert.ok(!JSON.stringify(f.resources.summary()).includes('private-browser-token'))
   assert.deepEqual(decorated.mcp_config.servers[0], config.mcp_config.servers[0])
   assert.equal(new HostResources(undefined, f.engine, () => {}).decorate(config, prefs), config)
+  assert.deepEqual(selectedPreloadTools(decorated, f.resources.preloadTools(decorated)), ['mcp__monkeyai_browser__browser_tabs'])
+  prefs.tool_states.monkeyai_browser = { browser_tabs: false, browser_click: true }
+  const selected = f.resources.decorate(config, prefs)
+  assert.deepEqual(selectedPreloadTools(selected, f.resources.preloadTools(selected)), ['mcp__monkeyai_browser__browser_click'])
+  prefs.enabled['mcp/monkeyai_browser'] = false
+  const disabled = f.resources.decorate(config, prefs)
+  assert.deepEqual(selectedPreloadTools(disabled, f.resources.preloadTools(disabled)), [])
 })
 
 test('a missing optional browser host does not block ordinary sessions, but an unacknowledged enable must fail closed', async () => {
@@ -123,6 +131,7 @@ test('a legacy local MCP name conflict cannot be mistaken for the built-in host'
   config.mcp_config.servers.push({ name: 'monkeyai_browser', transport: 'streamable-http', url: 'https://other.invalid', enabled: true })
   assert.equal(f.resources.decorate(config, preferences()), config)
   assert.equal(f.resources.summary().browser.reason, 'browser_mcp_name_conflict')
+  assert.deepEqual(f.resources.preloadTools(config), [])
   await f.resources.commit(session, config, false)
   assert.equal(f.registrations().at(-1)!.enabled, false)
 })

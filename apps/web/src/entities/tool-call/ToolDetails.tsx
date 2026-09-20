@@ -153,7 +153,7 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
         <dl className="tool-fields">
           {candidates.map((item, index) => (
             <div key={item.id + '/' + index}>
-              <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id) : item.name}</dt>
+              <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id) : item.name}{item.type && <span className="tool-match-meta"> · {t('tools.capabilityKinds.' + item.type)}</span>}</dt>
               <dd>{item.description}{item.status === 'deferred' || item.status === 'already_loaded' ? <span className="tool-match-meta"> {t(item.status === 'deferred' ? 'tools.availableToLoad' : 'tools.alreadyLoaded')}</span> : null}</dd>
             </div>
           ))}
@@ -284,7 +284,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           <FileContent output={output} />
         ) : search ? (
           <SearchOutput output={output} files={action === 'glob'} cwd={cwd} />
-        ) : action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
+        ) : action === 'capabilitySearch' || action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
           <CapabilityOutput output={output} loading={action === 'toolLoad'} />
         ) : (
           <Section title={t(action === 'agent' ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={action === 'agent' ? agentResult(output) : output}>

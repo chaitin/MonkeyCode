@@ -92,6 +92,8 @@ export interface EngineCreateSessionParams {
   /** 内联模型配置；给了就不查引擎自己的 settings.json */
   modelConfig?: EngineModelConfig
   resourceConfig: EngineResourceConfig
+  /** Exact MCP tool names to expose in the first request; loading does not execute them. */
+  preloadTools?: string[]
   permissionMode?: PermissionMode
   resume?: string
   /** ID must belong to resourceConfig.experts. */

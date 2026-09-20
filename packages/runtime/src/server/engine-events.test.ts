@@ -21,6 +21,7 @@ createInterface({input:process.stdin}).on('line', line => {
   const r = JSON.parse(line), p = r.params
   if (r.method === 'session/create') {
     if (p.model_config.thinking?.enabled !== true || p.model_config.thinking?.effort !== 'high') throw new Error('thinking configuration was dropped')
+    if (JSON.stringify(p.preload_tools) !== JSON.stringify(['mcp__docs__read'])) throw new Error('preload_tools must preserve exact names and remove duplicates')
     send({jsonrpc:'2.0',id:r.id,result:{session_id:'session',model:p.model,configured:p.model_config.api_key === 'engine-secret',resources:{revision:1,state_version:1,items:[]}}})
     return
   }
@@ -66,6 +67,7 @@ createInterface({input:process.stdin}).on('line', line => {
     cwd: '/workspace',
     model: 'model-id',
     resourceConfig: { revision: 1, rules: [], skills: [], experts: [], builtin_tools: {}, mcp_config: { servers: [] } },
+    preloadTools: ['mcp__docs__read', 'mcp__docs__read'],
     modelConfig: { name: 'model-id', type: 'anthropic', api_key: 'engine-secret', thinking: { enabled: true, effort: 'high' } },
   })
   store.create({ id: 'session', cwd: '/workspace', model: 'model-id', mode: 'auto', status: 'created', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })

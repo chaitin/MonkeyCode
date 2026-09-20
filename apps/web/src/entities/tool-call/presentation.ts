@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   SkillLoad: 'skillLoad',
   SkillSearch: 'skillSearch',
   ToolSearch: 'toolSearch',
+  CapabilitySearch: 'capabilitySearch',
   ToolLoad: 'toolLoad',
   McpListResources: 'listResources',
   McpReadResource: 'readResource',
@@ -71,13 +72,13 @@ export function capabilityTargets(input: Record<string, unknown>): string[] {
   return name ? [capabilityName(name)] : []
 }
 
-export interface CapabilityResult { id: string; name: string; description?: string; status?: string }
+export interface CapabilityResult { id: string; name: string; description?: string; status?: string; type?: 'tool' | 'skill'; generation?: string; load_with?: 'ToolLoad' | 'SkillLoad' }
 
 /** Keep legacy and partially streamed output readable through the raw fallback. */
 export function capabilityResults(output: string): CapabilityResult[] | null {
   try {
     const value = JSON.parse(output)
-    if (!Array.isArray(value?.results) || !value.results.every((item: CapabilityResult | null) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.description === undefined || typeof item.description === 'string') && (item.status === undefined || typeof item.status === 'string'))) return null
+    if (!Array.isArray(value?.results) || !value.results.every((item: CapabilityResult | null) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.description === undefined || typeof item.description === 'string') && (item.status === undefined || typeof item.status === 'string') && (item.type === undefined || item.type === 'tool' || item.type === 'skill'))) return null
     return value.results
   } catch { return null }
 }

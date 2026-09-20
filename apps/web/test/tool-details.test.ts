@@ -132,6 +132,13 @@ test('capability cards show search candidates, load results and skill bodies in 
     assert.ok(search.includes('docs / search') && search.includes('Search shared documents'))
     assert.ok(search.includes(i18n.t('tools.availableToLoad')))
     assert.ok(!search.includes('sha256:private-diagnostic'))
+    const combined = render(call('CapabilitySearch', { query: 'review' }, JSON.stringify({ results: [
+      { type: 'tool', id: 'tool:mcp:docs:review', name: 'mcp__docs__review', description: 'Review documents', generation: 'sha256:tool-version', load_with: 'ToolLoad' },
+      { type: 'skill', id: 'skill:root:session:review', name: 'review', description: 'Review workflow', generation: 'sha256:skill-version', load_with: 'SkillLoad' },
+    ] })))
+    assert.ok(combined.includes('docs / review') && combined.includes('Review workflow'))
+    assert.ok(combined.includes(i18n.t('tools.capabilityKinds.tool')) && combined.includes(i18n.t('tools.capabilityKinds.skill')))
+    assert.ok(!combined.includes('sha256:') && !combined.includes('load_with'), 'index metadata stays in the raw copy, not the user-facing result')
     const loaded = render(call('ToolLoad', { ids: ['tool:mcp:docs:search'] }, 'Loaded for the next model call: tool:mcp:docs:search. Already loaded: tool:builtin:LSP.'))
     assert.ok(loaded.includes(i18n.t('tools.fields.capabilities')))
     assert.ok(loaded.includes(i18n.t('tools.loaded')) && loaded.includes(i18n.t('tools.alreadyLoaded')))

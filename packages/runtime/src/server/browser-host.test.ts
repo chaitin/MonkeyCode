@@ -29,8 +29,8 @@ test('browser resources follow real session IDs, cancellation, mode changes, res
   // Connecting the extension is the authorization, so a new conversation has it.
   assert.equal(registrations.get(sid)?.enabled, true)
   const firstCreate = h.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/create')!
-  assert.ok(!JSON.stringify(firstCreate.message.params?.resource_config).includes('first-browser-secret'), 'the host is installed only after the real session ID exists')
-  assert.ok(h.engineLog().some(entry => entry.message.method === 'session/resources/update' && JSON.stringify(entry.message.params).includes('first-browser-secret')))
+  assert.ok(JSON.stringify(firstCreate.message.params?.resource_config).includes('first-browser-secret'), 'the engine receives the ephemeral host configuration before preloading')
+  assert.deepEqual(firstCreate.message.params?.preload_tools, ['mcp__monkeyai_browser__browser_tabs'])
   const view = await c.agent.request('_monkeyai/config/get', {})
   assert.ok(!JSON.stringify(view).includes('first-browser-secret'))
   assert.equal((await c.agent.request<BrowserSessionState>('_monkeyai/session/browser/state', { sessionId: sid })).enabled, true)
@@ -55,8 +55,8 @@ test('browser resources follow real session IDs, cancellation, mode changes, res
   await c.agent.request('_monkeyai/session/browser/operation', { sessionId: sid, toolCallId: 'historical-call' })
   assert.equal(creates().length, count, 'browser history inspection does not resume the engine or browser')
   await set(true)
-  assert.ok(!JSON.stringify(creates().at(-1)!.message.params?.resource_config).includes('replacement-browser-secret'), 'restoration also adds the host through a resource update to trigger discovery')
-  assert.ok(h.engineLog().some(entry => entry.message.method === 'session/resources/update' && JSON.stringify(entry.message.params).includes('replacement-browser-secret')))
+  assert.ok(JSON.stringify(creates().at(-1)!.message.params?.resource_config).includes('replacement-browser-secret'), 'restoration preloads against the current host credentials')
+  assert.deepEqual(creates().at(-1)!.message.params?.preload_tools, ['mcp__monkeyai_browser__browser_tabs'])
   assert.equal(registrations.get(sid)?.enabled, true)
   const history = readFileSync(join(h.root, 'runtime/sessions', sid, 'events.jsonl'), 'utf8')
   assert.ok(!history.includes('browser-secret'), 'host credentials are not conversation history')

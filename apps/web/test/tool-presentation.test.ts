@@ -40,6 +40,7 @@ test('relative paths preserve workspace boundaries, full external paths, and Win
 })
 
 test('capability loaders describe exact targets and preserve legacy skill calls', () => {
+  assert.equal(describeTool({ name: 'CapabilitySearch', title: 'CapabilitySearch', input: { query: 'review' } }).action, 'capabilitySearch')
   const input = { ids: ['tool:builtin:LSP', 'tool:mcp:my%20docs:find_issue'], generation: 'sha256:fixture' }
   assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input }).action, 'toolLoad')
   assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input }).summary, 'LSP, my docs / find_issue')
@@ -50,6 +51,7 @@ test('capability loaders describe exact targets and preserve legacy skill calls'
   assert.equal(describeTool({ name: 'ToolLoad', title: 'ToolLoad', input: { ids: ['tool:builtin:%invalid'] } }).summary, 'tool:builtin:%invalid')
   assert.equal(capabilityResults('{"results":['), null)
   assert.equal(capabilityResults('{"results":[{"id":"tool:builtin:LSP","name":null}]}'), null)
+  assert.equal(capabilityResults('{"results":[{"id":"x","name":"x","type":{}}]}'), null)
 })
 
 test('only a SendMessage that actually resumed an agent points back at it', () => {

@@ -160,7 +160,7 @@ export default {
     actions: {
       command: '执行命令', read: '读取文件', write: '写入文件', edit: '修改文件', patch: '应用修改', editNotebook: '修改笔记本',
       glob: '查找文件', grep: '搜索内容', code: '查看代码信息', agent: '委派任务', taskOutput: '查看任务结果', taskStop: '停止任务',
-      webFetch: '读取网页', webSearch: '搜索网页', skill: '使用技能', skillSearch: '查找技能', toolSearch: '查找工具', skillLoad: '加载技能', toolLoad: '加载工具',
+      webFetch: '读取网页', webSearch: '搜索网页', skill: '使用技能', skillSearch: '查找技能', toolSearch: '查找工具', capabilitySearch: '查找工具和技能', skillLoad: '加载技能', toolLoad: '加载工具',
       listResources: '列出资源', readResource: '读取资源', enterPlan: '开始规划', exitPlan: '完成规划', ask: '询问用户',
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
@@ -175,6 +175,7 @@ export default {
     currentFolder: '当前项目目录', command: '命令', fileContent: '文件内容', writeContent: '写入内容',
     results: '搜索结果', result: '执行结果', agentResult: '任务结果', assignment: '任务说明', instructions: '处理要求',
     loaded: '已加载', alreadyLoaded: '此前已加载', availableToLoad: '可加载',
+    capabilityKinds: { tool: '工具', skill: '技能' },
     before: '修改前', after: '修改后', change: '修改 {{count}}', replaceAll: '替换全部匹配', patch: '修改补丁',
     fileCount: '{{count}} 个文件', matchCount: '{{count}} 处匹配', bytes: '{{count}} 字节', milliseconds: '{{count}} 毫秒',
     background: '后台执行', noMatches: '没有找到匹配项', error: '错误详情', waitingOutput: '正在执行，等待结果…', noResult: '未返回结果',

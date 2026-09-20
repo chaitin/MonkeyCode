@@ -29,6 +29,12 @@ export class HostResources {
     const enabled = preferences.enabled['mcp/' + BROWSER_MCP_NAME] ?? true
     return { ...config, mcp_config: { servers: [...config.mcp_config.servers, { name: BROWSER_MCP_NAME, transport: 'streamable-http', url: descriptor.endpoint, headers: { Authorization: 'Bearer ' + descriptor.bearer }, enabled, tool_filter: { whitelist: tools }, tool_states: { ...preferences.tool_states[BROWSER_MCP_NAME] } }] } }
   }
+  preloadTools(config: EngineResourceConfig): string[] {
+    const descriptor = this.host?.descriptor()
+    const server = config.mcp_config.servers.find(item => item.name === BROWSER_MCP_NAME)
+    return this.available && descriptor && server?.enabled && server.url === descriptor.endpoint
+      ? ['mcp__' + BROWSER_MCP_NAME + '__browser_tabs'] : []
+  }
   private desired(s: LiveSession, config: EngineResourceConfig, supportsImages: boolean): BrowserSessionRegistration {
     const server = config.mcp_config.servers.find(server => server.name === BROWSER_MCP_NAME)
     const tools = BROWSER_TOOL_NAMES.filter(tool => server?.tool_states?.[tool] !== false && (!server?.tool_filter?.whitelist?.length || server.tool_filter.whitelist.includes(tool)) && !server?.tool_filter?.blacklist?.includes(tool))

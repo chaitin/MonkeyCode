@@ -227,6 +227,7 @@ export class OhmyagentEngine implements Engine {
       ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
       ...(params.modelConfig ? { model_config: params.modelConfig } : {}),
       resource_config: params.resourceConfig,
+      ...(params.preloadTools?.length ? { preload_tools: [...new Set(params.preloadTools)] } : {}),
       ...(params.expertId ? { expert_id: params.expertId } : {}),
       interactive: true,
       execution_mode: 'interactive',

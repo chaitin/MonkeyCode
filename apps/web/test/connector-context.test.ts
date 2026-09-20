@@ -33,7 +33,7 @@ test('only one valid credential is automatic; explicit selections never fall bac
 
 test('capability discovery and loading never appear as user-controlled builtin tools', () => {
   const catalog = fixture()
-  const names = ['Read', 'Write', 'ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput']
+  const names = ['Read', 'Write', 'CapabilitySearch', 'ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput']
   const snapshot = { items: names.map(name => ({ id: 'builtin-tool/' + name, kind: 'tool', name, enabled: true, available: true, status: 'ready' })) }
   assert.deepEqual(toolChoices(catalog, catalog.resourcePreferences, { snapshot }).builtin.map((item: any) => item.name), ['Read', 'Write'])
 })

@@ -5,7 +5,7 @@ export interface ToolFilter {
   blacklist?: string[]
 }
 
-const infrastructureTools = new Set(['ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput'])
+const infrastructureTools = new Set(['CapabilitySearch', 'ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput'])
 
 /** Discovery, loading and protocol tools are controlled by the engine. */
 export function isInfrastructureTool(name: string): boolean {

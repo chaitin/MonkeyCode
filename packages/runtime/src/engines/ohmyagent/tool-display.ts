@@ -25,6 +25,7 @@ export function toolKind(name: string): ToolKind {
     case 'LSP':
     case 'ToolSearch':
     case 'SkillSearch':
+    case 'CapabilitySearch':
       return name === 'Read' ? 'read' : 'search'
     case 'ToolLoad':
     case 'SkillLoad':

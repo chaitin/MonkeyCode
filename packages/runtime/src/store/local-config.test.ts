@@ -11,7 +11,7 @@ test('legacy infrastructure filters are cleaned on read while new attempts are r
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const local = new LocalConfig(root, Buffer.alloc(32))
   const connector = '00000000-0000-4000-8000-000000000001', credential = '00000000-0000-4000-8000-000000000002'
-  const infrastructure = ['ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput']
+  const infrastructure = ['CapabilitySearch', 'ToolSearch', 'ToolLoad', 'SkillSearch', 'SkillLoad', 'Skill', 'Workflow', 'StructuredOutput']
   local.patchPreferences({ resources: { enabled: { review: false }, tool_states: { docs: { write: false } }, connector_bindings: { [connector]: credential }, builtin_tools: { whitelist: ['Read', ...infrastructure], blacklist: ['Write', ...infrastructure] } } })
   const preferences = new LocalConfig(root, Buffer.alloc(32)).resourcePreferences()
   assert.deepEqual(preferences.builtin_tools, { whitelist: ['Read'], blacklist: ['Write'] })

@@ -91,9 +91,13 @@
 | `enabled` | boolean | 运行时一定覆盖写 |
 | `tool_states` | `Record<string, boolean>` | 单个工具开关，运行时一定覆盖写（可能是 `{}`） |
 
-`ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在，拒绝 `mcp__` 前缀与 `ToolSearch` / `ToolLoad` / `SkillSearch` / `SkillLoad` / `Skill` / `Workflow` / `StructuredOutput` 这些基础设施工具名。界面不提供它们的开关；读取旧账号、会话和专家配置时移除历史黑白名单中的这些名称，新写入仍严格拒绝。
+`ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在，拒绝 `mcp__` 前缀与 `CapabilitySearch` / `ToolSearch` / `ToolLoad` / `SkillSearch` / `SkillLoad` / `Skill` / `Workflow` / `StructuredOutput` 这些基础设施工具名。界面不提供它们的开关；读取旧账号、会话和专家配置时移除历史黑白名单中的这些名称，新写入仍严格拒绝。
 
-Desktop 使用引擎内置的能力索引，继续按会话下发 `resource_config`。工具通过 `ToolSearch → ToolLoad` 按需加载，技能通过 `SkillSearch → SkillLoad` 加载；`Skill` 保留为历史别名。索引发现与刷新由 Agent 维护，Desktop 通过原有资源通知接收状态。
+Desktop 使用 Agent 进程内的能力索引，按会话下发 `resource_config`。`CapabilitySearch` 同时发现工具与技能，每条结果包含 `type`、`id`、`generation` 和 `load_with`：工具交给 `ToolLoad`，技能交给 `SkillLoad`，版本从对应结果取值。界面区分两种结果并展示加载目标。`ToolSearch` / `SkillSearch` 仍用于明确类型的搜索，`Skill` 保留为历史别名。
+
+创建和恢复会话时，Runtime 可同时传顶层 `preload_tools`（Engine 接口中的 `preloadTools`）。预加载清单来自本会话明确设为 true 的 MCP 单工具开关，并经过服务器启用状态、白名单、黑名单和专家约束过滤；默认启用整个连接器不代表预加载它的全部工具。Desktop 浏览器还预加载已授权的 `browser_tabs` 入口，其余浏览器工具按需加载。宿主 MCP 配置在创建/恢复请求中即下发，拿到真实 Session ID 并确认引擎接受后才登记浏览器执行权限。预加载只发现和装载 Schema，不执行工具，不制造聊天记录；指定工具不存在或连接失败时沿用引擎创建失败语义。
+
+资源变化仍通过递增 revision 的 `session/resources/update` 全量下发，Agent 通过 `session/resources/changed` 返回实际状态。`preload_tools` 只用于创建/恢复；热更新不会为抢先加载工具而重建会话。索引发现与刷新由 Agent 维护。账号级全局 Catalog 更新不用于覆盖各会话的选择、专家或凭证。
 
 `ResourceSnapshot` 可带 `capability_index`：`catalog_id`、可选 `view_id`、`resource_revision`、`generation`、`status`、`document_count`。运行时在创建响应、资源查询和变更通知中保留该字段，兼容未返回它的旧引擎；它用于诊断，不替代资源项的可用状态，也不进入聊天消息。会话之间仍各自维护资源版本、开关及凭证绑定。
 

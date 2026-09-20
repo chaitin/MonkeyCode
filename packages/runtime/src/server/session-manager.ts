@@ -815,7 +815,7 @@ export class SessionManager {
         mkdirSync(workspaces, { recursive: true, mode: 0o700 })
         cwd = mkdtempSync(join(workspaces, 'chat-'))
       }
-      const r = await engine.createSession({ cwd, ...configuration, permissionMode: mode, expertId, resourceConfig }).catch((error) => {
+      const r = await engine.createSession({ cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig) }).catch((error) => {
         // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
         if (isDefaultWorkspace) {
           try {

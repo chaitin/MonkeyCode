@@ -76,7 +76,7 @@ MCP server 为 `monkeyai_browser`，仅监听随机 loopback 端口，使用每�
 
 引擎在 MCP `tools/call` 的 `_meta` 里带上执行上下文中的真实 `session_id` 和 `tool_call_id`。宿主把 `tool_call_id` 当作必填项：缺失直接以 `invalid_browser_identity` 拒绝，任何派发之前。去重和操作记录归属都依赖这个身份可信，所以它不接受来自工具参数的值。
 
-新建和恢复会话均在引擎返回实际会话实例后，通过资源更新加入宿主 MCP，让引擎启动工具发现。资源收紧先更新宿主执行范围；取消先停止浏览器派发；引擎退出、Runtime 重启和账号切换撤销旧实例的访问。
+新建和恢复会话通过 `session/create.resource_config` 下发宿主 MCP，并用 `preload_tools` 预加载已启用的 `browser_tabs` 入口。引擎在创建期间完成工具发现，其他浏览器工具通过 `CapabilitySearch → ToolLoad` 按需加载；明确打开的单工具开关也可加入预加载清单。预加载只准备 Schema，宿主仍在引擎返回真实会话 ID 后才登记执行权限。资源收紧先更新宿主执行范围；取消先停止浏览器派发；引擎退出、Runtime 重启和账号切换撤销旧实例的访问。
 
 现有 `session/load` 会恢复引擎。新增的浏览器历史查询直接读宿主记录，不调用 `session/load`，也不恢复页面授权。关闭会话只解除外部页面控制，删除会话同时删除本会话浏览器记录；用户的标签页和网站登录态由浏览器持有。
 

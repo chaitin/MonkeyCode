@@ -4,6 +4,7 @@ import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import type { ModelThinking, ResourceIssue, ResourcePreferences, ResourceSnapshot, SessionResourceState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineModelConfig, EngineResourceConfig, EngineSession, PermissionMode } from '../engines/types.ts'
+import { selectedPreloadTools } from '../engines/ohmyagent/preload.ts'
 import type { ConfigSync } from '../sync/config-sync.ts'
 import type { ResourceSync } from '../sync/resources.ts'
 import type { ResourceLibrary, CompiledExpert } from '../sync/resource-library.ts'
@@ -60,6 +61,10 @@ export class SessionResources {
 
   private get library(): ResourceLibrary {
     return this.deps.library
+  }
+
+  preloadTools(config: EngineResourceConfig): string[] {
+    return selectedPreloadTools(config, this.deps.hostResources?.preloadTools(config))
   }
 
   /** 解析被 404 拒绝后立即同步一次服务端目录（正常只有启动时和每 5 分钟一次），再把内存视图和账号目录刷到最新 */
@@ -196,7 +201,9 @@ export class SessionResources {
     const connectionError = this.connectorProblem(resolved.issues)
     if (connectionError) throw new Error(connectionError)
     const bound = { ...preferences, connector_bindings: resolved.bindings }
-    const config = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
+    await this.deps.hostResources?.ready()
+    const base = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
+    const config = this.deps.hostResources?.decorate(base, bound) ?? base
     this.library.retain(preparationId, config, expert)
     return { ...prepared, preferences: bound, resolved, config }
   }
@@ -272,9 +279,7 @@ export class SessionResources {
     if (s.connectorError) { this.library.release(s.stored.id); throw new Error(s.connectorError) }
     await this.deps.hostResources?.ready()
     const baseConfig = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences, resolved.connectors)
-    // Optional MCP servers in session/create are lazy. Add the host after the
-    // instance is created, just as for new sessions, so update triggers discovery.
-    const resourceConfig = baseConfig
+    const resourceConfig = this.deps.hostResources?.decorate(baseConfig, preferences) ?? baseConfig
     const instance = s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
     // 激活按 meta 里已生效的 revision 起算，之前那个引擎实例上发过的尝试不再计入
@@ -283,7 +288,7 @@ export class SessionResources {
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
       await this.deps.hostResources?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
-      const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig })
+      const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.preloadTools(resourceConfig) })
       if (this.deps.closing() || !this.deps.current(s) || s.resourceInstance !== instance) {
         await engine.destroySession(r.sessionId).catch(() => {})
         throw new Error('Session closed during activation')
