@@ -5,7 +5,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@monkeyai/ui/components/item'
 
 export function ResourcePage({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 max-w-3xl flex-col gap-6">{children}</div>
+  return <div className="flex min-w-0 flex-col gap-6">{children}</div>
 }
 
 export function ResourceList({ children }: { children: ReactNode }) {

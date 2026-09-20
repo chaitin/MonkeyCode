@@ -13,13 +13,6 @@ import { useSettings } from '@/features/settings/store'
 import { host } from '@/services/host'
 import { PathRow } from '../shared'
 import { errorMessage } from '@/shared/errors'
-import { notifyError } from '@/shared/notify-error'
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / 1024 / 1024).toFixed(1)} MB`
-}
 
 function StatusRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -86,13 +79,6 @@ export function DiagnosticsSection() {
       setAction(null)
     }
   }
-  const openLogs = async () => {
-    try {
-      await host.openLogsDirectory()
-    } catch (err) {
-      notifyError(err, t('settings.diagnostics.openLogsFailed'))
-    }
-  }
   const copy = async () => {
     const lines = [
       `MonkeyAI ${info?.version ?? '-'}`,
@@ -126,7 +112,7 @@ export function DiagnosticsSection() {
   ]
 
   return (
-    <div className="flex max-w-3xl flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{t('settings.diagnostics.hint')}</p>
         <div className="flex shrink-0 gap-1">
@@ -170,14 +156,6 @@ export function DiagnosticsSection() {
                   {new Date(sync.fetchedAt).toLocaleString()}
                 </time>
               )}
-            </div>
-          </StatusRow>
-          <StatusRow label={t('settings.diagnostics.logs')}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>{info?.logsDirectory ? t('settings.diagnostics.logSize', { size: formatBytes(info.logFileSize) }) : '-'}</span>
-              <Button size="sm" variant="outline" disabled={!info?.logsDirectory} onClick={() => void openLogs()}>
-                {t('settings.diagnostics.openLogs')}
-              </Button>
             </div>
           </StatusRow>
         </dl>

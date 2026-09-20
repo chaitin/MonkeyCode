@@ -24,7 +24,7 @@ export function UpdatesSection() {
   const inProgress = ['downloading', 'downloaded', 'installing'].includes(status.state)
   const unavailable = status.state === 'unsupported' || status.state === 'unconfigured'
   return (
-    <div className="flex max-w-xl flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center gap-4 rounded-xl border p-5">
         <img src={logo} alt="" className="size-12 rounded-xl" />
         <div className="min-w-0 flex-1 space-y-1">

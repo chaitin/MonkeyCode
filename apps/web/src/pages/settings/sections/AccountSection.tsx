@@ -78,7 +78,7 @@ export function AccountSection() {
   useEffect(() => () => { if (busyRef.current) signIn.cancel() }, [signIn.cancel])
 
   return (
-    <div className="flex max-w-xl flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
         <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
           <dt className="text-muted-foreground">{t('settings.account.user')}</dt>

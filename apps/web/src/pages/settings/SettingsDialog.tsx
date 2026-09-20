@@ -31,9 +31,9 @@ export function SettingsDialog() {
         </div>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label={t('settings.title')} className="shrink-0 overflow-auto overscroll-contain border-b bg-muted/30 p-2 sm:w-48 sm:border-r sm:border-b-0 sm:p-3">
-            <ul className="flex gap-0.5 sm:flex-col">
+            <ul className="flex w-max gap-0.5 sm:w-full sm:flex-col">
               {SETTINGS_SECTIONS.map((s) => (
-                <li key={s.id} className="shrink-0">
+                <li key={s.id} className="w-32 shrink-0 sm:w-full">
                   <Button
                     type="button"
                     variant="ghost"
@@ -46,14 +46,14 @@ export function SettingsDialog() {
                     )}
                   >
                     <HugeiconsIcon icon={s.icon} size={16} />
-                    {t(`settings.sections.${s.id}`)}
+                    <span className="truncate">{t(`settings.sections.${s.id}`)}</span>
                   </Button>
                 </li>
               ))}
             </ul>
           </nav>
-          <div key={section} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
-            <div className="mx-auto max-w-4xl p-5 sm:p-6 lg:p-8">
+          <div key={section} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain [scrollbar-gutter:stable]">
+            <div className="mx-auto w-full max-w-4xl p-5 sm:p-6 lg:p-8">
               <SettingsSection section={section} />
             </div>
           </div>
