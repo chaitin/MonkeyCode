@@ -138,7 +138,7 @@ export default {
     newMessages: 'New messages · Go to latest',
     composer: 'Type a message. Enter to send, Shift+Enter for newline',
     send: 'Send',
-    backgroundContinuation: 'Continuing after a background task reported back',
+    backgroundContinuation: 'Continued automatically after a background task update',
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     compaction: {
@@ -309,7 +309,7 @@ export default {
     },
   },
   tasks: {
-    title: 'Tasks', empty: 'No sub-agents or background commands in this session yet', running: 'Running', finished: 'Finished', runningCount: '{{count}} running',
+    title: 'Subtasks', empty: 'No sub-agents or background commands in this session yet', running: 'Running', finished: 'Finished', runningCount: '{{count}} running',
     agent: 'Sub-agent', process: 'Background command', background: 'background',
     status: { running: 'Running', completed: 'Completed', error: 'Failed', stopped: 'Stopped', ready: 'Ready' },
     exitCode: 'exit code {{code}}', open: 'Open transcript', stop: 'Stop', stopFailed: 'Could not stop', loadFailed: 'Could not load the sub-agent transcript',
