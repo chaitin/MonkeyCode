@@ -69,8 +69,9 @@ async function fixture(t: TestContext) {
       // 搜索结果中的 id / generation 必须原样交给 ToolLoad。
       const loaded = body.tools.some((t: any) => t.function.name === 'mcp__workspace__echo')
       const echoed = body.messages.some((m: any) => m.role === 'tool' && String(m.content).includes('in-flight call completed'))
-      const search = body.messages.filter((m: any) => m.role === 'tool').map((m: any) => { try { return JSON.parse(m.content) } catch { return null } }).findLast((r: any) => r?.results?.some((item: any) => item.id === 'tool:mcp:workspace:echo'))
-      reply(response, body.model !== 'busy-tools' || echoed ? 'done' : loaded ? 'echo' : search ? 'load' : 'search', search ? { ids: ['tool:mcp:workspace:echo'], generation: search.generation } : undefined)
+      const search = body.messages.filter((m: any) => m.role === 'tool').map((m: any) => { try { return JSON.parse(m.content) } catch { return null } }).findLast((r: any) => r?.query === 'echo' && Array.isArray(r.results))
+      const found = search?.results.some((item: any) => item.id === 'tool:mcp:workspace:echo')
+      reply(response, body.model !== 'busy-tools' || echoed ? 'done' : loaded ? 'echo' : found ? 'load' : search ? 'done' : 'search', found ? { ids: ['tool:mcp:workspace:echo'], generation: search.generation } : undefined)
       return
     }
     mcpRequests.push({ method: body.method, authorization: request.headers.authorization })
@@ -118,7 +119,8 @@ test('latest engine discovers MCP on the first turn, loads it explicitly, and up
   let ended = false
   void done.then(() => { ended = true })
   await f.engine.sendMessage(created.sessionId, 'Use echo, then finish.')
-  await f.toolStarted.promise
+  const invoked = await Promise.race([f.toolStarted.promise.then(() => true), done.then(() => false)])
+  assert.ok(invoked, 'first-turn ToolSearch must discover workspace.echo before ToolLoad can call it')
   const echo = (tool: any) => tool.function.name === 'mcp__workspace__echo'
   assert.ok(!f.requests[0].tools.some(echo), 'MCP tools start deferred')
   assert.ok(f.requests[0].tools.some((tool: any) => tool.function.name === 'ToolSearch'))

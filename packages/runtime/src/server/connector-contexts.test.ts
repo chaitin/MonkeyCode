@@ -50,10 +50,23 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
       if (Array.isArray(input.tools)) modelRequests.push(input)
       if (!input.stream) return json({ choices: [{ message: { role: 'assistant', content: 'Context test' }, finish_reason: 'stop' }] })
       res.setHeader('Content-Type', 'text/event-stream')
-      // MCP 工具是延迟工具：每轮先用 ToolSearch 把这个会话能看到的连接器工具全部加载，下一次请求的工具列表才反映真实范围
-      if (input.messages.at(-1).role === 'user') {
-        const search = { index: 0, id: 'search-call', type: 'function', function: { name: 'ToolSearch', arguments: '{"query":"read|write|delete|fresh","limit":20}' } }
-        return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [search] }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n')
+      // Search returns metadata only. Load this connector's exact IDs and
+      // generation before inspecting the schemas in the next model request.
+      let invocation: { name: string; arguments: string } | undefined
+      if (Array.isArray(input.tools)) {
+        if (input.messages.at(-1).role === 'user') {
+          invocation = { name: 'ToolSearch', arguments: JSON.stringify({ query: connectorName(connectorId), limit: 20 }) }
+        } else {
+          const last = input.messages.filter((message: any) => message.role === 'tool').at(-1)
+          let found: { results?: { id: string; name: string }[]; generation?: string } | undefined
+          try { found = JSON.parse(last?.content) } catch { /* ToolLoad returns plain text. */ }
+          const ids = found?.results?.filter(item => item.name.startsWith('mcp__' + connectorName(connectorId) + '__')).map(item => item.id)
+          if (ids?.length) invocation = { name: 'ToolLoad', arguments: JSON.stringify({ ids, generation: found!.generation }) }
+        }
+      }
+      if (invocation) {
+        const call = { index: 0, id: 'fixture-' + invocation.name, type: 'function', function: invocation }
+        return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [call] }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n')
       }
       return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n')
     }
@@ -112,14 +125,16 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
   const reader = await create({ profile: expertId, resourceChanges: [bind(a)] })
   const second = await create({ resourceChanges: [bind(b)] })
   await waitTool(reader.sessionId, 'read')
+  const beforeReader = modelRequests.length
   await prompt(reader.sessionId)
+  assert.ok(!modelRequests[beforeReader + 1].tools.some((tool: any) => tool.function?.name?.startsWith('mcp__')), 'search alone does not load the connector schema')
   const readerTools = modelRequests.at(-1).tools.map((t: any) => t.function?.name ?? t.name).filter((n: string) => n.startsWith('mcp__'))
-  assert.equal(readerTools.length, 1); assert.match(readerTools[0], /__read$/)
+  assert.equal(readerTools.length, 1, 'the expert loads only its permitted connector tool'); assert.match(readerTools[0], /__read$/)
   await assert.rejects(call('_monkeyai/session/resources/set', { sessionId: reader.sessionId, change: { ...enable, enabled: false } }), 'required expert connections cannot be disabled')
   await prompt(second.sessionId); await waitTool(second.sessionId, 'delete')
   bRevision++; await sync(); await waitTool(second.sessionId, 'fresh')
   await prompt(second.sessionId)
-  const latest = JSON.stringify(modelRequests.at(-1).tools)
+  const latest = JSON.stringify(modelRequests.at(-1).tools.filter((tool: any) => tool.function?.name?.startsWith('mcp__' + connectorName(connectorId) + '__')))
   assert.match(latest, /Updated personal schema/); assert.match(latest, /__fresh/); assert.doesNotMatch(latest, /__delete/)
   assert.ok(gatewayPaths.some(path => path.endsWith('/' + a))); assert.ok(gatewayPaths.some(path => path.endsWith('/' + b)))
   await connection.agent.request('session/close', { sessionId: reader.sessionId })
