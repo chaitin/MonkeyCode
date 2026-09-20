@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { open, seal } from '../crypto.ts'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { readJson, writeJson } from './files.ts'
-import type { LocalMcpServer, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { ComposerDraft, DraftBook, DraftTarget, LocalMcpServer, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
 import { toolFilter } from '../engines/ohmyagent/config.ts'
 import { resourceId } from '../server/resource-client.ts'
@@ -68,9 +68,38 @@ export function changeResourcePreferences(previous: ResourcePreferences, change:
   return validateResourcePreferences(next)
 }
 
+/** 草稿上限：正常输入远到不了，超了说明不是人打出来的，直接拒绝而不是截断 */
+const MAX_DRAFT_TEXT = 200_000
+const MAX_DRAFT_FILES = 100
+
+const draftKey = (target: DraftTarget): string => ('sessionId' in target ? target.sessionId : target.newSession)
+
+export function validateDraft(draft: ComposerDraft): ComposerDraft | null {
+  const text = typeof draft?.text === 'string' ? draft.text : ''
+  if (text.length > MAX_DRAFT_TEXT) throw new Error('Draft too large')
+  const input = Array.isArray(draft?.files) ? draft.files : []
+  if (input.length > MAX_DRAFT_FILES) throw new Error('Too many draft files')
+  const files = input.map((file) => {
+    if (!file || typeof file.name !== 'string' || typeof file.uri !== 'string') throw new Error('Invalid draft file')
+    return { name: file.name, uri: file.uri, ...(typeof file.size === 'number' ? { size: file.size } : {}) }
+  })
+  // 空草稿等于没有草稿，不留空壳
+  return text || files.length ? { text, files } : null
+}
+
+/** 读盘时宽容：单条坏了就当它不存在，不因为一条草稿读不出来丢掉整份 */
+function readDraft(value: unknown): ComposerDraft | null {
+  try {
+    return validateDraft(value as ComposerDraft)
+  } catch {
+    return null
+  }
+}
+
 /** 本机偏好和本地 MCP。模型定义由服务端管理，不在这里保存。 */
 export class LocalConfig {
   private readonly prefsFile: string
+  private readonly draftsFile: string
   private readonly mcpFile: string
   private readonly key: Buffer
   /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：能解密什么都不会有，也不允许写加密文件 */
@@ -80,6 +109,7 @@ export class LocalConfig {
   constructor(profileDir: string, dataKey: Buffer, options: { ephemeralKey?: boolean } = {}) {
     this.profileDir = profileDir
     this.prefsFile = join(profileDir, 'prefs.json')
+    this.draftsFile = join(profileDir, 'drafts.json')
     this.mcpFile = localMcpFile(profileDir)
     this.key = dataKey
     this.ephemeralKey = Boolean(options.ephemeralKey)
@@ -134,6 +164,44 @@ export class LocalConfig {
   }
   setLastWorkspace(path: string): void {
     this.patchPreferences({ last_workspace: path })
+  }
+
+  // 输入框草稿。单独一个文件：每敲几个字就要存一次，不该把 prefs.json 跟着重写。
+  // 内容只在本机，删除会话时连同它的草稿一起丢掉。
+  drafts(): DraftBook {
+    const value = readJson<Partial<DraftBook>>(this.draftsFile)
+    const book = (input: unknown): Record<string, ComposerDraft> => {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
+      return Object.fromEntries(Object.entries(input as Record<string, unknown>).flatMap(([key, draft]) => {
+        const clean = readDraft(draft)
+        return clean ? [[key, clean] as const] : []
+      }))
+    }
+    return { sessions: book(value?.sessions), newSessions: book(value?.newSessions) }
+  }
+  setDraft(target: DraftTarget, draft: ComposerDraft | null): DraftBook {
+    const key = draftKey(target)
+    const book = this.drafts()
+    const group = 'sessionId' in target ? book.sessions : book.newSessions
+    const clean = draft === null ? null : validateDraft(draft)
+    if (clean) group[key] = clean
+    else delete group[key]
+    this.writeDrafts(book)
+    return book
+  }
+  /** 会话删了，它的草稿也没有意义了 */
+  forgetSessionDraft(sessionId: string): void {
+    const book = this.drafts()
+    if (!(sessionId in book.sessions)) return
+    delete book.sessions[sessionId]
+    this.writeDrafts(book)
+  }
+  private writeDrafts(book: DraftBook): void {
+    if (Object.keys(book.sessions).length === 0 && Object.keys(book.newSessions).length === 0) {
+      rmSync(this.draftsFile, { force: true })
+      return
+    }
+    writeJson(this.draftsFile, book)
   }
 
   /** 严格读取：文件存在但读不出来就抛错，供编辑路径拒绝覆盖。 */

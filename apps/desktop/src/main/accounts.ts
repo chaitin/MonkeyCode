@@ -46,6 +46,7 @@ export function setLogoutHook(fn: () => Promise<void>): void {
 //       auth.json               登录态：用户、服务器、加密后的 token（见 credentials.ts）
 //       runtime/                运行时数据：会话、事件日志、产物索引
 //       prefs.json              默认模型 ID、本机目录和规则
+//       drafts.json             各输入框里没发出去的文字和附件
 //       mcp.enc.json            本机 MCP 配置密文
 //       packages/               服务端技能包缓存
 //   Partitions/                Electron 内置浏览器分区，按稳定账号 ID 隔离

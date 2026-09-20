@@ -14,6 +14,7 @@ import type { ModelThinking, ResourcePreferenceChange, SessionPermissionMode } f
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
@@ -115,7 +116,7 @@ export function HomePage() {
         <section>
           <ConversationComposer
             ref={composer}
-            draftKey={'new:' + accountId + ':' + (projectId ?? 'general')}
+            draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
             disabled={!ready || busy || pickingFolder || missingProject || !selectedModel?.ready}
             controlsDisabled={!ready || busy}

@@ -10,6 +10,7 @@ import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { sessionDraftKey } from '@/features/sessions/drafts'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
@@ -116,7 +117,7 @@ export function SessionPage() {
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
-              draftKey={accountId + ':' + view.id}
+              draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
               running={running}
               activity={activity}

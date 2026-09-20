@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -9,7 +9,7 @@ import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyMessage, applyPage, applyState, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
-import { clearDrafts, forgetSessionDrafts } from './drafts'
+import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -396,10 +396,22 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (scope) set({ notificationScope: scope })
       const current = connection.epoch()
       try {
-        await connect()
+        const agent = await connect()
         if (!connection.current(current)) return
         connection.established()
         set({ ready: true, connectError: null, reconnectAt: null })
+        // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
+        // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
+        setDraftWriter((target, draft) => {
+          void agent.request('_monkeyai/draft/set', { target, draft }).catch(() => {})
+        })
+        // 读失败不影响会话本身，最多这次看不到上次没发完的字
+        if (scope) {
+          await agent
+            .request<DraftBook>('_monkeyai/drafts', {})
+            .then((book) => { if (connection.current(current)) hydrateDrafts(scope.accountId, book) })
+            .catch(() => {})
+        }
         await get().refresh()
       } catch (err) {
         if (!connection.current(current)) return
@@ -416,9 +428,12 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     reset: () => {
       clearStreaming()
+      // 断开之前先把没写完的草稿送出去：请求已经进了端口就会送达，之后再关不影响
+      flushDrafts()
       connection.dispose()
+      setDraftWriter(null)
       revealQueued.clear()
-      // 账号切换或删除：上一个账号的输入草稿不能留在内存里
+      // 账号切换或删除：上一个账号的文字不能留在内存里。盘上的不动，切回来会重新读出来
       clearDrafts()
       historyBuffers.clear()
       historyLoads.clear()

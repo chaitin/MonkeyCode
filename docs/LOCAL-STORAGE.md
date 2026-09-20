@@ -38,6 +38,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   profiles/<accountId>/
     auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
+    drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
     workspaces/chat-<随机目录>/          runtime：普通对话的工作区及产物
     runtime/sessions/<id>/

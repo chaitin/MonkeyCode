@@ -123,3 +123,46 @@ test('an ephemeral data key refuses to persist local MCP configuration with a cl
   assert.equal(existsSync(localMcpFile(root)), false)
   assert.deepEqual(local.mcpView(), [])
 })
+
+test('drafts survive a restart, stay per profile, and disappear with their session', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-drafts-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const key = Buffer.alloc(32, 5)
+  const a = new LocalConfig(join(root, 'a'), key)
+  const b = new LocalConfig(join(root, 'b'), key)
+  a.setDraft({ sessionId: 's1' }, { text: 'half written', files: [{ name: 'a.md', uri: 'file:///a.md', size: 2 }] })
+  a.setDraft({ newSession: 'general' }, { text: 'typed on the home page', files: [] })
+  b.setDraft({ sessionId: 's1' }, { text: 'another account', files: [] })
+
+  const reopened = new LocalConfig(join(root, 'a'), key).drafts()
+  assert.equal(reopened.sessions.s1.text, 'half written')
+  assert.deepEqual(reopened.sessions.s1.files, [{ name: 'a.md', uri: 'file:///a.md', size: 2 }])
+  assert.equal(reopened.newSessions.general.text, 'typed on the home page')
+  assert.equal(new LocalConfig(join(root, 'b'), key).drafts().sessions.s1.text, 'another account', 'profiles do not share drafts')
+
+  // 发出去或删光了就不留空壳；最后一条没了连文件一起删掉
+  a.setDraft({ sessionId: 's1' }, { text: '', files: [] })
+  assert.equal('s1' in a.drafts().sessions, false)
+  a.forgetSessionDraft('missing')
+  a.setDraft({ newSession: 'general' }, null)
+  assert.deepEqual(a.drafts(), { sessions: {}, newSessions: {} })
+  assert.equal(existsSync(join(root, 'a', 'drafts.json')), false)
+
+  a.setDraft({ sessionId: 's2' }, { text: 'goes away with the session', files: [] })
+  a.forgetSessionDraft('s2')
+  assert.deepEqual(a.drafts().sessions, {})
+})
+
+test('a corrupt draft entry is skipped instead of losing the whole file, and absurd input is rejected', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-drafts-bad-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32, 7))
+  writeFileSync(join(root, 'drafts.json'), JSON.stringify({
+    sessions: { good: { text: 'kept', files: [] }, broken: { text: 5 }, alsoBroken: { text: 'x', files: [{ name: 'a' }] } },
+    newSessions: 'not an object',
+  }))
+  assert.deepEqual(local.drafts(), { sessions: { good: { text: 'kept', files: [] } }, newSessions: {} })
+  assert.throws(() => local.setDraft({ sessionId: 's1' }, { text: 'x'.repeat(200_001), files: [] }), /Draft too large/)
+  assert.throws(() => local.setDraft({ sessionId: 's1' }, { text: 'x', files: Array.from({ length: 101 }, () => ({ name: 'a', uri: 'file:///a' })) }), /Too many draft files/)
+  assert.equal('s1' in local.drafts().sessions, false)
+})

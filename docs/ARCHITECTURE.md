@@ -191,6 +191,7 @@ userData/
   profiles/<accountId>/   按账号隔离的一切
     auth.json               主进程保存的登录凭证、网关调用凭证密文
     prefs.json              模型/目录偏好、新会话资源默认值
+    drafts.json             各输入框里没发出去的文字和附件
     runtime/sessions/       每个会话的元数据、选择与消息
     runtime/ohmyagent/      统一资源目录与引擎运行数据
       models/               不含上游配置的资源清单
@@ -210,6 +211,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 | 登录与网关调用凭证 | 主进程 | auth.json 加密保存，经消息交给运行时 |
 | 服务端模型与资源目录 | 运行时 | 内存正文与 ETag；磁盘仅保存不含正文和凭据的统一清单，冷启动重新获取 |
 | 默认模型 ID、本机工作目录 | 运行时 | profile 的 prefs.json |
+| 输入框里没发出去的草稿 | 运行时 | profile 的 drafts.json；前端只做缓存，打字时防抖写回 |
 | 会话的模型与 thinking/effort | 运行时 | 各会话的 meta.json；创建、恢复、换模时应用 |
 | 生效配置的计算 | 服务端 | 分组与成员授权在服务端算完，客户端只拿本人生效集 |
 | 技能与专家包 | 运行时保存在统一资源目录 | 版本目录直接传给 agent，无单独执行缓存；会话只保存身份和选择 |

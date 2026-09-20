@@ -432,6 +432,20 @@ export class Runtime {
             return { model: model.id, thinking }
           },
         )
+        // 输入框草稿：客户端连上时读一次，之后打字时按防抖写回。只落本机 profile，不上传。
+        .onRequest(...spec(M.drafts), () => this.local.drafts())
+        .onRequest(
+          ...spec(M.draftSet),
+          ({ params }) => {
+            const target = params.target as Partial<{ sessionId: string; newSession: string }>
+            if (typeof target?.sessionId === 'string') {
+              if (!this.store.get(target.sessionId)) throw RequestError.resourceNotFound(target.sessionId)
+              return this.local.setDraft({ sessionId: target.sessionId }, params.draft)
+            }
+            if (typeof target?.newSession !== 'string' || !target.newSession) throw RequestError.invalidParams('invalid_target')
+            return this.local.setDraft({ newSession: target.newSession }, params.draft)
+          },
+        )
         // 给会话换模型：内联新配置，引擎不用重启。
         .onRequest(
           ...spec(M.sessionModelSet),
@@ -709,6 +723,7 @@ export class Runtime {
     await this.sessions.deleteSession(id)
     await this.hostResources?.revoke(id, true)
     this.store.delete(id)
+    this.local.forgetSessionDraft(id)
     this.onSessionDeleted?.(id)
     this.broadcast(M.sessionDeleted.name, { sessionId: id })
   }

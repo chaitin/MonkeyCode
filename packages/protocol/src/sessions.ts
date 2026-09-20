@@ -119,6 +119,24 @@ export type MessagePart =
   | { type: 'file'; name: string; uri: string }
   | CompactionPart
 
+/**
+ * 输入框里打了字、挑了附件但还没发送的内容。附件只记名字和路径，文件本身不进草稿。
+ * 草稿是本机的：跟着 profile 落盘，不上传，也不参与会话历史。
+ */
+export interface ComposerDraft {
+  text: string
+  files: { name: string; uri: string; size?: number }[]
+}
+
+/** 草稿的归属：已有会话，或首页那个还没创建会话的输入框（按项目分，不属于任何项目时是 'general'） */
+export type DraftTarget = { sessionId: string } | { newSession: string }
+
+/** `_monkeyai/drafts` 的结果：本 profile 下所有未发送的草稿 */
+export interface DraftBook {
+  sessions: Record<string, ComposerDraft>
+  newSessions: Record<string, ComposerDraft>
+}
+
 /** `_monkeyai/sessions/delete` 的结果：失败的会话仍在本机，原因是运行时的错误文本 */
 export interface SessionsDeleteResult {
   deleted: string[]
