@@ -905,6 +905,34 @@ test('automatic continuation suppresses intermediate success notices and still n
   assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'])
 })
 
+test('a completion notice waits for the background sub-agents the turn left running', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  const agent = (status: string) => ({ id: 'a1', type: 'agent' as const, status, subject: '查找引用', background: true, toolCallId: 'call-1', startedAt: 1 })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running', tasks: [agent('running')] }, eventSeq: 31, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 32, finish: true })
+  assert.deepEqual(f.store.getState().notifications, [], '主轮次结束了，可它派出去的子代理还在跑，这时候报完成是假的')
+  // 子代理收尾的通知只带 tasks、不带 status；这一刻才是真的干完
+  f.handlers.onSessionState({ sessionId: 's', state: { tasks: [agent('completed')] }, eventSeq: 33, finish: false })
+  assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'])
+})
+
+test('errors and long-running background processes never hold up the notice', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  const server = { id: 'p1', type: 'process' as const, status: 'running', subject: 'dev server', background: true, toolCallId: 'call-2', startedAt: 1 }
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running', tasks: [server] }, eventSeq: 41, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 42, finish: true })
+  assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'], '起一个长期运行的服务不该让完成通知永远不来')
+
+  const other = fixture()
+  await other.store.getState().open('s')
+  const agent = { id: 'a1', type: 'agent' as const, status: 'running', subject: '查找引用', background: true, toolCallId: 'call-3', startedAt: 1 }
+  other.handlers.onSessionState({ sessionId: 's', state: { status: 'running', tasks: [agent] }, eventSeq: 43, finish: false })
+  other.handlers.onSessionState({ sessionId: 's', state: { status: 'error', lastError: 'boom' }, eventSeq: 44, finish: true })
+  assert.deepEqual(other.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['error'], '已经定性的失败不该等子代理，拖着只会让人更晚知道')
+})
+
 test('steer receipt reveals its real message and a late queue response cannot bring the pending row back', async () => {
   const f = fixture()
   await f.store.getState().open('s')

@@ -4,7 +4,7 @@ import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-br
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
 import { errorMessage } from '@/shared/errors'
-import { createAttention } from './attention'
+import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
@@ -132,7 +132,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
     patchSummary(id, { status, updatedAt: new Date().toISOString() })
-    attention.trackStatus(id, status)
+    attention.trackStatus(id, status, false, hasRunningAgents(get().views[id]))
   }
   const ensureView = (id: string) => {
     if (get().views[id]) return
@@ -209,8 +209,12 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (summary) patchSummary(sessionId, summary)
     // 子会话的结果回到父会话里，不单独提醒
     const child = Boolean(state.parent || get().views[sessionId]?.parent || get().sessions.find((s) => s.id === sessionId)?.parent)
+    const patched = get().views[sessionId]
+    const agentsRunning = hasRunningAgents(patched)
     if (child) { /* 不提醒 */ }
-    else if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues)
+    else if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues, agentsRunning)
+    // 后台子代理收尾只带 tasks、不带 status：轮次早就 idle 了，这一刻才是真的干完
+    else if (state.tasks && !replay && patched?.status) attention.trackStatus(sessionId, patched.status, false, agentsRunning)
     else if (!replay && notification.queue?.submittingId && !notification.queue.dispatchingId && notification.queue.messages.some(message => message.id === notification.queue!.submittingId)) attention.trackStatus(sessionId, 'running')
     const view = get().views[sessionId]
     if (finish && view && !replay) {

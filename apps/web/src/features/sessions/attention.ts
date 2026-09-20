@@ -1,6 +1,13 @@
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotice, SessionStatus, SessionView } from './types'
 
+/**
+ * 后台子代理还在跑：主轮次结束了，但它派出去的活没干完，这时候报"任务已完成"是假的。
+ * 后台进程不算——它们常常是有意长期运行的服务（比如起个 dev server），等它们就永远不会通知了。
+ */
+export const hasRunningAgents = (view: SessionView | undefined): boolean =>
+  Boolean(view?.tasks?.some((task) => task.type === 'agent' && task.status === 'running'))
+
 // 会话的"需要注意"状态：一个会话最多一条 attention，等待用户处理的审批/提问优先；
 // notifications 是待 SessionNotifications 消费的队列，取走即清空。
 
@@ -47,7 +54,7 @@ export function createAttention(options: AttentionOptions) {
     else if (!request && get().attention[id]?.kind === 'request') clear(id)
   }
   /** 状态变化：开始运行时清掉旧提醒，结束时按结果通知 */
-  const trackStatus = (id: string, status: SessionStatus, continuing = false) => {
+  const trackStatus = (id: string, status: SessionStatus, continuing = false, agentsRunning = false) => {
     if (status === 'running') {
       if (!running.has(id)) {
         running.add(id)
@@ -55,6 +62,9 @@ export function createAttention(options: AttentionOptions) {
       }
       return
     }
+    // 会话能收新输入了，但派出去的后台子代理还没回来。留在 running 里，等最后一个收尾时再报完成；
+    // 出错和中断不等：那是已经定性的结果，拖着只会让用户更晚知道。
+    if (status === 'idle' && !continuing && agentsRunning && running.has(id)) return
     if (!running.delete(id)) return
     options.cancelInteractions(id)
     if (status === 'idle' && !continuing) notify(id, 'success')
