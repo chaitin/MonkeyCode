@@ -25,7 +25,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 | 3 | 现状 | renderer 只有内存投影；偏好经 IPC 由 main 落盘 |
 | 4 | 现状 | 生效配置由服务端计算，运行时按 ETag 轮询并热应用 |
 | 5 | 现状 | 数据密钥与网关密钥不进 renderer，也不进引擎环境；本机 MCP 的 headers 和 env 只回传键名，编辑时留空表示保留已保存的值 |
-| 6 | 现状 | 运行时不 import Electron，`scripts/check-layers.mjs` 在 CI 里守着；宿主能力经 parentPort 上的 HostLink 交互，本地 MCP server 尚未实现 |
+| 6 | 现状 | 运行时不 import Electron，`scripts/check-layers.mjs` 在 CI 里守着；外部浏览器控制经本地 MCP，凭据、生命周期与历史查询经 parentPort 上的 HostLink |
 
 本文其余各节凡与代码不符的地方都标了【目标】，未标注的按现状描述；差异汇总见第 12 节。
 
@@ -78,7 +78,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 renderer 自己是 ACP client，经 main 递过来的 MessagePort 直连运行时，Web 版换成 WebSocket，协议不变。
 main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做宿主的事：托盘状态、系统通知、窗口不在时接住审批请求。现状是 main 与运行时之间只有 parentPort 上的 HostLink（init、token、gateway key、logout、session/deleted），系统通知由 renderer 经 IPC 请求 main 弹出。
 运行时支持多客户端：会话更新发给所有打开过该会话的在线连接；审批与提问发给该会话最近活跃的连接，没有在线客户端时排队等待，客户端重连并打开会话后重新投递。
-上图里的 BrowserController + CDP、本地 MCP server "host"、Zod 校验的 IPC Router 都是【目标】。现状是用户手动操作的 WebContentsView、`main/ipc.ts` 里带 sender 与参数手写校验的 ipcMain.handle 包装，以及带指数退避与熔断的 RuntimeSupervisor。
+上图里的内嵌 BrowserController + CDP、统一 MCP server "host"、Zod 校验的 IPC Router 仍是【目标】。外部 Chrome / Edge 已增加 `BrowserService` 和本地 MCP `monkeyai_browser`，通过扩展与 Native Messaging 操作共享标签页。其余宿主仍使用用户手动操作的 WebContentsView、`main/ipc.ts` 的 sender/参数校验，以及带指数退避与熔断的 RuntimeSupervisor。
 
 ## 3. 运行时内部
 
@@ -100,7 +100,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 |---|---|---|
 | Session | 原始引擎消息 → 展示投影 → 恢复；三文件存储与倒读分页 | 原始消息不改写；本机配置由 meta 保存 |
 | Clients | 在线连接表、每个会话的 watchers、审批与提问的待投递队列 | 断线不丢审批，重连后重投 |
-| Engine client | 拉起引擎、按方法分级超时、就绪超时 kill、关停预算 | 引擎假死不能拖住宿主的强杀时限 |
+| Engine client | 管理账号的 Agent 与 Config Server、就绪/健康探测、按方法分级超时与关停预算 | 索引服务失效时中断引擎实例，下次激活重建；异常任务不自动重放 |
 | Config / Sync | 身份、服务端资源目录、内存 ETag 缓存、资源包物化、热应用 | 用户选择只是一组 ID |
 | Credentials | 数据密钥与网关密钥经 HostLink 取得，只在内存 | 不进引擎环境，不进任何 JSON |
 
@@ -227,7 +227,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 设备上报 壳在登录后、启动时和定期 PUT /api/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
 会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
 审批     运行时 session/request_permission → 该会话最近活跃的客户端；没有在线客户端时排队，重连后重投（落到 main 发系统通知是【目标】）
-浏览器   【目标】运行时 ─MCP loopback→ main BrowserController（CDP）；现状浏览器只由用户操作，运行时看不到它
+浏览器   OhMyAgent ─MCP loopback→ main BrowserService ─Native Messaging→ 扩展/CDP；内嵌浏览器仍由用户操作
 上报     运行时 → 控制面：元数据 + 用量；本地文件内容不出机器，管理员有开关
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
@@ -241,6 +241,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 ## 6. 内嵌浏览器
 
 【目标】本节描述的是让 agent 驱动浏览器的设计。现状是按会话归属、由用户手动操作的 WebContentsView（`main/browser-host.ts`），有独立 partition 和默认拒绝的权限处理，但没有 MCP、CDP 与域名白名单，运行时看不到它。
+
+外部 Chrome / Edge 控制已通过扩展与 Native Messaging 接入 MCP。使用、实现和验证见 [浏览器控制](BROWSER-CONTROL.md)，设计基线与后续内嵌适配路线见 [技术方案](BROWSER-CONTROL-PLAN.md)。标签页控制绑定账号、Runtime/引擎代次与会话；重启和切换账号后重新接管。HostLink 负责可信会话登记及产物查询，模型工具只走 MCP。
 
 浏览器是宿主提供的能力，运行时看到的只是一组 MCP 工具：
 `browser_navigate` `browser_snapshot`（带引用编号的无障碍树，不返回整页 HTML）`browser_click` `browser_type` `browser_scroll` `browser_wait` `browser_screenshot` `browser_tabs` `browser_download`。
@@ -326,7 +328,7 @@ ui, protocol  → 无
 | 0 | 不变量 1：无壳 CLI 完整运行 | 无壳可跑，但必须有服务端 |
 | 0 / 3.3 | 不变量 2：策略引擎与决策事件 | 策略在引擎，运行时只转发；无组织策略、无决策事件、模式切换无管控 |
 | 2 / 5 | main 作为 ACP client 接住审批与托盘状态 | main 只有 HostLink；无客户端时审批排队 |
-| 2 / 6 | 本地 MCP server、BrowserController + CDP、域名白名单 | 浏览器只由用户操作 |
+| 2 / 6 | 内嵌 BrowserController + CDP、组织域名策略 | 外部浏览器 MCP 已实现；内嵌浏览器仍由用户操作，外部浏览器在装上扩展后整体可用，边界只有 http(s) |
 | 2 / 7 | Zod 校验的 IPC | 手写校验 |
 | 3 | Scheduler | 无 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |

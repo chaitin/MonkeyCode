@@ -1,0 +1,38 @@
+import type { BrowserHostStatus } from '@monkeyai/protocol/browser'
+
+/**
+ * Setup is a chain, and an earlier open link makes the later one pointless. The
+ * user only ever needs to know which link is open, so the panel and the settings
+ * page both derive that from this one ordered list instead of from separate
+ * switches in separate places.
+ */
+export type BrowserStepId = 'native' | 'extension'
+export interface BrowserStep {
+  id: BrowserStepId
+  /** Its own condition is met and every step before it is done too. */
+  done: boolean
+  /** The one thing to do now. */
+  blocking: boolean
+  /** Everything before it is done, so acting on it means something. */
+  reachable: boolean
+}
+
+const ORDER: BrowserStepId[] = ['native', 'extension']
+
+export function browserSteps(status: BrowserHostStatus): BrowserStep[] {
+  const met: Record<BrowserStepId, boolean> = { native: status.registered, extension: status.connections.length > 0 }
+  const steps: BrowserStep[] = []
+  let reachable: boolean = true
+  for (const id of ORDER) {
+    // A step cannot be complete while an earlier one is still open.
+    const done: boolean = reachable && met[id]
+    steps.push({ id, done, reachable, blocking: reachable && !done })
+    reachable = done
+  }
+  return steps
+}
+
+/** The one thing left to do, or nothing when the browser is ready to use. */
+export function browserBlockingStep(status: BrowserHostStatus): BrowserStepId | null {
+  return browserSteps(status).find(step => step.blocking)?.id ?? null
+}

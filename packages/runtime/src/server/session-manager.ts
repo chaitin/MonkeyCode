@@ -44,6 +44,7 @@ import type { ClientRegistry } from './client-registry.ts'
 import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
+import type { HostResources } from './host-resources.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
 // 资源协调交给 SessionResources，审批投递交给 ApprovalQueue，连接登记交给 ClientRegistry。
@@ -65,6 +66,7 @@ const PERMISSION_OPTIONS: PermissionOption[] = [
 type Configuration = { model: string; modelConfig: EngineModelConfig & { thinking: ModelThinking } }
 
 export interface SessionManagerDeps {
+  hostResources?: HostResources
   engine: Engine
   store: SessionStore
   projects: ProjectStore
@@ -101,6 +103,7 @@ export class SessionManager {
       log: (line) => deps.log(line),
     })
     this.resources = new SessionResources({
+      hostResources: deps.hostResources,
       engine,
       library: deps.library,
       local: deps.local,
@@ -214,6 +217,7 @@ export class SessionManager {
       if (s) this.finishTurn(s, info)
     })
     engine.on('exit', () => {
+      this.deps.hostResources?.reset()
       // 本地和解：运行中的会话标为中断，挂起的 prompt 结束；引擎里的后台命令和子代理也都没了
       for (const s of this.sessions.values()) {
         if (s.phase === 'closing') continue
@@ -476,13 +480,16 @@ export class SessionManager {
 
   writeState(s: LiveSession, state: Partial<StoredSession>, finish = false): void {
     const eventSeq = this.deps.store.setState(s.stored.id, state, finish)
+    // Task projection mutates its arrays later. A queued notification must keep
+    // the values belonging to its eventSeq, including for in-process clients.
+    const snapshot = structuredClone(state)
     let queue: SessionQueue | undefined
     if (finish) {
       try { queue = this.deps.store.queue(s.stored.id) }
       catch (error) { this.deps.log('queue read: ' + String(error)) }
     }
     const next = queue?.messages.find(message => message.id !== s.submission?.id)
-    for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state, finish, eventSeq, ...(queue ? { queueContinues: !queue.paused && Boolean(next && !next.steer && !s.queueEdits?.has(next.id)) } : {}) }).catch(() => {})
+    for (const cx of this.deps.clients.targets(s.stored.id)) void cx.notify(M.sessionState.name, { sessionId: s.stored.id, state: snapshot, finish, eventSeq, ...(queue ? { queueContinues: !queue.paused && Boolean(next && !next.steer && !s.queueEdits?.has(next.id)) } : {}) }).catch(() => {})
   }
 
   private setStatus(s: LiveSession, status: StoredSession['status']): void {
@@ -572,8 +579,19 @@ export class SessionManager {
       await this.configureSession(s, async () => {
         const configuration = this.sessionConfig(s.stored.model, s.stored.thinking ?? null)
         await this.deps.engine.switchModel(s.stored.id, configuration.model, configuration.modelConfig)
+        await this.syncBrowserModel(s, Boolean(configuration.modelConfig.supports_images))
         s.modelConfigStale = this.stale(s, configuration, s.stored.thinking ?? null)
       })
+    }
+  }
+
+  private async syncBrowserModel(s: LiveSession, supportsImages: boolean): Promise<void> {
+    s.browserSupportsImages = supportsImages
+    if (!this.deps.hostResources) return
+    try { await this.deps.hostResources.model(s.stored.id, supportsImages) }
+    catch (error) {
+      this.deps.log('browser model synchronization failed: ' + String(error))
+      await this.deps.hostResources.stop(s.stored.id).catch(() => {})
     }
   }
 
@@ -606,7 +624,21 @@ export class SessionManager {
       if (!MODES.some((mode) => mode.id === modeId)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
       await this.deps.ensureEngine()
       if (!isActive(s)) await this.resources.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
-      const mode = await this.deps.engine.switchMode(s.stored.id, modeId as PermissionMode)
+      const browserWasStopped = this.deps.hostResources?.stopped(s.stored.id) ?? false
+      await this.deps.hostResources?.stop(s.stored.id)
+      let mode: PermissionMode
+      try {
+        mode = await this.deps.engine.switchMode(s.stored.id, modeId as PermissionMode)
+      } catch (error) {
+        if (!browserWasStopped) await this.deps.hostResources?.resume(s.stored.id).catch(() => {})
+        throw error
+      }
+      // A host synchronization failure must not misreport an already changed
+      // engine permission mode. Leave the browser stopped and publish the truth.
+      try {
+        await this.deps.hostResources?.mode(s.stored.id, mode)
+        if (!browserWasStopped) await this.deps.hostResources?.resume(s.stored.id)
+      } catch (error) { this.deps.log('browser mode synchronization failed: ' + String(error)) }
       const update: SessionUpdate = { sessionUpdate: 'current_mode_update', currentModeId: mode }
       const eventSeq = this.deps.store.setState(s.stored.id, { mode })
       await client.notify(methods.client.session.update, { sessionId: s.stored.id, update, _meta: { eventSeq } })
@@ -628,6 +660,7 @@ export class SessionManager {
       this.watch(s, client)
       this.writeState(s, { model, thinking: selected, ...(r.contextWindow ? { context: { used: s.stored.context?.used ?? 0, window: r.contextWindow } } : {}) })
       s.modelConfigStale = this.stale(s, configuration, selected)
+      await this.syncBrowserModel(s, Boolean(configuration.modelConfig.supports_images))
       this.rememberModel(model)
       return { model: s.stored.model, thinking: selected, contextWindow: r.contextWindow ?? null }
     })
@@ -733,8 +766,20 @@ export class SessionManager {
    * 不能为此把引擎会话 resume 起来：那意味着凭证解析、MCP 子进程和上下文重建，浏览历史会话时不该发生。
    * 真正发消息时 waitForRequestedSkill 仍以引擎的 skill/list 为准。
    */
-  changeResources(id: string, change: ResourcePreferenceChange): Promise<SessionResourceState> {
-    return this.resources.change(this.must(id), change)
+  async changeResources(id: string, change: ResourcePreferenceChange): Promise<SessionResourceState> {
+    const s = this.must(id)
+    const state = await this.resources.change(s, change)
+    if (change.kind === 'resource' && change.id === 'mcp/monkeyai_browser' && change.enabled && this.deps.hostResources) {
+      await this.deps.ensureEngine()
+      if (!this.deps.hostResources.available) {
+        const reason = this.deps.hostResources.summary().browser.reason
+        if (reason === 'browser_mcp_name_conflict') return state
+        throw new Error(reason ?? 'browser_unavailable')
+      }
+      if (!isActive(s)) await this.resources.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
+      return this.resources.state(s)
+    }
+    return state
   }
 
   // ---------- 生命周期 ----------
@@ -802,6 +847,7 @@ export class SessionManager {
         context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
       })
       const live = newLiveSession(stored, 'ready')
+      live.browserSupportsImages = Boolean(configuration.modelConfig.supports_images)
       live.modelConfigStale = this.stale(live, configuration, thinking)
       this.sessions.set(stored.id, live)
       this.deps.clients.watch(stored.id, cx)
@@ -869,6 +915,7 @@ export class SessionManager {
     s.submission?.abort.abort()
     setPhase(s, 'closing')
     this.resources.onClosing(s)
+    if (this.deps.hostResources) await this.deps.hostResources.revoke(id).catch(error => this.deps.log('browser revoke failed: ' + String(error)))
     // 等待中的审批以拒绝收尾，引擎那边不会永久挂起。子会话在引擎里不是独立实例，不向引擎取消或销毁
     await this.approvals.drain(id)
     if (this.busy(s) && !s.stored.parent) await engine.cancel(id).catch(() => {})
@@ -1220,6 +1267,8 @@ export class SessionManager {
       if (!savedFiles) staged = await this.preparing(stageAttachments(s.stored.cwd, this.attachmentSources(files), submission.abort.signal), submission)
       const attachments = savedFiles ?? staged!.references
       await this.prepareInput(s, text, attachments, submission)
+      await this.deps.hostResources?.resume(s.stored.id)
+      this.currentSubmission(s, submission)
       if (this.busy(s)) throw new EngineRpcError(-32000, 'Session is busy')
       const completion = new Promise<PromptResponse>((resolve, reject) => { turn = { resolve, reject } })
       void completion.catch(() => {})
@@ -1289,6 +1338,7 @@ export class SessionManager {
     this.pauseQueue(s, true)
     for (const edit of s.queueEdits?.values() ?? []) if (edit.saving) edit.cancelled = true
     s.submission?.abort.abort()
+    await this.deps.hostResources?.stop(id).catch(error => this.deps.log('browser stop failed: ' + String(error)))
     if (s.submission && !s.submission.submitted && !s.turn && !this.busy(s)) {
       this.writeState(s, { status: 'interrupted' }, true)
       return

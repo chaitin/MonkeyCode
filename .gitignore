@@ -5,6 +5,7 @@ node_modules/
 # 构建产物
 out/
 dist/
+dist-dev/
 .turbo/
 .cache/
 *.tsbuildinfo

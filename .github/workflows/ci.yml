@@ -75,5 +75,35 @@ jobs:
       - name: Test web
         run: pnpm --filter @monkeyai/web test
 
+      - name: Build and test browser connection
+        run: |
+          pnpm browser:prepare
+          pnpm test:browser
+
       - name: Test desktop
+        env:
+          MONKEYAI_REQUIRE_BROWSER: '1'
+          MONKEYAI_REQUIRE_ENGINE: '1'
         run: pnpm --filter @monkeyai/desktop test
+
+      - name: Install Chrome for browser integration tests
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      - name: Verify browser control and desktop controls
+        env:
+          MONKEYAI_TEST_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          # The disposable runner profile contains only the local fixtures.
+          MONKEYAI_TEST_NO_SANDBOX: '1'
+        run: pnpm browser:smoke
+
+      - name: Save browser test screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-control-screenshots
+          path: .cache/browser-tests/
+          if-no-files-found: ignore

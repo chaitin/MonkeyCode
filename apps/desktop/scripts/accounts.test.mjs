@@ -230,7 +230,7 @@ test('runtime supervisor restarts for an address change while retaining the same
   }
   const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, handleBrowserHostRequest() {}, setBrowserRuntimeNotifier() {} }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime()
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
   await runtime.syncRuntimeToAccount()
@@ -244,6 +244,8 @@ test('runtime supervisor restarts for an address change while retaining the same
   assert.equal(children[0].messages.at(-1).accessToken, null)
   children[0].emit('message', { type: 'gateway/save', id: 2, key: { api_key: 'stale' } })
   assert.equal(children[0].messages.at(-1).error, 'Runtime is no longer active')
+  children[0].emit('message', { type: 'browser/request', id: 3, request: { action: 'register', registration: { sessionId: 'old-session' } } })
+  assert.equal(children[0].messages.at(-1).error, 'runtime_expired')
   assert.deepEqual(children[0].args, children[1].args)
   assert.equal(children[1].messages[0].serverUrl, newServer.url)
   await beforeUpdate(userId)

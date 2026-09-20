@@ -7,6 +7,8 @@ import {
 } from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
 import type { SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
+import type { BrowserRuntimeHost, BrowserSessionState } from '@monkeyai/protocol/browser'
+import { HostResources } from './server/host-resources.ts'
 import type { Engine } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
@@ -66,6 +68,7 @@ function bounded<T>(task: Promise<T>, ms: number): Promise<T | undefined> {
 }
 
 export interface RuntimeOptions {
+  browserHost?: BrowserRuntimeHost
   engine: Engine
   profileDir: string
   /** 团队配置同步；本地 profile 没有 */
@@ -92,6 +95,9 @@ export class Runtime {
   private readonly sessions: SessionManager
   private readonly log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
+  private readonly browserHost?: BrowserRuntimeHost
+  private readonly hostResources?: HostResources
+  private closeBrowserSubscription?: () => void
   private closing = false
   private engineStarted: Promise<void> | null = null
   private configViewRevision = 0
@@ -103,6 +109,8 @@ export class Runtime {
     this.resources = opts.resourceSync ?? null
     this.local = opts.local
     this.log = opts.log ?? (() => {})
+    this.browserHost = opts.browserHost
+    this.hostResources = opts.browserHost ? new HostResources(opts.browserHost, this.engine, this.log) : undefined
     this.models = new ModelRegistry(opts.local, this.configSync)
     this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources)
     this.store = new SessionStore(opts.profileDir, { onError: (id, error) => this.log(`session ${id} is unreadable and was skipped: ${error.message}`) })
@@ -110,6 +118,7 @@ export class Runtime {
     this.onSessionDeleted = opts.onSessionDeleted
     this.clients = new ClientRegistry(() => this.sessions.onClientClosed())
     this.sessions = new SessionManager({
+      hostResources: this.hostResources,
       engine: this.engine,
       store: this.store,
       projects: this.projects,
@@ -129,6 +138,24 @@ export class Runtime {
     this.app = this.buildApp()
     this.bindEngine()
     this.sessions.resources.refreshCatalogs()
+    this.closeBrowserSubscription = this.browserHost?.onChanged(sessionId => {
+      const ids = sessionId ? [sessionId] : this.sessions.ids()
+      for (const id of ids) if (this.store.get(id)) void this.browserHost!.request<BrowserSessionState>({ action: 'state', sessionId: id }).then(state => {
+        if (!this.closing) this.broadcast(M.sessionBrowserChanged.name, this.explainHost(state))
+      }).catch(error => this.log('browser state unavailable: ' + String(error)))
+    })
+  }
+
+  /**
+   * A browser the engine cannot actually drive says why. Without this the whole
+   * chain looks connected — checklist done, extension attached — while the model
+   * has no browser tools and nothing explains it.
+   */
+  private explainHost(state: BrowserSessionState): BrowserSessionState {
+    if (!this.hostResources || this.hostResources.available) return state
+    const reason = this.hostResources.summary().browser.reason
+    // engine_not_started is transient; host_unavailable means there is no browser at all.
+    return reason === 'browser_mcp_name_conflict' ? { ...state, enabled: false, reason } : state
   }
 
   // ---------- 引擎生命周期 ----------
@@ -166,6 +193,7 @@ export class Runtime {
 
   async shutdown(): Promise<void> {
     this.closing = true
+    this.closeBrowserSubscription?.()
     this.configSync?.stop()
     // 会话收尾并发进行并设总预算：引擎假死时不能拖过宿主的强杀时限
     await bounded(this.sessions.closeAll(), CLOSE_SESSIONS_TIMEOUT_MS)
@@ -219,6 +247,20 @@ export class Runtime {
         )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
+        .onRequest(...spec(M.sessionBrowserState), async ({ params }) => {
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          if (!this.browserHost) return { sessionId: params.sessionId, instance: '', stateVersion: 0, available: false, enabled: false, tabs: [], reason: 'host_unavailable' }
+          return this.explainHost(await this.browserHost.request<BrowserSessionState>({ action: 'state', sessionId: params.sessionId }))
+        })
+        .onRequest(...spec(M.sessionBrowserOperation), async ({ params }) => {
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          return this.browserHost ? this.browserHost.request({ action: 'operation', sessionId: params.sessionId, toolCallId: params.toolCallId }) : null
+        })
+        .onRequest(...spec(M.sessionBrowserArtifact), async ({ params }) => {
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          if (!this.browserHost) throw RequestError.resourceNotFound(params.artifactId)
+          return this.browserHost.request({ action: 'artifact', sessionId: params.sessionId, artifactId: params.artifactId })
+        })
         .onRequest(methods.agent.session.list, () => ({
           sessions: this.store.list().map((s) => ({
             sessionId: s.id,
@@ -622,6 +664,7 @@ export class Runtime {
     const serverExpertIds = new Set((this.resources?.serverExperts() ?? []).map(e => e.id))
     return {
       viewRevision: ++this.configViewRevision,
+      ...(this.hostResources ? { hostCapabilities: this.hostResources.summary() } : {}),
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
       // 遮蔽后的视图：headers/env 只给键名，值留在加密文件里
       mcp: this.local.mcpView().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
@@ -664,6 +707,7 @@ export class Runtime {
     // 子代理会话跟着父会话一起删
     for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id)
     await this.sessions.deleteSession(id)
+    await this.hostResources?.revoke(id, true)
     this.store.delete(id)
     this.onSessionDeleted?.(id)
     this.broadcast(M.sessionDeleted.name, { sessionId: id })

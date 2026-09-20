@@ -1,4 +1,7 @@
+import { browserControlZh } from './browser-control.ts'
+
 export default {
+  browserControl: browserControlZh,
   app: { name: 'MonkeyAI' },
   nav: {
     newSession: '新建会话',
@@ -411,6 +414,7 @@ export default {
       },
     },
     sections: {
+      browser: '浏览器',
       account: '账号',
       models: '模型',
       skills: '技能',

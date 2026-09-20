@@ -41,6 +41,8 @@ export function parsePackageArgs(args, host = process) {
 export function packageCommands(project, target, feedUrl, notesFile) {
   return [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
+    { label: '编译浏览器连接', cwd: project, args: [join(project, 'scripts/browser-native-host.mjs'), '--os', target.os, '--arch', target.arch] },
+    { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
     { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
@@ -97,6 +99,21 @@ export function verifyWebPayload(project, target, output = join(project, 'apps/d
   const problems = webPayloadProblems(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   if (problems.length) throw new Error(`产物缺少前端文件，安装后会白屏：\n  ${problems.join('\n  ')}\n同时打包多个平台会互相清空 apps/web/dist，请逐个执行 pnpm package。`)
   console.log('[package] 前端产物核对通过')
+}
+
+/** Browser control must ship both halves, with matching extension identities. */
+export function verifyBrowserPayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  const extension = join(resources, 'browser-extension')
+  for (const name of ['manifest.json', 'worker.js', 'popup.js', 'popup.html', 'popup.css', 'icons/16.png', 'icons/48.png', 'icons/128.png']) if (!existsSync(join(extension, name))) throw new Error(`安装包缺少浏览器扩展文件：${name}`)
+  const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'))
+  if (manifest.manifest_version !== 3 || !manifest.key || !manifest.icons?.['128'] || !manifest.action?.default_icon || !manifest.permissions?.includes('nativeMessaging') || !manifest.permissions?.includes('debugger')) throw new Error('浏览器扩展清单不完整')
+  const extensionId = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32).replace(/[0-9a-f]/g, c => String.fromCharCode(97 + parseInt(c, 16)))
+  const executable = join(resources, 'bin', target.os === 'win' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host')
+  if (!binaryMatchesTarget(executable, target) || !readFileSync(executable).includes(Buffer.from(extensionId))) throw new Error('浏览器连接组件的平台、架构或扩展身份不匹配')
+  if (readdirSync(join(resources, 'bin')).some(name => name.startsWith('monkeyai-browser-host-dev'))) throw new Error('发行包混入开发版浏览器连接组件')
+  console.log('[package] 浏览器扩展与连接组件核对通过')
 }
 
 export function writePackageChecksums(project, target) {

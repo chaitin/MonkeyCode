@@ -47,6 +47,8 @@ export interface QueueEdit {
 }
 
 export interface LiveSession {
+  /** Image capability of the model actually applied to this engine instance. */
+  browserSupportsImages?: boolean
   stored: StoredSession
   phase: SessionPhase
   streamed: string
@@ -74,7 +76,7 @@ export interface LiveSession {
   resourceTask?: Promise<void>
   resourcePending?: EngineResourceConfig
   /** resourcePending 是按哪一版会话选择与资源目录算出来的；对不上就不能再原样重试 */
-  resourcePendingStamp?: { preferences: number; catalog: number }
+  resourcePendingStamp?: { preferences: number; catalog: number; host?: number }
   /** 本实例发出过的最大 resource_config revision：内容不同的两次请求不能共用一个 revision */
   resourceAttempt?: number
   resourceWanted?: boolean

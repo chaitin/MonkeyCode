@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
@@ -24,16 +24,18 @@ const TABS = [
 const NO_FILES: SessionFileChange[] = []
 
 /** 右栏工作区。当前会话的工作目录和改动文件由壳层从会话投影里取出传进来，这里不读会话 store。 */
-export function WorkspacePanel({ cwd, files = NO_FILES }: { cwd?: string; files?: SessionFileChange[] }) {
+export function WorkspacePanel({ cwd, files = NO_FILES, browserControl }: { cwd?: string; files?: SessionFileChange[]; browserControl?: ReactNode }) {
   const panel = useContextPanel()
   if (!panel.visible || cwd === undefined) return null
-  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} />
+  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} browserControl={browserControl} />
 }
 
-function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[] }) {
+function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode }) {
   const { t } = useTranslation()
   const { scope, view } = panel
   const [changeCount, setChangeCount] = useState<number | null>(null)
+  const [browserBackend, setBrowserBackend] = useState(browserControl ? 'personal' : 'embedded')
+  useEffect(() => { if (view.navigation) setBrowserBackend('embedded') }, [view.navigation?.id])
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
@@ -57,7 +59,11 @@ function WorkspaceBody({ panel, cwd, files }: { panel: ReturnType<typeof useCont
           </Button>
         </div>
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
-          <BrowserPane scope={scope} active={view.tab === 'browser'} navigation={view.navigation} />
+          <div className="browser-workspace-body">
+            {browserControl && <div className="browser-backend-switch"><Button size="sm" variant={browserBackend === 'personal' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('personal')}>{t('browserControl.title')}</Button><Button size="sm" variant={browserBackend === 'embedded' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('embedded')}>{t('browserControl.embedded')}</Button></div>}
+            <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>{browserControl}</div>
+            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}><BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} /></div>
+          </div>
         </TabsContent>
         <TabsContent value="terminal" keepMounted className="workspace-tab-body">
           <TerminalPane scope={scope} active={view.tab === 'terminal'} />

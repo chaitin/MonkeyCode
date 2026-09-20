@@ -69,50 +69,65 @@ test('background commands and agents outlive the turn, finish through task notif
   const c = h.client('one')
   await c.init()
   const sid = await c.newSession()
-  await c.prompt(sid, 'background:build docs:2000')
+  const prompt = async (text: string) => {
+    try { return await c.prompt(sid, text) }
+    catch (cause) {
+      throw new Error('Task lifecycle prompt failed: ' + text, { cause })
+    }
+  }
+  await prompt('background:build docs:2000')
   const running = await task(c, sid, (item) => item.type === 'process')
   assert.equal(running.status, 'running')
   assert.equal(running.subject, 'build docs')
   assert.equal(running.command, 'sleep 1')
+  const launched = c.received.states.find(state => state.sessionId === sid && state.state.tasks?.some(item => item.id === running.id && item.status === 'running'))
+  assert.ok(launched, 'the initial running task notification was received')
   assert.equal(c.toolCalls(sid).find((call) => call.name === 'Bash')?.status, 'completed', 'launching succeeded even though the process keeps running')
   const live = await c.agent.request<SessionTaskResponse>('_monkeyai/session/task', { sessionId: sid, taskId: running.id, action: 'get' })
   assert.equal(live.output, 'partial output of build docs', 'running output comes from the engine')
-  const afterBuild = c.received.states.length
   await until(() => c.received.states.some((state) => state.sessionId === sid && state.state.tasks?.some((item) => item.id === running.id && item.status === 'completed')), 'task completed')
+  const afterBuild = c.received.states.findIndex(state => state.sessionId === sid && state.state.tasks?.some(item => item.id === running.id && item.status === 'completed'))
   const done = await task(c, sid, (item) => item.id === running.id)
   assert.equal(done.exitCode, 0)
   assert.ok(done.finishedAt)
+  assert.equal(launched.state.tasks?.find(item => item.id === running.id)?.status, 'running', 'later projection must not mutate an earlier state notification')
   await until(() => c.text(sid).includes('noticed build docs'), 'the notification turn ran')
   await notificationTurn(c, sid, afterBuild)
   assert.equal((await c.agent.request<SessionTaskResponse>('_monkeyai/session/task', { sessionId: sid, taskId: running.id, action: 'get' })).output, 'output of build docs')
 
-  await c.prompt(sid, 'background:serve:5000')
+  await prompt('background:serve:5000')
   const serving = await task(c, sid, (item) => item.type === 'process' && item.subject === 'serve')
-  const afterServe = c.received.states.length
   const cancelled = await c.agent.request<SessionTaskResponse>('_monkeyai/session/task', { sessionId: sid, taskId: serving.id, action: 'cancel' })
   assert.equal(cancelled.stopped, true)
   await until(() => c.received.states.some((state) => state.sessionId === sid && state.state.tasks?.some((item) => item.id === serving.id && item.status === 'stopped')), 'task stopped')
+  // The launch turn's notifications can still be in transit when its prompt
+  // reply arrives. Start at this task's stop notification, not before cancel.
+  const afterServe = c.received.states.findIndex(state => state.sessionId === sid && state.state.tasks?.some(item => item.id === serving.id && item.status === 'stopped'))
   await notificationTurn(c, sid, afterServe)
   await assert.rejects(c.agent.request('_monkeyai/session/task', { sessionId: sid, taskId: 'missing', action: 'get' }))
 
-  await c.prompt(sid, 'bgagent:index code')
+  await prompt('bgagent:index code')
   const background = await task(c, sid, (item) => item.type === 'agent')
   assert.equal(background.background, true)
   assert.ok(background.agentId && background.sessionId)
   // 读一页成为子会话的观察者；此刻它可能还在跑，也可能已经完成、正在等引擎给的答复收尾
-  assert.equal((await page(c, background.sessionId!)).session.parent?.sessionId, sid)
-  const afterIndex = c.received.states.length
+  const observedChild = await page(c, background.sessionId!)
+  assert.equal(observedChild.session.parent?.sessionId, sid)
   await until(() => c.received.states.some((state) => state.sessionId === sid && state.state.tasks?.some((item) => item.id === background.id && item.status === 'completed')), 'background agent completed')
+  // The 80 ms task may complete while the history request is in flight. Anchor
+  // the notification turn to its completion event, not a later array length.
+  const afterIndex = c.received.states.findIndex(state => state.sessionId === sid && state.state.tasks?.some(item => item.id === background.id && item.status === 'completed'))
   await notificationTurn(c, sid, afterIndex)
-  // 本客户端读过子会话的页，会收到它收尾的状态
-  await until(() => c.received.states.some((state) => state.sessionId === background.sessionId && state.state.status === 'idle'), 'child finalized')
+  // A watcher registered before completion receives the terminal update. A
+  // watcher registered afterwards already has the terminal history snapshot.
+  if (observedChild.session.status !== 'idle') await until(() => c.received.states.some((state) => state.sessionId === background.sessionId && state.state.status === 'idle'), 'child finalized')
   const finished = await page(c, background.sessionId!)
   assert.equal(finished.session.status, 'idle', 'the child session is finalized by the notification')
   assert.deepEqual(finished.messages[1].parts.filter((part) => part.type === 'text'), [{ type: 'text', text: 'background result' }])
   await assert.rejects(c.agent.request('_monkeyai/session/task', { sessionId: sid, taskId: background.id, action: 'get' }), 'agents are not processes')
 
   // 停止后台子代理走标准 cancel：运行时转成引擎的 subagent/cancel，子会话被通知收尾
-  await c.prompt(sid, 'bgagent:long job:5000')
+  await prompt('bgagent:long job:5000')
   const long = await task(c, sid, (item) => item.type === 'agent' && item.subject === 'long job')
   assert.equal(long.status, 'running')
   // 子会话的状态只发给打开了它的客户端：先读一页，成为它的观察者

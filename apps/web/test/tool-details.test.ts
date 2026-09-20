@@ -24,7 +24,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   return module.exports
 }
 const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
-const dependencies = { './presentation': presentation, './output': { fetchToolOutput: async () => '' }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
+const dependencies = { './presentation': presentation, './output': { fetchToolOutput: async () => '' }, './BrowserToolDetails': { BrowserToolDetails: () => null }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
 const { ToolDetails } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), dependencies)
 const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
 
@@ -192,4 +192,35 @@ test('expanding long output preserves content; copying uses the full original va
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(writes, [output])
   assert.equal(renderCopy().props['aria-label'], i18n.t('tools.copied'))
+})
+
+test('browser history renders what an operation recorded, and keeps opaque handles out of it', async () => {
+  const { BrowserOperationDetails } = load(new URL('../src/entities/tool-call/BrowserToolDetails.tsx', import.meta.url), {
+    ...dependencies,
+    '@/services/browser': { browserOperation: async () => null, browserArtifact: async () => null, browserState: async () => ({ opens: [] }), onBrowserState: () => () => {} },
+    '@/services/host': { host: { kind: 'electron', browserControl: { resolveOpen: async () => {} } } },
+    '@/entities/account/store': { useAuth: () => 'account1' },
+  })
+  const i18n = await locale('zh-CN')
+  const render = (props: Record<string, unknown>) => renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(BrowserOperationDetails, props)))
+  const record = (extra: Record<string, unknown>) => ({ operationId: 'op1', sessionId: 'session1', toolCallId: 'test', tool: 'browser_tabs', startedAt: 1, outcome: 'succeeded', input: {}, ...extra })
+  const tabsCall = call('mcp__monkeyai_browser__browser_tabs', {})
+
+  const listed = render({ call: tabsCall, operation: record({ data: [{ id: 'tab1', connectionId: 'c1', title: '订单查询', url: 'https://example.com/orders', documentVersion: 'd1', access: 'interact', origins: [], state: 'ready', revision: 1, expiresAt: 0 }] }) })
+  assert.ok(listed.includes('订单查询'), listed)
+  assert.ok(listed.includes('https://example.com/orders'))
+  assert.ok(listed.includes(i18n.t('browserControl.state.ready')))
+  assert.ok(!listed.includes('connectionId'), 'the reader sees pages, not the wire shape')
+
+  const empty = render({ call: tabsCall, operation: record({ data: [] }) })
+  assert.ok(empty.includes(i18n.t('browserControl.noTabs')), 'an empty result says so instead of rendering a blank card')
+
+  const filled = render({ call: call('mcp__monkeyai_browser__browser_fill', {}), operation: record({ tool: 'browser_fill', input: { tabId: 'opaque-handle', text: { length: 12 } }, data: { valueMatches: true } }) })
+  assert.ok(!filled.includes('opaque-handle'), 'opaque handles are noise, not history')
+  assert.ok(filled.includes(i18n.t('browserControl.textLength', { count: 12 })), filled)
+  assert.ok(filled.includes('valueMatches'))
+
+  const navigated = render({ call: call('mcp__monkeyai_browser__browser_navigate', {}), operation: record({ tool: 'browser_navigate', input: { url: 'https://example.com/next' }, page: { url: 'https://example.com/next', title: '下一页', documentVersion: 'd2' } }) })
+  assert.ok(navigated.includes(i18n.t('browserControl.fields.url')))
+  assert.ok(navigated.includes('下一页'))
 })

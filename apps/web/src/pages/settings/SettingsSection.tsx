@@ -14,6 +14,7 @@ import { SkillsSection } from './sections/SkillsSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
 import { RefreshResources } from './shared'
+import { BrowserConnectionSettings } from '@/features/browser-control/BrowserControl'
 
 const THEMES: Theme[] = ['system', 'light', 'dark']
 
@@ -163,6 +164,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     models: ModelsSection,
     skills: SkillsSection,
     tools: ToolsSection,
+    browser: BrowserConnectionSettings,
     rules: RulesSection,
     experts: ExpertsSection,
     appearance: AppearanceSection,

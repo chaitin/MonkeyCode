@@ -1,5 +1,6 @@
 import * as acp from '@agentclientprotocol/sdk'
 import type { SessionMessageNotification, SessionStateNotification, SessionResourceState } from '@monkeyai/protocol'
+import type { BrowserSessionState } from '@monkeyai/protocol/browser'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { portStream } from './port-stream'
@@ -9,6 +10,8 @@ import { portStream } from './port-stream'
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
+const browserListeners = new Set<(state: BrowserSessionState) => void>()
+export function onBrowserState(listener: (state: BrowserSessionState) => void): () => void { browserListeners.add(listener); return () => { browserListeners.delete(listener) } }
 
 // 运行时的扩展方法：引擎向用户提问（AskUserQuestion），以及审批/提问作废通知
 export interface QuestionOption {
@@ -205,6 +208,7 @@ export function connect(): Promise<acp.ClientContext> {
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
+        .onNotification('_monkeyai/session/browser/changed', p => p as BrowserSessionState, ({ params }) => { if (active()) for (const listener of browserListeners) listener(params) })
         .onNotification(
           '_monkeyai/session/message',
           (p) => p as SessionMessageNotification,

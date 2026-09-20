@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 13px; color: #23352f; background: #fafcfb; }
+body { margin: 0; width: 330px; }
+header { display: flex; align-items: center; gap: 12px; padding: 20px 20px 12px; }
+.mark { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
+h1 { margin: 0; font-size: 16px; } p { line-height: 1.55; margin: 0; } #status { margin: 4px 0 0; color: #65746c; font-size: 12px; }
+main { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+button { width: 100%; border: 1px solid transparent; border-radius: 8px; padding: 10px; background: #267451; color: white; font: inherit; cursor: pointer; }
+button:hover { filter: brightness(.94); } button:disabled { opacity: .45; cursor: default; } button:focus-visible { outline: 2px solid #62ac8e; outline-offset: 2px; }
+button.secondary { background: transparent; border-color: #ccd6d0; color: inherit; }
+/* An optional permission is a footnote, not a peer of the action you came here for. */
+button.link { background: transparent; border: none; padding: 0; width: auto; text-align: left; color: #267451; font-size: 12px; text-decoration: underline; }
+.actions { display: flex; gap: 8px; } .actions button { flex: 1; }
+.hint { font-size: 12px; color: #65746c; } .feedback { font-size: 12px; color: #267451; }
+@media (prefers-color-scheme: dark) { :root { background: #19241f; color: #edf4f0; } #status,.hint { color: #b0c2b7; } button.secondary { border-color: #455b4d; } button.link,.feedback { color: #a0d4b5; } }

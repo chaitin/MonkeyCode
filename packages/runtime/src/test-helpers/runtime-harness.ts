@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
 import type { SessionStateNotification } from '@monkeyai/protocol'
+import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Runtime } from '../runtime.ts'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
@@ -61,6 +62,7 @@ export interface FakeEngineOptions {
 }
 
 export interface HarnessOptions extends FakeEngineOptions {
+  browserHost?: BrowserRuntimeHost
   /** 复用已有 profile 目录：用来验证运行时重启后恢复会话 */
   root?: string
   engine?: Engine
@@ -109,7 +111,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   await config.refresh()
   const engine = options.engine ?? fakeEngine(root, { env: options.env, readyTimeoutMs: options.readyTimeoutMs, logFile })
   const logs: string[] = []
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, browserHost: options.browserHost })
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) return

@@ -79,6 +79,7 @@ export interface ServerExpert extends ServerResource {
 export interface ServerConnector extends AgentConnector { runtimeName: string }
 
 export interface ConfigView {
+  hostCapabilities?: { browser: { available: boolean; reason?: string } }
   viewRevision: number
   resourcePreferences: ResourcePreferences
   resourceSkills: (ResourceOwnership & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]

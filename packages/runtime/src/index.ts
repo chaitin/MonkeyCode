@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GatewayKey } from '@monkeyai/protocol'
+import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { open, seal } from './crypto.ts'
 import { AgentApi } from './server/api.ts'
 import { readJson, writeJson } from './store/files.ts'
@@ -56,8 +57,9 @@ const engine = new OhmyagentEngine({
 
 log(`engine dir: ${engine.engineDir}`)
 let runtime: Runtime | null = null
+let hostLink: HostLink | null = null
 
-async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>): Promise<void> {
+async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>, browserHost?: BrowserRuntimeHost): Promise<void> {
   const dataKey = Buffer.from(init.dataKey, 'base64')
   if (dataKey.length !== 32) throw new Error('Missing profile data key')
   let gatewayKey = init.gatewayKey
@@ -76,6 +78,7 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
+    browserHost,
     onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
   })
   configSync?.start()
@@ -91,6 +94,7 @@ async function shutdown(): Promise<void> {
     process.exit(1)
   }, 9_000).unref()
   await runtime?.shutdown().catch(() => {})
+  hostLink?.close()
   process.exit(0)
 }
 process.on('SIGTERM', () => void shutdown())
@@ -138,7 +142,8 @@ if (args.stdio) {
     process.exit(1)
   })
 } else if (parentPort) {
-  const host = new HostLink(parentPort)
+  const host = hostLink = new HostLink(parentPort)
+  host.once('close', () => void shutdown())
   const pendingPorts: PortLike[] = []
   const attach = (port: PortLike) => {
     const conn = runtime!.app.connect(messagePortStream(port))
@@ -153,6 +158,7 @@ if (args.stdio) {
       init,
       () => host.requestToken(),
       (key) => host.saveGatewayKey(key),
+      host.browser(),
     )
       .then(() => {
         for (const p of pendingPorts.splice(0)) attach(p)

@@ -20,6 +20,7 @@ const IMPORT_RE = /(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"]([^'"]+)['"
 const WORKSPACE_RULES = {
   'apps/web': ['@monkeyai/protocol', '@monkeyai/host-bridge', '@monkeyai/ui'],
   'apps/desktop': ['@monkeyai/runtime', '@monkeyai/host-bridge', '@monkeyai/protocol'],
+  'apps/browser-extension': ['@monkeyai/protocol'],
   'packages/runtime': ['@monkeyai/protocol'],
   'packages/ui': ['@monkeyai/ui'],
   'packages/host-bridge': ['@monkeyai/protocol'],
@@ -29,6 +30,7 @@ const WORKSPACE_RULES = {
 /** 不许出现的宿主环境依赖：前端和运行时都不能碰 Electron；前端也不能碰 Node 内置模块 */
 const NODE_BUILTINS = /^(node:|fs$|path$|os$|child_process$|crypto$|http$|https$|net$|stream$|url$|util$|events$|zlib$|readline$|module$|buffer$|worker_threads$|tty$|process$)/
 const ENV_RULES = {
+  'apps/browser-extension': [{ test: (s) => s === 'electron' || s.startsWith('electron/') || NODE_BUILTINS.test(s), why: '浏览器扩展不能依赖 Electron 或 Node' }],
   'apps/web': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '前端不知道 Electron 的存在，宿主只经 HostApi' }, { test: (s) => NODE_BUILTINS.test(s), why: '前端在浏览器里运行，不能依赖 Node 内置模块' }],
   'packages/runtime': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '运行时不 import 任何 Electron 模块（不变量 6）' }],
   'packages/ui': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: 'UI 包与宿主无关' }, { test: (s) => NODE_BUILTINS.test(s), why: 'UI 包在浏览器里运行' }],

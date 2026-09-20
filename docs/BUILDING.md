@@ -20,6 +20,8 @@ git submodule update --init --recursive
 
 默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发布构建不要使用这种覆盖。
 
+浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
+
 ## 更新引擎版本
 
 ```sh

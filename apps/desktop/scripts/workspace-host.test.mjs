@@ -37,6 +37,7 @@ function fixture() {
     './html-preview-host': { HtmlPreviewHost },
     './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
     './runtime': { setSessionDeletedListener() {} },
+    './browser/setup': { removeBrowserAccount() {} },
   })
   const windowListeners = {}, contentsListeners = {}
   const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener } } }

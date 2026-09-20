@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "MonkeyAI Browser",
+  "version": "1.0.0",
+  "description": "Share a browser tab with a MonkeyAI conversation. Pause or stop control at any time.",
+  "minimum_chrome_version": "125",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsX86tAL9LVb68K/rI115MW8w0fUQB3PrCe0ngai/Nn0cO6+Abk3kDgzDIqawmTNw+n5bntlMvY3xV1Zd0eI5GPsSDggj54oXTKloQsTmLkfCsAYdacJ9UJTpEgLmaaVn2cSMBWzWrJDLq1lAP5HKoY9nx9v1R9K1ib86zSNQFpGKvYAl1QqQi+sgfyOvdFRdr1G2oHuVnHfVq1avroR8bq78CRXtjdSEblFPmmD8pkERMc9/GAR9Unxl/xY0jljIs93wwVJ8iE3RIBND3iZDZoLwpLnXsT1rOI8uxX65dYr4DcIiNMi5doAfASnag7cWfY6MXu5mjPRAMqJRv9sDzwIDAQAB",
+  "permissions": [
+    "debugger",
+    "nativeMessaging",
+    "storage",
+    "activeTab"
+  ],
+  "optional_permissions": [
+    "downloads"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MonkeyAI Browser",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

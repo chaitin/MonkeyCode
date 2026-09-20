@@ -4,6 +4,7 @@ import { open, seal } from '../crypto.ts'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { readJson, writeJson } from './files.ts'
 import type { LocalMcpServer, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
+import { isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
 import { toolFilter } from '../engines/ohmyagent/config.ts'
 import { resourceId } from '../server/resource-client.ts'
 import { localMcpFile, localRulesFile } from './resource-paths.ts'
@@ -39,7 +40,7 @@ export function changeResourcePreferences(previous: ResourcePreferences, change:
     if (typeof value !== 'string' || !value || value.length > 256 || value !== value.trim()) throw new Error('Invalid resource identity')
     return value
   }
-  const next = validateResourcePreferences(previous)
+  const next = structuredClone(previous)
   switch (change.kind) {
     case 'connector_credential': {
       const id = resourceId(change.connectorId), credential = resourceId(change.credentialId), name = connectorName(id)
@@ -56,12 +57,14 @@ export function changeResourcePreferences(previous: ResourcePreferences, change:
     }
     case 'builtin_tool': {
       const name = key(change.name)
+      if (isInfrastructureTool(name)) throw new Error('Invalid builtin tool name')
       if (change.enabled && next.builtin_tools.whitelist?.length) next.builtin_tools.whitelist.push(name)
       next.builtin_tools.blacklist = change.enabled ? (next.builtin_tools.blacklist ?? []).filter(n => n !== name) : [...(next.builtin_tools.blacklist ?? []), name]
       break
     }
     default: throw new Error('Invalid resource choice kind')
   }
+  next.builtin_tools = migrateToolFilter(next.builtin_tools)
   return validateResourcePreferences(next)
 }
 
@@ -119,7 +122,7 @@ export class LocalConfig {
   }
   resourcePreferences(): ResourcePreferences {
     const value = this.preferences().resources
-    return { enabled: value?.enabled ?? {}, tool_states: value?.tool_states ?? {}, builtin_tools: value?.builtin_tools ?? {}, connector_bindings: value?.connector_bindings ?? {} }
+    return { enabled: value?.enabled ?? {}, tool_states: value?.tool_states ?? {}, builtin_tools: migrateToolFilter(value?.builtin_tools ?? {}), connector_bindings: value?.connector_bindings ?? {} }
   }
   setResourcePreferences(value: ResourcePreferences): ResourcePreferences {
     const clean = validateResourcePreferences(value)
@@ -172,6 +175,7 @@ export class LocalConfig {
     const clean = servers.map((s) => {
       const name = s.name?.trim()
       if (!name || /[\s/]/.test(name) || name.includes('__') || names.has(name)) throw new Error('MCP names must be nonempty and unique without spaces, slashes or double underscores')
+      if (name === 'monkeyai_browser') throw new Error('monkeyai_browser is reserved for the desktop browser')
       names.add(name)
       if (s.transport !== 'stdio' && s.transport !== 'streamable-http') throw new Error('Invalid MCP transport')
       const { scope: _scope, origin: _origin, maskedKeys: _masked, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown; maskedKeys?: unknown }

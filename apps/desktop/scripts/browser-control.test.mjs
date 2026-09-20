@@ -1,0 +1,273 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, appendFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import { BrowserService } from '../src/main/browser/service.ts'
+import { BrowserOperationStore } from '../src/main/browser/operations.ts'
+import { BROWSER_TOOL_NAMES, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserControlError } from '@monkeyai/protocol/browser'
+
+const page = { url: 'https://example.com/', title: 'Example', documentVersion: 'document1' }
+class Bridge extends EventEmitter {
+  executions = []
+  requests = []
+  rawTabId = 100
+  tabs = []
+  action = async () => ({ page, data: { inputDispatched: true } })
+  opened = async request => ({ page, createdTab: { tabId: ++this.rawTabId, grantId: request.grant.id } })
+  welcome() {}
+  async request(connectionId, request, options) {
+    this.requests.push(request)
+    if (request.kind === 'execute') { this.executions.push(request); return this.action(request, options) }
+    if (request.kind === 'open') return this.opened(request, options)
+    if (request.kind === 'list') return { data: this.tabs }
+    return { page }
+  }
+}
+async function fixture(t, hello = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-browser-test-'))
+  const bridge = new Bridge(), stores = new Map()
+  const storeFor = account => { if (!stores.has(account)) stores.set(account, new BrowserOperationStore(join(root, account))); return stores.get(account) }
+  const service = new BrowserService(bridge, storeFor)
+  await service.start()
+  const descriptor = service.activateRuntime('account1')
+  const register = (sessionId = 'session1', extra = {}) => service.register({ sessionId, mode: 'auto', enabled: true, supportsImages: true, tools: BROWSER_TOOL_NAMES, ...extra })
+  register()
+  bridge.emit('event', 'connection1', { kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_TOOL_NAMES, installationId: 'install1', browser: 'Chrome', version: '1', ...hello })
+  bridge.tabs = [{ tabId: 1, url: page.url, title: page.title, active: true, windowId: 1 }]
+  let requestId = 0, listed = 0
+  const call = async (name, args, toolCallId, sessionId = 'session1', headers = {}) => {
+    const meta = { session_id: sessionId, ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }) }
+    const response = await fetch(descriptor.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.bearer}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method: 'tools/call', params: { name, arguments: args, _meta: meta } } ) })
+    if (response.status !== 200) return { status: response.status, body: await response.text() }
+    const envelope = await response.json()
+    assert.ok(envelope.result, JSON.stringify(envelope))
+    return envelope.result.structuredContent
+  }
+  // A tab is listed, then taken on first use. Nothing is shared by hand any more.
+  const grant = async (sessionId = 'session1') => {
+    const tabs = (await call('browser_tabs', {}, 'list-' + ++listed, sessionId)).data
+    return tabs.find(item => item.revision === 0)
+  }
+  const live = (sessionId = 'session1') => service.state({ accountId: 'account1', sessionId }).tabs
+  /** Take the tab the way the agent does: one ordinary tool call on it. */
+  const attach = async (tab, sessionId = 'session1') => {
+    await call('browser_snapshot', { tabId: tab.id }, 'attach-' + ++listed, sessionId)
+    return live(sessionId).find(item => item.id === tab.id)
+  }
+  t.after(async () => { await service.close(); rmSync(root, { recursive: true, force: true }) })
+  return { root, bridge, service, descriptor, register, grant, attach, call, live, store: storeFor('account1'), scope: { accountId: 'account1', sessionId: 'session1' } }
+}
+
+test('MCP rejects missing authentication, webpage origins and forged tool identities', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.call('browser_tabs', {}, 'call1', 'session1', { Authorization: 'Bearer invalid' })).status, 401)
+  assert.equal((await f.call('browser_tabs', {}, 'call2', 'session1', { Origin: 'https://evil.test' })).status, 403)
+  const forged = await f.call('browser_tabs', { sessionId: 'session1' }, 'call3')
+  assert.equal(forged.error.code, 'invalid_browser_arguments')
+  assert.equal((await f.call('browser_tabs', {}, 'call4', 'unknown')).error.code, 'session_not_registered')
+  // An engine that cannot name its own call cannot be deduplicated, so nothing runs.
+  const tab = await f.grant()
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, undefined)).error.code, 'invalid_browser_identity')
+  assert.equal(f.bridge.executions.length, 0)
+})
+
+test('a tab belongs to one conversation at a time, and another cannot reach it', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  f.register('session2')
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'call1')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'call2', 'session2')).error.code, 'tab_not_granted')
+  assert.equal(await f.grant('session2'), undefined, 'a tab another conversation drives is not even listed')
+})
+
+test('duplicate calls execute once and a conflicting parameter set cannot reuse an ID', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  const args = { tabId: tab.id, snapshotId: 'snap1', ref: 'e1' }
+  const results = await Promise.all([f.call('browser_click', args, 'same-call'), f.call('browser_click', args, 'same-call')])
+  assert.ok(results.every(result => result.outcome === 'succeeded'))
+  assert.equal(f.bridge.executions.length, 1)
+  assert.equal((await f.call('browser_click', { ...args, ref: 'e2' }, 'same-call')).error.code, 'operation_conflict')
+})
+
+test('an uncertain click blocks subsequent interaction until the user verifies that exact operation', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  const args = { tabId: tab.id, snapshotId: 'snap1', ref: 'e1' }
+  f.bridge.action = async () => { throw new BrowserControlError('browser_disconnected', '', true) }
+  const unknown = await f.call('browser_click', args, 'click1')
+  assert.equal(unknown.outcome, 'unknown')
+  assert.equal((await f.call('browser_click', args, 'click2')).error.code, 'outcome_unknown')
+  await assert.rejects(f.service.control(f.scope, tab.id, 'resume'), /outcome_unknown/)
+  await assert.rejects(f.service.control(f.scope, tab.id, 'resolveUnknown', 'wrong', f.live()[0].revision), /outcome_unknown/)
+  f.bridge.action = async () => ({ page, data: { snapshotId: 'new-snapshot', nodes: [] } })
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'observe1')).outcome, 'succeeded')
+  assert.equal(f.service.state(f.scope).tabs[0].state, 'outcome_unknown')
+  await f.service.control(f.scope, tab.id, 'resolveUnknown', unknown.operationId, f.live()[0].revision)
+  assert.equal((await f.call('browser_click', { ...args, snapshotId: 'new-snapshot' }, 'click3')).outcome, 'succeeded')
+})
+
+test('snapshot artifacts preserve content beyond the engine event preview and are scoped to their session', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  const data = { snapshotId: 'snapshot1', nodes: [{ role: 'text', name: 'a'.repeat(3000), depth: 0 }] }
+  f.bridge.action = async () => ({ page, data })
+  const result = await f.call('browser_snapshot', { tabId: tab.id }, 'snapshot-call')
+  assert.deepEqual(result.data, data)
+  assert.deepEqual((await f.call('browser_snapshot', { tabId: tab.id }, 'snapshot-call')).data, data, 'retries retain the original snapshot result')
+  assert.equal(f.bridge.executions.length, 1)
+  const operation = f.service.operation(f.scope, 'snapshot-call')
+  const artifact = f.service.artifact(f.scope, operation.artifacts[0].id)
+  assert.deepEqual(JSON.parse(Buffer.from(artifact.data, 'base64').toString()), data)
+  assert.throws(() => f.service.artifact({ ...f.scope, sessionId: 'session2' }, artifact.id), /artifact_expired/)
+  f.service.revokeSession('session1', true)
+  assert.throws(() => f.service.artifact(f.scope, artifact.id), /artifact_expired/)
+})
+
+test('deleted sessions cannot be resurrected by late operation records', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  let release, started
+  const entered = new Promise(resolve => { started = resolve })
+  f.bridge.action = async () => { started(); return new Promise(resolve => { release = () => resolve({ page, data: {} }) }) }
+  const pending = f.call('browser_click', { tabId: tab.id, snapshotId: 'snap', ref: 'e1' }, 'late-call')
+  await entered
+  f.service.revokeSession('session1', true)
+  release()
+  await pending
+  assert.equal(existsSync(join(f.root, 'account1/sessions/session1')), false)
+  assert.equal(f.store.get('session1', 'late-call'), undefined)
+})
+
+test('rotating a runtime invalidates its token and all existing page grants', async t => {
+  const f = await fixture(t)
+  await f.grant()
+  f.service.activateRuntime('account2')
+  assert.equal((await f.call('browser_tabs', {}, 'old')).status, 401)
+  assert.equal(f.service.state(f.scope).available, false)
+})
+
+test('legacy extension connections can use base tools but cannot receive unadvertised commands', async t => {
+  const f = await fixture(t, { tools: undefined }), tab = await f.grant()
+  assert.deepEqual(tab.tools, BROWSER_LEGACY_TOOLS)
+  const denied = await f.call('browser_frames', { tabId: tab.id }, 'new-tool')
+  assert.equal(denied.error.code, 'unsupported_capability')
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id, frameId: 'frame' }, 'new-frame-argument')).error.code, 'unsupported_capability')
+  assert.equal(f.bridge.executions.length, 0)
+  await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'old-tool')
+  assert.equal(f.bridge.executions.length, 1)
+})
+
+test('capabilities are negotiated per connection and unknown future tools are not enabled', async t => {
+  const f = await fixture(t, { protocol: BROWSER_PROTOCOL_VERSION + 1, minProtocol: 1, tools: ['browser_tabs', 'browser_snapshot', 'browser_future_tool'] })
+  const tab = await f.grant()
+  assert.deepEqual(tab.tools, ['browser_tabs', 'browser_snapshot'])
+  assert.equal(f.service.listConnections()[0].protocol, BROWSER_PROTOCOL_VERSION)
+  const returned = f.service.listConnections()
+  returned[0].tools.push('browser_click')
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'call')).error.code, 'unsupported_capability')
+  assert.equal(f.bridge.executions.length, 0)
+})
+
+test('a delayed resume acknowledgement cannot override a newer pause or runtime replacement', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  await f.service.control(f.scope, tab.id, 'pause')
+  let release, entered
+  const started = new Promise(resolve => { entered = resolve })
+  const request = f.bridge.request.bind(f.bridge)
+  f.bridge.request = (connection, command, options) => command.kind === 'resume' ? new Promise(resolve => { release = () => resolve({ page }); entered() }) : request(connection, command, options)
+  const pending = f.service.control(f.scope, tab.id, 'resume')
+  const failure = assert.rejects(pending, /stale_grant/)
+  await started
+  await f.service.control(f.scope, tab.id, 'takeOver')
+  release(); await failure
+  assert.equal(f.service.state(f.scope).tabs[0].state, 'user_control')
+  const second = f.service.control(f.scope, tab.id, 'resume')
+  const secondFailure = assert.rejects(second, /stale_grant/)
+  f.service.activateRuntime('account2')
+  release(); await secondFailure
+  assert.equal(f.service.state(f.scope).available, false)
+})
+
+test('an explicit user pause during a cancelled turn is not cleared by the next prompt', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  f.register('session1', { stopped: true })
+  await f.service.control(f.scope, tab.id, 'pause')
+  f.register('session1', { stopped: false })
+  assert.equal(f.service.state(f.scope).tabs[0].state, 'paused')
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'after-cancel')).error.code, 'paused')
+})
+
+test('a conversation uses any tab in the browser, taken on first use rather than on listing', async t => {
+  const f = await fixture(t)
+  f.bridge.tabs = [{ tabId: 7, url: 'https://example.com/inbox', title: 'Inbox', active: true, windowId: 1 }]
+  const listing = (await f.call('browser_tabs', {}, 'list1')).data
+  assert.equal(listing.length, 1)
+  assert.equal(listing[0].url, 'https://example.com/inbox')
+  assert.equal(f.bridge.requests.filter(item => item.kind === 'grant').length, 0, 'listing attaches nothing')
+  assert.equal((await f.call('browser_click', { tabId: listing[0].id, snapshotId: 's', ref: 'e1' }, 'click1')).outcome, 'succeeded')
+  assert.equal(f.bridge.requests.filter(item => item.kind === 'grant').length, 1, 'taken on first use')
+  assert.equal(f.live().length, 1)
+})
+
+test('a tab released by the user can be taken again, under a new handle', async t => {
+  const f = await fixture(t), first = await f.grant()
+  await f.call('browser_click', { tabId: first.id, snapshotId: 's', ref: 'e1' }, 'click1')
+  await f.service.control(f.scope, first.id, 'revoke')
+  const again = await f.grant()
+  assert.ok(again, 'a released tab comes back to the listing')
+  assert.notEqual(again.id, first.id, 'the old handle stays with the released grant')
+  assert.equal((await f.call('browser_click', { tabId: again.id, snapshotId: 's', ref: 'e1' }, 'click2')).outcome, 'succeeded')
+})
+
+test('the agent opens a page of its own without asking anyone', async t => {
+  const f = await fixture(t)
+  const result = await f.call('browser_open_tab', { url: 'https://anything.test/page' }, 'open1')
+  assert.equal(result.outcome, 'succeeded')
+  assert.equal(result.data.tab.createdByAgent, true)
+  assert.ok(f.bridge.requests.some(item => item.kind === 'open' && item.url === 'https://anything.test/page'))
+})
+
+test('a new tab whose acknowledgement is lost leaves no orphan control behind', async t => {
+  const f = await fixture(t)
+  f.bridge.opened = async () => { throw new BrowserControlError('operation_timeout', '', true) }
+  const result = await f.call('browser_open_tab', { url: page.url }, 'new-tab')
+  assert.equal(result.outcome, 'unknown')
+  const opened = f.bridge.requests.find(item => item.kind === 'open')
+  assert.ok(f.bridge.requests.some(request => request.kind === 'revoke' && request.grantId === opened.grant.id))
+  assert.deepEqual(f.live(), [], 'a half-created tab is not left in the conversation')
+})
+
+test('restored tool calls return the durable receipt without replay, while old tab handles stay invalid', async t => {
+  const f = await fixture(t), oldTab = await f.grant()
+  const args = { tabId: oldTab.id, snapshotId: 's', ref: 'e1' }
+  const first = await f.call('browser_click', args, 'persistent-call')
+  Object.assign(f.descriptor, f.service.resetEngine())
+  f.register()
+  const newTab = await f.grant()
+  assert.notEqual(newTab.id, oldTab.id)
+  const receipt = await f.call('browser_click', args, 'persistent-call')
+  assert.equal(receipt.operationId, first.operationId)
+  assert.equal(f.bridge.executions.length, 1)
+  assert.equal((await f.call('browser_click', args, 'new-call-old-tab')).error.code, 'tab_not_granted')
+  assert.equal((await f.call('browser_click', { ...args, tabId: newTab.id }, 'persistent-call')).error.code, 'operation_conflict')
+})
+
+test('replaying a screenshot after switching to a model without vision never emits an image', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  const jpeg = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#ffffff' } }).jpeg().toBuffer()
+  f.bridge.action = async () => ({ page, image: { data: jpeg.toString('base64'), mimeType: 'image/jpeg' } })
+  assert.equal((await f.call('browser_screenshot', { tabId: tab.id }, 'image')).outcome, 'succeeded')
+  f.register('session1', { supportsImages: false })
+  assert.equal((await f.call('browser_screenshot', { tabId: tab.id }, 'image')).error.code, 'model_vision_unavailable')
+  assert.equal(f.bridge.executions.length, 1)
+})
+
+test('a partial final journal record is repaired before new durable records are appended', async t => {
+  const f = await fixture(t)
+  const record = { epoch: 'epoch', generation: 1, hash: 'hash', operation: { sessionId: 'session1', toolCallId: 'call1', operationId: 'op1', tool: 'browser_click', startedAt: 1, outcome: 'unknown', input: {} } }
+  f.store.save(record)
+  appendFileSync(join(f.root, 'account1/sessions/session1/operations.jsonl'), '{"interrupted":')
+  const reloaded = new BrowserOperationStore(join(f.root, 'account1'))
+  assert.equal(reloaded.get('session1', 'call1').operation.outcome, 'unknown')
+  reloaded.save({ ...record, operation: { ...record.operation, endedAt: 2, outcome: 'succeeded' } })
+  assert.equal(new BrowserOperationStore(join(f.root, 'account1')).get('session1', 'call1').operation.outcome, 'succeeded')
+})

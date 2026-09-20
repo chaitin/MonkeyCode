@@ -24,6 +24,7 @@ import { preventPreviewNavigation } from './preview-navigation'
 import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
 import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
+import { setupBrowserControl } from './browser/setup'
 import { setupAccounts } from './accounts'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -227,6 +228,7 @@ function onReady(): void {
   registerWebProtocol(reportMissingWebPayload)
   setupPrefs()
   setupAccounts()
+  setupBrowserControl()
   setupRuntime()
   workspaceHost = setupWorkspaceHost()
   // 系统对话框以发起请求的窗口为父级，保持模态

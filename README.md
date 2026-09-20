@@ -7,6 +7,8 @@
 ```
 apps/web                 前端，独立 Vite + React 应用，浏览器里能单独跑
 apps/desktop             Electron 宿主：main / preload，加载 web 的 dev server 或产物
+apps/browser-extension   Chrome / Edge 浏览器控制扩展（MV3）
+apps/browser-native-host 浏览器与 Desktop 的本地连接程序（Go）
 packages/runtime         Agent 运行时（utilityProcess 里跑，独立入口）
 packages/protocol        ACP 扩展、事件类型
 packages/host-bridge     宿主能力接口（preload 实现，浏览器降级）
@@ -26,6 +28,7 @@ pnpm typecheck
 pnpm lint         # 类型感知的 ESLint，只开 Promise 相关规则
 pnpm check:layers # 包级依赖方向与前端分层规则
 pnpm check        # 提交前跑这一条：类型检查、分层检查、lint、全部测试，与 CI 一致
+pnpm browser:smoke # 使用隔离的 Chrome for Testing 验证浏览器工具及控制界面
 pnpm build        # 前端构建到 apps/web/dist，壳构建到 apps/desktop/out
 pnpm package      # 自动编译本机 agent、准备终端模块，再构建并打包到 apps/desktop/dist
 pnpm package:linux # 一条命令打 Linux x64 的 AppImage 和 deb，附带 SHA256 校验文件
@@ -34,6 +37,8 @@ pnpm package:mac   # macOS 的 dmg 和 zip，默认当前机器架构
 ```
 
 不带 dev server 直接跑壳时，壳经 `app://` 协议加载 `apps/web/dist`（先 `pnpm --filter @monkeyai/web build`）。
+
+浏览器控制从「设置 → 浏览器」启用连接，在浏览器扩展中共享页面后，从会话的「我的浏览器」选择读取或交互权限。开发和发行版本使用独立的扩展身份，安装及验证步骤见 [浏览器控制](docs/BROWSER-CONTROL.md)，架构、接口与实施路线见 [技术方案](docs/BROWSER-CONTROL-PLAN.md)。
 
 本机没有签名证书时跳过签名：
 

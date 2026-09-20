@@ -40,6 +40,15 @@ export default [
     rules,
   },
   {
+    files: ['apps/browser-extension/test/**/*.ts'],
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: { project: ['apps/browser-extension/tsconfig.test.json'], tsconfigRootDir: import.meta.dirname },
+    },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules,
+  },
+  {
     // 测试里给临时 HTTP 服务传 async 处理器是常见写法，处理器抛错会直接让测试进程失败，不会被吞掉
     files: ['**/*.test.ts', '**/*.test.tsx'],
     rules: { '@typescript-eslint/no-misused-promises': 'off' },

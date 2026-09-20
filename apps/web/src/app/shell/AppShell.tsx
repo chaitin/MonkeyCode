@@ -11,6 +11,7 @@ import { AppSidebar } from './AppSidebar'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
+import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 桌面端由 main.tsx 的 .app-titlebar 充当标题栏，这里只按 --titlebar-height 让出高度。
@@ -66,7 +67,7 @@ export function AppShell() {
             <>
               <Separator className="w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border" />
               <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
-                <WorkspacePanel cwd={cwd} files={files} />
+                <WorkspacePanel cwd={cwd} files={files} browserControl={<BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={context.view.tab === 'browser'} />} />
               </Panel>
             </>
           )}

@@ -12,6 +12,8 @@ import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, 
 import type { Account } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
+import type { BrowserHostRequest } from '@monkeyai/protocol/browser'
+import { activateBrowserRuntime, closeBrowserRuntime, handleBrowserHostRequest, setBrowserRuntimeNotifier } from './browser/setup'
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
@@ -60,14 +62,16 @@ function settleReadyWaiters(error?: Error): void {
   for (const waiter of readyWaiters.splice(0)) error ? waiter.reject(error) : waiter.resolve()
 }
 
-function start(account: Account): void {
+async function start(account: Account): Promise<void> {
   const profile = profileDir(account.id)
   status = 'starting'
   activeProfile = profile
   activeServerUrl = account.server.url
   const bin = engineBin()
   const execArgv = runtimeDebugArguments(app.isPackaged, process.env.MONKEYAI_RUNTIME_INSPECT_PORT)
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey: getDataKey(account.id), gatewayKey: getGatewayKey(account.id) }
+  const browser = await activateBrowserRuntime(account.id)
+  if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey: getDataKey(account.id), gatewayKey: getGatewayKey(account.id), ...(browser ? { browser } : {}) }
   const args = ['--profile-dir', profile, ...(bin ? ['--engine-bin', bin] : [])]
   const proc = utilityProcess.fork(runtimeEntry, args, {
     serviceName: 'monkeyai-runtime',
@@ -82,15 +86,19 @@ function start(account: Account): void {
   const stderr = runtimeOutputLogger('stderr')
   proc.stdout?.on('data', (d: Buffer) => stdout.write(d))
   proc.stderr?.on('data', (d: Buffer) => stderr.write(d))
-  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string }) => {
+  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string; request?: BrowserHostRequest }) => {
     if (child === proc && message?.type === 'session/deleted' && typeof message.sessionId === 'string') onSessionDeleted(account.id, message.sessionId)
     // 同一账号改地址时旧进程可能仍在退出，不能把新登录态交给旧连接。
     if (child !== proc) {
       if (message?.type === 'token/request') proc.postMessage({ type: 'token', id: message.id, accessToken: null })
       if (message?.type === 'gateway/save') proc.postMessage({ type: 'gateway/saved', id: message.id, error: 'Runtime is no longer active' })
+      if (message?.type === 'browser/request') proc.postMessage({ type: 'browser/response', id: message.id, error: 'runtime_expired' })
       return
     }
-    if (message?.type === 'ready') {
+    if (message?.type === 'browser/request') {
+      try { proc.postMessage({ type: 'browser/response', id: message.id, result: handleBrowserHostRequest(account.id, message.request!) }) }
+      catch (error) { proc.postMessage({ type: 'browser/response', id: message.id, error: (error as Error).message }) }
+    } else if (message?.type === 'ready') {
       status = 'ready'
       // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
       restart = recordReady()
@@ -117,6 +125,7 @@ function start(account: Account): void {
     stderr.flush()
     console.log(`[main] runtime exited with code ${code}`)
     if (child !== proc) return
+    closeBrowserRuntime()
     child = null
     status = 'exited'
     restart = recordUnexpectedExit(restart, Date.now())
@@ -154,6 +163,7 @@ function waitBackoff(ms: number): Promise<boolean> {
 }
 
 function stop(): Promise<void> {
+  closeBrowserRuntime()
   cancelBackoff()
   const proc = child
   child = null
@@ -195,7 +205,7 @@ export function syncRuntimeToAccount(): Promise<void> {
       if (!(await waitBackoff(delay))) return
     }
     const latest = currentAccount()
-    if (latest) start(latest)
+    if (latest) await start(latest)
   })
   return transition
 }
@@ -236,6 +246,7 @@ function revokeDeviceKey(): Promise<void> {
 }
 
 export function setupRuntime(): void {
+  setBrowserRuntimeNotifier((sessionId, descriptor) => child?.postMessage({ type: 'browser/changed', sessionId, descriptor }))
   setAccountChangeListener(() => void syncRuntimeToAccount())
   setBeforeAccountUpdate(accountId => {
     transition = transition.catch(() => {}).then(async () => {

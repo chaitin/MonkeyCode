@@ -28,6 +28,8 @@ electronFuses:
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
 extraResources:
+  - from: ../browser-extension/dist
+    to: browser-extension
   # 前端产物（apps/web 先 build）
   - from: ../web/dist
     to: web
@@ -38,6 +40,9 @@ extraResources:
   # 引擎二进制（scripts/engine.mjs 产出，按目标平台/架构选目录）
   - from: resources/bin/${os}-${arch}
     to: bin
+    filter:
+      - '**/*'
+      - '!monkeyai-browser-host-dev*'
 npmRebuild: false
 # node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，

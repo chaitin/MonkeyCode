@@ -1,5 +1,6 @@
 import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
 import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
+import { isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
 
@@ -91,17 +92,17 @@ export function skillChoices(config: ConfigView, prefs: ResourcePreferences, exp
   return [...required, ...choices.filter(c => !items.some(i => i.id === c.id && i.reason === 'workflow_internal'))]
 }
 
-const infrastructure = new Set(['Skill', 'SkillSearch', 'Workflow', 'StructuredOutput'])
 const decodeName = (value: string) => { try { return decodeURIComponent(value) } catch { return value } }
 
 export function toolChoices(config: ConfigView, prefs: ResourcePreferences, state?: SessionResourceState, expert = state?.expert): { builtin: CapabilityChoice[]; connections: ToolConnection[] } {
   const items = state?.snapshot?.items ?? []
-  const builtin = items.filter(i => i.kind === 'tool' && i.id.startsWith('builtin-tool/') && !infrastructure.has(i.name)).map(item => {
+  const builtin = items.filter(i => i.kind === 'tool' && i.id.startsWith('builtin-tool/') && !isInfrastructureTool(i.name)).map(item => {
     const selected = !(prefs.builtin_tools.blacklist ?? []).includes(item.name) && (!prefs.builtin_tools.whitelist?.length || prefs.builtin_tools.whitelist.includes(item.name))
     return { id: item.id, name: item.name, description: '', selected, locked: item.reason === 'session_policy', issue: problem(item),
       change: { kind: 'builtin_tool', name: item.name, enabled: true } as NonNullable<CapabilityChoice['change']> }
   }).sort((a, b) => a.name.localeCompare(b.name))
   const names = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(s => s.runtimeName)])
+  if (config.hostCapabilities?.browser) names.add('monkeyai_browser')
   for (const item of items) {
     if (item.kind === 'mcp_server') names.add(item.name)
     if (item.parent_id?.startsWith('mcp-server/')) names.add(decodeName(item.parent_id.slice('mcp-server/'.length)))
@@ -123,7 +124,8 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
         selected: prefs.tool_states[name]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: selected ? problem(item) : undefined,
         change: { kind: 'mcp_tool', server: name, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
     })
-    return { ...sourceOf(catalog ?? local), id: name, name: catalog?.name ?? name, description: local ? 'localConnection' : '', selected,
+    const hostBrowser = name === 'monkeyai_browser' && Boolean(config.hostCapabilities?.browser) && !local
+    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: name, name: catalog?.name ?? name, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', selected,
       locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
       issue: catalog?.authorization_mode === 'independent' ? !credential ? availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item) : catalog && !['authorized', 'not_required'].includes(catalog.authorization_status ?? '') ? 'authorizationRequired' : problem(item),

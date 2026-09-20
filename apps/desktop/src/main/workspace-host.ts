@@ -8,6 +8,7 @@ import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
 import { handle, integer, record, text, trustedWindow } from './ipc'
 import { setSessionDeletedListener } from './runtime'
+import { removeBrowserAccount } from './browser/setup'
 import { ErrorCode } from '@monkeyai/protocol'
 
 function activeScope(value: unknown): WorkspaceScope {
@@ -58,6 +59,7 @@ export function setupWorkspaceHost() {
     previews.retainAccount(id)
   })
   setBeforeAccountRemoval(async (id) => {
+    removeBrowserAccount(id)
     terminal.release(id)
     await previews.removeAccount(id)
     await browser.removeAccount(id)

@@ -30,7 +30,8 @@ test('package defaults to the host and applies Linux aliases and explicit archit
     assert.ok(commands.at(-1).args.includes('--linux'))
     assert.ok(commands.at(-1).args.includes('--x64'))
     assert.deepEqual(commands.at(-1).args.slice(-2), ['--publish', 'never'])
-    assert.equal(commands.filter(command => command.args.includes('--run')).length, 3)
+    assert.equal(commands.filter(command => command.args.includes('--run')).length, 4)
+    assert.deepEqual(commands.find(command => command.label === '编译浏览器连接').args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
   }
   assert.equal(parsePackageArgs(['-w', '--x64'], mac).os, 'win')
   assert.equal(parsePackageArgs(['-m', '--arm64'], mac).os, 'mac')

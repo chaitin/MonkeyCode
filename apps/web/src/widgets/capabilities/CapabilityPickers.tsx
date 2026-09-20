@@ -147,7 +147,7 @@ export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { b
     return action === 'other' ? item : { ...item, name: t('tools.actions.' + action), description: item.name }
   }
   const visibleBuiltin = builtin.map(translateBuiltin).filter(i => matches(i, query))
-  const visibleConnections = connections.filter(c => matches(c, query) || c.tools.some(tool => matches(tool, query)))
+  const visibleConnections = connections.map(connection => connection.description === 'hostBrowser' ? { ...connection, name: t('browserControl.title'), description: t('browserControl.hint') } : connection).filter(c => matches(c, query) || c.tools.some(tool => matches(tool, query)))
   const total = builtin.filter(i => i.selected && !i.locked).length + connections.filter(c => c.selected).reduce((n, c) => n + c.tools.filter(i => i.selected && !i.locked).length, 0)
   const toggleGroup = (id: string) => setExpanded(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   const builtinOpen = Boolean(query.trim()) || expanded.includes('builtin')

@@ -17,6 +17,9 @@ test('a truncated tool output shows its full length and loads the complete text 
     'react-i18next': fakeTranslation(),
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@hugeicons/react': await import('@hugeicons/react'),
+    '@/services/browser': { browserOperation: async () => null, browserArtifact: async () => null, browserState: async () => ({ opens: [] }), onBrowserState: () => () => {} },
+    '@/services/host': { host: { kind: 'electron', browserControl: { resolveOpen: async () => {} } } },
+    '@/entities/account/store': { useAuth: () => 'account1' },
     './output': {
       fetchToolOutput: async (sessionId: string, toolCallId: string) => {
         requests.push([sessionId, toolCallId])

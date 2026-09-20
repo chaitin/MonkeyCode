@@ -189,6 +189,8 @@ apps/web/src/
 
 ## 7. 两条协议面
 
+浏览器控制遵守同一边界：`features/browser-control` 通过 HostApi 处理扩展连接、页面共享和接管，通过 ACP 查询会话状态及操作产物。`AppShell` 将控制面板作为插槽传入 `features/workspace`，两个 feature 不互相依赖；设置页组合连接组件。`entities/tool-call/BrowserToolDetails` 按 sessionId + toolCallId 查询历史并展示截图，补足引擎文本事件不包含图片的部分。
+
 **ACP（renderer ↔ 运行时）**，标准方法直接用，扩展方法统一 `_monkeyai/` 前缀：
 
 | 方法 | 用途 |

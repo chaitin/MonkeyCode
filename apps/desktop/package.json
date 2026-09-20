@@ -20,6 +20,7 @@
     "smoke:payload": "node scripts/web-payload-smoke.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
     "node-pty": "^1.1.0",

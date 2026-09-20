@@ -1,0 +1,500 @@
+import { BrowserControlError, browserOrigin, browserToolAccess, type BrowserDialog, type BrowserExtensionGrant, type BrowserNode, type BrowserPage, type BrowserSnapshot, type BrowserToolArguments, type BrowserToolName, type BrowserUploadPath, type BrowserWireResult } from '@monkeyai/protocol/browser'
+
+import { BrowserFrames, type Cdp, type Frame } from './frames.ts'
+export type { Cdp } from './frames.ts'
+
+interface AXNode {
+  frameId?: string
+  nodeId: string
+  parentId?: string
+  backendDOMNodeId?: number
+  ignored?: boolean
+  role?: { value?: string }
+  name?: { value?: string }
+  value?: { value?: unknown }
+  properties?: { name: string; value: { value?: unknown } }[]
+  childIds?: string[]
+}
+interface Element { backendNodeId: number; role: string; name: string; frameHandle: string }
+interface ActionContext { signal: AbortSignal; deadline: number; mutated: boolean; focus?: Element; check(): void }
+const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'tab', 'slider', 'spinbutton', 'treeitem'])
+const SILENT_ROLES = new Set(['generic', 'none', 'InlineTextBox'])
+const KEY_CODES: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, a: 65 }
+
+function clipped(value: unknown, limit: number): string { return String(value ?? '').slice(0, limit) }
+
+export class BrowserPageController {
+  private cdp: Cdp
+  private grant: BrowserExtensionGrant
+  private documentVersion = crypto.randomUUID()
+  private snapshotId = ''
+  private refs = new Map<string, Element>()
+  private paused = false
+  private observeWhilePaused = false
+  private stopped = false
+  private controlVersion = 0
+  private pageUrl = ''
+  private frameId = ''
+  private loaderId = ''
+  private frames: BrowserFrames
+  private activeFrame: Frame | undefined
+  private snapshotFrame = ''
+  private grantedAt = Date.now()
+  private dialog: (BrowserDialog & { sessionId?: string }) | undefined
+  private dialogWaiters = new Set<() => void>()
+  private releaseMouse: { x: number; y: number } | undefined
+  private lastPage: BrowserPage | undefined
+
+  constructor(cdp: Cdp, grant: BrowserExtensionGrant) { this.cdp = cdp; this.grant = grant; this.frames = new BrowserFrames(cdp, grant.tabId) }
+  get tabId(): number { return this.grant.tabId }
+  get id(): string { return this.grant.id }
+  get revision(): number { return this.grant.revision }
+  get mainFrameId(): string { return this.frameId }
+  get state(): 'ready' | 'paused' { return this.paused || this.stopped ? 'paused' : 'ready' }
+  get currentDialog(): BrowserDialog | undefined { if (!this.dialog) return undefined; const { sessionId: _session, ...dialog } = this.dialog; return dialog }
+  async prepareCommand(tool: BrowserToolName, revision: number, deadline: number, signal: AbortSignal): Promise<BrowserPage> {
+    this.assertLive(revision, signal, deadline, browserToolAccess(tool) === 'observe')
+    if (this.dialog && !['browser_dialogs', 'browser_handle_dialog'].includes(tool)) throw new BrowserControlError('dialog_open')
+    return this.page()
+  }
+  openDialog(value: { type?: string; message?: string; defaultPrompt?: string; url?: string }, sessionId?: string): void {
+    if (!['alert', 'confirm', 'prompt', 'beforeunload'].includes(value.type ?? '')) return
+    if (value.url) browserOrigin(value.url)
+    this.dialog = { id: crypto.randomUUID(), type: value.type as BrowserDialog['type'], message: clipped(value.message, 4096), defaultPrompt: clipped(value.defaultPrompt, 1024), sessionId }
+    for (const notify of this.dialogWaiters) notify()
+  }
+  closeDialog(): void { this.dialog = undefined }
+
+  async initialize(): Promise<BrowserPage> {
+    await this.cdp.send(this.tabId, 'Page.enable')
+    await this.cdp.send(this.tabId, 'DOM.enable')
+    await this.cdp.send(this.tabId, 'Accessibility.enable')
+    await this.cdp.send(this.tabId, 'Runtime.enable')
+    await this.frames.autoAttach()
+    const deadline = Date.now() + 9000
+    while (!this.stopped && Date.now() < deadline) {
+      try { return await this.page() } catch (error) { if (!(error instanceof BrowserControlError) || error.code !== 'page_not_ready') throw error }
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    throw new BrowserControlError(this.stopped ? 'cancelled' : 'page_not_ready')
+  }
+  invalidate(): void { this.documentVersion = crypto.randomUUID(); this.snapshotId = ''; this.refs.clear(); this.frames.invalidate() }
+  async attachedFrame(sessionId: string): Promise<void> { await this.frames.attach(sessionId); this.invalidate() }
+  detachedFrame(sessionId: string): void { this.frames.detached(sessionId); this.invalidate() }
+  frameChanged(): void { this.invalidate() }
+  pause(allowObserve = false): void { this.controlVersion++; this.paused = true; this.observeWhilePaused = allowObserve; this.invalidate() }
+  stop(): void { this.stopped = true; this.pause() }
+  renew(expiresAt: number, revision: number): void {
+    if (revision !== this.grant.revision || !Number.isFinite(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 30 * 60_000 + 1000) throw new BrowserControlError('invalid_grant')
+    this.grant.expiresAt = Math.min(expiresAt, this.grantedAt + 8 * 3600_000)
+  }
+  async resume(grant: BrowserExtensionGrant): Promise<BrowserPage> {
+    if (this.stopped || grant.id !== this.id || grant.tabId !== this.tabId || grant.revision <= this.revision) throw new BrowserControlError('stale_grant')
+    const controlVersion = ++this.controlVersion
+    this.grant = grant
+    this.invalidate()
+    const page = await this.page()
+    if (this.stopped || controlVersion !== this.controlVersion) throw new BrowserControlError('stale_grant')
+    this.paused = false
+    this.observeWhilePaused = false
+    return page
+  }
+  navigation(url?: string): void {
+    this.invalidate()
+    if (url) {
+      this.pageUrl = url
+      try { browserOrigin(url) } catch { this.paused = true }
+    }
+  }
+  async page(): Promise<BrowserPage> {
+    if (this.dialog && this.lastPage) return { ...this.lastPage }
+    const root = await this.frames.refresh()
+    const { url, id: frameId, loaderId } = root
+    if (!url || url === 'about:blank') throw new BrowserControlError('page_not_ready')
+    try { browserOrigin(url) } catch { this.pause(); throw new BrowserControlError('origin_not_granted') }
+    if (this.frameId && (this.frameId !== frameId || this.loaderId !== loaderId)) this.invalidate()
+    this.frameId = frameId; this.loaderId = loaderId
+    this.pageUrl = url
+    const tab = await this.cdp.tab(this.tabId)
+    return this.lastPage = { url, title: clipped(tab.title, 1024), documentVersion: this.documentVersion }
+  }
+  private assertLive(revision: number, signal: AbortSignal, deadline: number, observe: boolean): void {
+    if (signal.aborted) throw new BrowserControlError('cancelled')
+    if (Date.now() > deadline) throw new BrowserControlError('operation_timeout')
+    if (this.stopped) throw new BrowserControlError('tab_not_granted')
+    if (this.paused && !(observe && this.observeWhilePaused)) throw new BrowserControlError('paused')
+    if (this.grant.revision !== revision) throw new BrowserControlError('stale_grant')
+    if (Date.now() > this.grant.expiresAt) throw new BrowserControlError('grant_expired')
+    if (this.pageUrl) browserOrigin(this.pageUrl)
+  }
+  private observed(args: BrowserToolArguments): void {
+    if (!this.snapshotId || args.snapshotId !== this.snapshotId) throw new BrowserControlError('stale_ref')
+  }
+  private async read<T>(method: string, params: Record<string, unknown>, ctx: ActionContext): Promise<T> {
+    ctx.check()
+    if (this.dialog) throw new BrowserControlError('dialog_open')
+    if (this.activeFrame) this.authorizeFrame(this.frames.resolve(this.activeFrame.handle))
+    const result = await this.dispatch<T>(method, params, ctx, this.activeFrame?.sessionId)
+    if (result === undefined && this.dialog) throw new BrowserControlError('dialog_open')
+    ctx.check()
+    return result as T
+  }
+  private async input(method: string, params: Record<string, unknown>, ctx: ActionContext): Promise<void> {
+    ctx.check()
+    if (this.dialog) return
+    if (this.activeFrame) this.authorizeFrame(this.frames.resolve(this.activeFrame.handle))
+    if (method === 'Input.dispatchKeyEvent' || method === 'Input.insertText') await this.keyboardTarget(ctx)
+    ctx.check()
+    ctx.mutated = true
+    await this.dispatch(method, params, ctx, method.startsWith('DOM.') ? this.activeFrame?.sessionId : undefined)
+  }
+  /** Keyboard input goes to actual focus, which page scripts can move independently of a snapshot. */
+  private async keyboardTarget(ctx: ActionContext): Promise<void> {
+    interface Remote { objectId?: string }
+    interface Node { backendNodeId: number; nodeName: string; frameId?: string; shadowRoots?: { backendNodeId: number }[] }
+    let frame = this.selectFrame()
+    const objects: { id: string; sessionId?: string }[] = []
+    const remember = (object: Remote | undefined): string | undefined => {
+      if (object?.objectId) objects.push({ id: object.objectId, sessionId: frame.sessionId })
+      return object?.objectId
+    }
+    const send = async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+      ctx.check()
+      this.authorizeFrame(this.frames.resolve(frame.handle))
+      const result = await this.dispatch<T>(method, params, ctx, frame.sessionId)
+      ctx.check()
+      if (this.dialog) throw new BrowserControlError('dialog_open')
+      if (!result) throw new BrowserControlError('target_not_interactable')
+      return result
+    }
+    try {
+      let objectId: string | undefined
+      for (let depth = 0; depth < 64; depth++) {
+        this.authorizeFrame(this.frames.resolve(frame.handle))
+        if (!objectId) {
+          const contextId = await this.frames.world(frame)
+          objectId = remember((await send<{ result: Remote }>('Runtime.evaluate', { expression: 'document.activeElement', contextId })).result)
+        }
+        if (!objectId) throw new BrowserControlError('target_not_interactable')
+        const { node } = await send<{ node: Node }>('DOM.describeNode', { objectId, depth: 0, pierce: true })
+        if (['IFRAME', 'FRAME', 'OBJECT', 'EMBED'].includes(node.nodeName.toUpperCase())) {
+          const child = this.frames.all().find(child => child.id === node.frameId && child.parentId === frame.id)
+          if (!child) throw new BrowserControlError('unsupported_target')
+          frame = child; objectId = undefined
+          continue // Authorize the child before observing anything inside it.
+        }
+        const { result } = await send<{ result: { value?: string } }>('Runtime.callFunctionOn', { objectId, functionDeclaration: 'function() { return String(this.type || "").toLowerCase(); }', returnByValue: true })
+        if (['password', 'file'].includes(result.value ?? '')) throw new BrowserControlError('unsupported_target')
+        let focused: string | undefined
+        for (const shadow of node.shadowRoots ?? []) {
+          const root = remember((await send<{ object: Remote }>('DOM.resolveNode', { backendNodeId: shadow.backendNodeId, executionContextId: await this.frames.world(frame) })).object)
+          if (!root) continue
+          focused = remember((await send<{ result: Remote }>('Runtime.callFunctionOn', { objectId: root, functionDeclaration: 'function() { return this.activeElement; }' })).result)
+          if (focused) break
+        }
+        if (focused) { objectId = focused; continue }
+        if (ctx.focus && (ctx.focus.backendNodeId !== node.backendNodeId || ctx.focus.frameHandle !== frame.handle)) throw new BrowserControlError('target_not_interactable')
+        return
+      }
+      throw new BrowserControlError('target_not_interactable')
+    } finally {
+      await Promise.allSettled(objects.map(object => this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.id }, object.sessionId)))
+    }
+  }
+  private dispatch<T = Record<string, unknown>>(method: string, params: Record<string, unknown>, ctx: ActionContext, sessionId?: string): Promise<T | undefined> {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => { this.dialogWaiters.delete(opened); ctx.signal.removeEventListener('abort', abort) }
+      const opened = () => { cleanup(); resolve(undefined) }
+      const abort = () => { cleanup(); reject(new BrowserControlError('cancelled')) }
+      this.dialogWaiters.add(opened); ctx.signal.addEventListener('abort', abort, { once: true })
+      if (ctx.signal.aborted) { abort(); return }
+      void this.cdp.send<T>(this.tabId, method, params, sessionId).then(result => { cleanup(); resolve(result) }, error => { cleanup(); reject(error) })
+    })
+  }
+  private authorizeFrame(frame: Frame): void {
+    const entries = this.frames.all()
+    let current: Frame | undefined = frame
+    const seen = new Set<string>()
+    while (current) {
+      if (seen.has(current.id) || !current.origin) throw new BrowserControlError('frame_origin_not_granted')
+      seen.add(current.id)
+      if (!current.parentId) break
+      current = entries.find(entry => entry.id === current!.parentId)
+      if (!current) throw new BrowserControlError('stale_ref')
+    }
+  }
+  private selectFrame(handle?: string): Frame {
+    const frame = this.frames.resolve(handle)
+    this.authorizeFrame(frame)
+    return frame
+  }
+  private async world(ctx: ActionContext): Promise<number> {
+    ctx.check()
+    const frame = this.activeFrame ?? this.selectFrame()
+    this.authorizeFrame(frame)
+    const context = await this.frames.world(frame)
+    ctx.check()
+    return context
+  }
+  async execute(tool: BrowserToolName, args: BrowserToolArguments, revision: number, deadline: number, signal: AbortSignal, files?: BrowserUploadPath[]): Promise<BrowserWireResult> {
+    const ctx: ActionContext = { signal, deadline, mutated: false, check: () => this.assertLive(revision, signal, deadline, browserToolAccess(tool) === 'observe') }
+    try {
+      ctx.check()
+      if (this.dialog && !['browser_dialogs', 'browser_handle_dialog'].includes(tool)) throw new BrowserControlError('dialog_open')
+      await this.page()
+      ctx.check()
+      this.activeFrame = undefined
+      if (['browser_snapshot', 'browser_wait', 'browser_file_inputs'].includes(tool)) this.activeFrame = this.selectFrame(typeof args.frameId === 'string' ? args.frameId : undefined)
+      if (['browser_click', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_upload'].includes(tool)) { this.observed(args); this.activeFrame = this.selectFrame(this.snapshotFrame) }
+      const document = this.documentVersion
+      let data: unknown
+      if (tool === 'browser_file_inputs') {
+        data = await this.fileInputs(ctx)
+      } else if (tool === 'browser_upload') {
+        const element = this.refs.get(String(args.ref))
+        if (!element || !files || files.length !== (args.fileIds as string[]).length || files.some(file => typeof file.path !== 'string' || !/^(\/|[A-Za-z]:[\\/])/.test(file.path))) throw new BrowserControlError('upload_not_granted')
+        const details = await this.fileInput(element.backendNodeId, ctx)
+        if (!details || details.name !== element.name || details.disabled) throw new BrowserControlError('stale_ref')
+        if (files.length > 1 && !details.multiple) throw new BrowserControlError('upload_file_limit')
+        await this.input('DOM.setFileInputFiles', { backendNodeId: element.backendNodeId, files: files.map(file => file.path) }, ctx)
+        data = { uploaded: true, files: files.map(file => ({ name: file.name, size: file.size })) }
+      } else if (tool === 'browser_dialogs') {
+        data = this.currentDialog ? [this.currentDialog] : []
+      } else if (tool === 'browser_handle_dialog') {
+        const dialog = this.dialog
+        if (!dialog || args.dialogId !== dialog.id) throw new BrowserControlError('stale_dialog')
+        if (args.promptText !== undefined && (dialog.type !== 'prompt' || args.action !== 'accept')) throw new BrowserControlError('invalid_browser_arguments')
+        ctx.mutated = true
+        await this.dispatch('Page.handleJavaScriptDialog', { accept: args.action === 'accept', ...(args.promptText !== undefined ? { promptText: args.promptText } : {}) }, ctx, dialog.sessionId)
+        if (this.dialog?.id === dialog.id) this.dialog = undefined
+        if (this.releaseMouse) {
+          const point = this.releaseMouse; this.releaseMouse = undefined
+          await this.dispatch('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 }, ctx)
+        }
+        data = { handled: dialog.id, action: args.action }
+      } else if (tool === 'browser_frames') {
+        data = this.frames.all().map(frame => {
+          let allowed = true
+          try { this.authorizeFrame(frame) } catch { allowed = false }
+          return { id: frame.handle, parentId: this.frames.all().find(parent => parent.id === frame.parentId)?.handle, url: frame.url, name: frame.name, allowed, main: frame.id === this.frameId }
+        })
+      } else if (tool === 'browser_snapshot') {
+        data = await this.snapshot(ctx)
+      } else if (tool === 'browser_screenshot') {
+        const { data } = await this.read<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, captureBeyondViewport: false }, ctx)
+        if (data.length > Math.ceil(2 * 1024 * 1024 * 4 / 3)) throw new BrowserControlError('screenshot_too_large')
+        if (document !== this.documentVersion) throw new BrowserControlError('stale_ref')
+        return { page: await this.page(), image: { data, mimeType: 'image/jpeg' } }
+      } else if (tool === 'browser_navigate') {
+        const url = String(args.url)
+        browserOrigin(url)
+        this.invalidate()
+        ctx.mutated = true
+        const response = await this.dispatch<{ errorText?: string; loaderId?: string }>('Page.navigate', { url }, ctx)
+        if (response?.errorText) throw new BrowserControlError('navigation_failed')
+        if (!this.dialog) await this.wait({ condition: 'ready' }, ctx, response?.loaderId)
+        data = this.dialog ? { navigationPending: true, dialog: this.currentDialog } : { navigated: true }
+      } else if (tool === 'browser_click' || tool === 'browser_fill') {
+        this.observed(args)
+        const element = this.refs.get(String(args.ref))
+        if (!element) throw new BrowserControlError('stale_ref')
+        const located = await this.locate(element, ctx)
+        this.observed(args)
+        if (tool === 'browser_click') {
+          await this.input('Input.dispatchMouseEvent', { type: 'mouseMoved', x: located.x, y: located.y }, ctx)
+          await this.input('Input.dispatchMouseEvent', { type: 'mousePressed', x: located.x, y: located.y, button: 'left', clickCount: 1 }, ctx)
+          if (this.dialog) this.releaseMouse = { x: located.x, y: located.y }
+          else await this.dispatch('Input.dispatchMouseEvent', { type: 'mouseReleased', x: located.x, y: located.y, button: 'left', clickCount: 1 }, ctx)
+        } else {
+          if (!located.editable || ['password', 'file', 'hidden'].includes(located.type)) throw new BrowserControlError('unsupported_target')
+          if (located.readOnly) throw new BrowserControlError('target_not_interactable')
+          await this.input('DOM.focus', { backendNodeId: element.backendNodeId }, ctx)
+          ctx.focus = element
+          await this.key('SelectAll', ctx)
+          if (args.text === '') await this.key('Backspace', ctx)
+          else await this.input('Input.insertText', { text: args.text }, ctx)
+          let valueMatches = false
+          try {
+            const { object } = await this.read<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: element.backendNodeId, executionContextId: await this.world(ctx) }, ctx)
+            if (object.objectId) {
+              try {
+                const result = await this.read<{ result: { value?: boolean } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function(expected) { return this.isConnected && (this.isContentEditable ? this.textContent : this.value) === expected; }', arguments: [{ value: args.text }], returnByValue: true }, ctx)
+                valueMatches = result.result.value === true
+              } finally { await this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.objectId }, this.activeFrame?.sessionId).catch(() => {}) }
+            }
+          } catch { ctx.check() /* A replaced control cannot confirm its old node's value. */ }
+          data = { inputDispatched: true, valueMatches }
+        }
+        data ??= { inputDispatched: true, ...(this.currentDialog ? { dialog: this.currentDialog } : {}) }
+      } else if (tool === 'browser_press_key') {
+        this.observed(args)
+        await this.key(String(args.key), ctx)
+        data = { inputDispatched: true }
+      } else if (tool === 'browser_scroll') {
+        this.observed(args)
+        type Viewport = { width: number; height: number; x: number; y: number }
+        const viewport = async (): Promise<Viewport> => (await this.read<{ result: { value: Viewport } }>('Runtime.evaluate', { expression: '({width:innerWidth,height:innerHeight,x:scrollX,y:scrollY})', contextId: await this.world(ctx), returnByValue: true }, ctx)).result.value
+        const metrics = await viewport()
+        const pixels = Number(args.pixels ?? 600), direction = args.direction
+        const point = await this.frames.rootPoint(this.activeFrame ?? this.selectFrame(), { x: metrics.width / 2, y: metrics.height / 2 })
+        await this.input('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: direction === 'left' ? -pixels : direction === 'right' ? pixels : 0, deltaY: direction === 'up' ? -pixels : direction === 'down' ? pixels : 0 }, ctx)
+        this.snapshotId = ''; this.refs.clear()
+        let after = await viewport()
+        const scrollDeadline = Math.min(ctx.deadline, Date.now() + 300)
+        while (after.x === metrics.x && after.y === metrics.y && Date.now() < scrollDeadline) {
+          await this.tick(ctx, 25)
+          after = await viewport()
+        }
+        data = { scrolled: true, scrollX: after.x, scrollY: after.y }
+      } else if (tool === 'browser_wait') {
+        await this.wait(args, ctx)
+        data = { matched: true }
+      } else throw new BrowserControlError('unsupported_capability')
+      ctx.check()
+      return { page: await this.page(), data }
+    } catch (error) {
+      const code = error instanceof BrowserControlError ? error.code : 'browser_operation_failed'
+      throw new BrowserControlError(code, '', ctx.mutated)
+    }
+  }
+  private async snapshot(ctx: ActionContext): Promise<BrowserSnapshot> {
+    const document = this.documentVersion
+    const frame = this.activeFrame ?? this.selectFrame()
+    const { nodes } = await this.read<{ nodes: AXNode[] }>('Accessibility.getFullAXTree', { frameId: frame.id }, ctx)
+    const byId = new Map(nodes.map(node => [node.nodeId, node]))
+    const output: BrowserNode[] = [], refs = new Map<string, Element>(), seen = new Set<string>()
+    let bytes = 0, omitted = 0
+    const visit = (node: AXNode, depth: number) => {
+      if (seen.has(node.nodeId)) return
+      seen.add(node.nodeId)
+      const role = clipped(node.role?.value, 80), name = clipped(node.name?.value, 2048)
+      if (role.toLowerCase() === 'iframe' || node.frameId && node.frameId !== frame.id) {
+        const placeholder = { role: 'iframe', name, value: 'Use browser_frames and a frame-specific snapshot to inspect this frame.', depth }
+        const size = new TextEncoder().encode(JSON.stringify(placeholder)).length
+        if (output.length < 1000 && bytes + size <= 60 * 1024) {
+          output.push(placeholder)
+          bytes += size
+        } else omitted++
+        return
+      }
+      if (!node.ignored && !SILENT_ROLES.has(role) && (name || INTERACTIVE.has(role))) {
+        const properties = new Map((node.properties ?? []).map(p => [p.name, p.value.value]))
+        const item: BrowserNode = { role, name, depth }
+        // Never return input values. Password protection is checked again before filling.
+        if (!['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(role) && !properties.get('protected') && typeof node.value?.value === 'string') item.value = clipped(node.value.value, 1024)
+        for (const prop of ['disabled', 'expanded'] as const) if (typeof properties.get(prop) === 'boolean') item[prop] = properties.get(prop) as boolean
+        const checked = properties.get('checked')
+        if (checked === true || checked === 'true') item.checked = true
+        else if (checked === false || checked === 'false') item.checked = false
+        else if (checked === 'mixed') item.checked = 'mixed'
+        if (INTERACTIVE.has(role) && node.backendDOMNodeId && !properties.get('protected')) item.ref = 'e' + (refs.size + 1)
+        const size = new TextEncoder().encode(JSON.stringify(item)).length
+        if (output.length >= 1000 || bytes + size > 60 * 1024) omitted++
+        else {
+          bytes += size; output.push(item)
+          if (item.ref) refs.set(item.ref, { backendNodeId: node.backendDOMNodeId!, role, name, frameHandle: frame.handle })
+        }
+      }
+      for (const id of node.childIds ?? []) { const child = byId.get(id); if (child) visit(child, Math.min(depth + 1, 40)) }
+    }
+    for (const node of nodes) if (!node.parentId || !byId.has(node.parentId)) visit(node, 0)
+    if (document !== this.documentVersion) throw new BrowserControlError('stale_ref')
+    this.snapshotId = crypto.randomUUID()
+    this.refs = refs
+    this.snapshotFrame = frame.handle
+    return { snapshotId: this.snapshotId, frameId: frame.handle, nodes: output, truncated: omitted > 0, omitted }
+  }
+  private async fileInput(backendNodeId: number, ctx: ActionContext): Promise<{ name: string; multiple: boolean; disabled: boolean; accept: string } | null> {
+    const { object } = await this.read<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId, executionContextId: await this.world(ctx) }, ctx)
+    if (!object.objectId) return null
+    try {
+      const result = await this.read<{ result: { value?: { name: string; multiple: boolean; disabled: boolean; accept: string } }; exceptionDetails?: unknown }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function() { if (this.ownerDocument!==document||this.tagName!=='INPUT'||this.type!=='file'||!this.isConnected) return null; return {name:(this.getAttribute('aria-label')||Array.from(this.labels||[]).map(l=>l.textContent).join(' ')||this.name||'File upload').slice(0,512),multiple:!!this.multiple,disabled:!!this.disabled,accept:String(this.accept||'').slice(0,512)}; }`, returnByValue: true }, ctx)
+      return result.exceptionDetails ? null : result.result.value ?? null
+    } finally { await this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.objectId }, this.activeFrame?.sessionId).catch(() => {}) }
+  }
+  private async fileInputs(ctx: ActionContext): Promise<BrowserSnapshot> {
+    const frame = this.activeFrame ?? this.selectFrame(), version = this.documentVersion
+    await this.read('DOM.getDocument', { depth: 0 }, ctx)
+    const search = await this.read<{ searchId: string; resultCount: number }>('DOM.performSearch', { query: 'input[type=file]', includeUserAgentShadowDOM: true }, ctx)
+    const nodes: BrowserNode[] = [], refs = new Map<string, Element>()
+    try {
+      if (search.resultCount) {
+        const { nodeIds } = await this.read<{ nodeIds: number[] }>('DOM.getSearchResults', { searchId: search.searchId, fromIndex: 0, toIndex: Math.min(200, search.resultCount) }, ctx)
+        for (const nodeId of nodeIds) {
+          if (nodes.length >= 20) break
+          const { node } = await this.read<{ node: { backendNodeId: number } }>('DOM.describeNode', { nodeId, depth: 0 }, ctx)
+          const details = await this.fileInput(node.backendNodeId, ctx).catch(error => { ctx.check(); if (error instanceof BrowserControlError) throw error; return null })
+          if (!details) continue
+          const ref = 'f' + (nodes.length + 1)
+          refs.set(ref, { backendNodeId: node.backendNodeId, role: 'fileinput', name: details.name, frameHandle: frame.handle })
+          nodes.push({ ref, role: 'fileinput', name: details.name, disabled: details.disabled, value: JSON.stringify({ multiple: details.multiple, accept: details.accept }), depth: 0, frameId: frame.handle })
+        }
+      }
+    } finally { await this.cdp.send(this.tabId, 'DOM.discardSearchResults', { searchId: search.searchId }, frame.sessionId).catch(() => {}) }
+    if (version !== this.documentVersion) throw new BrowserControlError('stale_ref')
+    this.refs = refs; this.snapshotId = crypto.randomUUID(); this.snapshotFrame = frame.handle
+    return { snapshotId: this.snapshotId, frameId: frame.handle, nodes, truncated: search.resultCount > 200 || nodes.length === 20, omitted: Math.max(0, search.resultCount - nodes.length) }
+  }
+  private async locate(element: Element, ctx: ActionContext): Promise<{ x: number; y: number; editable: boolean; type: string; readOnly?: boolean }> {
+    const { nodes } = await this.read<{ nodes: AXNode[] }>('Accessibility.getPartialAXTree', { backendNodeId: element.backendNodeId, fetchRelatives: false }, ctx)
+    const node = nodes.find(n => n.backendDOMNodeId === element.backendNodeId)
+    if (!node || node.ignored || clipped(node.role?.value, 80) !== element.role || clipped(node.name?.value, 2048) !== element.name) throw new BrowserControlError('stale_ref')
+    await this.read('DOM.scrollIntoViewIfNeeded', { backendNodeId: element.backendNodeId }, ctx)
+    const { object } = await this.read<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: element.backendNodeId, executionContextId: await this.world(ctx) }, ctx)
+    if (!object.objectId) throw new BrowserControlError('stale_ref')
+    try {
+      const response = await this.read<{ result: { value?: { x: number; y: number; editable: boolean; type: string; readOnly: boolean; valid: boolean } }; exceptionDetails?: unknown }>('Runtime.callFunctionOn', {
+        objectId: object.objectId,
+        functionDeclaration: `function() { const r = this.getBoundingClientRect(); const s = getComputedStyle(this); const x = Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2)); const y = Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2)); const root = this.getRootNode(); const hit = root.elementFromPoint ? root.elementFromPoint(x, y) : document.elementFromPoint(x, y); return { x, y, type: String(this.type || '').toLowerCase(), readOnly: !!this.readOnly || this.getAttribute('aria-readonly') === 'true', editable: this.tagName === 'TEXTAREA' || this.isContentEditable || this.tagName === 'INPUT' && ['text','search','email','url','tel','number'].includes(String(this.type).toLowerCase()), valid: this.isConnected && !this.disabled && r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0 && (hit === this || this.contains(hit)) }; }`,
+        returnByValue: true,
+      }, ctx)
+      if (response.exceptionDetails || !response.result.value?.valid) throw new BrowserControlError('target_not_interactable')
+      const point = await this.frames.rootPoint(this.activeFrame ?? this.selectFrame(element.frameHandle), response.result.value)
+      ctx.check()
+      return { ...response.result.value, ...point }
+    } finally { await this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.objectId }, this.activeFrame?.sessionId).catch(() => {}) }
+  }
+  private async key(requested: string, ctx: ActionContext): Promise<void> {
+    if (this.dialog) return
+    const key = requested === 'Shift+Tab' ? 'Tab' : requested === 'SelectAll' ? 'a' : requested
+    const modifiers = requested === 'Shift+Tab' ? 8 : requested === 'SelectAll' ? (/Mac/.test(navigator.userAgent) ? 4 : 2) : 0
+    const windowsVirtualKeyCode = KEY_CODES[key]
+    if (!windowsVirtualKeyCode) throw new BrowserControlError('invalid_browser_arguments')
+    const commands = requested === 'SelectAll' ? ['selectAll'] : requested === 'Backspace' ? ['deleteBackward'] : requested === 'Delete' ? ['deleteForward'] : undefined
+    const code = key === 'a' ? 'KeyA' : key
+    await this.input('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, modifiers, ...(commands ? { commands } : {}), ...(key === 'Enter' ? { text: '\r' } : {}) }, ctx)
+    if (!this.dialog) {
+      await this.keyboardTarget(ctx)
+      ctx.check()
+      await this.dispatch('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers }, ctx)
+    }
+  }
+  private async wait(args: BrowserToolArguments, ctx: ActionContext, expectedLoader?: string): Promise<void> {
+    while (Date.now() < ctx.deadline) {
+      ctx.check()
+      await this.page()
+      // An unscoped wait follows the current main document. Explicit frame
+      // handles still bind one document and must fail when it is replaced.
+      this.activeFrame = this.selectFrame(typeof args.frameId === 'string' ? args.frameId : undefined)
+      if (args.condition === 'url') {
+        const frame = this.activeFrame
+        if (frame.url.includes(String(args.value))) return
+      } else {
+        const expression = args.condition === 'text' ? '(document.body?.innerText || "").slice(0, 1048576)' : 'document.readyState'
+        const r = await this.read<{ result: { value?: unknown }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression, returnByValue: true, contextId: await this.world(ctx) }, ctx)
+        if (r.exceptionDetails) throw new BrowserControlError('page_context_changed')
+        if ((!expectedLoader || this.loaderId === expectedLoader) && (args.condition === 'text' ? String(r.result.value ?? '').includes(String(args.value)) : ['interactive', 'complete'].includes(String(r.result.value)))) return
+      }
+      await this.tick(ctx, 150)
+    }
+    throw new BrowserControlError('operation_timeout')
+  }
+  private tick(ctx: ActionContext, milliseconds: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const abort = () => { clearTimeout(timer); ctx.signal.removeEventListener('abort', abort); reject(new BrowserControlError('cancelled')) }
+      const timer = setTimeout(() => { ctx.signal.removeEventListener('abort', abort); resolve() }, milliseconds)
+      ctx.signal.addEventListener('abort', abort, { once: true })
+      if (ctx.signal.aborted) abort()
+    })
+  }
+}

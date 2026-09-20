@@ -2,6 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
+import type { BrowserSessionState } from './browser'
 import type { HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, ToolOutputRequest } from './sessions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
@@ -130,6 +131,9 @@ export const MONKEYAI_METHODS = {
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
+  sessionBrowserState: request<{ sessionId: string }>('_monkeyai/session/browser/state', '浏览器授权和控制状态', shape(session)),
+  sessionBrowserOperation: request<{ sessionId: string; toolCallId: string }>('_monkeyai/session/browser/operation', '浏览器工具的完整操作记录', shape({ ...session, toolCallId: 'string' })),
+  sessionBrowserArtifact: request<{ sessionId: string; artifactId: string }>('_monkeyai/session/browser/artifact', '浏览器操作产物', shape({ ...session, artifactId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
   sessionsDelete: request<{ sessionIds: string[] }>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理', sessionsDeleteParams),
@@ -194,6 +198,7 @@ export const MONKEYAI_METHODS = {
   sessionMessage: notify<SessionMessageNotification>('_monkeyai/session/message', '按 ID 更新完整消息，与实时增量分开处理'),
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
+  sessionBrowserChanged: notify<BrowserSessionState>('_monkeyai/session/browser/changed', '浏览器授权和控制状态变化'),
   sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),
   sessionQuestion: method<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', 'runtime→client', '引擎向用户提问（请求，需要回答）', passthrough()),
   configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),

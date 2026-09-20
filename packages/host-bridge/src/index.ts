@@ -4,6 +4,8 @@
 // 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
 import type { BrowserHost, HtmlPreviewHost, TerminalHost } from './workspace'
+import type { BrowserControlHost } from './browser-control'
+export type { BrowserControlHost } from './browser-control'
 export { browserUrl } from './browser-url'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -184,6 +186,7 @@ export interface HostApi {
   connectAcp(requestId: string): Promise<void>
   htmlPreview: HtmlPreviewHost
   browser: BrowserHost
+  browserControl: BrowserControlHost
   terminal: TerminalHost
 }
 
@@ -350,6 +353,7 @@ export function createBrowserHost(): HostApi {
     },
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
+    browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     connectAcp: async () => {
       throw new Error(ErrorCode.runtimeUnavailable)

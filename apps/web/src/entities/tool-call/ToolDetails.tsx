@@ -4,6 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
+import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
 import { agentResult, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, readFileLines, searchMatches } from './presentation'
 
@@ -179,6 +180,8 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   if (typeof input.limit === 'number') fields.push({ key: 'limit', value: String(input.limit) })
   if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
   if (input.run_in_background === true) fields.push({ key: 'execution', value: t('tools.background') })
+
+  if (!approval && sessionId && call.name?.startsWith('mcp__monkeyai_browser__')) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
 
   return (
     <div className="execution-tool-details" data-status={status}>

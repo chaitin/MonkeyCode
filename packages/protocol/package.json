@@ -11,7 +11,8 @@
     "./resource-ownership": "./src/resource-ownership.ts",
     "./methods": "./src/methods.ts",
     "./sessions": "./src/sessions.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./browser": "./src/browser.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
