@@ -1,10 +1,11 @@
 import type { SessionUpdate, ToolKind } from '@agentclientprotocol/sdk'
-import type { CompactionPart } from '@monkeyai/protocol'
+import type { CompactionPart, ErrorPart } from '@monkeyai/protocol'
 import { TOOL_OUTPUT_PREVIEW_CHARS } from '@monkeyai/protocol/sessions'
 import type { EngineEvent } from '../engines/types.ts'
 import { toolTitle, toolKind, toolLocations } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
+import { errorPart } from '../engines/ohmyagent/errors.ts'
 import { toolProgressSummary, toolUseSummary, type ToolProgressSummary, type ToolUseSummary } from '../engines/ohmyagent/tool-summary.ts'
 import type { StoredToolCall } from '../store/sessions.ts'
 
@@ -31,6 +32,8 @@ export interface EngineEventOutcome {
   toolOutput?: ToolOutputMeta
   /** 需要写进会话元信息的错误 */
   lastError?: string
+  /** 该错误已作为 ErrorPart 进入转录，界面不必再出横幅 */
+  lastErrorInTranscript?: boolean
   /** 工具执行进度快照。瞬态，不进 ACP 更新流，由调用方单独发一条扩展通知 */
   progress?: ToolProgressSummary
   /** 工具批次小结。历史由投影写在工具记录上，这里只管实时补发 */
@@ -72,6 +75,16 @@ export function toolCallUpdate(t: StoredToolCall, withOutput: boolean): SessionU
 export function compactionUpdate(part: CompactionPart, compactionId: string): SessionUpdate {
   const { type: _type, ...details } = part
   return { sessionUpdate: 'compaction_update', compactionId, status: 'completed', _meta: details }
+}
+
+/**
+ * 错误记录的 ACP 形式。ACP 的 SessionUpdate 是封闭 union，没有 error 变体，自造会让客户端
+ * zod 解析失败、整条通知被静默丢弃；所以借 agent_message_chunk 的壳，真正的载荷放在
+ * 更新自己的 _meta 里（和 compaction 同一套路）。text 是给不认识 _meta 的老客户端看的降级文案。
+ */
+export function errorUpdate(part: ErrorPart): SessionUpdate {
+  const { type: _type, ...details } = part
+  return { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n\n⚠️ ${part.reason}` }, _meta: details }
 }
 
 /**
@@ -180,9 +193,11 @@ export function translateEngineEvent(ev: EngineEvent, session: EngineEventSessio
       return part ? text(compactionUpdate(part, String(ev.seq ?? Date.now()))) : { updates: [] }
     }
     case 'error': {
-      const msg = String(data.error ?? '')
       if (data.kind === 'transient_retry') return text({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: `上游暂时出错，正在重试（第 ${data.attempt} 次）` } })
-      return { updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n\n⚠️ ${msg}` } }], lastError: msg }
+      const part = errorPart(data.error)
+      if (!part) return { updates: [] }
+      // 错误进转录，所以同一条不必再走会话元信息上的横幅
+      return { updates: [errorUpdate(part)], lastError: part.reason, lastErrorInTranscript: true }
     }
     case 'user_message':
     case 'model_start':

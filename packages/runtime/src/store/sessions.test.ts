@@ -708,3 +708,51 @@ test('a batch summary arriving with no turn in flight is dropped instead of star
   event(f.store, 'tool_use_summary', { summary: '迟到的小结', tool_call_ids: ['gone'] })
   assert.equal(f.store.page('session', {}).messages.length, before)
 })
+
+test('an engine error becomes its own part with a normalised reason, and turn/stopped does not report it twice', async t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'build it')
+  event(f.store, 'model_delta', { text: '工作区是空的。' })
+  // 用户点停止：引擎发 error 事件（Go 原文），随后 turn/stopped 用同一个字符串收尾
+  event(f.store, 'error', { error: 'Post "https://api.invalid/v1": context canceled' })
+  f.store.record('session', { direction: 'in', message: { jsonrpc: '2.0', method: 'turn/stopped', params: { session_id: 'session', stop_reason: 'error', error: 'Post "https://api.invalid/v1": context canceled' } } })
+
+  const page = f.store.page('session', {})
+  const parts = page.messages.at(-1)!.parts
+  // 错误自成一段，不和正文并在一起
+  assert.deepEqual(parts.map(p => p.type), ['text', 'error'])
+  assert.deepEqual(parts.at(-1), { type: 'error', reason: 'engine_cancelled' })
+  assert.equal(parts[0].type === 'text' && parts[0].text, '工作区是空的。', '正文不该被塞进 ⚠️ 文本')
+  // 转录里已经有了，横幅不必再画一遍
+  assert.equal(page.session.lastError, 'engine_cancelled')
+  assert.equal(page.session.lastErrorInTranscript, true)
+
+  // 重建后一致：原始事件还在 events.jsonl 里
+  f.store.flushAll()
+  rmSync(f.path('replay.jsonl'), { force: true })
+  const reopened = new SessionStore(f.root)
+  await reopened.prepare('session')
+  assert.deepEqual(reopened.page('session', {}).messages.at(-1)!.parts, parts)
+  reopened.flushAll()
+})
+
+test('a failure that never reached the transcript stays with the banner, and a clean finish clears the last error', t => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  startTurn(f.store, 'build it')
+  // 没发过 error 事件，只有 turn/stopped 报错：转录里没有痕迹，必须留给横幅
+  f.store.record('session', { direction: 'in', message: { jsonrpc: '2.0', method: 'turn/stopped', params: { session_id: 'session', stop_reason: 'error', error: 'agent loop exited without a result' } } })
+  let page = f.store.page('session', {})
+  assert.equal(page.session.lastError, 'engine_no_result')
+  assert.equal(page.session.lastErrorInTranscript, false)
+  assert.equal(page.messages.at(-1)!.parts.some(p => p.type === 'error'), false)
+
+  // 下一轮正常收尾：上一轮的错误别挂着不走
+  startTurn(f.store, 'again')
+  event(f.store, 'model_delta', { text: 'ok' })
+  stop(f.store)
+  page = f.store.page('session', {})
+  assert.equal(page.session.lastError, undefined)
+  assert.equal(page.session.lastErrorInTranscript, undefined)
+})

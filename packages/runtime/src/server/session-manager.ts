@@ -22,6 +22,7 @@ import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
 import * as config from '../engines/ohmyagent/config.ts'
 import { toolTitle, toolKind } from '../engines/ohmyagent/tool-display.ts'
 import { compactionOutcome } from '../engines/ohmyagent/compaction.ts'
+import { engineErrorReason } from '../engines/ohmyagent/errors.ts'
 import type { ConfigSync } from '../sync/config-sync.ts'
 import type { ResourceSync } from '../sync/resources.ts'
 import type { ResourceLibrary } from '../sync/resource-library.ts'
@@ -40,7 +41,7 @@ function errorReason(error: unknown): string {
 }
 import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
-import { compactionUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
+import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
 import type { HostResources } from './host-resources.ts'
@@ -417,7 +418,10 @@ export class SessionManager {
     }
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
     if (outcome.unhandled) this.deps.log(`unhandled engine event: ${outcome.unhandled}`)
-    if (outcome.lastError !== undefined) this.writeState(s, { lastError: outcome.lastError })
+    if (outcome.lastError !== undefined) {
+      s.errorReason = outcome.lastErrorInTranscript ? outcome.lastError : undefined
+      this.writeState(s, { lastError: outcome.lastError, lastErrorInTranscript: Boolean(outcome.lastErrorInTranscript) })
+    }
     if (outcome.progress || outcome.toolSummary) this.notifyToolSummary(s, outcome)
     for (const update of outcome.updates) this.notifyClient(s, update, outcome.toolOutput, !child)
     // 子会话再派子代理时它自己也是父会话
@@ -969,6 +973,8 @@ export class SessionManager {
           await replay({ sessionUpdate: 'user_message_chunk', content: { type: 'resource_link', uri: part.uri, name: part.name } })
         } else if (part.type === 'compaction') {
           await replay(compactionUpdate(part, m.id))
+        } else if (part.type === 'error') {
+          await replay(errorUpdate(part))
         } else {
           const sessionUpdate = part.type === 'thought' ? 'agent_thought_chunk' : m.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk'
           await replay({ sessionUpdate, content: { type: 'text', text: part.text } })
@@ -1435,7 +1441,11 @@ export class SessionManager {
       s,
       {
         status,
-        ...(status === 'error' ? { lastError: info.error ?? 'turn failed' } : {}),
+        // 引擎发完 error 事件后还会用同一个字符串收尾：认出是同一条就沿用「已在转录里」，
+        // 否则（panic、没发过 error 事件）转录里没痕迹，留给横幅。非报错收尾则把上一轮的错误清掉
+        ...(status === 'error'
+          ? { lastError: engineErrorReason(info.error) || 'turn failed', lastErrorInTranscript: (engineErrorReason(info.error) || 'turn failed') === s.errorReason }
+          : { lastError: undefined, lastErrorInTranscript: undefined }),
         ...(info.contextUsed !== undefined && info.contextWindow ? { context: { used: info.contextUsed, window: info.contextWindow } } : {}),
       },
       true,

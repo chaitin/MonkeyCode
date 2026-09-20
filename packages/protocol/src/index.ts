@@ -19,6 +19,7 @@ export type {
   ToolOutputResponse,
   MessagePart,
   CompactionPart,
+  ErrorPart,
   SessionCompactResult,
   SessionsDeleteResult,
   ComposerDraft,

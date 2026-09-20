@@ -384,3 +384,38 @@ test('tool summaries reach the client as their own notifications, persist on the
   const restored = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { toolCalls: Record<string, { summary?: string }> }
   assert.deepEqual([...new Set(Object.values(restored.toolCalls).map((tool) => tool.summary))].sort(), ['运行了测试', '检查了认证实现'].sort())
 })
+
+test('a streamed engine error reaches the client as its own part, survives the turn/stopped echo, and replays the same way', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  // 假引擎的 error 剧本同时发 error 事件和同文本的 turn/stopped，正是重复展示的场景
+  await assert.rejects(c.prompt(sid, 'error:upstream exploded'))
+
+  // 载荷在更新自己的 _meta 里（ACP 没有 error 变体，自造会让客户端 zod 解析失败）
+  const errors = c.received.updates.filter((u) => u.sessionId === sid && (u.update._meta as { reason?: string } | undefined)?.reason)
+  assert.equal(errors.length, 1, '一条错误只下发一次')
+  assert.equal((errors[0].update._meta as { reason: string }).reason, 'upstream exploded', '认不出的原文原样透传')
+
+  // 转录里已经有了 → 不再让横幅画第二遍
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.lastError === 'upstream exploded' && s.state.lastErrorInTranscript === true), 'the transcript-backed error state')
+
+  // 历史回放出同一条：实时看到的和刷新后看到的必须一样
+  const page = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { messages: { parts: { type: string; reason?: string; text?: string }[] }[] }
+  const parts = page.messages.at(-1)!.parts
+  assert.deepEqual(parts.filter((p) => p.type === 'error'), [{ type: 'error', reason: 'upstream exploded' }])
+  assert.equal(parts.some((p) => p.type === 'text' && p.text?.includes('⚠️')), false, '错误不再塞进正文')
+})
+
+test('Go runtime wording is normalised into reason codes the interface can translate', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  await assert.rejects(c.prompt(sid, 'error:Post "https://api.invalid/v1": context canceled'))
+  // 'context canceled' 是 Go 的 context.Canceled 原文，摆到界面上等于给用户看内部实现
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.lastError === 'engine_cancelled'), 'the normalised reason code')
+  const page = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { messages: { parts: { type: string; reason?: string }[] }[] }
+  assert.deepEqual(page.messages.at(-1)!.parts.filter((p) => p.type === 'error'), [{ type: 'error', reason: 'engine_cancelled' }])
+})

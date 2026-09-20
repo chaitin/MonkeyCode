@@ -2,6 +2,7 @@ import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
+import { engineErrorReason, errorPart } from '../engines/ohmyagent/errors.ts'
 import { toolUseSummary } from '../engines/ohmyagent/tool-summary.ts'
 import { mergeFileChanges, successfulFileChanges } from './file-changes.ts'
 import { applyTaskNotification, launchAgentTask, settleTask, stopForegroundTasks } from './session-tasks.ts'
@@ -14,6 +15,8 @@ export interface PendingTurn {
   toolCalls: Record<string, StoredToolCall>
   streamed: string
   requestId?: string | number | null
+  /** 本轮已经作为 ErrorPart 记进转录的错误。turn/stopped 常用同一个字符串再报一次，据此判重 */
+  errorReason?: string
 }
 export interface ProjectionState {
   info: SessionInfo
@@ -21,7 +24,7 @@ export interface ProjectionState {
   /** busy 竞争时先保留原轮次；只有明确接受新输入才替换它。 */
   pendingInput?: { event: SessionEvent; previousAt: string }
 }
-export const REPLAY_VERSION = 10
+export const REPLAY_VERSION = 11
 export interface ReplayRecord {
   version: typeof REPLAY_VERSION
   from_seq: number
@@ -141,7 +144,17 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
   if (method === 'turn/stopped') {
     if (typeof params.context_used === 'number' && typeof params.context_window === 'number') state.info.context = { used: params.context_used, window: params.context_window }
     state.info.status = params.stop_reason === 'interrupted' ? 'interrupted' : params.stop_reason === 'error' ? 'error' : 'idle'
-    if (state.info.status === 'error') state.info.lastError = String(params.error || 'turn failed')
+    if (state.info.status === 'error') {
+      // 引擎发完 error 事件后通常还用同一个字符串收尾（loop.go 的 emit 与 RunResult 同源）：
+      // 认出是同一条就沿用「已在转录里」，否则说明转录里没有痕迹，得留给横幅
+      const reason = engineErrorReason(params.error) || 'turn failed'
+      state.info.lastError = reason
+      state.info.lastErrorInTranscript = reason === state.pending?.errorReason
+    } else {
+      // 正常或被打断收尾：上一轮的错误别挂着不走
+      delete state.info.lastError
+      delete state.info.lastErrorInTranscript
+    }
     return finishProjection(state, event.seq, event.at)
   }
   if (method !== 'event/stream') return []
@@ -276,13 +289,21 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
       if (part) pending(state, event).messages.at(-1)!.parts.push(part)
       break
     }
-    case 'error':
-      if (data.kind === 'transient_retry') appendText(pending(state, event), 'thought', '上游暂时出错，正在重试（第 ' + data.attempt + ' 次）')
-      else {
-        state.info.lastError = String(data.error ?? '')
-        appendText(pending(state, event), 'text', '\n\n⚠️ ' + state.info.lastError)
+    case 'error': {
+      if (data.kind === 'transient_retry') {
+        appendText(pending(state, event), 'thought', '上游暂时出错，正在重试（第 ' + data.attempt + ' 次）')
+        break
       }
+      // 错误自成一段，不并进正文：既不该混在模型的话里，也不该被当成正文复制走
+      const part = errorPart(data.error)
+      if (!part) break
+      const turn = pending(state, event)
+      turn.messages.at(-1)!.parts.push(part)
+      turn.errorReason = part.reason
+      state.info.lastError = part.reason
+      state.info.lastErrorInTranscript = true
       break
+    }
   }
   return standalone && state.pending ? finishProjection(state, event.seq, event.at) : []
 }

@@ -346,3 +346,36 @@ test('a batch summary attaches to the tool cards it names and ignores ids that h
   const after = applyUpdate(next, toolUpdate('t1', { status: 'completed', rawOutput: 'done' }, { messageId: 'a1' }), i)
   assert.equal(after.toolCalls.t1.summary, '检查了认证实现')
 })
+
+test('an engine error becomes its own part instead of being appended to the reply text', () => {
+  const i = ids()
+  let view = emptyView('s', '/w')
+  view = applyUpdate(view, text('工作区是空的。', { messageId: 'a1' }), i)
+  // 错误借了正文 chunk 的壳（ACP 没有 error 变体），真正的载荷在更新自己的 _meta 里
+  const failure = { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\n\n⚠️ engine_cancelled' }, _meta: { reason: 'engine_cancelled' } }, _meta: { messageId: 'a1' } } as unknown as SessionNotification
+  view = applyUpdate(view, failure, i)
+  assert.deepEqual(view.messages[0].parts, [{ type: 'text', text: '工作区是空的。' }, { type: 'error', reason: 'engine_cancelled' }])
+  // 后续正文另起一段，不会把错误并进去
+  view = applyUpdate(view, text('重来一次。', { messageId: 'a1' }), i)
+  assert.deepEqual(view.messages[0].parts.at(-1), { type: 'text', text: '重来一次。' })
+  // 没有 reason 的普通正文照常合并
+  const plain = applyUpdate(emptyView('s', '/w'), text('普通', { messageId: 'a1' }), i)
+  assert.deepEqual(plain.messages[0].parts, [{ type: 'text', text: '普通' }])
+})
+
+test('the error banner stands down when the transcript already carries the error, and returns when it does not', () => {
+  const state = (lastError: string | undefined, lastErrorInTranscript?: boolean) =>
+    ({ sessionId: 's', state: { status: 'error' as const, lastError, lastErrorInTranscript }, finish: true, eventSeq: 1 })
+  let view = emptyView('s', '/w')
+  // 引擎流式报错：转录里已经有 ErrorPart，横幅不该再画一遍
+  view = applyState(view, state('engine_cancelled', true))
+  assert.equal(view.error, 'engine_cancelled')
+  assert.equal(view.errorInTranscript, true)
+  // 发送失败、子代理失败这类转录里没痕迹的，横幅是唯一出口
+  view = applyState(view, state('project_folder_missing', false))
+  assert.equal(view.errorInTranscript, false)
+  // 两个字段同生同灭：只更新一个会让旧标记挂在新错误上
+  view = applyState(view, state('engine_cancelled', true))
+  view = applyState(view, state('turn failed'))
+  assert.equal(view.errorInTranscript, undefined, '新错误没带标记就不该沿用旧的 true')
+})

@@ -94,6 +94,8 @@ export interface SessionView {
   ask: PermissionAsk | null
   question: QuestionAsk | null
   error?: string
+  /** error 是否已作为 ErrorPart 出现在转录里；为真时不再另出横幅 */
+  errorInTranscript?: boolean
   queue?: SessionQueueSnapshot
   queueSeq?: number
   queueError?: string

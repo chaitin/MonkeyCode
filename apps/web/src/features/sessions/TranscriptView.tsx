@@ -217,7 +217,8 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
-      {atLatest && view.error && (
+      {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
+      {atLatest && view.error && !view.errorInTranscript && (
         <Alert variant="destructive" className="mr-12">
           <HugeiconsIcon icon={Alert02Icon} size={16} />
           {/* lastError 存的是原因码，直接显示只会给出 Invalid params 这类信封 */}

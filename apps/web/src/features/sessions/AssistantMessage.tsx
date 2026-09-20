@@ -12,6 +12,7 @@ import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
+import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import './execution-trace.css'
 
@@ -50,6 +51,8 @@ export const AssistantMessage = memo(function AssistantMessage({
           <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} />
         ) : block.type === 'compaction' ? (
           <CompactionNotice key={block.index} part={block.part} />
+        ) : block.type === 'error' ? (
+          <ErrorNotice key={block.index} part={block.part} />
         ) : (
           <ExecutionTrace
             key={block.index}

@@ -59,6 +59,16 @@ const REASON_KEYS: Record<string, string> = {
   project_folder_missing: 'errors.codes.project_folder_missing',
   workspace_missing: 'errors.codes.workspace_missing',
   invalid_cwd: 'errors.codes.invalid_cwd',
+  // 引擎报错的原文由 runtime 在边界归一成这些码（engines/ohmyagent/errors.ts），原文认不出就原样透传
+  engine_cancelled: 'errors.codes.engine_cancelled',
+  engine_timeout: 'errors.codes.engine_timeout',
+  engine_no_result: 'errors.codes.engine_no_result',
+  engine_internal: 'errors.codes.engine_internal',
+  session_missing: 'errors.codes.session_missing',
+  context_overflow: 'errors.codes.context_overflow',
+  upstream_unauthorized: 'errors.codes.upstream_unauthorized',
+  upstream_rate_limited: 'errors.codes.upstream_rate_limited',
+  upstream_unavailable: 'errors.codes.upstream_unavailable',
 }
 
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {

@@ -52,6 +52,8 @@ export interface LiveSession {
   stored: StoredSession
   phase: SessionPhase
   streamed: string
+  /** 本轮已经作为 ErrorPart 发进转录的错误；turn/stopped 常用同一个字符串再报一次，据此判重 */
+  errorReason?: string
   lastEvent: RecordedEvent | null
   lastUpdate?: SessionUpdatePosition
   /** 调用偏好待应用；切换失败时保留，下一次 prompt 前重试。 */

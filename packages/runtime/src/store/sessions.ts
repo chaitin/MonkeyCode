@@ -131,6 +131,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     updatedAt: raw.updatedAt,
     context: raw.context,
     lastError: raw.lastError,
+    lastErrorInTranscript: raw.lastErrorInTranscript,
     plan: raw.plan,
     files: raw.files?.map(file => ({ ...file })) ?? [],
     parent: raw.parent ? { ...raw.parent } : undefined,
@@ -548,7 +549,10 @@ export class SessionStore {
     if (!state) throw new Error('Session not found')
     Object.assign(state.info, patch)
     state.dirty = true
-    if (patch.status === 'running') delete state.info.lastError
+    if (patch.status === 'running') {
+      delete state.info.lastError
+      delete state.info.lastErrorInTranscript
+    }
     if (finish) this.appendReplay(state, finishProjection(state, state.lastSeq, state.lastAt), join(state.path, 'replay.jsonl'))
     this.checkpoint(state)
     state.viewSeq++

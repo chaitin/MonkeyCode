@@ -53,6 +53,7 @@ function fixture() {
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
+    './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,

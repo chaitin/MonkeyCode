@@ -150,6 +150,10 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
   switch (u.sessionUpdate) {
     case 'agent_message_chunk': {
       if (u.content.type !== 'text') return v
+      // 错误借了正文 chunk 的壳（ACP 没有 error 变体），真正的载荷在更新自己的 _meta 里。
+      // 必须先认出来：一旦走 appendText 就会被并进正文，再也分不出来
+      const reason = (u._meta as Record<string, unknown> | undefined)?.reason
+      if (typeof reason === 'string' && reason) return assistant((m) => ({ ...m, parts: [...m.parts, { type: 'error' as const, reason }] }))
       const text = u.content.text
       return assistant((m) => appendText(m, 'text', text))
     }
@@ -263,7 +267,8 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(state.tasks ? { tasks: state.tasks } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
-    ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError } : {}),
+    // 错误和「是否已在转录里」同生同灭：只更一个会让旧标记挂在新错误上
+    ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError, errorInTranscript: state.lastErrorInTranscript } : {}),
   }
 }
 
@@ -394,6 +399,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     parent: info.parent,
     agent: info.agent,
     error: info.lastError,
+    errorInTranscript: info.lastErrorInTranscript,
     loading: null,
     historyError: undefined,
     newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type !== 'state' || event.value.finish)),

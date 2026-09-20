@@ -113,6 +113,15 @@ export interface CompactionPart {
   afterTokens?: number
 }
 
+/**
+ * 引擎报错在消息流里的位置。reason 尽量是原因码（界面按码翻译），归一不到就是引擎原文。
+ * 它自成一段，不并进正文：错误不该混在模型的话里，也不该被当成正文复制走。
+ */
+export interface ErrorPart {
+  type: 'error'
+  reason: string
+}
+
 /** 按首次出现的事件顺序排列；工具后续更新只修改工具数据，不改变块的位置。 */
 export type MessagePart =
   | { type: 'text'; text: string }
@@ -120,6 +129,7 @@ export type MessagePart =
   | { type: 'tool_call'; toolCallId: string }
   | { type: 'file'; name: string; uri: string }
   | CompactionPart
+  | ErrorPart
 
 /**
  * 输入框里打了字、挑了附件但还没发送的内容。附件只记名字和路径，文件本身不进草稿。
@@ -230,6 +240,11 @@ export interface SessionInfo {
   updatedAt: string
   context?: { used: number; window: number }
   lastError?: string
+  /**
+   * lastError 是否已经作为 ErrorPart 出现在转录里。为真时界面不再另出横幅——
+   * 同一条错误画两遍。发送失败、子代理失败这类转录里没有痕迹的错误不带这个标记。
+   */
+  lastErrorInTranscript?: boolean
   plan?: { content: string; status: string; priority: string }[]
   files?: SessionFileChange[]
   /** 子会话：由哪个会话的哪次 Agent 调用发起。侧栏不列子会话，父会话的任务面板和工具卡引用它 */

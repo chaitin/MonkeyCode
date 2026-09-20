@@ -417,6 +417,34 @@
   opacity: 0.75;
 }
 
+/* 消息流里的错误记录：与压缩记录同一套居中分隔线，只是换成警示色 */
+.message-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0;
+  font-size: var(--chat-text-detail);
+  font-weight: 350;
+  line-height: 1.5;
+  color: var(--destructive);
+}
+.message-error::before,
+.message-error::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: color-mix(in oklab, var(--destructive) 30%, transparent);
+}
+.message-error > svg {
+  flex-shrink: 0;
+}
+.message-error-text {
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* Agent 调用：状态来自任务记录；展开后是子会话的迷你轨迹 */
 .subagent-status {
   flex-shrink: 0;
