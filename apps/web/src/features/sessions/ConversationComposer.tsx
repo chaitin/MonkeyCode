@@ -28,6 +28,8 @@ export type ComposerActivity = 'running' | 'awaitingApproval' | 'awaitingInput' 
 
 export interface ComposerHandle {
   setText(text: string): void
+  /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
+  focus(): void
   editQueuedMessage(message: QueuedMessage): Promise<void>
 }
 
@@ -235,6 +237,9 @@ function ComposerBody({
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
+    },
+    focus() {
+      focusInput(currentDraft.current.text)
     },
     async editQueuedMessage(message) {
       if (!onSaveQueuedMessage || !onBeginQueuedEdit || !onCancelQueuedEdit || disabled || inFlight.current || pickingRef.current) return

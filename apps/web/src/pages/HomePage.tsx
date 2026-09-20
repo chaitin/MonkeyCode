@@ -68,6 +68,9 @@ export function HomePage() {
     setCwd(requestedProject?.cwd ?? requestedCwd)
   }, [projectId, requestedProject?.id, requestedProject?.cwd, requestedCwd])
   const composer = useRef<ComposerHandle>(null)
+  // `/` 和 `/projects/:id` 是同一个 HomePage，路由之间切换不会重新挂载，输入框上的 autoFocus 只在
+  // 首次挂载时生效。换了项目就等于换了一个新任务的起点，光标得自己跟过去。
+  useEffect(() => { composer.current?.focus() }, [projectId])
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
   const selectedProject = projects.find((project) => project.cwd === cwd)
