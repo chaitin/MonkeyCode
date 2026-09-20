@@ -26,7 +26,7 @@
   letter-spacing: -0.2px;
 }
 .app-sidebar .sidebar-content {
-  gap: 14px;
+  gap: 10px;
   /* 列表超长时会滚到 footer 底下被硬切，底部做一段渐变淡出；底部留白不小于渐变高度，滚到底时最后一项不会落进渐变里 */
   padding-bottom: 16px;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
@@ -50,20 +50,24 @@
   background: var(--sidebar-accent);
 }
 .app-sidebar [data-slot='sidebar-group-label'] {
-  height: 28px;
+  height: 24px;
   padding-inline: 9px 4px;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted-foreground);
 }
 .app-sidebar [data-slot='sidebar-menu'] {
-  gap: 2px;
+  gap: 1px;
 }
 .app-sidebar [data-sidebar='menu-button'] {
-  height: 32px;
+  height: 28px;
   border-radius: 7px;
   font-size: 13px;
   font-weight: 400;
+}
+/* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
+.app-sidebar [data-sidebar='menu-action'] {
+  top: 4px;
 }
 .app-sidebar [data-sidebar='menu-button'][data-active] {
   font-weight: 500;
@@ -242,9 +246,12 @@
 
 /* 归档组是次要内容：会话行更矮、字号更小、行距更紧，文件夹行不变 */
 .app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
-  gap: 1px;
+  gap: 0;
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
-  height: 28px;
+  height: 26px;
   font-size: 12px;
+}
+.app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+  top: 3px;
 }
