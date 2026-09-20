@@ -142,6 +142,10 @@ async function main() {
   const run = ({ label, cwd, args }) => {
     console.log(`[package] ${label}`)
     execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: packageEnvironment() })
+    if (label === '编译浏览器连接') {
+      const helper = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host')
+      if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)
+    }
   }
   run(commands[0])
   const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')
@@ -149,6 +153,7 @@ async function main() {
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
   verifyWebPayload(root, target)
+  verifyBrowserPayload(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
   verifyMacSigning(root, target)
