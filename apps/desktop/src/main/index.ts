@@ -152,7 +152,8 @@ function applyTrayMenu(status = updater?.getStatus()): void {
   const actions = {
     show: showMainWindow,
     quit: () => app.quit(),
-    checkUpdate: () => updater?.check(),
+    // 点了就得有回执：窗口叫到前台，更新弹窗随状态里的提醒自己打开（渲染进程起不来时退回托盘菜单的标签）
+    checkUpdate: () => { showMainWindow(); updater?.check() },
     downloadUpdate: () => updater?.download(),
     installUpdate: () => updater?.install(),
   }

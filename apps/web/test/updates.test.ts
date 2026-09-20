@@ -191,4 +191,15 @@ test('real update dialogs handle download, background progress, skip, reminders,
   assert.equal(popup()!.textContent!.includes('Download update'), false)
   await click('Done', popup()!)
   assert.equal(useUpdateDialog.getState().open, false)
+
+  // 托盘发起的检查没有界面可展示结果，提醒从“正在检查”就来，弹窗原地跟到结果——哪怕结果是“已是最新版本”
+  await React.act(async () => publish({ state: 'checking', prompt: true, promptId: ++promptId }))
+  await dom.settle()
+  assert.match(popup()!.textContent!, /Getting the latest version information/)
+  await React.act(async () => publish({ state: 'none', version: '26.904.2', prompt: true, promptId }))
+  await dom.settle()
+  assert.match(popup()!.textContent!, /latest version of MonkeyAI/)
+  await click('Done', popup()!)
+  assert.equal(popup(), null)
+  assert.deepEqual(calls.at(-1), ['remind', release.version], '没有可下载的更新时关闭弹窗不该改动任何偏好')
 })

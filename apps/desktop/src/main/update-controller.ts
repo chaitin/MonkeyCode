@@ -5,6 +5,14 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
 
+/**
+ * 检查的来源决定结果怎么呈现：
+ * - `auto` 后台定时检查，只有值得打扰时才提醒；
+ * - `manual` 界面自己发起，发起方已经在展示结果，迟到的回包不能再弹一次；
+ * - `reveal` 托盘等界面之外的入口发起，界面不在用户眼前，得由状态把更新弹窗叫出来。
+ */
+export type UpdateCheckMode = 'auto' | 'manual' | 'reveal'
+
 export interface UpdatePreferences {
   autoDownload: boolean
   skippedVersion?: string
@@ -135,14 +143,24 @@ export function createUpdateController(
 
   return {
     getStatus: () => status,
-    check(manual = false): Promise<UpdateStatus> {
+    check(mode: UpdateCheckMode = 'auto'): Promise<UpdateStatus> {
+      // 托盘点完“检查更新”时界面不在用户眼前：提醒从“正在检查”就立起来，弹窗跟着这一次检查走到结果
+      //（已是最新、出错也一样要有回执）。提醒记在状态里而不是发一次性事件，窗口刚建出来的渲染进程也能读到。
+      const reveal = () => { if (mode !== 'reveal') return false; prompt = true; promptId++; return true }
+      const manual = mode !== 'auto'
       if (disposed || ['downloading', 'downloaded', 'installing'].includes(status.state)) {
         if (!manual) offer()
+        else if (reveal()) publish(status)
         return Promise.resolve(status)
       }
-      if (checking) { manualCheck ||= manual; return checking }
+      if (checking) {
+        manualCheck ||= manual
+        if (reveal()) publish(status)
+        return checking
+      }
       manualCheck = manual
       prompt = false
+      reveal()
       publish({ state: 'checking' })
       checking = Promise.resolve().then(async () => {
         try {

@@ -65,7 +65,8 @@ export interface UpdateStatus {
   canDownload?: boolean
   skipped?: boolean
   remindAt?: number
-  /** 后台检查产生的提醒；手动检查由界面主动打开，避免关闭后被迟到的结果重新弹出。 */
+  /** 需要界面把更新弹窗打开：后台检查发现的新版本，或托盘这类界面之外的入口发起的检查。
+   *  界面自己发起的检查不带，避免关闭后被迟到的结果重新弹出。 */
   prompt?: boolean
   promptId?: number
 }

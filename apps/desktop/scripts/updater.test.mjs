@@ -72,7 +72,7 @@ test('skip persists across restarts, prevents automatic download, and only affec
   assert.equal(next.controller.getStatus().skipped, true)
   assert.equal(next.controller.getStatus().prompt, false)
   assert.equal(next.downloads(), 0)
-  const manual = await next.controller.check(true)
+  const manual = await next.controller.check('manual')
   assert.equal(manual.canDownload, true)
   assert.equal(manual.prompt, false)
   assert.equal(next.downloads(), 0, 'manual checks still wait for consent')
@@ -85,7 +85,7 @@ test('skip persists across restarts, prevents automatic download, and only affec
 test('manual download can recover a skipped version and clears the persisted skip', async t => {
   let saved
   const f = fixture(t, { preferences: { skippedVersion: '26.909.1' }, savePreferences: prefs => { saved = prefs } })
-  await f.controller.check(true)
+  await f.controller.check('manual')
   await f.controller.download('26.909.1')
   assert.equal(f.downloads(), 1)
   assert.equal(saved.skippedVersion, undefined)
@@ -131,13 +131,40 @@ test('a manual check joining a background request prevents an unsolicited prompt
   const f = fixture(t, { preferences: { autoDownload: true } }), result = deferred()
   f.updater.checkForUpdates = () => result.promise
   const background = f.controller.check()
-  const manual = f.controller.check(true)
+  const manual = f.controller.check('manual')
   assert.equal(background, manual)
   f.updater.emit('update-available', f.release)
   result.resolve({ updateInfo: f.release })
   await manual
   assert.equal(f.controller.getStatus().prompt, false)
   assert.equal(f.downloads(), 0)
+})
+
+// 托盘点“检查更新”时窗口可能根本没在眼前：结果只落到托盘菜单的标签上等于没有回执。
+test('a tray check opens the update UI right away and keeps it through the result', async t => {
+  const f = fixture(t), check = deferred()
+  let checks = 0
+  f.updater.checkForUpdates = () => { checks++; return check.promise }
+  const checking = f.controller.check('reveal')
+  assert.equal(f.states.at(-1).state, 'checking')
+  assert.equal(f.states.at(-1).prompt, true, '不能等出结果才提醒，点完就要看到弹窗')
+  const id = f.states.at(-1).promptId
+  f.updater.emit('update-not-available', { version: f.release.version })
+  check.resolve({ updateInfo: { version: f.release.version } })
+  const latest = await checking
+  assert.equal(latest.state, 'none')
+  assert.equal(latest.prompt, true, '“已是最新版本”也是回执')
+  assert.equal(latest.promptId, id, '同一次检查只打开一次，中途关掉不会被结果顶回来')
+  // 已经下载好时不必再联网，但入口照样要把弹窗叫出来
+  f.updater.emit('update-available', f.release)
+  await f.controller.download(f.release.version)
+  const ready = f.controller.getStatus()
+  assert.equal(ready.state, 'downloaded')
+  await f.controller.check('reveal')
+  assert.equal(f.controller.getStatus().state, 'downloaded')
+  assert.equal(f.controller.getStatus().prompt, true)
+  assert.ok(f.controller.getStatus().promptId > ready.promptId, '重新点过就要重新打开')
+  assert.equal(checks, 1, '已经下载好的更新不必为了打开弹窗再联网检查一次')
 })
 
 test('failed checks and downloads can retry; checksum failures never become installable', async t => {
@@ -206,7 +233,7 @@ test('cross-version upgrades show every intervening release in version order and
     null, { note: 'Unversioned note' }, { version: '26.911.11', note: '  ' },
   ]
   const expected = '## 26.912.1\n\nLatest release\n\n---\n\n## 26.911.10\n\nTenth release\n\n---\n\n## 26.911.9\n\nNinth release'
-  assert.equal((await f.controller.check(true)).releaseNotes, expected)
+  assert.equal((await f.controller.check('manual')).releaseNotes, expected)
   f.updater.emit('update-downloaded', { version: f.release.version })
   assert.equal(f.controller.getStatus().releaseNotes, expected)
   assert.equal(f.controller.getStatus().state, 'downloaded')
@@ -301,6 +328,13 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   live.handlers.get('update:skip')(null, '26.909.1')
   assert.equal(live.prefs().updates.skippedVersion, '26.909.1')
   assert.equal((await live.handlers.get('update:check')()).prompt, false)
+  // 托盘的检查入口没有界面可展示结果，提醒必须写进状态，渲染进程读到就能打开弹窗
+  live.handle.check()
+  assert.equal(live.emitted.at(-1).state, 'checking')
+  assert.equal(live.emitted.at(-1).prompt, true)
+  await tick()
+  assert.equal(live.emitted.at(-1).state, 'available')
+  assert.equal(live.emitted.at(-1).prompt, true, '跳过过的版本手动检查回来也要给出回执')
   live.handlers.get('update:remind')(null, '26.909.1')
   assert.ok(live.timers.at(-1).delay > REMIND_LATER_MS - 1000)
   assert.equal(live.prefs().locale, 'zh-CN')

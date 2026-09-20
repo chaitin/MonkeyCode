@@ -19,6 +19,7 @@ export interface UpdaterHandle {
    *  注意不能用 status.state 判断：更新源配置有误时它是 'error'，而真实控制器检查失败时也是 'error'，后者重试有意义。 */
   active: boolean
   getStatus(): UpdateStatus
+  /** 检查并把结果推到界面：调用方没有界面可展示结果，弹窗由状态里的提醒自己打开 */
   check(): void
   download(): void
   install(): void
@@ -83,7 +84,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         reminder.unref()
       }
     }
-    if (status.prompt && status.promptId !== notified && Notification.isSupported() && !BrowserWindow.getAllWindows().some(win => win.isFocused())) {
+    // 托盘发起的检查同样带 prompt，但“正在检查”“已是最新”“出错”没有可通知的内容，只让弹窗去讲
+    if (status.prompt && ['available', 'downloaded'].includes(status.state) && status.promptId !== notified && Notification.isSupported() && !BrowserWindow.getAllWindows().some(win => win.isFocused())) {
       notified = status.promptId ?? 0
       const chinese = String(readPrefs().locale ?? app.getLocale()).startsWith('zh')
       const ready = status.state === 'downloaded'
@@ -103,7 +105,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, { preferences, savePreferences: updates => { writePrefsPatch({ updates }) } })
   handle('update:status', none, () => controller.getStatus())
-  handle('update:check', none, () => controller.check(true))
+  handle('update:check', none, () => controller.check('manual'))
   handle('update:download', version, (_event, target) => controller.download(target))
   handle('update:skip', version, (_event, target) => controller.skip(target))
   handle('update:remind', version, (_event, target) => controller.remindLater(target))
@@ -117,7 +119,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   return {
     active: true,
     getStatus: () => controller.getStatus(),
-    check: () => { void controller.check(true) },
+    check: () => { void controller.check('reveal') },
     download: () => {
       const { version: target } = controller.getStatus()
       if (target) void controller.download(target).catch(() => {})
