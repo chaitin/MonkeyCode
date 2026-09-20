@@ -20,7 +20,7 @@ export interface ProjectionState {
   /** busy 竞争时先保留原轮次；只有明确接受新输入才替换它。 */
   pendingInput?: { event: SessionEvent; previousAt: string }
 }
-export const REPLAY_VERSION = 9
+export const REPLAY_VERSION = 10
 export interface ReplayRecord {
   version: typeof REPLAY_VERSION
   from_seq: number
@@ -34,6 +34,9 @@ function pending(state: ProjectionState, event: SessionEvent): PendingTurn {
     const id = 'turn-' + event.seq
     state.pending = { id, from: event.seq, messages: [{ id: 'a-' + id, role: 'assistant', at: Date.parse(event.at), parts: [], ...(event.message.params?.source === 'notification' ? { origin: { type: 'notification' as const } } : {}) }], toolCalls: {}, streamed: '' }
   }
+  // 回复的占位和用户输入建在同一个事件上；时间戳要跟着自己最后一段内容走，否则它一直显示用户按下发送的那一刻。
+  const last = state.pending.messages.at(-1)
+  if (last?.role === 'assistant') last.at = Date.parse(event.at)
   return state.pending
 }
 

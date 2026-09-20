@@ -600,7 +600,8 @@ test('raw engine content and interactions are journaled while ACP and history re
     { type: 'text', text: 'After tool' },
   ])
   assert.equal(page.toolCalls.tool.output, 'File result')
-  const liveReply = f.updates.find(event => event.update.sessionUpdate === 'agent_message_chunk')
+  // 回复的时间戳跟着它最后一段内容走，所以实时推送里对齐历史的是最后一条分片
+  const liveReply = f.updates.filter(event => event.update.sessionUpdate === 'agent_message_chunk').at(-1)
   assert.equal(liveReply?._meta?.messageAt, page.messages[1].at, 'live timestamps match persisted history')
   assert.deepEqual(readdirSync(f.directory).sort(), ['events.jsonl', 'meta.json', 'replay.jsonl'])
   const events = f.readEvents()

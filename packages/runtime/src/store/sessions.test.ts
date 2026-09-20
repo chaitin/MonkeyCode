@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SessionStore } from './sessions.ts'
+import { REPLAY_VERSION } from './session-projector.ts'
 import type { SessionInfo, SessionEvent, StoredMessage } from '@monkeyai/protocol'
 
 const metadata = (id = 'session'): SessionInfo => ({
@@ -63,15 +64,15 @@ function turn(store: SessionStore, text: string) {
   stop(store)
 }
 
-test('v9 history without queue identity keeps its checkpoint and replay when opened', async t => {
+test('history already at the current replay version keeps its checkpoint and replay when opened', async t => {
   const f = fixture(t)
   f.store.create(metadata())
   turn(f.store, 'hello')
   f.store.release('session')
   const meta = JSON.parse(readFileSync(f.path('meta.json'), 'utf8'))
-  const records = lines(f.path('replay.jsonl')).map(record => ({ ...record, version: 9 }))
+  const records = lines(f.path('replay.jsonl')).map(record => ({ ...record, version: REPLAY_VERSION }))
   const replay = records.map(record => JSON.stringify(record) + '\n').join('')
-  const saved = JSON.stringify({ ...meta, replay_version: 9, replay_bytes: Buffer.byteLength(replay) }) + '\n'
+  const saved = JSON.stringify({ ...meta, replay_version: REPLAY_VERSION, replay_bytes: Buffer.byteLength(replay) }) + '\n'
   writeFileSync(f.path('replay.jsonl'), replay)
   writeFileSync(f.path('meta.json'), saved)
   const events = readFileSync(f.path('events.jsonl'), 'utf8')
@@ -194,6 +195,22 @@ test('interleaved text, thoughts and parallel tools retain their order live and 
   assert.deepEqual(rebuilt.page('session').messages, live.messages)
   assert.equal(rebuilt.page('session').toolCalls.first.output, 'first result')
   rebuilt.release('session')
+})
+
+test('a reply carries its own timestamp instead of the moment the prompt was sent', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  const at = (second: number) => `2026-09-08T00:00:${String(second).padStart(2, '0')}.000Z`
+  const record = (at: string, message: Record<string, unknown>, direction: 'in' | 'out' = 'in') => f.store.record('session', { at, direction, message: { jsonrpc: '2.0', ...message } as any })
+  const stream = (at: string, type: string, data: Record<string, unknown>) => record(at, { method: 'event/stream', params: { session_id: 'session', type, data } })
+  record(at(1), { id: 1, method: 'session/sendMessage', params: { session_id: 'session', message: 'question' } }, 'out')
+  record(at(2), { method: 'turn/started', params: { session_id: 'session' } })
+  stream(at(9), 'model_delta', { text: 'reply' })
+  stream(at(12), 'model_delta', { text: ' continued' })
+  record(at(20), { method: 'turn/stopped', params: { session_id: 'session', stop_reason: 'complete' } })
+  const [prompt, reply] = f.store.page('session').messages
+  assert.equal(prompt.at, Date.parse(at(1)))
+  assert.equal(reply.at, Date.parse(at(12)), 'the reply follows its last piece of content')
 })
 
 test('byte cursors page through a long conversation exactly once and remain stable during append', (t) => {
