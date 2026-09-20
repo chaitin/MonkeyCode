@@ -17,6 +17,7 @@ import type { GatewayKey } from '@monkeyai/protocol'
 import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { open, seal } from './crypto.ts'
 import { AgentApi } from './server/api.ts'
+import { BillingClient } from './server/billing-client.ts'
 import { readJson, writeJson } from './store/files.ts'
 import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
@@ -72,13 +73,15 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
   }
   const l = new LocalConfig(profileDir, dataKey, { ephemeralKey: Boolean(init.ephemeralDataKey) })
   local = l
+  let billing: BillingClient | undefined
   if (init.serverUrl && init.userId) {
     const api = new AgentApi(init.serverUrl, token)
+    billing = new BillingClient(api, init.userId)
     resourceSync = new ResourceSync({ profileDir, api, log, userId: init.userId })
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
-    browserHost,
+    browserHost, billing,
     onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
   })
   configSync?.start()

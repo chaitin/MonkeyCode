@@ -1,7 +1,8 @@
-import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Download04Icon, Globe02Icon, McpServerIcon, PaintBoardIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Download04Icon, Globe02Icon, McpServerIcon, PaintBoardIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
 
 export const SETTINGS_SECTIONS = [
   { id: 'account', icon: UserIcon },
+  { id: 'billing', icon: Coins01Icon },
   { id: 'models', icon: AiBrain01Icon },
   { id: 'skills', icon: BookOpen01Icon },
   { id: 'tools', icon: McpServerIcon },

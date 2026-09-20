@@ -1,5 +1,7 @@
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export const PROTOCOL_VERSION = '0.1.0'
+export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
+export { creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响

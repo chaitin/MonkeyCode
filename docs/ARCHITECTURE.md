@@ -127,12 +127,15 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | client → runtime | `_monkeyai/session/task` | 会话的后台命令：get 读引擎里的实时输出，cancel 停止；子代理用标准 `session/cancel` 停止 |
 | client → runtime | `_monkeyai/session/*`（rename、flags、model、thinking、compact、resources、skills、files、question） | 会话内的标题、置顶与归档、模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
+| client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
 | runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主同时经 HostLink 释放该会话的浏览器、终端与预览 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
 | runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |
 
 宿主凭据（access token、网关密钥）不走 ACP，走 main 与运行时之间的 HostLink。【目标】`_monkeyai/schedule/*` 定时任务。
+
+积分的权威在服务端。`BillingClient` 只查询 `/api/v1/billing/account`、`/api/v1/billing/entries` 与设置中的计费开关、方式，按当前 runtime 身份工作，不接受调用方指定用户或服务器。账户短缓存与计费设置 ETag 独立于资源配置同步，关停时终止请求。ACP 返回 `{data, error}`，只公开校验后的字段和明确的错误类别；renderer 不接触凭据、不自行计算扣费、不按缓存余额拦截会话。详见 [积分接入方案](CREDITS-INTEGRATION-PLAN.md)。
 
 专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
 

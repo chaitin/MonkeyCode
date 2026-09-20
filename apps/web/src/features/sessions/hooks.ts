@@ -4,6 +4,8 @@ import type { SessionResourceState } from '@monkeyai/protocol'
 // 这样 sessions 不需要知道 settings 的存在，单独加载时也能工作。
 
 export interface SessionsHooks {
+  /** 工具、轮次或后台任务收尾；供账号级用量等投影失效使用。 */
+  onActivitySettled(): void
   /** 连接作废（断线、账号切换）时其它 feature 也要清空自己的运行时视图 */
   onReset(): void
   /** 运行时说配置变了 */
@@ -13,6 +15,7 @@ export interface SessionsHooks {
 }
 
 export const sessionsHooks: SessionsHooks = {
+  onActivitySettled() {},
   onReset() {},
   onConfigChanged() {},
   onResourcesChanged() {},

@@ -1,7 +1,9 @@
 import { browserControlZh } from './browser-control.ts'
+import { billingZh } from './billing.ts'
 
 export default {
   browserControl: browserControlZh,
+  billing: billingZh,
   app: { name: 'MonkeyAI' },
   nav: {
     newSession: '新建会话',
@@ -427,6 +429,7 @@ export default {
       },
     },
     sections: {
+      billing: '积分',
       browser: '浏览器',
       account: '账号',
       models: '模型',

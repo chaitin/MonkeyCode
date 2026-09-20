@@ -1,10 +1,12 @@
 import type zhCN from './zh-CN'
 import { browserControlEn } from './browser-control.ts'
+import { billingEn } from './billing.ts'
 
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   browserControl: browserControlEn,
+  billing: billingEn,
   app: { name: 'MonkeyAI' },
   nav: {
     newSession: 'New session',
@@ -445,6 +447,7 @@ export default {
       },
     },
     sections: {
+      billing: 'Credits',
       browser: 'Browser',
       account: 'Account',
       models: 'Models',

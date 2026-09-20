@@ -1,4 +1,5 @@
 import type { ModelThinking, UserModelInput } from './models'
+import { isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
@@ -104,6 +105,38 @@ function sessionsDeleteParams(value: unknown): { sessionIds: string[] } {
 }
 const byId = { id: 'string' } as const
 
+/** 只挑选白名单字段：账务查询不能指定其他账号或任意服务端地址。 */
+function billingEntriesParams(value: unknown): CreditEntriesQuery {
+  const input = shape<CreditEntriesQuery>({ page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' })(value)
+  const out: CreditEntriesQuery = {}
+  for (const [key, max] of [['page', 100_000], ['page_size', 100]] as const) {
+    const n = input[key]
+    if (n !== undefined) {
+      if (!Number.isInteger(n) || n < 1 || n > max) throw new InvalidParams(`invalid_${key}`)
+      out[key] = n
+    }
+  }
+  if (input.content !== undefined) {
+    if (new TextEncoder().encode(input.content).length > 200) throw new InvalidParams('invalid_content')
+    out.content = input.content
+  }
+  for (const [key, values] of [['category', ['model', 'tool', 'other']], ['mode', ['local', 'remote']], ['entry_type', ['charge', 'refund']]] as const) {
+    const v = input[key]
+    if (v !== undefined) {
+      if (!(values as readonly string[]).includes(v)) throw new InvalidParams(`invalid_${key}`)
+      Object.assign(out, { [key]: v })
+    }
+  }
+  for (const key of ['from', 'until'] as const) {
+    if (input[key] !== undefined) {
+      if (!isBillingTimestamp(input[key])) throw new InvalidParams(`invalid_${key}`)
+      out[key] = input[key]
+    }
+  }
+  if (out.from && out.until && Date.parse(out.from) >= Date.parse(out.until)) throw new InvalidParams('invalid_time_range')
+  return out
+}
+
 function queueParams(value: unknown): SessionQueueRequest {
   const input = shape<SessionQueueRequest>({ ...session, action: ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] })(value)
   if (input.action === 'get' || input.action === 'resume') return input
@@ -121,6 +154,9 @@ function queueParams(value: unknown): SessionQueueRequest {
 }
 
 export const MONKEYAI_METHODS = {
+  // ---------- 当前账号积分（只读） ----------
+  billingAccount: request<{ refresh?: boolean }>('_monkeyai/billing/account', '当前用户的积分与计费状态', shape({ refresh: 'boolean?' })),
+  billingEntries: request<CreditEntriesQuery>('_monkeyai/billing/entries', '当前用户的积分消费与退款记录', billingEntriesParams),
   // ---------- 项目与会话 ----------
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),

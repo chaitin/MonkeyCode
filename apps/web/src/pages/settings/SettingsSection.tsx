@@ -4,6 +4,7 @@ import type { SettingsSectionId } from '@/features/settings/sections'
 import { LOCALES, setLocale } from '@/shared/i18n'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { AccountSection } from './sections/AccountSection'
+import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
 import { ModelsSection } from './sections/ModelsSection'
@@ -62,6 +63,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
 
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
+    billing: BillingSection,
     models: ModelsSection,
     skills: SkillsSection,
     tools: ToolsSection,
@@ -80,6 +82,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
           {isResourceSection && <RefreshResources />}
+          {section === 'billing' && <BillingRefresh />}
         </div>
         {isResourceSection && <p className="text-sm leading-relaxed text-muted-foreground">{t(`settings.${section}.hint`)}</p>}
       </div>

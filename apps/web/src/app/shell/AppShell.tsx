@@ -12,13 +12,16 @@ import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
+import { BillingSync } from '@/features/billing/BillingSync'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 桌面端由 main.tsx 的 .app-titlebar 充当标题栏，这里只按 --titlebar-height 让出高度。
 // 会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
   const navigate = useNavigate()
-  const { show: openSettings } = useSettingsDialog()
+  const { show: openSettings, isOpen: settingsOpen, section: settingsSection } = useSettingsDialog()
+  const ready = useSessions(s => s.ready)
+  const billingActive = useSessions(s => s.sessions.some(session => session.status === 'running') || Object.values(s.views).some(view => view.tasks?.some(task => task.status === 'running')))
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const context = useContextPanel()
@@ -74,6 +77,7 @@ export function AppShell() {
         </Group>
       </SidebarInset>
       <SettingsDialog />
+      <BillingSync ready={ready} active={billingActive || (settingsOpen && settingsSection === 'billing')} />
       <SessionNotifications />
     </SidebarProvider>
   )

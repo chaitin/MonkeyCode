@@ -63,6 +63,7 @@ import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { BillingEntry } from '@/features/billing/BillingEntry'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
@@ -82,7 +83,7 @@ export function AppSidebar() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
+  const { isOpen: settingsOpen, section: settingsSection, show: openSettings } = useSettingsDialog()
   const sessions = useSessions((s) => s.sessions)
   const ready = useSessions((s) => s.ready)
   const projects = useProjects((s) => s.projects)
@@ -485,8 +486,9 @@ export function AppSidebar() {
           </div>
         )}
         <SidebarMenu>
+          <BillingEntry onOpen={() => openSettings('billing')} active={settingsOpen && settingsSection === 'billing'} />
           <SidebarMenuItem>
-            <SidebarMenuButton isActive={settingsOpen} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
+            <SidebarMenuButton isActive={settingsOpen && settingsSection !== 'billing'} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} />
               <span>{t('nav.settings')}</span>
               <Shortcut combo="mod+," className="ml-auto" />

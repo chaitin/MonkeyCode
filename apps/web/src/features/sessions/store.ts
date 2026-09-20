@@ -169,6 +169,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onUpdate = (notification: SessionNotification) => {
     const { sessionId, update, _meta } = notification
+    if (update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) sessionsHooks.onActivitySettled()
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
     if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') && update.content.type === 'text' && !_meta?.files && !_meta?.messageFiles) {
       if (!get().views[sessionId]) return
@@ -198,6 +199,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
     const { sessionId, state, finish, eventSeq } = notification
+    if (!replay && (finish || (state.status && state.status !== 'running') || state.tasks?.some(task => task.status !== 'running'))) sessionsHooks.onActivitySettled()
     historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
     // 运行时宣告新的子会话：通知带着它的身份和工作目录，列表里还没有就加上（侧栏不列它）
     if (state.parent && typeof state.cwd === 'string' && !get().sessions.some((s) => s.id === sessionId)) {
@@ -617,7 +619,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         if (r?.context) patchView(id, (v) => ({ ...v, context: { used: r.context!.used, size: r.context!.window } }))
         return r
       } finally {
-        if (connection.current(current)) patchView(id, (v) => ({ ...v, compacting: false }))
+        if (connection.current(current)) { patchView(id, (v) => ({ ...v, compacting: false })); sessionsHooks.onActivitySettled() }
       }
     },
 

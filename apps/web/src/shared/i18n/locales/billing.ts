@@ -1,0 +1,53 @@
+export const billingZh = {
+  credits: '积分', available: '可用积分', balance: '当前余额', frozen: '冻结积分', quota: '本周期额度', overview: '积分概览', disabled: '未启用计费',
+  explain: '{{label}}说明', availableHint: '可用积分为当前余额减去冻结积分。', balanceHint: '当前周期账户的余额，包含暂时冻结的部分。', details: '详情',
+  periodEnds: '本周期截止 {{date}}', frozenHint: '冻结积分暂不可用，最终消耗以结算为准。', updatedAt: '更新于 {{date}}', stale: '数据暂未更新',
+  refresh: '刷新', retry: '重试', signIn: '重新登录', loading: '正在读取积分信息…', connecting: '正在连接运行时…',
+  entries: '消费记录', entriesHint: '包含消费与退款，不含额度发放、周期重置和人工调整。', recordsUpdated: '刷新查看最新记录',
+  period: '时间范围', periods: { today: '今天', '7d': '近 7 天', '30d': '近 30 天', all: '全部时间', custom: '自定义日期' },
+  from: '开始日期', until: '结束日期（含当天）', item: '消费项目', search: '搜索模型或工具名称', time: '时间', occurredAt: '发生时间', category: '类型',
+  categories: { all: '全部类型', model: '模型', tool: '工具', other: '其他' },
+  entryType: '记录类型', entryTypes: { all: '消费与退款', charge: '消费', refund: '退款' }, delta: '积分变动',
+  entryLabel: '{{name}}，积分变动 {{delta}}，查看详情', balanceAfter: '变动后余额', balanceAfterHint: '此记录所属周期账户的余额，可能与当前余额不同。',
+  mode: '计费方式', modes: { local: '团队积分计费', remote: '百智云计费' }, transaction: '交易编号', copyTransaction: '复制交易编号', copied: '交易编号已复制', copyFailed: '复制失败，请重试',
+  empty: '这段时间暂无匹配的消费记录', clearFilters: '清除筛选', total: '共 {{count}} 条', previous: '上一页', next: '下一页',
+  status: {
+    disabled: '当前服务器未启用计费，仍可查看历史消费记录。',
+    reserved: '积分暂时占用。冻结积分暂不可用，最终消耗以结算为准。',
+    insufficient: '余额不足，付费调用可能受限。可查看消费记录或联系管理员了解额度安排。',
+    low: '可用积分较低，可查看消费记录了解近期使用情况。',
+  },
+  errors: {
+    entriesUnsupported: '当前服务器暂不支持查看消费记录。',
+    unsupported: '当前服务器暂不提供积分信息。', unauthorized: '登录已失效，请重新登录后查看积分。', forbidden: '当前账号无权查看此积分信息。',
+    unavailable: '暂时无法获取积分信息，请稍后重试。', invalid_response: '服务器返回的积分数据无效，请稍后重试。',
+    invalid_dates: '请选择有效的开始和结束日期，结束日期不能早于开始日期。', search_too_long: '搜索内容过长，请缩短后重试。',
+  },
+}
+
+export const billingEn = {
+  credits: 'Credits', available: 'Available credits', balance: 'Balance', frozen: 'Reserved credits', quota: 'Period allowance', overview: 'Credit overview', disabled: 'Billing off',
+  explain: 'About {{label}}', availableHint: 'Available credits are your current balance minus reserved credits.', balanceHint: 'Your current period balance, including temporarily reserved credits.', details: 'Details',
+  periodEnds: 'Current period ends {{date}}', frozenHint: 'Reserved credits are temporarily unavailable. Actual consumption is determined at settlement.', updatedAt: 'Updated {{date}}', stale: 'Not up to date',
+  refresh: 'Refresh', retry: 'Retry', signIn: 'Sign in again', loading: 'Loading credit information…', connecting: 'Connecting to runtime…',
+  entries: 'Consumption history', entriesHint: 'Includes charges and refunds. Allowance grants, resets, and manual adjustments are excluded.', recordsUpdated: 'Refresh for latest records',
+  period: 'Date range', periods: { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time', custom: 'Custom dates' },
+  from: 'Start date', until: 'End date (inclusive)', item: 'Item', search: 'Search models or tools', time: 'Time', occurredAt: 'Occurred at', category: 'Category',
+  categories: { all: 'All categories', model: 'Model', tool: 'Tool', other: 'Other' },
+  entryType: 'Record type', entryTypes: { all: 'Charges and refunds', charge: 'Charge', refund: 'Refund' }, delta: 'Credit change',
+  entryLabel: '{{name}}, credit change {{delta}}, view details', balanceAfter: 'Balance after', balanceAfterHint: 'Balance of the account period for this record; it may differ from your current balance.',
+  mode: 'Billing method', modes: { local: 'Team credits', remote: 'Baizhiyun billing' }, transaction: 'Transaction ID', copyTransaction: 'Copy transaction ID', copied: 'Transaction ID copied', copyFailed: 'Could not copy. Please try again.',
+  empty: 'No matching consumption records for this period', clearFilters: 'Clear filters', total: '{{count}} records', previous: 'Previous page', next: 'Next page',
+  status: {
+    disabled: 'Billing is disabled on this server. Previous consumption records remain available.',
+    reserved: 'Credits are temporarily reserved. Actual consumption is determined at settlement.',
+    insufficient: 'Your balance is low. Paid calls may be restricted. Review your history or contact your administrator about your allowance.',
+    low: 'Available credits are running low. Review your recent consumption for details.',
+  },
+  errors: {
+    entriesUnsupported: 'Consumption history is not yet available on this server.',
+    unsupported: 'Credit information is not available on this server.', unauthorized: 'Your sign-in has expired. Sign in again to view credits.', forbidden: 'This account cannot access the requested credit information.',
+    unavailable: 'Credit information is temporarily unavailable. Please try again.', invalid_response: 'The server returned invalid credit data. Please try again later.',
+    invalid_dates: 'Choose valid dates. The end date must not be before the start date.', search_too_long: 'Your search is too long. Please shorten it.',
+  },
+}

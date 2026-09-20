@@ -1,0 +1,101 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import type { StoreApi, UseBoundStore } from 'zustand'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import type { BillingState } from '../src/features/billing/store.ts'
+import type { BillingOverview } from '@monkeyai/protocol'
+
+test('the real billing panel expands precise records, shows stale balances, and offers reauthentication', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const overview: BillingOverview = { account: { id: 'a', user_id: 'u', available: '-23.4', balance: '18.6', frozen: '42', quota: '15000', period_start_at: '2026-09-01T00:00:00Z', period_end_at: '2026-10-01T00:00:00Z' }, policy: { enabled: true }, fetchedAt: '2026-09-20T00:00:00Z' }
+  const storeLoader = createSourceLoader({ '@/services/billing': { getBillingOverview: async () => ({ data: overview, error: null }), getCreditEntries: async () => ({ data: { items: [], total: 0, page: 1, page_size: 20 }, error: null }) } })
+  const billing = storeLoader.load(storeLoader.source('features/billing/store.ts')).useBilling as UseBoundStore<StoreApi<BillingState>>
+  billing.setState({ overview, entries: { page: 1, page_size: 20, total: 1, items: [{ id: 'entry', transaction_id: null, entry_type: 'refund', category: 'tool', item_name: 'Refunded tool', credit_delta: '0.000125', balance_after: '-8.4', mode: 'remote', occurred_at: '2026-09-19T01:02:03Z' }] } })
+  const translation = fakeTranslation().useTranslation()
+  const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    '@hugeicons/react': await import('@hugeicons/react'),
+    'react-i18next': { useTranslation: () => ({ ...translation, i18n: { language: 'en-US' } }) },
+    './store': { useBilling: billing },
+  })
+  const { BillingPanel } = loader.load(loader.source('features/billing/BillingPanel.tsx'))
+  const { TooltipProvider } = loader.load(createRequire(import.meta.url).resolve('@monkeyai/ui/components/tooltip'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let signIns = 0
+  const panel = (ready: boolean) => React.createElement(TooltipProvider, null, React.createElement(BillingPanel, { ready, onSignIn: () => signIns++ }))
+  await React.act(async () => root.render(panel(false)))
+  assert.ok(container.querySelector('[data-slot="card"]'))
+  assert.ok(container.querySelector('table[data-slot="table"]'))
+  assert.doesNotMatch(container.textContent!, /billing\.(periodEnds|frozenHint|updatedAt|entriesHint)/, 'explanations do not occupy the overview or records layout')
+  assert.match(container.textContent!, /−23\.4/)
+  assert.match(container.textContent!, /billing\.status\.reserved/)
+  assert.match(container.textContent!, /\+0\.000125/)
+  const frozenHint = container.querySelector<HTMLButtonElement>('[aria-label="billing.explain label=billing.frozen"]')!
+  await React.act(async () => {
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    frozenHint.focus()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  await dom.settle()
+  assert.equal(document.activeElement, frozenHint)
+  assert.match(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent ?? '', /billing\.frozenHint/, 'the explanation is available to keyboard users')
+  const details = container.querySelector<HTMLButtonElement>('button[aria-label^="billing.entryLabel"]')!
+  await React.act(async () => details.click())
+  await dom.settle()
+  assert.equal(details.getAttribute('aria-expanded'), 'true')
+  assert.ok(container.querySelector('[aria-label="billing.explain label=billing.balanceAfter"]'))
+  assert.doesNotMatch(container.textContent!, /billing\.balanceAfterHint/)
+  assert.match(container.textContent!, /billing\.modes\.remote/)
+  assert.equal(container.querySelector('[aria-label="billing.copyTransaction"]'), null, 'null transaction IDs have no copy action')
+  await React.act(async () => billing.setState({ overviewIssue: 'unavailable' }))
+  assert.match(container.textContent!, /billing\.stale/)
+  assert.match(container.textContent!, /−23\.4/)
+  assert.doesNotMatch(container.textContent!, /billing\.status\.reserved/)
+  await React.act(async () => billing.setState({ overviewIssue: null, entries: null, entriesIssue: 'unsupported' }))
+  assert.match(container.textContent!, /billing\.errors\.entriesUnsupported/)
+  assert.doesNotMatch(container.textContent!, /billing\.errors\.unsupported/)
+  assert.match(container.textContent!, /−23\.4/, 'missing consumption history does not hide the balance')
+  await React.act(async () => {
+    billing.setState({ overview: null, overviewIssue: 'unauthorized' })
+    root.render(panel(true))
+  })
+  // A reauthentication action uses the existing sign-in flow supplied by the settings page.
+  await React.act(async () => billing.setState({ overview: null, overviewIssue: 'unauthorized' }))
+  const signIn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'billing.signIn')!
+  assert.ok(signIn)
+  await React.act(async () => signIn.click())
+  assert.equal(signIns, 1)
+})
+
+test('billing polling stops while hidden and on unmount, then catches up on foreground', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let visible = false, calls = 0
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visible ? 'visible' : 'hidden' })
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-09-20T00:00:00Z') })
+  const loader = createSourceLoader({ '@/services/billing': { getBillingOverview: async () => { calls++; return { data: null, error: 'unavailable' } } } })
+  const { BillingSync } = loader.load(loader.source('features/billing/BillingSync.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(BillingSync, { ready: true, active: false })))
+  await React.act(async () => t.mock.timers.tick(60_000))
+  assert.equal(calls, 0)
+  await React.act(async () => { visible = true; document.dispatchEvent(new window.Event('visibilitychange')); t.mock.timers.tick(0) })
+  assert.equal(calls, 1)
+  await React.act(async () => { visible = false; document.dispatchEvent(new window.Event('visibilitychange')); t.mock.timers.tick(90_000) })
+  assert.equal(calls, 1)
+  await React.act(async () => { visible = true; document.dispatchEvent(new window.Event('visibilitychange')); t.mock.timers.tick(0) })
+  assert.equal(calls, 2)
+  await React.act(async () => root.render(null))
+  await React.act(async () => t.mock.timers.tick(600_000))
+  assert.equal(calls, 2)
+})
