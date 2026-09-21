@@ -10,7 +10,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 export const CODE_BLOCK_OPTIONS = {
   // 库要的是数字，读不了 CSS 变量：14 对应字号档里的 --text-sm
   fontSize: 14,
-  lineHeight: 20,
+  lineHeight: 22,
   fontFamily: 'var(--font-mono)',
   padding: 8,
   maxHeight: 480,

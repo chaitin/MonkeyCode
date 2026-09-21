@@ -142,7 +142,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
   }, [])
 
   return (
-    <div className={cn('markdown', variant === 'chat' ? 'markdown-chat text-base' : 'text-base', 'leading-relaxed', className)} onClick={onClick}>
+    <div className={cn('markdown', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
         <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
           <MarkdownRender
