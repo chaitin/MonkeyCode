@@ -21,7 +21,7 @@
   height: 20px;
 }
 .app-sidebar .sidebar-brand > span {
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: -0.2px;
 }
@@ -44,7 +44,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .app-sidebar .sidebar-search-input:focus-visible {
   background: var(--sidebar-accent);
@@ -52,7 +52,7 @@
 .app-sidebar [data-slot='sidebar-group-label'] {
   height: 24px;
   padding-inline: 9px 4px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -62,7 +62,7 @@
 .app-sidebar [data-sidebar='menu-button'] {
   height: 28px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: var(--text-detail);
   font-weight: 400;
 }
 /* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
@@ -189,7 +189,7 @@
   margin: 1px 0 2px;
   padding: 2px 8px 2px 33px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 1.45;
   text-align: left;
   color: var(--destructive);
@@ -211,7 +211,7 @@
   padding-left: 17px;
 }
 .app-sidebar .sidebar-project-tasks [data-sidebar='menu-button'] {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .app-sidebar [data-slot='sidebar-footer'] {
@@ -221,7 +221,7 @@
   min-width: 156px;
 }
 .sidebar-popup [data-slot='dropdown-menu-item'] {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* 多选：⌘/Ctrl 点击或 Shift 点击选中的行，左侧一道主色竖条加浅底；底部操作条只在有选中时出现 */
@@ -239,7 +239,7 @@
   margin-bottom: 4px;
   padding: 0 2px 8px;
   border-bottom: 1px solid var(--sidebar-border);
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-selection-count {
@@ -274,7 +274,7 @@
   height: 24px;
   gap: 6px;
   padding-inline: 8px 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -293,7 +293,7 @@
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
   height: 26px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-action'],
 .app-sidebar .sidebar-archived .sidebar-status {

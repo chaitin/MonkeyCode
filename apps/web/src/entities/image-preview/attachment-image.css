@@ -34,7 +34,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .attachment-image[data-state='unavailable'] .attachment-image-fallback {
   opacity: 0.7;

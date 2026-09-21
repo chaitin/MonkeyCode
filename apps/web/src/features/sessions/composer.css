@@ -31,7 +31,7 @@
   margin-bottom: 6px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .composer-menu.capability-submenu {
   display: flex;
@@ -86,7 +86,7 @@
   margin-top: 1px;
   border-radius: 6px;
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--muted-foreground);
   background: var(--muted);
@@ -103,7 +103,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
 }
@@ -113,7 +113,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 400;
   line-height: 16px;
   color: var(--muted-foreground);
@@ -130,7 +130,7 @@
 .capability-issue {
   display: block;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 17px;
   font-weight: 400;
   color: var(--muted-foreground);
@@ -154,7 +154,7 @@
 .capability-empty {
   padding: 18px 8px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .capability-group-trigger {
@@ -167,7 +167,7 @@
   height: auto;
   padding: 7px 8px;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
 }
 .capability-connection {
@@ -195,7 +195,7 @@
 }
 .capability-panel-footer [role='menuitem'] {
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
 }
 .capability-use-skill {
@@ -221,7 +221,7 @@
   align-items: center;
   gap: 12px;
   padding: 7px 9px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
   flex-shrink: 0;
 }
@@ -273,7 +273,7 @@
   padding-inline: 6px;
   gap: 4px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 400;
 }
 .composer-stop:hover {
@@ -286,7 +286,7 @@
   gap: 8px;
   min-width: 0;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .composer-activity-icon {
@@ -407,7 +407,7 @@
 }
 .composer-project-menu-error {
   padding: 6px 9px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--destructive);
   overflow-wrap: anywhere;
 }
@@ -496,7 +496,7 @@
   padding: 6px 9px;
   gap: 7px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   font-weight: 400;
 }
@@ -553,7 +553,7 @@
   color: var(--muted-foreground);
 }
 .composer-tooltip {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 1.6;
   font-weight: 400;
 }
@@ -612,7 +612,7 @@
   border: 1px solid var(--border);
   border-radius: 7px;
   background: color-mix(in oklab, var(--muted) 40%, var(--card));
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 .composer-file > svg {
   flex-shrink: 0;
@@ -717,7 +717,7 @@
   }
 }
 
-.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
+.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400; }
 
 /* 图片附件：文件名可点，打开放大查看器；图标与其它附件一致 */
 .composer-file > .attachment-image[data-variant='chip'] {

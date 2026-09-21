@@ -98,16 +98,16 @@ export function UpdateDialog() {
             <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-gutter:stable] sm:max-h-[280px]">
               {status.releaseNotes
                 ? <Markdown text={status.releaseNotes} className="update-release-notes" />
-                : <p className="py-2 text-[13px] text-muted-foreground">{t('settings.updates.noReleaseNotes')}</p>}
+                : <p className="py-2 text-detail text-muted-foreground">{t('settings.updates.noReleaseNotes')}</p>}
             </div>
           </section>
         )}
 
-        {checking && <div className="flex items-center gap-2 px-6 pb-5 text-[13px] text-muted-foreground" role="status"><Spinner />{t('settings.updates.checkingHint')}</div>}
+        {checking && <div className="flex items-center gap-2 px-6 pb-5 text-detail text-muted-foreground" role="status"><Spinner />{t('settings.updates.checkingHint')}</div>}
         {!notesOnly && (status.state === 'unsupported' || status.state === 'unconfigured') && (
-          <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t(`settings.updates.${status.state}`)}</p>
+          <p className="px-6 pb-5 text-detail text-muted-foreground">{t(`settings.updates.${status.state}`)}</p>
         )}
-        {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t('settings.updates.latestHint')}</p>}
+        {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-detail text-muted-foreground">{t('settings.updates.latestHint')}</p>}
 
         {downloading && (
           <div className="space-y-2 px-6 pb-5">
@@ -116,11 +116,11 @@ export function UpdateDialog() {
             <p className="text-xs text-muted-foreground">{t('settings.updates.backgroundHint')}</p>
           </div>
         )}
-        {ready && <p className="px-6 pb-5 text-[13px] text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint')}</p>}
+        {ready && <p className="px-6 pb-5 text-detail text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint')}</p>}
         {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
         {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
         {(error || (!notesOnly && status.state === 'error')) && (
-          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-[13px] break-words text-destructive">{error || t('settings.updates.error', { message: status.message ?? '' })}</p>
+          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-detail break-words text-destructive">{error || t('settings.updates.error', { message: status.message ?? '' })}</p>
         )}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/20 px-6 py-4">
           {canDownload ? (

@@ -8,7 +8,7 @@ export function AutoDownloadOption({ enabled, disabled, onError }: { enabled: bo
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
   return (
-    <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-muted-foreground">
+    <label className="flex w-fit cursor-pointer items-center gap-2.5 text-detail text-muted-foreground">
       <Checkbox checked={enabled} disabled={disabled || saving} onCheckedChange={checked => {
         setSaving(true)
         onError('')

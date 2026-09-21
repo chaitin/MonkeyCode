@@ -16,4 +16,4 @@
 .zoom-viewer-content { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; }
 .zoom-viewer-content > svg, .zoom-viewer-content > div > svg { display: block; max-width: none; max-height: none; }
 .zoom-viewer-content > img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; }
-.zoom-viewer-hint { flex-shrink: 0; padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; }
+.zoom-viewer-hint { flex-shrink: 0; padding: 8px 20px; border-top: 1px solid var(--border); font-size: var(--text-xs); }

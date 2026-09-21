@@ -12,7 +12,7 @@
   width: 100%;
   min-width: 0;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 18px;
   color: var(--muted-foreground);
 }
@@ -35,7 +35,7 @@
   background: transparent;
   text-align: left;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 18px;
   color: var(--foreground);
 }
@@ -96,7 +96,7 @@
   align-items: baseline;
   gap: 9px;
   padding: 3px 0;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -131,7 +131,7 @@
   border: 0;
   background: transparent;
   padding: 3px 0;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 18px;
   color: var(--muted-foreground);
   cursor: pointer;
@@ -157,7 +157,7 @@
   border-radius: 6px;
   cursor: pointer;
   color: var(--foreground);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 .reply-file-preview > span {
   min-width: 0;

@@ -277,7 +277,7 @@ interface MessageRowProps {
 
 function UserMessage({ sessionId, id, parts, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; children: ReactNode }) {
   return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
-    <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[length:var(--chat-text-body)] whitespace-pre-wrap wrap-break-word text-primary-foreground">
+    <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-body whitespace-pre-wrap wrap-break-word text-primary-foreground">
       {parts.map((part, partIndex) =>
         part.type === 'text' ? (
           <span key={partIndex}>{part.text}</span>

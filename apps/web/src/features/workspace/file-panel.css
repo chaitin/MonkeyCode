@@ -14,7 +14,7 @@
   flex-shrink: 0;
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .file-panel-header > span {
   min-width: 0;
@@ -62,7 +62,7 @@
   margin: 0;
   white-space: pre;
   font-family: var(--font-mono);
-  font-size: var(--chat-text-detail, 13px);
+  font-size: var(--text-detail);
   line-height: 1.6;
   tab-size: 2;
 }
@@ -82,7 +82,7 @@
   padding: 24px;
   text-align: center;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .file-panel-notice {
   margin: 0 0 12px;
@@ -90,5 +90,5 @@
   border-radius: 5px;
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }

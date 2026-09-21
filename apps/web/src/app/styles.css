@@ -8,10 +8,6 @@
 :root {
   /* 桌面端隐藏系统标题栏后，顶部这一段由页面充当标题栏；浏览器里没有这个环境变量，高度为 0 */
   --titlebar-height: env(titlebar-area-height, 0px);
-  --chat-text-body: 15px;
-  --chat-text-inline: 14px;
-  --chat-text-detail: 13px;
-  --chat-text-meta: 12px;
   --chat-prose-color: var(--foreground);
   --chat-emphasis-color: var(--foreground);
   --chat-inline-code-bg: color-mix(in oklab, var(--muted) 60%, transparent);
@@ -94,7 +90,7 @@
   gap: 6px;
   border-radius: 999px;
   box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* 会话页正文区：左边是 14px 宽的大纲导航轨，右边是消息流与输入框。这里不能加 position，
@@ -207,7 +203,7 @@
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--chat-inline-code-bg);
-  font-size: min(1em, var(--chat-text-inline));
+  font-size: min(1em, var(--text-sm));
   font-weight: 400;
 }
 .markstream-react .heading-node .inline-code {
@@ -218,7 +214,7 @@
   line-height: inherit;
 }
 .markdown-chat .footnote-node {
-  font-size: var(--chat-text-meta);
+  font-size: var(--text-xs);
 }
 .markstream-react .link-node {
   text-decoration: underline;
@@ -274,13 +270,13 @@
   border-radius: 6px;
   background: color-mix(in oklab, var(--muted) 50%, transparent);
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.6;
 }
 .markdown .markdown-image-remote {
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .markdown .markdown-image-remote:hover {
   color: var(--foreground);

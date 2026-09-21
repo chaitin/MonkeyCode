@@ -71,7 +71,7 @@ export function ShortcutsSection() {
             <li key={id} className="flex items-center gap-3 px-4 py-3">
               <span className="min-w-0 flex-1 truncate text-sm">{t(`settings.shortcuts.actions.${id}`)}</span>
               {recording === id ? (
-                <span className="text-[13px] text-muted-foreground">{t('settings.shortcuts.recording')}</span>
+                <span className="text-detail text-muted-foreground">{t('settings.shortcuts.recording')}</span>
               ) : (
                 <Shortcut combo={bindings[id]} />
               )}
@@ -84,7 +84,7 @@ export function ShortcutsSection() {
             </li>
           ))}
         </ul>
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-detail text-muted-foreground">
           {error ? t(`settings.shortcuts.errors.${error}`, { modifier }) : t('settings.shortcuts.hint', { modifier })}
         </p>
       </section>
@@ -102,7 +102,7 @@ export function ShortcutsSection() {
             </li>
           ))}
         </ul>
-        <p className="text-[13px] text-muted-foreground">{t('settings.shortcuts.fixedHint')}</p>
+        <p className="text-detail text-muted-foreground">{t('settings.shortcuts.fixedHint')}</p>
       </section>
     </div>
   )

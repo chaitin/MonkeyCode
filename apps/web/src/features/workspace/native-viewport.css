@@ -23,7 +23,7 @@
 .native-viewport-snapshot[data-obscured]:not([data-ready]) .native-viewport-paused {
   display: block;
   padding: 24px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 .native-viewport-content {

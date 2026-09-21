@@ -34,7 +34,7 @@
   flex-direction: column;
   min-width: 0;
   gap: 1px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
 }
 .changed-file-name > span,
