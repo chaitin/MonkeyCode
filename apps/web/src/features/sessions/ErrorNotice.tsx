@@ -11,11 +11,12 @@ import { friendlyError } from '@/shared/errors'
  */
 export function ErrorNotice({ part }: { part: ErrorPart }) {
   const { t } = useTranslation()
-  // 包一层对象：friendlyError 对裸字符串会走错误码的分段匹配，容易把引擎原文误映射
+  // 传裸字符串：errorCode() 只对字符串做整串匹配，对对象才按 ':' 切段逐段找已知码，
+  // 而这里的 reason 可能是原样透传的引擎原文，分段匹配会把凑巧含已知码的原文误映射
   return (
     <div className="message-error" role="note">
       <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden="true" />
-      <span className="message-error-text">{friendlyError({ message: part.reason }, t)}</span>
+      <span className="message-error-text">{friendlyError(part.reason, t)}</span>
     </div>
   )
 }

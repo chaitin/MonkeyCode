@@ -23,6 +23,7 @@ import { friendlyError } from '@/shared/errors'
 import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
 import { CompactionNotice } from './CompactionNotice'
+import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
@@ -318,10 +319,13 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
         <UserMessage sessionId={sessionId} id={message.id} parts={message.parts}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} />}
         </UserMessage>
-      ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction') ? (
-        // 空闲时的手动压缩自成一条记录：只有分隔线，没有气泡和页脚
+      ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error') ? (
+        // 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚。
+        // 页脚的复制按钮只收正文，留着它就是个复制空串的按钮
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
-          {message.parts.map((part, partIndex) => (part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : null))}
+          {message.parts.map((part, partIndex) =>
+            part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : null,
+          )}
         </div>
       ) : (
         <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">

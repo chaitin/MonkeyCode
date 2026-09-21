@@ -419,3 +419,22 @@ test('Go runtime wording is normalised into reason codes the interface can trans
   const page = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { messages: { parts: { type: string; reason?: string }[] }[] }
   assert.deepEqual(page.messages.at(-1)!.parts.filter((p) => p.type === 'error'), [{ type: 'error', reason: 'engine_cancelled' }])
 })
+
+test('a later failure that never reached the transcript is not mistaken for the previous one', async (t) => {
+  const f = await startRuntime(t)
+  const c = f.client('ui')
+  await c.init()
+  const sid = await c.newSession()
+  // 第一轮真发了 error 事件：转录里有 ErrorPart，横幅让位
+  await assert.rejects(c.prompt(sid, 'error:boom'))
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.lastErrorInTranscript === true), 'the first failure')
+
+  // 第二轮只有 turn/stopped 报同样的原因，没发 error 事件（传输层 panic、兜底合成结果就是这个形态）。
+  // 上一轮记下的原因若跨轮沿用，这里会被误判成「已在转录里」——横幅被抑制，而转录里什么都没有，错误彻底消失
+  await assert.rejects(c.prompt(sid, 'failquiet:boom'))
+  await until(() => c.received.states.some((s) => s.sessionId === sid && s.state.lastError === 'boom' && s.state.lastErrorInTranscript === false), 'the silent failure keeps the banner')
+
+  const page = (await c.agent.request(M.sessionMessages.name, { sessionId: sid, limit: 100 })) as { messages: { parts: { type: string; reason?: string }[] }[] }
+  const errors = page.messages.flatMap((m) => m.parts.filter((p) => p.type === 'error'))
+  assert.deepEqual(errors, [{ type: 'error', reason: 'boom' }], '只有第一轮在转录里留了痕迹')
+})

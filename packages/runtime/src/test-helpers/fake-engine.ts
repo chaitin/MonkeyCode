@@ -221,7 +221,7 @@ function parse(message: string): { kind: string; arg: string } {
   const colon = line.indexOf(':')
   const kind = colon === -1 ? line : line.slice(0, colon)
   if (kind === 'echo') return { kind, arg: message.slice(message.indexOf(':') + 1) }
-  if (['tool', 'question', 'slow', 'error', 'hang', 'crash', 'agent', 'bgagent', 'resumeagent', 'background', 'summary'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
+  if (['tool', 'question', 'slow', 'error', 'hang', 'crash', 'failquiet', 'agent', 'bgagent', 'resumeagent', 'background', 'summary'].includes(kind)) return { kind, arg: colon === -1 ? '' : line.slice(colon + 1) }
   return { kind: 'default', arg: message }
 }
 
@@ -346,6 +346,11 @@ async function runTurn(s: Session, message: string): Promise<void> {
     case 'error':
       event(s, 'model_start', null)
       event(s, 'error', { error: script.arg })
+      finish(s, turn, 'error', { error: script.arg })
+      return
+    // 转录里不会留下痕迹的失败：横幅是它唯一的出口
+    case 'failquiet':
+      event(s, 'model_start', null)
       finish(s, turn, 'error', { error: script.arg })
       return
     case 'tool': {

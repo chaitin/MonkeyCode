@@ -1352,6 +1352,9 @@ export class SessionManager {
       void completion.catch(() => {})
       s.turn = turn!
       s.streamed = ''
+      // 上一轮记下的错误不能带进这一轮：turn/stopped 只要归一出同一个码就会被误判成「已在转录里」，
+      // 于是横幅被抑制，而这一轮的转录里根本没有 ErrorPart，错误就此消失
+      s.errorReason = undefined
       if (s.phase === 'ready') setPhase(s, 'running')
       this.setStatus(s, 'running')
       this.unarchive(s)
