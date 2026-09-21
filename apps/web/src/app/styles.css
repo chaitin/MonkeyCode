@@ -164,6 +164,27 @@
 .markdown-chat .heading-node {
   margin: 1em 0 0.5em;
 }
+/* 库按文章排版给分隔线留了 3rem，一条回复里等于凭空空掉近 100px */
+.markdown-chat .thematic-break {
+  margin: 1.5em 0;
+}
+/* 库按 Tailwind Typography 的文章比例给到 36/24/20/16：h1 是正文的 2.25 倍，在一条回复里过大，
+   而 h4–h6 与正文同号，只靠字重区分，等于白占三级。聊天区压成逐级一档，末级回到正文靠字重区分。
+   写成 em 而不是档位变量：正文多大标题就跟着多大，这是文章内部的比例，不是界面档位。 */
+.markdown-chat .heading-1 {
+  font-size: 1.375em;
+}
+.markdown-chat .heading-2 {
+  font-size: 1.25em;
+}
+.markdown-chat .heading-3 {
+  font-size: 1.125em;
+}
+.markdown-chat .heading-4,
+.markdown-chat .heading-5,
+.markdown-chat .heading-6 {
+  font-size: 1em;
+}
 .markstream-react .heading-node {
   font-weight: 600;
   color: var(--mk-fg);
