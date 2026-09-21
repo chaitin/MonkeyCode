@@ -45,7 +45,7 @@
 }
 .changed-file-name > small {
   font-size: var(--text-xs);
-  line-height: 15px;
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 .changed-file-operation {

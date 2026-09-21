@@ -31,7 +31,7 @@
   margin-bottom: 6px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .composer-menu.capability-submenu {
   display: flex;
@@ -103,9 +103,9 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
-  line-height: 18px;
+  line-height: 20px;
 }
 .capability-description {
   display: block;
@@ -195,7 +195,7 @@
 }
 .capability-panel-footer [role='menuitem'] {
   padding: 6px 8px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 .capability-use-skill {
@@ -317,6 +317,7 @@
   min-height: 64px;
   max-height: 240px;
   padding-top: 12px;
+  font-size: var(--text-base);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -496,7 +497,7 @@
   padding: 6px 9px;
   gap: 7px;
   border-radius: 6px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.4;
   font-weight: 400;
 }

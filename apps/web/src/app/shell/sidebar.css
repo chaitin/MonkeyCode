@@ -44,7 +44,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .app-sidebar .sidebar-search-input:focus-visible {
   background: var(--sidebar-accent);
@@ -132,7 +132,7 @@
 .app-sidebar .sidebar-title {
   /* 淡出区间：距右边 fade 处开始淡，到 clear 处彻底没有。平时一直淡到边沿；hover 时 ⋯ 压住最后 16px，
      文字必须在够到它之前就透明——半透明的字叠在图标上，字和图标就都看不清了。 */
-  --sidebar-title-fade: 12px;
+  --sidebar-title-fade: 26px;
   --sidebar-title-clear: 0px;
   container-type: inline-size;
   flex: 1;
@@ -206,12 +206,10 @@
   width: 16px;
   height: 16px;
 }
+/* 项目下的会话只靠缩进表示层级，字号与其它会话行一致：它们是同一类东西，小一号反而像次要内容 */
 .app-sidebar .sidebar-project-tasks {
   margin: 2px 0 4px 16px;
   padding-left: 17px;
-}
-.app-sidebar .sidebar-project-tasks [data-sidebar='menu-button'] {
-  font-size: var(--text-xs);
 }
 
 .app-sidebar [data-slot='sidebar-footer'] {
@@ -220,10 +218,6 @@
 .sidebar-popup {
   min-width: 156px;
 }
-.sidebar-popup [data-slot='dropdown-menu-item'] {
-  font-size: var(--text-xs);
-}
-
 /* 多选：⌘/Ctrl 点击或 Shift 点击选中的行，左侧一道主色竖条加浅底；底部操作条只在有选中时出现 */
 .app-sidebar [data-sidebar='menu-button'][data-selected] {
   background: color-mix(in oklab, var(--primary) 12%, transparent);
@@ -287,13 +281,12 @@
   margin: 0 0 2px 12px;
 }
 
-/* 归档组是次要内容：会话行更矮、字号更小、行距更紧，文件夹行不变 */
+/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变 */
 .app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
   gap: 0;
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
   height: 26px;
-  font-size: var(--text-xs);
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-action'],
 .app-sidebar .sidebar-archived .sidebar-status {
