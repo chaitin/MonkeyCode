@@ -86,12 +86,18 @@ function showMainWindow(): void {
 }
 
 function createWindow(): void {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize
+  // Electron 在 macOS 上的默认居中按整屏 frame 算，不扣菜单栏，配上 titleBarStyle: 'hidden' 还会再上移，
+  // 结果被系统夹成贴着菜单栏。位置自己按工作区算，x/y 必须成对给。
+  const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = screen.getPrimaryDisplay().workArea
+  const width = Math.min(1440, areaWidth)
+  const height = Math.min(900, areaHeight)
   const win = new BrowserWindow({
-    width: Math.min(1440, width),
-    height: Math.min(900, height),
-    minWidth: Math.min(960, width),
-    minHeight: Math.min(600, height),
+    x: Math.round(areaX + (areaWidth - width) / 2),
+    y: Math.round(areaY + (areaHeight - height) / 2),
+    width,
+    height,
+    minWidth: Math.min(960, areaWidth),
+    minHeight: Math.min(600, areaHeight),
     show: false,
     title: 'MonkeyAI',
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
