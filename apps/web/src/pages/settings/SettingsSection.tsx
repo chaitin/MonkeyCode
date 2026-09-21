@@ -14,6 +14,7 @@ import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
 import { ModelsSection } from './sections/ModelsSection'
 import { RulesSection } from './sections/RulesSection'
+import { ShortcutsSection } from './sections/ShortcutsSection'
 import { SkillsSection } from './sections/SkillsSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
@@ -97,6 +98,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     rules: RulesSection,
     experts: ExpertsSection,
     appearance: AppearanceSection,
+    shortcuts: ShortcutsSection,
     updates: UpdatesSection,
     diagnostics: DiagnosticsSection,
   }

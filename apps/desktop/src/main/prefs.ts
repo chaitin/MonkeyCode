@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
 import { handle, none } from './ipc'
+import { normalizeCombo } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 
 // UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
@@ -16,6 +17,10 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   theme: value => value === 'light' || value === 'dark' || value === 'system',
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
+  // 改过的全局快捷键：动作 ID → 组合键，写法由 host-bridge 统一判定
+  shortcuts: value =>
+    Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
+    Object.entries(value as Record<string, unknown>).every(([id, combo]) => /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(id) && typeof combo === 'string' && normalizeCombo(combo) !== null),
 }
 
 /** 校验 renderer 发来的偏好补丁：未知键或类型不对一律拒绝，不做部分接受 */

@@ -34,7 +34,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 ```text
 <userData>/
   accounts.json                         main：账号索引、当前账号、上次服务器
-  prefs.json                            main：主题、语言、面板状态、更新偏好
+  prefs.json                            main：主题、语言、面板状态、改过的快捷键、更新偏好
   profiles/<accountId>/
     auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值

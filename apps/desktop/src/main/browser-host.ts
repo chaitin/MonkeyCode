@@ -3,6 +3,7 @@ import { basename, extname, join } from 'node:path'
 import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session } from 'electron'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
+import { forwardHotkey } from './hotkeys'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 
@@ -157,7 +158,10 @@ export class BrowserHost {
         event.preventDefault()
         owner.webContents.focus()
         owner.webContents.send('workspace:browser:focus-address', scope)
+        return
       }
+      // 页面里的全局快捷键：焦点在这个原生视图里时由宿主转交，不然按了没反应
+      if (forwardHotkey(owner, input)) event.preventDefault()
     })
     return page
   }

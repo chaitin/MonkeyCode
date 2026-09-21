@@ -32,7 +32,7 @@ test('sidebar navigation commits before the click returns while another session 
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers(value: any) { handlers = value } },
     '@/services/host': { host: {} },
     '@/shared/errors': errors,
-    '@/shared/hotkeys/Shortcut': { Shortcut: () => null },
+    '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },

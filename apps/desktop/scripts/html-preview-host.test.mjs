@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
+// 快捷键转发在 hotkeys.test.mjs 里单测，这里只要一个不转发的替身
+const hotkeys = { forwardHotkey: () => false }
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 
 function loadModule(path, dependencies = {}) {
@@ -47,7 +49,7 @@ function fixture() {
       return partitions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { WebContentsView, session }, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { WebContentsView, session }, './hotkeys': hotkeys, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = []
     return { id, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }

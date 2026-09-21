@@ -65,7 +65,7 @@ import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { BillingEntry } from '@/features/billing/BillingEntry'
 import { host } from '@/services/host'
-import { Shortcut } from '@/shared/hotkeys/Shortcut'
+import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
@@ -315,7 +315,7 @@ export function AppSidebar() {
             <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
               <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
               {t('nav.newSession')}
-              <Shortcut combo="mod+n" className="ml-auto" />
+              <HotkeyHint id="newSession" className="ml-auto" />
             </Button>
           </SidebarGroupContent>
           {sessions.length > 0 && (
@@ -491,7 +491,7 @@ export function AppSidebar() {
             <SidebarMenuButton isActive={settingsOpen && settingsSection !== 'billing'} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} />
               <span>{t('nav.settings')}</span>
-              <Shortcut combo="mod+," className="ml-auto" />
+              <HotkeyHint id="settings" className="ml-auto" />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

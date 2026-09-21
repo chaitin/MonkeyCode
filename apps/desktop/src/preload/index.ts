@@ -60,6 +60,8 @@ const host: HostApi = {
   fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
+  setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
+  onHotkey: listener => subscribe('app:hotkey', listener),
   htmlPreview: {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
     show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),

@@ -1,13 +1,13 @@
 import { useCallback, useRef } from 'react'
-import { Outlet, useNavigate } from 'react-router'
+import { Outlet } from 'react-router'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { usePrefs } from '@/shared/prefs/store'
-import { useHotkey } from '@/shared/hotkeys/useHotkey'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
+import { GlobalHotkeys } from './GlobalHotkeys'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
@@ -18,8 +18,7 @@ import { BillingSync } from '@/features/billing/BillingSync'
 // 桌面端由 main.tsx 的 .app-titlebar 充当标题栏，这里只按 --titlebar-height 让出高度。
 // 会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
-  const navigate = useNavigate()
-  const { show: openSettings, isOpen: settingsOpen, section: settingsSection } = useSettingsDialog()
+  const { isOpen: settingsOpen, section: settingsSection } = useSettingsDialog()
   const ready = useSessions(s => s.ready)
   const billingActive = useSessions(s => s.sessions.some(session => session.status === 'running') || Object.values(s.views).some(view => view.tasks?.some(task => task.status === 'running')))
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
@@ -41,23 +40,9 @@ export function AppShell() {
     },
     [context.visible, groupRef],
   )
-  useHotkey(
-    'mod+n',
-    useCallback(() => { void navigate('/', { flushSync: true }) }, [navigate]),
-  )
-  useHotkey(
-    'mod+,',
-    useCallback(() => openSettings(), [openSettings]),
-  )
-  useHotkey(
-    'mod+shift+b',
-    useCallback(() => {
-      if (context.available) context.toggle()
-    }, [context]),
-  )
-
   return (
     <SidebarProvider className="app-shell" open={sidebarOpen} onOpenChange={(open) => update({ sidebarOpen: open })}>
+      <GlobalHotkeys />
       <AppSidebar />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">

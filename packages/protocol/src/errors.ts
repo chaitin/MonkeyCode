@@ -34,6 +34,7 @@ export const ErrorCode = {
 
   // 偏好、外链、附件、日志
   invalidPrefs: 'invalid_prefs',
+  invalidHotkeys: 'invalid_hotkeys', // renderer 报上来的全局快捷键清单写法不对
   invalidUrl: 'invalid_url',
   invalidPath: 'invalid_path',
   logsOpenFailed: 'logs_open_failed',

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
+// 快捷键转发在 hotkeys.test.mjs 里单测，这里只要一个不转发的替身
+const hotkeys = { forwardHotkey: () => false }
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 
 function loadModule(path, dependencies = {}) {
@@ -19,7 +21,7 @@ function loadModule(path, dependencies = {}) {
 }
 
 const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/index.ts', import.meta.url)), {
-  './browser-url': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))),
+  './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
 
 function fixture() {
@@ -46,7 +48,7 @@ function fixture() {
   }
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
-  const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => ({ id, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send() {}, focus() {} }, getContentSize: () => [1200, 800] })
   return { host: new module.BrowserHost(), views, owner }
 }

@@ -1,5 +1,6 @@
 import { WebContentsView, session, type BrowserWindow } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
+import { forwardHotkey } from './hotkeys'
 import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -48,6 +49,10 @@ export class HtmlPreviewHost {
     owner.contentView.addChildView(view)
     view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
+    view.webContents.on('before-input-event', (event, input) => {
+      if (forwardHotkey(owner, input)) event.preventDefault()
+    })
     view.webContents.on('will-navigate', event => event.preventDefault())
     view.webContents.on('will-frame-navigate', event => event.preventDefault())
     view.webContents.on('will-redirect', event => event.preventDefault())

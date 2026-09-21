@@ -190,7 +190,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 
 ```
 userData/
-  prefs.json              设备级界面偏好（主题、语言、窗口），不隔离
+  prefs.json              设备级界面偏好（主题、语言、窗口、快捷键），不隔离
   accounts.json           账号索引：登录过的账号、当前账号、上次服务器
   profiles/<accountId>/   按账号隔离的一切
     auth.json               主进程保存的登录凭证、网关调用凭证密文

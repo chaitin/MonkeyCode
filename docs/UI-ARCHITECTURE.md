@@ -65,7 +65,7 @@
 - 浏览器通过 WebContentsView 加载网页和本地服务，不受网页的 iframe 嵌入限制。ResizeObserver 同步布局；浮层通过矩形相交及 DOM 命中测试判断遮挡，排除祖先弹窗和 Base UI 透明点击层。视图可见时最多每秒更新一张占位画面，解码成功后原子替换并保留；实际遮挡时尝试获取当前帧，最多等待 250ms 后使用最近成功画面，完全没有画面时显示临时提示。隐藏后停止采集，关闭所有重叠浮层后恢复同一页面；切换页面、刷新或卸载时清理缓存与回调。主页面整页重新加载后，主进程隐藏该窗口的浏览器视图并释放其预览视图，工作区再打开时重新显示，不留下新页面无法控制的原生视图。网站没有应用 preload 或 Node 权限，cookie 按账号分区。
 - 桌面 HTML 文件预览使用 WebContentsView 和独立的 `monkeyai-preview://` 来源，内联脚本、Canvas 与 Web Storage 可运行。文件仍经 ACP 读取，宿主仅暂存已读取的 HTML 并分配可撤销地址，不提供文件系统或网络资源访问。预览无应用 preload 或 Node 权限，按账号使用专用存储分区，来源按会话和文件进一步隔离；刷新保留该文件的存储，删除账号清空其预览分区。与浏览器共用浮层重叠检测及画面占位，面板不可见时直接隐藏原生视图。主界面 CSP 保持不变。引用外部 JS/CSS 的项目入口仍通过项目服务预览。
 - 终端使用 xterm.js + node-pty，在会话工作目录启动交互 shell。切换入口和关闭面板只断开显示，保留进程与有界输出；重连按序号衔接快照和实时数据，输出背压避免刷屏拖垮界面。账号切换、会话删除、窗口关闭或应用退出会释放对应原生资源。
-- 快捷键集中在 `shared/hotkeys`：Cmd+N 新建、Cmd+, 设置、Cmd+Shift+B 切右栏；输入框 Enter 发送。【目标】Cmd+K 命令面板、Esc 取消当前轮。
+- 全局快捷键只有一处注册：`app/shell/GlobalHotkeys` 逐条调用 `shared/hotkeys` 的 `useHotkey`，动作清单在 `shared/hotkeys/registry`。默认 Cmd+N 新建、Cmd+, 设置、Cmd+B 切侧栏、Cmd+Shift+B 切右栏；输入框 Enter 发送。按键写法与匹配规则在 `@monkeyai/host-bridge` 的 `hotkeys`，一律按物理键位（`code`）判断，Caps Lock 和非拉丁布局下同样命中；弹窗、菜单打开时以及按键已被 `preventDefault` 时不触发。用户改过的键存在偏好 `shortcuts` 里，设置页「快捷键」分区展示、录制与恢复默认，组合必须带 Cmd/Ctrl 且不能撞上其它动作。焦点在内嵌浏览器或 HTML 预览这类原生视图里时页面收不到键盘事件，renderer 经 `setHotkeys` 把当前组合报给宿主，宿主在 `before-input-event` 里拦下并经 `onHotkey` 送回。shadcn Sidebar 自带的 Cmd+B 监听已删除，避免两套监听各有各的失效条件。【目标】Cmd+K 命令面板、Esc 取消当前轮。
 
 ## 3. 数据流与状态
 

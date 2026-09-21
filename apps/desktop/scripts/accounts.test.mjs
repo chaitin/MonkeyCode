@@ -24,7 +24,7 @@ function loadModule(path, dependencies = {}) {
 }
 
 const bridge = loadModule(bridgePath, {
-  './browser-url': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))),
+  './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
 
 function fixture(t) {

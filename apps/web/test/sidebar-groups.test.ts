@@ -36,7 +36,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     },
     '@/services/host': { host: {} },
     '@/shared/errors': errors,
-    '@/shared/hotkeys/Shortcut': { Shortcut: () => null },
+    '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },

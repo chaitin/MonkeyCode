@@ -6,7 +6,10 @@
 import type { BrowserHost, HtmlPreviewHost, TerminalHost } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 export type { BrowserControlHost } from './browser-control'
-export { browserUrl } from './browser-url'
+// 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
+export { browserUrl } from './browser-url.ts'
+export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
+export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -203,6 +206,13 @@ export interface HostApi {
    * 浏览器版没有本地运行时，reject。
    */
   connectAcp(requestId: string): Promise<void>
+  /**
+   * 告诉宿主当前生效的全局快捷键（`mod+shift+b` 这种写法）。内嵌浏览器和 HTML 预览是独立的原生视图，
+   * 焦点在它们里面时页面收不到键盘事件；宿主按这份清单拦截并经 onHotkey 转发回来。浏览器版无事发生。
+   */
+  setHotkeys(combos: string[]): Promise<void>
+  /** 原生视图里按下的全局快捷键 */
+  onHotkey(listener: (combo: string) => void): () => void
   htmlPreview: HtmlPreviewHost
   browser: BrowserHost
   browserControl: BrowserControlHost
@@ -373,6 +383,9 @@ export function createBrowserHost(): HostApi {
       anchor.click()
       return { saved: true }
     },
+    // 浏览器里没有原生视图，键盘事件不会丢，不需要转发
+    setHotkeys: async () => {},
+    onHotkey: () => () => {},
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },

@@ -53,7 +53,7 @@ const dependencies: Record<string, unknown> = {
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
-  '@/shared/hotkeys/useHotkey': { useHotkey() {} },
+  './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: Empty },
   '@/features/billing/BillingSync': { BillingSync: Empty },

@@ -27,6 +27,7 @@ import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
 import { setupAccounts } from './accounts'
+import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
@@ -236,6 +237,7 @@ function onReady(): void {
 
   registerWebProtocol(reportMissingWebPayload)
   setupPrefs()
+  setupHotkeys()
   setupAccounts()
   setupBrowserControl()
   setupRuntime()
