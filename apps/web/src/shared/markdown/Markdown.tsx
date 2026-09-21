@@ -52,6 +52,11 @@ function isEscaped(src: string, index: number): boolean {
   return backslashes % 2 === 1
 }
 
+/** 中日文字、假名、全角标点：公式里出现这些字符只可能是被 $ 夹住的正文 */
+const CJK = /[　-ヿ㐀-䶿一-鿿＀-￯]/
+/** TeX 记号：命令、上下标、花括号、等号。带中文的公式（\text{速度}）靠它保住 */
+const TEX_MARK = /[\\^_{}=]/
+
 // 支持 $...$、\(...\) 和行内 $$...$$；块级公式仍交给原来的块规则。
 // 单 $ 的内容不能以空白起止，结束符后不能紧接变量名或数字，避免吃掉 $HOME/$PATH、$5 到 $10。
 // 独立实现以保证成功匹配后一定推进位置，绕开内置行内规则的状态问题。
@@ -77,6 +82,10 @@ const inlineMath: InlineRule = (state, silent) => {
   if (open === '$' && (/\s/.test(src[endPos - 1]) || /[a-zA-Z0-9_]/.test(src[endPos + 1] ?? ''))) return false
   const content = src.slice(startPos, endPos)
   if (!content.trim()) return false
+  // 夹着中文又没有任何 TeX 记号的内容不是公式。"~$7T ｜ 银行 ~$6T" 这种相邻金额，正文流到 "~$"
+  // 时结束符后的字符还没到，上面按金额排除的判断暂时落空，中文就会被送进 KaTeX：它既排不出来
+  // （刷一串 unicodeTextInMathMode 警告，内容里的 % 还会把后半段当注释吃掉），也没有渲染的意义。
+  if (CJK.test(content) && !TEX_MARK.test(content)) return false
   if (!silent) {
     const token = state.push('math_inline', 'math', 0)
     token.content = content

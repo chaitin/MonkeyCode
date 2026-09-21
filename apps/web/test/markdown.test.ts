@@ -241,6 +241,27 @@ $$`
   assert.equal(view.container.querySelectorAll('.katex-error').length, 0)
 })
 
+test('rendering math never writes KaTeX strict warnings to the console', async t => {
+  // 模型常用顶层 \\ 断行，流式中途的公式也大多解析不通；KaTeX 默认 strict:'warn' 会把这些刷进控制台，
+  // 依赖的 worker 路径本来就传 strict:'ignore'，主线程回退路径靠 patches/markstream-react 补齐。
+  const warned: unknown[][] = []
+  const original = console.warn
+  console.warn = (...args: unknown[]) => { warned.push(args) }
+  t.after(() => { console.warn = original })
+  const text = String.raw`$$
+x' = \gamma(x-vt),\quad y'=y,\\
+z'=z
+$$`
+  const view = await mount(t, text, true)
+  await settleMath()
+  await view.render(text, false)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), [String.raw`x' = \gamma(x-vt),\quad y'=y,\\
+z'=z`])
+  assert.equal(view.container.querySelectorAll('.katex-error').length, 0)
+  assert.deepEqual(warned.map(args => String(args[0])).filter(message => message.includes('LaTeX-incompatible')), [])
+})
+
 test('parenthesized and double-dollar math retain rendering with single-dollar math enabled', async t => {
   const text = String.raw`括号 \(a+b\)，双美元 $$c+d$$，转义美元 $x+\$5$，结尾转义 $$x+\$$$。
 
@@ -280,6 +301,25 @@ test('streamed single-dollar math renders once closed and survives finishing aft
   await settleMath()
   assert.deepEqual(mathSources(view.container), [String.raw`\frac{v}{c}`])
   assert.equal(view.container.querySelectorAll('.math-inline__loading, .katex-error').length, 0)
+})
+
+test('amounts separated by Chinese text stay literal, including on a streaming chunk boundary', async t => {
+  // 流到 "~$" 时结束符后的字符还没到，按金额排除的判断落空，中文就会被送进 KaTeX 刷一串 strict 警告
+  const amounts = '保险保费 ~$7T ｜ 石油天然气 ~$6T ｜ 银行 ~$6T，净利率 1–5%'
+  const view = await mount(t, amounts.slice(0, amounts.indexOf('6T')), true)
+  await settleMath()
+  assert.deepEqual(mathSources(view.container), [])
+  for (const streaming of [true, false]) {
+    await view.render(amounts, streaming)
+    await settleMath()
+    assert.deepEqual(mathSources(view.container), [], `streaming=${streaming}`)
+  }
+  assert.ok(view.container.textContent!.includes(amounts))
+  // 带 TeX 记号的公式即使夹着中文也照常渲染
+  const mixed = await mount(t, String.raw`速度 $v_{\text{平均}} = \frac{s}{t}$，$\gamma$ 同理。`)
+  await settleMath()
+  assert.deepEqual(mathSources(mixed.container), [String.raw`v_{\text{平均}} = \frac{s}{t}`, String.raw`\gamma`])
+  assert.equal(mixed.container.querySelectorAll('.katex-error').length, 0)
 })
 
 test('raw HTML from the model is shown as text and never becomes DOM nodes', async t => {

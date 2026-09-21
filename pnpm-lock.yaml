@@ -8,7 +8,7 @@ overrides:
   jsdom@26.1.0>nwsapi: 2.2.25
 
 patchedDependencies:
-  markstream-react@2.0.8: 21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8
+  markstream-react@2.0.8: 36f0a0133d8ae2d9d73a0690b24ccecff7b4de153e9c91fb0748a60677f3ea6f
 
 importers:
 
@@ -147,7 +147,7 @@ importers:
         version: 0.18.7
       markstream-react:
         specifier: 2.0.8
-        version: 2.0.8(patch_hash=21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
+        version: 2.0.8(patch_hash=36f0a0133d8ae2d9d73a0690b24ccecff7b4de153e9c91fb0748a60677f3ea6f)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
       mermaid:
         specifier: ^11.17.2
         version: 11.17.2
@@ -8244,7 +8244,7 @@ snapshots:
 
   markstream-core@2.0.8: {}
 
-  markstream-react@2.0.8(patch_hash=21a107f37783ca3cdfce9f3bd44c2ecdf84eedca93e089bec0d1726d268016d8)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)):
+  markstream-react@2.0.8(patch_hash=36f0a0133d8ae2d9d73a0690b24ccecff7b4de153e9c91fb0748a60677f3ea6f)(katex@0.18.7)(mermaid@11.17.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(stream-diffs@0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)):
     dependencies:
       '@floating-ui/dom': 1.8.0
       clsx: 2.1.1
