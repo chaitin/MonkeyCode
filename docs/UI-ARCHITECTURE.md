@@ -228,7 +228,7 @@ HostApi 的方法即通道，preload 实现，main 侧 `main/ipc.ts` 统一校�
 | 类型 | 通道 |
 |---|---|
 | invoke | `app:info` `prefs:get` `prefs:set` `auth:*` `accounts:*` `dialog:*` `attachments:*` `acp:connect` |
-| invoke | `workspace:*`（浏览器、HTML 预览、终端）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` |
+| invoke | `workspace:*`（浏览器、HTML 预览、终端）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` `edit:*`（右键菜单的剪贴板与撤销命令） |
 | event | `update:state` `session-notification:click` `acp:port` `acp:closed` |
 
 会话相关的东西一个都不在这里。

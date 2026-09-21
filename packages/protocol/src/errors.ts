@@ -44,6 +44,7 @@ export const ErrorCode = {
   attachmentInvalidPaste: 'attachment_invalid_paste',
   attachmentPasteFailed: 'attachment_paste_failed',
   attachmentHostOutdated: 'attachment_host_outdated', // 前端判断宿主 preload 缺少附件方法
+  invalidEditCommand: 'invalid_edit_command', // 右键菜单请求的编辑命令不在白名单里
   resourceRevisionConflict: 'resource_revision_conflict', // 前端：资源在编辑期间被修改
 
   // 工作区能力：浏览器、HTML 预览、终端

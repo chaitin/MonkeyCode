@@ -124,6 +124,16 @@ export interface AccountList {
   currentId: string | null
 }
 
+/** 右键菜单里的编辑命令。菜单画在页面里，动作仍交给宿主：原生命令带着撤销栈，粘贴也会走真正的 paste 事件 */
+export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
+
+export interface EditHost {
+  /** 在窗口当前焦点元素上执行；浏览器版 reject（那里用系统自带的右键菜单） */
+  command(command: EditCommand): Promise<void>
+  /** 复制视口坐标（CSS 像素）处的图片 */
+  copyImage(x: number, y: number): Promise<void>
+}
+
 export interface HostApi {
   readonly kind: HostKind
   readonly platform: HostPlatform
@@ -197,6 +207,7 @@ export interface HostApi {
   browser: BrowserHost
   browserControl: BrowserControlHost
   terminal: TerminalHost
+  edit: EditHost
 }
 
 /** 页面收到 ACP 端口时的 window message 类型 */
@@ -366,6 +377,7 @@ export function createBrowserHost(): HostApi {
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
+    edit: { command: unsupported, copyImage: unsupported },
     connectAcp: async () => {
       throw new Error(ErrorCode.runtimeUnavailable)
     },

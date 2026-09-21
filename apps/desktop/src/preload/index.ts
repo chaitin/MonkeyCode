@@ -100,6 +100,10 @@ const host: HostApi = {
     acknowledge: (sessionId, id, sequence) => ipcRenderer.invoke('workspace:terminal:acknowledge', sessionId, id, sequence),
     onData: listener => subscribe('workspace:terminal:data', listener),
   },
+  edit: {
+    command: command => ipcRenderer.invoke('edit:command', command),
+    copyImage: (x, y) => ipcRenderer.invoke('edit:copyImage', x, y),
+  },
 }
 
 contextBridge.exposeInMainWorld('monkeyai', host)

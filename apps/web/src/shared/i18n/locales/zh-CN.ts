@@ -53,6 +53,8 @@ export default {
     flagsPartialFailed: '{{total}} 个会话中有 {{failed}} 个失败，已恢复原状',
   },
   common: { cancel: '取消', confirm: '确定', save: '保存' },
+  // 桌面端的右键菜单（Electron 不带默认菜单）
+  edit: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选', copyLink: '复制链接地址', openLink: '在浏览器中打开链接', copyImage: '复制图片' },
   status: { created: '未开始', running: '执行中', idle: '空闲', success: '已完成', interrupted: '已中断', error: '出错', awaitingApproval: '待确认', awaitingInput: '待回复' },
   notifications: { success: '任务已完成', approval: '会话需要你的确认', input: '会话需要你的回答', error: '任务执行出错', open: '查看会话' },
   errors: {

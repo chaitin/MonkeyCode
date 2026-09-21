@@ -15,10 +15,11 @@ import {
   dialog,
   type OpenDialogOptions,
 } from 'electron'
+import { ErrorCode } from '@monkeyai/protocol'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
 import { fetchRemoteImage, saveImage } from './images'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
-import { handle, none, trustedWindow } from './ipc'
+import { handle, integer, none, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
 import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
@@ -30,6 +31,7 @@ import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { resolveLocale } from './locale'
+import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
@@ -254,6 +256,16 @@ function onReady(): void {
   handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
   handle('attachments:preview', raw, (_event, uri) => previewAttachment(uri))
   handle('images:fetch', raw, (_event, url) => fetchRemoteImage(url))
+  // 右键菜单的条目由页面自己画（见 apps/web 的 EditContextMenu），落到剪贴板和撤销栈的动作仍走原生
+  handle('edit:command', (args: unknown[]): [ReturnType<typeof editCommand>] => [editCommand(args[0])], (event, command) => {
+    trustedWindow(event).webContents[command]()
+  })
+  const coordinate = (value: unknown) => integer(value, ErrorCode.invalidRequest, 0, 1_000_000)
+  handle('edit:copyImage', (args: unknown[]): [number, number] => [coordinate(args[0]), coordinate(args[1])], (event, x, y) => {
+    const contents = trustedWindow(event).webContents
+    const point = imagePoint(x, y, contents.getZoomFactor())
+    contents.copyImageAt(point.x, point.y)
+  })
   // data URL 与文件名的形状由 saveImage 自己校验
   handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
   app.on('will-quit', () => pastedAttachments.dispose())

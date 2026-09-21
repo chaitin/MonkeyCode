@@ -56,6 +56,8 @@ export default {
     flagsPartialFailed: '{{failed}} of {{total}} sessions failed and were restored',
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
+  // Desktop right-click menu; Electron ships no default one
+  edit: { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All', copyLink: 'Copy Link Address', openLink: 'Open Link in Browser', copyImage: 'Copy Image' },
   status: {
     success: 'Completed',
     created: 'Not started',
