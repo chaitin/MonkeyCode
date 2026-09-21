@@ -60,9 +60,9 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
         </div>
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
           <div className="browser-workspace-body">
-            {browserControl && <div className="browser-backend-switch"><Button size="sm" variant={browserBackend === 'personal' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('personal')}>{t('browserControl.title')}</Button><Button size="sm" variant={browserBackend === 'embedded' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('embedded')}>{t('browserControl.embedded')}</Button></div>}
+            {browserControl && <div className="browser-backend-switch"><Button size="sm" aria-pressed={browserBackend === 'personal'} variant={browserBackend === 'personal' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('personal')}>{t('browserControl.title')}</Button><Button size="sm" aria-pressed={browserBackend === 'embedded'} variant={browserBackend === 'embedded' ? 'secondary' : 'ghost'} onClick={() => setBrowserBackend('embedded')}>{t('browserControl.embedded')}</Button></div>}
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>{browserControl}</div>
-            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}><BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} /></div>
+            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}><p className="browser-preview-hint">{t('browserControl.embeddedHint')}</p><BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} /></div>
           </div>
         </TabsContent>
         <TabsContent value="terminal" keepMounted className="workspace-tab-body">

@@ -9,6 +9,11 @@ import '../src/app/styles.css'
 
 const hostState: BrowserHostStatus = { available: true, instance: 'preview', stateVersion: 1, registered: true, extensionId: 'preview', connections: [{ id: 'browser', installationId: 'fixture', browser: 'Google Chrome', version: '1.0.0', connectedAt: Date.now(), protocol: 3, tools: BROWSER_TOOL_NAMES }] }
 const sessionState: BrowserSessionState = { sessionId: 'preview-session', instance: 'preview', stateVersion: 1, available: true, enabled: false, mode: 'auto', tabs: [] }
+const preview = new URLSearchParams(location.search)
+const scenario = preview.get('scenario')
+hostState.extensionPath = '/Applications/MonkeyAI.app/Contents/Resources/browser-extension'
+if (scenario === 'setup' || scenario === 'install') { hostState.connections = []; hostState.registered = scenario === 'install' }
+if (scenario === 'ready') sessionState.enabled = true
 const listeners = new Set<(state: BrowserHostStatus) => void>(), ports = new Set<MessagePort>()
 function changed() {
   hostState.stateVersion++; sessionState.stateVersion++
@@ -22,7 +27,7 @@ window.monkeyai = {
     registerNativeHost: async () => { hostState.registered = true; changed(); return structuredClone(hostState) },
     unregisterNativeHost: async () => { hostState.registered = false; hostState.connections = []; changed(); return structuredClone(hostState) },
     openExtension: async () => {},
-    copyExtensionPath: async () => '/Users/you/Library/Application Support/MonkeyAI/browser-extension',
+    copyExtensionPath: async () => { await navigator.clipboard.writeText(hostState.extensionPath!); return hostState.extensionPath! },
     chooseUploadFiles: async () => [],
     pause: async () => { sessionState.tabs[0].state = 'paused'; changed() },
     takeOver: async () => { sessionState.tabs[0].state = 'user_control'; changed() },
@@ -53,9 +58,10 @@ window.monkeyai = {
   },
 }
 const { initI18n } = await import('../src/shared/i18n')
-await initI18n('zh-CN')
+await initI18n(preview.get('lang') === 'en' ? 'en-US' : 'zh-CN')
+if (preview.get('theme') === 'dark') document.documentElement.classList.add('dark')
 const { BrowserControlPanel, BrowserConnectionSettings } = await import('../src/features/browser-control/BrowserControl')
-createRoot(document.getElementById('root')!).render(createElement('main', { style: { maxWidth: '1100px', margin: '32px auto', padding: '24px', display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: '32px', alignItems: 'start' } },
-  createElement('div', { style: { height: '730px', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden' } }, createElement(BrowserControlPanel, { scope: { accountId: 'preview-account', sessionId: 'preview-session' }, active: true })),
-  createElement('div', { style: { padding: '20px' } }, createElement('h1', { style: { fontWeight: 600, marginBottom: '20px' } }, '浏览器连接 · 界面测试'), createElement(BrowserConnectionSettings)),
+createRoot(document.getElementById('root')!).render(createElement('main', { style: { maxWidth: preview.has('narrow') ? '360px' : '1100px', margin: '24px auto', padding: '16px', display: 'grid', gridTemplateColumns: preview.has('narrow') ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: '32px', alignItems: 'start' } },
+  createElement('div', { style: { height: '780px', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden' } }, createElement(BrowserControlPanel, { scope: { accountId: 'preview-account', sessionId: 'preview-session' }, active: true })),
+  !preview.has('narrow') && createElement('div', { style: { padding: '20px' } }, createElement('h1', { style: { fontWeight: 600, marginBottom: '20px' } }, '浏览器连接 · 界面测试'), createElement(BrowserConnectionSettings)),
 ))

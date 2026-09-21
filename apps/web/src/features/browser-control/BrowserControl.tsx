@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Globe02Icon } from '@hugeicons/core-free-icons'
 import type { BrowserHostStatus, BrowserScope, BrowserSessionState, BrowserTab } from '@monkeyai/protocol/browser'
 import { Button } from '@monkeyai/ui/components/button'
 import { host } from '@/services/host'
-import { browserState, enableBrowser, onBrowserState, reviewBrowserActions } from '@/services/browser'
+import { browserState, enableBrowser, onBrowserState } from '@/services/browser'
 import { newerBrowserState } from '@/services/browser/state'
-import { browserBlockingStep, browserSteps, type BrowserStepId } from './steps'
+import { browserBlockingStep } from './steps'
 import './browser-control.css'
 import { useAuth } from '@/entities/account/store'
 
@@ -14,15 +16,30 @@ const EMPTY: BrowserHostStatus = { available: false, instance: '', stateVersion:
 function useBrowserConnection() {
   const accountId = useAuth(state => state.account?.id)
   const [status, setStatus] = useState(EMPTY)
+  const [loading, setLoading] = useState(true)
+  const version = useRef(0)
+  const refresh = async () => {
+    const current = version.current
+    const next = await host.browserControl.status()
+    if (current === version.current) {
+      setStatus(old => newerBrowserState(old, next) ?? EMPTY)
+      setLoading(false)
+    }
+    return next
+  }
   useEffect(() => {
-    setStatus(EMPTY)
-    let current = true
-    const accept = (next: BrowserHostStatus) => { if (current) setStatus(old => newerBrowserState(old, next) ?? EMPTY) }
+    version.current++; setStatus(EMPTY); setLoading(true)
+    let current = true, received = false
+    const accept = (next: BrowserHostStatus) => {
+      if (current) { received = true; setStatus(old => newerBrowserState(old, next) ?? EMPTY); setLoading(false) }
+    }
     const unsubscribe = host.browserControl.onState(accept)
-    void host.browserControl.status().then(accept).catch(() => {})
-    return () => { current = false; unsubscribe() }
+    void host.browserControl.status().then(accept).catch(() => {
+      if (current && !received) { setStatus({ ...EMPTY, reason: 'connection_check_failed' }); setLoading(false) }
+    })
+    return () => { current = false; version.current++; unsubscribe() }
   }, [accountId])
-  return status
+  return { status, loading, refresh }
 }
 function useBrowserAction() {
   const { t } = useTranslation()
@@ -44,69 +61,122 @@ function useBrowserAction() {
 
 type Action = ReturnType<typeof useBrowserAction>
 
-/** The setup checklist. Identical in settings and in a conversation, so there is
- * only ever one account of where the browser connection stands. */
-function BrowserSetup({ status, action }: { status: BrowserHostStatus; action: Action }) {
+function BrowserInstallGuide({ status, action }: { status: BrowserHostStatus; action: Action }) {
   const { t } = useTranslation()
-  const [copied, setCopied] = useState(false)
-  const steps = browserSteps(status)
-  const blocking = browserBlockingStep(status)
-  const reachable = Object.fromEntries(steps.map(step => [step.id, step.reachable])) as Record<BrowserStepId, boolean>
-  const body: Record<BrowserStepId, React.ReactNode> = {
-    native: <>
-      <p className="browser-control-hint">{t(status.registered ? 'browserControl.steps.nativeDone' : 'browserControl.steps.nativeHint')}</p>
+  const browserChoiceId = useId()
+  const [browser, setBrowser] = useState<'chrome' | 'edge'>('chrome')
+  const [copied, setCopied] = useState<'address' | 'path' | null>(null)
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  const name = browser === 'chrome' ? 'Chrome' : 'Edge'
+  const address = `${browser}://extensions`
+  return <div className="browser-install-guide">
+    <fieldset className="browser-install-browser">
+      <legend>{t('browserControl.install.chooseBrowser')}</legend>
       <div className="browser-control-actions">
-        <Button size="sm" variant={status.registered ? 'outline' : 'default'} disabled={action.busy} onClick={() => action.run(() => host.browserControl.registerNativeHost())}>{t(status.registered ? 'browserControl.repair' : 'browserControl.register')}</Button>
-        {status.registered && <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => action.run(() => host.browserControl.unregisterNativeHost())}>{t('browserControl.unregister')}</Button>}
+        {(['chrome', 'edge'] as const).map(value => <label key={value}>
+          <input type="radio" name={browserChoiceId} value={value} checked={browser === value} onChange={() => { setBrowser(value); setCopied(null) }} />
+          {value === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'}
+        </label>)}
       </div>
-    </>,
-    extension: <>
-      <p className="browser-control-hint">{status.connections.length ? t('browserControl.connected', { count: status.connections.length }) : t('browserControl.steps.extensionHint')}</p>
-      {!status.connections.length && <>
-        {/* "Load unpacked" opens a file picker, and a picker cannot browse into an
-            app bundle. Pasting the path is the only route that always works. */}
-        <ol className="browser-install-steps">
-          <li>{t('browserControl.install.open')}</li>
-          <li>{t('browserControl.install.developer')}</li>
-          <li>{t('browserControl.install.load')}</li>
-          <li>{t('browserControl.install.' + (host.platform === 'win32' ? 'pasteWin' : host.platform === 'linux' ? 'pasteLinux' : 'pasteMac'))}</li>
-        </ol>
-        {status.extensionPath && <code className="browser-extension-path">{status.extensionPath}</code>}
-        <div className="browser-control-actions">
-          <Button size="sm" variant={blocking === 'extension' ? 'default' : 'outline'} disabled={action.busy || !reachable.extension} onClick={() => action.run(async () => { await host.browserControl.copyExtensionPath(); setCopied(true) })}>{t(copied ? 'browserControl.pathCopied' : 'browserControl.copyPath')}</Button>
-          <Button size="sm" variant="outline" disabled={action.busy || !reachable.extension} onClick={() => action.run(() => host.browserControl.openExtension())}>{t('browserControl.openExtension')}</Button>
+    </fieldset>
+    <ol className="browser-install-steps">
+      <li>
+        <strong>{t('browserControl.install.openTitle')}</strong>
+        <p>{t('browserControl.install.open', { browser: name })}</p>
+        <div className="browser-install-address">
+          <code>{address}</code>
+          <Button size="sm" variant="outline" disabled={action.busy} onClick={() => action.run(async () => { await navigator.clipboard.writeText(address); setCopied('address') })}>{t(copied === 'address' ? 'browserControl.install.addressCopied' : 'browserControl.install.copyAddress')}</Button>
         </div>
-      </>}
-      {status.connections.map(connection => <div key={connection.id}>
-        <div className="browser-connection"><strong>{connection.browser}</strong><span>{connection.version}</span></div>
-        {!connection.tools.includes('browser_frames') && <p className="browser-control-hint">{t('browserControl.limitedFeatures')}</p>}
-      </div>)}
-    </>,
-  }
-  return <ol className="browser-steps">
-    {steps.map((step, index) => <li key={step.id} className="browser-step" data-state={step.done ? 'done' : !step.reachable ? 'pending' : step.blocking ? 'current' : 'open'}>
-      <span className="browser-step-index" aria-hidden>{step.done ? '✓' : index + 1}</span>
-      <div className="browser-step-body">
-        <strong>{t('browserControl.steps.' + step.id)}</strong>
-        {body[step.id]}
+      </li>
+      <li>
+        <strong>{t('browserControl.install.loadTitle')}</strong>
+        <p>{t('browserControl.install.developer')}</p>
+        <p>{t('browserControl.install.' + (browser === 'edge' ? 'loadEdge' : 'loadChrome'))}</p>
+      </li>
+      <li>
+        <strong>{t('browserControl.install.folderTitle')}</strong>
+        <Button size="sm" variant="outline" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.copyExtensionPath(); setCopied('path') })}>{t(copied === 'path' ? 'browserControl.pathCopied' : 'browserControl.copyPath')}</Button>
+        <p>{t('browserControl.install.' + (host.platform === 'win32' ? 'pasteWin' : host.platform === 'linux' ? 'pasteLinux' : 'pasteMac'))}</p>
+        <details className="browser-install-path">
+          <summary role="button">{t('browserControl.install.showPath')}</summary>
+          {status.extensionPath && <code className="browser-extension-path">{status.extensionPath}</code>}
+          <Button size="sm" variant="ghost" disabled={action.busy} onClick={() => action.run(() => host.browserControl.openExtension())}>{t('browserControl.openExtension')}</Button>
+        </details>
+      </li>
+    </ol>
+    <p className="browser-control-hint" role="status">{t('browserControl.install.finish')}</p>
+  </div>
+}
+
+/** Registration happens as part of connecting; only the steps the user must
+ * perform in their browser belong in the installation guide. */
+function BrowserSetup({ status, action, refresh }: { status: BrowserHostStatus; action: Action; refresh: () => Promise<BrowserHostStatus> }) {
+  const { t } = useTranslation()
+  const [installing, setInstalling] = useState(false)
+  const [checked, setChecked] = useState(false)
+  const check = () => action.run(async () => {
+    const next = await refresh()
+    setChecked(Boolean(browserBlockingStep(next)))
+  })
+  return <div className="browser-setup">
+    <div className="browser-setup-intro">
+      <span className="browser-setup-icon" aria-hidden="true"><HugeiconsIcon icon={Globe02Icon} size={24} /></span>
+      <div><h4>{t('browserControl.setupTitle')}</h4><p className="browser-control-hint">{t('browserControl.setupHint')}</p></div>
+    </div>
+    <Button className="browser-setup-start" size="sm" variant={installing ? 'ghost' : 'default'} disabled={action.busy} aria-expanded={installing} onClick={() => action.run(async () => {
+      if (installing) { setInstalling(false); return }
+      if (!status.registered) { await host.browserControl.registerNativeHost(); await refresh() }
+      setInstalling(true)
+    })}>{t(installing ? 'browserControl.install.hide' : status.registered ? 'browserControl.install.start' : 'browserControl.register')}</Button>
+    {installing && <BrowserInstallGuide status={status} action={action} />}
+    {installing && <Button className="browser-setup-start" size="sm" variant="outline" disabled={action.busy} onClick={check}>{t(action.busy ? 'browserControl.checking' : 'browserControl.refresh')}</Button>}
+    <details className="browser-connection-help">
+      <summary role="button">{t('browserControl.troubleshoot.title')}</summary>
+      <p className="browser-control-hint">{t('browserControl.troubleshoot.hint')}</p>
+      <div className="browser-control-actions">
+        <Button size="sm" variant="outline" disabled={action.busy} onClick={check}>{t('browserControl.refresh')}</Button>
+        <Button size="sm" variant="ghost" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.registerNativeHost(); await refresh(); setChecked(true) })}>{t('browserControl.repair')}</Button>
       </div>
-    </li>)}
-  </ol>
+    </details>
+    {checked && <p className="browser-control-hint" role="status">{t('browserControl.troubleshoot.notConnected')}</p>}
+  </div>
+}
+
+function BrowserConnected({ status }: { status: BrowserHostStatus }) {
+  const { t } = useTranslation()
+  return <div className="browser-connected">
+    <p className="browser-connection-status" role="status"><span className="browser-status-dot online" />{t('browserControl.connected', { browsers: [...new Set(status.connections.map(connection => connection.browser))].join(' / ') })}</p>
+    {status.connections.some(connection => !connection.tools.includes('browser_frames')) && <p className="browser-control-hint">{t('browserControl.limitedFeatures')}</p>}
+  </div>
 }
 
 export function BrowserConnectionSettings() {
-  const { t } = useTranslation(), status = useBrowserConnection(), action = useBrowserAction()
+  const { t } = useTranslation(), { status, loading, refresh } = useBrowserConnection(), action = useBrowserAction()
   if (host.kind !== 'electron') return <p className="text-sm text-muted-foreground">{t('browserControl.desktopOnly')}</p>
   return <div className="browser-control-settings">
-    <p>{t('browserControl.setupHint')}</p>
-    <BrowserSetup status={status} action={action} />
+    <p className="browser-control-hint">{t('browserControl.hint')}</p>
+    {loading ? <p className="browser-control-hint" role="status">{t('browserControl.checking')}</p>
+      : browserBlockingStep(status) ? <BrowserSetup status={status} action={action} refresh={refresh} />
+        : <><BrowserConnected status={status} /><p className="browser-control-hint">{t('browserControl.connectedHint')}</p></>}
+    {status.registered && <details className="browser-connection-help">
+      <summary role="button">{t('browserControl.manage')}</summary>
+      <p className="browser-control-hint">{t('browserControl.unregisterHint')}</p>
+      <div className="browser-control-actions">
+        <Button variant="outline" size="sm" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.registerNativeHost(); await refresh() })}>{t('browserControl.repair')}</Button>
+        <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.unregisterNativeHost(); await refresh() })}>{t('browserControl.unregister')}</Button>
+      </div>
+    </details>}
     {status.reason && <p className="browser-control-hint">{t('browserControl.errors.' + status.reason, { defaultValue: t('browserControl.failure') })}</p>}
     {action.error && <p className="browser-control-error" role="alert">{action.error}</p>}
   </div>
 }
 
 export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; active: boolean }) {
-  const { t } = useTranslation(), connection = useBrowserConnection(), action = useBrowserAction()
+  const { t } = useTranslation(), { status: connection, loading, refresh: refreshConnection } = useBrowserConnection(), action = useBrowserAction()
   const [state, setState] = useState<BrowserSessionState | null>(null)
   const version = useRef(0)
   const refresh = async () => {
@@ -124,13 +194,13 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
   }, [scope.accountId, scope.sessionId, active, connection.instance])
   if (!active) return null
   const change = (operation: () => Promise<unknown>) => action.run(async () => { await operation(); await refresh() })
-  const control = (tab: BrowserTab, command: 'pause' | 'takeOver' | 'resume' | 'revoke' | 'focus') => change(() => host.browserControl[command](scope, tab.id))
+  const control = (tab: BrowserTab, command: 'pause' | 'resume' | 'revoke' | 'focus') => change(() => host.browserControl[command](scope, tab.id))
   const blocking = browserBlockingStep(connection)
   return <section className="browser-control-panel" aria-label={t('browserControl.title')}>
-    <div className="browser-control-heading"><div><h3>{t('browserControl.title')}</h3><p>{t('browserControl.hint')}</p></div><Button variant="ghost" size="sm" disabled={action.busy} onClick={() => action.run(refresh)}>{t('browserControl.refresh')}</Button></div>
-    {host.kind !== 'electron' ? <p>{t('browserControl.desktopOnly')}</p> : <>
-      {blocking ? <BrowserSetup status={connection} action={action} /> : <>
-        <p className="browser-connection-status" role="status"><span className="browser-status-dot online" />{t('browserControl.connected', { count: connection.connections.length })}</p>
+    <div className="browser-control-heading"><h3>{t('browserControl.panelTitle')}</h3><p>{t('browserControl.hint')}</p></div>
+    {host.kind !== 'electron' ? <p>{t('browserControl.desktopOnly')}</p> : loading ? <p className="browser-control-hint" role="status">{t('browserControl.checking')}</p> : <>
+      {blocking ? <BrowserSetup key={connection.instance} status={connection} action={action} refresh={refreshConnection} /> : <>
+        <BrowserConnected status={connection} />
         {state?.reason && state.reason !== 'session_not_registered' && <p className="browser-control-error" role="alert">{t('browserControl.errors.' + state.reason, { defaultValue: t('browserControl.failure') })}</p>}
         {!state?.enabled
           ? (!state?.available
@@ -139,28 +209,40 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
               <Button disabled={action.busy} onClick={() => change(() => enableBrowser(scope.sessionId, true))}>{t('browserControl.enable')}</Button>
               <p className="browser-control-hint">{t('browserControl.enableHint')}</p>
             </div>)
-          : <div className="browser-control-actions">
-            <Button variant="outline" size="sm" disabled={action.busy || state.mode === 'default'} onClick={() => change(() => reviewBrowserActions(scope.sessionId))} title={t('browserControl.approveHint')}>{t(state.mode === 'default' ? 'browserControl.reviewEnabled' : 'browserControl.approveEach')}</Button>
-            <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => change(() => enableBrowser(scope.sessionId, false))}>{t('browserControl.disable')}</Button>
-          </div>}
+          : null}
       </>}
 
-      <div className="browser-shared-pages"><h4>{t('browserControl.tabs')}</h4>
-        {!state?.tabs.length && <div className="browser-control-empty"><p>{t('browserControl.none')}</p><p>{t('browserControl.idle')}</p></div>}
+      {((!blocking && state?.enabled) || !!state?.tabs.length) && <div className="browser-shared-pages"><h4>{t('browserControl.tabs')}</h4>
+        {!state?.tabs.length && <div className="browser-control-empty"><HugeiconsIcon icon={Globe02Icon} size={24} aria-hidden="true" /><p>{t('browserControl.none')}</p><p>{t('browserControl.idle')}</p><blockquote>{t('browserControl.example')}</blockquote><p>{t('browserControl.pagesHint')}</p></div>}
         {state?.tabs.map(tab => <div className="browser-page-card" key={tab.id} data-state={tab.state}>
           <div className="browser-page-title"><strong>{tab.title || tab.url}</strong><span className="browser-page-state">{t('browserControl.state.' + tab.state)}</span></div><p className="browser-page-url">{tab.url}</p>
+          {tab.state !== 'outcome_unknown' && <p className="browser-control-hint">{t('browserControl.stateHint.' + tab.state)}</p>}
           {tab.dialog && <div className="browser-outcome"><strong>{t('browserControl.dialog')}</strong><p>{tab.dialog.message}</p><span className="browser-control-hint">{t('browserControl.dialogHint')}</span></div>}
-          {tab.state === 'outcome_unknown' && <div className="browser-outcome"><p>{t('browserControl.unknown')}</p><Button variant="outline" size="sm" disabled={action.busy} onClick={() => change(() => host.browserControl.resolveUnknown(scope, tab.id, tab.unknownOperationId!, tab.revision))}>{t('browserControl.verify')}</Button></div>}
+          {tab.state === 'outcome_unknown' && <div className="browser-outcome"><p>{t('browserControl.unknown')}</p><Button variant="outline" size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => change(() => host.browserControl.resolveUnknown(scope, tab.id, tab.unknownOperationId!, tab.revision))}>{t('browserControl.verify')}</Button></div>}
           {!!tab.uploads?.length && <ul className="browser-control-hint">{tab.uploads.map(file => <li key={file.id}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}</ul>}
           {!!tab.downloads?.length && <><ul className="browser-control-hint">{tab.downloads.map(file => <li key={file.id}>{file.name || t('browserControl.download')} · {t('browserControl.downloadState.' + file.state)}{file.dangerous ? ' · ' + t('browserControl.downloadWarning') : ''}{file.error === 'download_origin_not_granted' ? ' · ' + t('browserControl.errors.download_origin_not_granted') : ''}</li>)}</ul><p className="browser-control-hint">{t('browserControl.downloadLifecycle')}</p></>}
-          <div className="browser-control-actions"><Button variant="outline" size="sm" disabled={action.busy || ['revoked', 'needs_rebind'].includes(tab.state)} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>
-            {tab.tools?.includes('browser_upload') && !['revoked', 'needs_rebind'].includes(tab.state) && <Button variant="outline" size="sm" disabled={action.busy} onClick={() => change(() => host.browserControl.chooseUploadFiles(scope, tab.id))} title={t('browserControl.uploadHint')}>{t('browserControl.chooseFiles')}</Button>}
-            {['ready', 'running'].includes(tab.state) && <><Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'pause')}>{t('browserControl.pause')}</Button><Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'takeOver')}>{t('browserControl.takeOver')}</Button></>}
-            {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
-            {tab.state !== 'revoked' && <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => control(tab, 'revoke')}>{t('browserControl.revoke')}</Button>}
-          </div>
+          {!['revoked', 'needs_rebind'].includes(tab.state) && <div className="browser-control-actions">
+            <Button variant="outline" size="sm" disabled={action.busy || !!blocking} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>
+            {['ready', 'running'].includes(tab.state) && <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'pause')}>{t('browserControl.pause')}</Button>}
+            {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
+          </div>}
+          {tab.state !== 'revoked' && <details className="browser-page-options">
+            <summary role="button">{t('browserControl.moreActions')}</summary>
+            {tab.tools?.includes('browser_upload') && !['needs_rebind', 'outcome_unknown'].includes(tab.state) && <div className="browser-page-option">
+              <Button variant="outline" size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => change(() => host.browserControl.chooseUploadFiles(scope, tab.id))}>{t('browserControl.chooseFiles')}</Button>
+              <p className="browser-control-hint">{t('browserControl.uploadHint')}</p>
+            </div>}
+            <div className="browser-page-option">
+              <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'revoke')}>{t('browserControl.revoke')}</Button>
+              <p className="browser-control-hint">{t('browserControl.revokeHint')}</p>
+            </div>
+          </details>}
         </div>)}
-      </div>
+      </div>}
+      {state?.enabled && <div className="browser-session-control">
+        <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => change(() => enableBrowser(scope.sessionId, false))}>{t('browserControl.disable')}</Button>
+        <p className="browser-control-hint">{t('browserControl.disableHint')}</p>
+      </div>}
     </>}
     {connection.reason && <p className="browser-control-hint">{t('browserControl.errors.' + connection.reason, { defaultValue: t('browserControl.failure') })}</p>}
     {action.error && <p className="browser-control-error" role="alert">{action.error}</p>}

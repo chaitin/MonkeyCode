@@ -1,0 +1,132 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, createElement } from 'react'
+import type { BrowserHostStatus, BrowserSessionState, BrowserTab } from '@monkeyai/protocol/browser'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+const connection = { id: 'chrome', installationId: 'test', browser: 'Chrome', version: '1', connectedAt: 0, protocol: 3, tools: [] }
+const page: BrowserTab = { id: 'page', connectionId: 'chrome', title: 'Example', url: 'https://example.com', documentVersion: '1', state: 'ready', revision: 2, expiresAt: 0, tools: ['browser_upload'] }
+
+async function fixture(t: TestContext, options: { registered?: boolean; connected?: boolean; tabs?: BrowserTab[] } = {}) {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const status: BrowserHostStatus = { available: true, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
+  const state: BrowserSessionState = { available: true, instance: 'test', sessionId: 'session', stateVersion: 1, enabled: true, mode: 'auto', tabs: options.tabs ?? [] }
+  const calls: unknown[][] = []
+  const hostListeners = new Set<(next: BrowserHostStatus) => void>()
+  const sessionListeners = new Set<(next: BrowserSessionState) => void>()
+  const publish = () => {
+    status.stateVersion++; state.stateVersion++
+    hostListeners.forEach(listener => listener(structuredClone(status)))
+    sessionListeners.forEach(listener => listener(structuredClone(state)))
+  }
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { calls.push(['copy', text]) } } })
+  const control = (action: string, nextState?: BrowserTab['state']) => async (...args: unknown[]) => {
+    calls.push([action, ...args])
+    if (nextState) state.tabs[0].state = nextState
+    publish()
+  }
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@/entities/account/store': { useAuth: (select: (state: { account: { id: string } }) => unknown) => select({ account: { id: 'account' } }) },
+    '@/services/host': { host: { kind: 'electron', platform: 'darwin', browserControl: {
+      status: async () => { calls.push(['host-status']); return structuredClone(status) },
+      onState: (listener: (next: BrowserHostStatus) => void) => { hostListeners.add(listener); return () => hostListeners.delete(listener) },
+      registerNativeHost: async () => { calls.push(['register']); status.registered = true; publish(); return structuredClone(status) },
+      copyExtensionPath: async () => { calls.push(['copy-path']); return status.extensionPath },
+      focus: control('focus'), pause: control('pause', 'paused'), resume: control('resume', 'ready'), revoke: control('revoke', 'revoked'),
+      chooseUploadFiles: control('upload'), resolveUnknown: control('resolve', 'ready'),
+    } } },
+    '@/services/browser': {
+      browserState: async () => { calls.push(['session-state']); return structuredClone(state) },
+      onBrowserState: (listener: (next: BrowserSessionState) => void) => { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
+      enableBrowser: async (id: string, enabled: boolean) => { calls.push(['enable', id, enabled]); state.enabled = enabled; publish() },
+    },
+  })
+  const { BrowserControlPanel } = loader.load(loader.source('features/browser-control/BrowserControl.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  await act(async () => root.render(createElement(BrowserControlPanel, { scope: { accountId: 'account', sessionId: 'session' }, active: true })))
+  const buttons = (label: string) => [...container.querySelectorAll('button')].filter(button => button.textContent === 'browserControl.' + label)
+  const click = async (label: string) => {
+    const matches = buttons(label).filter(button => !button.closest('details:not([open])'))
+    assert.equal(matches.length, 1, `One visible button for ${label}`)
+    assert.equal(matches[0].disabled, false)
+    await act(async () => matches[0].click())
+  }
+  return { container, status, state, calls, buttons, click, publish: () => act(async () => publish()) }
+}
+
+test('connecting opens installation, and checking queries the host without claiming an unconnected browser is ready', async t => {
+  const f = await fixture(t, { registered: false, connected: false })
+  assert.equal(f.container.querySelector('.browser-install-guide'), null)
+  assert.equal(f.container.querySelector('.browser-shared-pages'), null)
+  await f.click('register')
+  assert.equal(f.calls.filter(call => call[0] === 'register').length, 1)
+  assert.ok(f.container.querySelector('.browser-install-guide'), 'the guide stays open when registration changes')
+  const edge = f.container.querySelector<HTMLInputElement>('input[value="edge"]')!
+  await act(async () => edge.click())
+  await f.click('install.copyAddress')
+  assert.ok(f.calls.some(call => call[0] === 'copy' && call[1] === 'edge://extensions'))
+  await f.click('copyPath')
+  assert.ok(f.calls.some(call => call[0] === 'copy-path'))
+  await f.click('refresh')
+  assert.ok(f.container.textContent?.includes('browserControl.troubleshoot.notConnected'))
+  assert.equal(f.container.querySelector('.browser-connected'), null)
+  // No event is sent: the explicit check must read the host, not just the chat.
+  f.status.connections = [connection]
+  const reads = f.calls.filter(call => call[0] === 'host-status').length
+  await f.click('refresh')
+  assert.equal(f.calls.filter(call => call[0] === 'host-status').length, reads + 1)
+  assert.ok(f.container.querySelector('.browser-connected'))
+  assert.equal(f.container.querySelector('.browser-install-guide'), null)
+})
+
+test('page controls focus, pause and resume the right page, with release and upload explained separately', async t => {
+  const f = await fixture(t, { tabs: [structuredClone(page)] })
+  assert.equal(f.buttons('takeOver').length, 0)
+  assert.equal(f.buttons('approveEach').length, 0)
+  await f.click('focus')
+  assert.deepEqual(f.calls.find(call => call[0] === 'focus'), ['focus', { accountId: 'account', sessionId: 'session' }, 'page'])
+  await f.click('pause')
+  assert.equal(f.container.querySelector('.browser-page-card')?.getAttribute('data-state'), 'paused')
+  assert.equal(f.buttons('pause').length, 0)
+  assert.ok(f.container.textContent?.includes('browserControl.stateHint.paused'))
+  await f.click('resume')
+  assert.equal(f.state.tabs[0].state, 'ready')
+  const options = f.container.querySelector<HTMLDetailsElement>('.browser-page-options')!
+  assert.equal(options.open, false)
+  options.open = true
+  await f.click('chooseFiles')
+  assert.ok(f.calls.some(call => call[0] === 'upload' && call[2] === 'page'))
+  assert.ok(options.textContent?.includes('browserControl.revokeHint'))
+  await f.click('revoke')
+  assert.equal(f.state.tabs[0].state, 'revoked')
+  assert.equal(f.buttons('focus').length, 0)
+  assert.equal(f.buttons('resume').length, 0)
+  await f.click('disable')
+  assert.deepEqual(f.calls.at(-2), ['enable', 'session', false])
+  await f.click('enable')
+  assert.equal(f.state.enabled, true)
+  assert.equal(f.state.mode, 'auto', 'browser controls never change the conversation permission mode')
+})
+
+test('an uncertain action requires checking its specific result and cannot be resumed while disconnected', async t => {
+  const f = await fixture(t, { tabs: [{ ...page, state: 'outcome_unknown', unknownOperationId: 'operation' }] })
+  assert.equal(f.buttons('resume').length, 0)
+  assert.equal(f.buttons('pause').length, 0)
+  f.status.connections = []
+  await f.publish()
+  assert.equal(f.buttons('verify')[0].disabled, true)
+  f.status.connections = [connection]
+  await f.publish()
+  await f.click('verify')
+  assert.deepEqual(f.calls.find(call => call[0] === 'resolve'), ['resolve', { accountId: 'account', sessionId: 'session' }, 'page', 'operation', 2])
+  assert.equal(f.state.tabs[0].state, 'ready')
+})
