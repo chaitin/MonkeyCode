@@ -1,15 +1,15 @@
 /* 子代理与后台命令列表：会话页头的弹层里 */
 .task-list { display: flex; flex-direction: column; gap: 12px; }
 .task-list-empty { padding: 12px 8px; font-size: var(--text-xs); color: var(--muted-foreground); text-align: center; }
-.task-list-heading { margin: 0 6px 4px; font-size: var(--text-2xs); font-weight: 500; letter-spacing: 0.02em; color: var(--muted-foreground); }
+.task-list-heading { margin: 0 6px 4px; font-size: var(--text-xs); font-weight: 500; letter-spacing: 0.02em; color: var(--muted-foreground); }
 .task-list-items { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .task-list-item { border-radius: 8px; }
 .task-list-item:hover { background: color-mix(in oklab, currentColor 5%, transparent); }
 .task-list-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; }
 .task-list-icon { display: inline-flex; width: 16px; height: 20px; flex-shrink: 0; align-items: center; justify-content: center; color: var(--muted-foreground); }
 .task-list-main { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
-.task-list-subject { overflow: hidden; font-size: var(--text-detail); text-overflow: ellipsis; white-space: nowrap; }
-.task-list-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--text-2xs); color: var(--muted-foreground); }
+.task-list-subject { overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.task-list-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
 .task-list-status[data-status='running'] { color: var(--primary); }
 .task-list-status[data-status='error'] { color: var(--destructive); }
 .task-list-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }

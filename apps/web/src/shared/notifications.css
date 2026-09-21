@@ -8,7 +8,7 @@
   font-family: var(--font-sans);
 }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-content] { flex: 1; min-width: 0; gap: 2px; }
-.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-title] { font-size: var(--text-detail); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-title] { font-size: var(--text-sm); font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-description] { max-height: 144px; overflow: auto; color: var(--muted-foreground); font-size: var(--text-xs); line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button] { flex-shrink: 0; height: 26px; margin-left: 0; padding: 0 8px; border-radius: 5px; background: var(--muted); color: var(--foreground); font-family: inherit; font-size: var(--text-xs); font-weight: 400; }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button]:hover { background: var(--accent); }

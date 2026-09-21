@@ -26,7 +26,7 @@ export function AssistantMessageBoundary({ messageId, parts, streaming, children
               {t('session.renderRetry')}
             </Button>
           </p>
-          <pre className="whitespace-pre-wrap wrap-break-word font-sans text-body leading-relaxed">{plainText(parts) || t('session.renderEmpty')}</pre>
+          <pre className="whitespace-pre-wrap wrap-break-word font-sans text-base leading-relaxed">{plainText(parts) || t('session.renderEmpty')}</pre>
         </div>
       )}
     >

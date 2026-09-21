@@ -8,8 +8,8 @@ import { cn } from '@monkeyai/ui/lib/utils'
 
 // 流式纯文本和完成后的高亮共用字体与行距，避免切换时跳动。
 export const CODE_BLOCK_OPTIONS = {
-  // 库要的是数字，读不了 CSS 变量：13 对应字号档里的 --text-detail
-  fontSize: 13,
+  // 库要的是数字，读不了 CSS 变量：14 对应字号档里的 --text-sm
+  fontSize: 14,
   lineHeight: 20,
   fontFamily: 'var(--font-mono)',
   padding: 8,

@@ -65,7 +65,7 @@ function AppearanceSection() {
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
-        <label className="flex w-fit cursor-pointer items-center gap-2.5 text-detail text-muted-foreground">
+        <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
           <Checkbox
             checked={config?.display.tool_summaries ?? true}
             disabled={!config || savingDisplay}
@@ -78,7 +78,7 @@ function AppearanceSection() {
           />
           {t('settings.appearance.toolSummariesLabel')}
         </label>
-        <p className="text-detail text-muted-foreground">{t('settings.appearance.toolSummariesHint')}</p>
+        <p className="text-sm text-muted-foreground">{t('settings.appearance.toolSummariesHint')}</p>
       </section>
     </div>
   )

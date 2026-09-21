@@ -135,7 +135,7 @@
 }
 .conversation-outline-time {
   flex: none;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
 }

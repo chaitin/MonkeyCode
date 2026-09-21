@@ -12,7 +12,7 @@
   width: 100%;
   min-width: 0;
   padding: 4px 6px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--muted-foreground);
 }
@@ -35,7 +35,7 @@
   background: transparent;
   text-align: left;
   cursor: pointer;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--foreground);
 }
@@ -63,7 +63,7 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .task-progress-chevron {
   flex-shrink: 0;
@@ -96,7 +96,7 @@
   align-items: baseline;
   gap: 9px;
   padding: 3px 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -131,7 +131,7 @@
   border: 0;
   background: transparent;
   padding: 3px 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--muted-foreground);
   cursor: pointer;
@@ -157,7 +157,7 @@
   border-radius: 6px;
   cursor: pointer;
   color: var(--foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .reply-file-preview > span {
   min-width: 0;
@@ -167,7 +167,7 @@
 }
 .reply-file-preview > small {
   flex-shrink: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .reply-file-preview > svg {

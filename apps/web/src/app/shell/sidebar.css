@@ -52,7 +52,7 @@
 .app-sidebar [data-slot='sidebar-group-label'] {
   height: 24px;
   padding-inline: 9px 4px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -62,7 +62,7 @@
 .app-sidebar [data-sidebar='menu-button'] {
   height: 28px;
   border-radius: 7px;
-  font-size: var(--text-detail);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 /* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
@@ -189,7 +189,7 @@
   margin: 1px 0 2px;
   padding: 2px 8px 2px 33px;
   border-radius: 7px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.45;
   text-align: left;
   color: var(--destructive);
@@ -274,7 +274,7 @@
   height: 24px;
   gap: 6px;
   padding-inline: 8px 6px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted-foreground);
 }

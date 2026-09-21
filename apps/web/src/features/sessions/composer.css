@@ -86,7 +86,7 @@
   margin-top: 1px;
   border-radius: 6px;
   flex-shrink: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted-foreground);
   background: var(--muted);
@@ -113,7 +113,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   margin-top: 2px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 16px;
   color: var(--muted-foreground);
@@ -121,7 +121,7 @@
 .capability-count {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 400;
   color: var(--muted-foreground);
 }
@@ -130,7 +130,7 @@
 .capability-issue {
   display: block;
   padding: 3px 8px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 17px;
   font-weight: 400;
   color: var(--muted-foreground);
@@ -221,12 +221,12 @@
   align-items: center;
   gap: 12px;
   padding: 7px 9px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
   flex-shrink: 0;
 }
 .composer-skill-menu-heading > span:last-child {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .composer-skill-options {
   min-height: 0;
@@ -250,7 +250,7 @@
 .capability-save-state {
   padding: 0 8px;
   flex-shrink: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--muted-foreground);
 }
@@ -273,7 +273,7 @@
   padding-inline: 6px;
   gap: 4px;
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 400;
 }
 .composer-stop:hover {
@@ -286,7 +286,7 @@
   gap: 8px;
   min-width: 0;
   padding: 4px 6px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .composer-activity-icon {
@@ -387,7 +387,7 @@
   max-width: 100%;
 }
 .composer-project-hint {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .composer-menu.composer-project-menu {
@@ -407,7 +407,7 @@
 }
 .composer-project-menu-error {
   padding: 6px 9px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--destructive);
   overflow-wrap: anywhere;
 }
@@ -484,7 +484,7 @@
 }
 .composer-menu [data-slot='dropdown-menu-label'] {
   padding: 7px 9px 5px;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.4;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -525,12 +525,12 @@
   text-overflow: ellipsis;
 }
 .composer-menu-model-detail {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .composer-menu-depth {
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   flex-shrink: 0;
 }
 .composer-menu-check {
@@ -548,12 +548,12 @@
   gap: 3px;
 }
 .composer-menu-help {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.55;
   color: var(--muted-foreground);
 }
 .composer-tooltip {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.6;
   font-weight: 400;
 }
@@ -589,7 +589,7 @@
   margin-top: 9px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in oklab, var(--background) 15%, transparent);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   opacity: 0.6;
 }
 
@@ -612,7 +612,7 @@
   border: 1px solid var(--border);
   border-radius: 7px;
   background: color-mix(in oklab, var(--muted) 40%, var(--card));
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .composer-file > svg {
   flex-shrink: 0;
@@ -626,7 +626,7 @@
 }
 .composer-file-size {
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
@@ -638,7 +638,7 @@
   min-width: 0;
   padding: 9px 6px 0;
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .composer-workspace {
   min-width: 0;
@@ -717,7 +717,7 @@
   }
 }
 
-.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400; }
+.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 400; }
 
 /* 图片附件：文件名可点，打开放大查看器；图标与其它附件一致 */
 .composer-file > .attachment-image[data-variant='chip'] {

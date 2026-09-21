@@ -54,21 +54,17 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* 整个应用的字号档。TSX 写 text-*，手写 CSS 写 var(--text-*)，两边同一份定义。
-   xs/sm/base/lg/xl/3xl 沿用 Tailwind 默认值：shadcn 组件的行高和内边距都是按它们调的，动了会牵连控件尺寸；
-   另外补三档给桌面端的密度——角标、详情、聊天正文，它们只给字号，行高交给各自的排版规则。
+/* 整个应用的字号档，一共五档。TSX 写 text-*，手写 CSS 写 var(--text-*)，两边同一份定义。
+   沿用 Tailwind 的档名而不是另起一套语义名：shadcn 组件本来就写 text-xs / text-sm，
+   共用档名它们就自动跟着这份定义走，不必逐个改。只有 base 被改小到 15px——阅读区的正文尺寸。
    static 是为了让变量一定写进 :root：Tailwind 默认只输出被 text-* 工具类用到的档，
    而这些档在手写 CSS 里也靠 var() 引用，不能跟着工具类的存亡走。 */
 @theme static {
-    --text-2xs: 0.6875rem; /* 11px */
-    --text-xs: 0.75rem; /* 12px */
-    --text-detail: 0.8125rem; /* 13px */
-    --text-sm: 0.875rem; /* 14px */
-    --text-body: 0.9375rem; /* 15px */
-    --text-base: 1rem; /* 16px */
-    --text-lg: 1.125rem; /* 18px */
-    --text-xl: 1.25rem; /* 20px */
-    --text-3xl: 1.875rem; /* 30px */
+    --text-xs: 0.75rem; /* 12px 角标、状态、次要说明 */
+    --text-sm: 0.875rem; /* 14px 界面正文：控件、设置、执行过程详情 */
+    --text-base: 0.9375rem; /* 15px 阅读正文：聊天回复与文档 */
+    --text-lg: 1.125rem; /* 18px 标题 */
+    --text-3xl: 1.875rem; /* 30px 余额、首页大标题 */
 }
 
 :root {

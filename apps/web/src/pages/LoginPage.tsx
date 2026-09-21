@@ -77,7 +77,7 @@ export function LoginPage() {
         <div className="flex flex-col items-center gap-3 text-center">
           <img src={logo} alt="MonkeyAI" className="size-16" draggable={false} />
           <div>
-            <h1 className="text-xl font-semibold">{t(adding ? 'nav.addAccount' : 'login.title')}</h1>
+            <h1 className="text-lg font-semibold">{t(adding ? 'nav.addAccount' : 'login.title')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t(adding ? 'settings.account.addSwitchHint' : 'login.subtitle')}</p>
           </div>
         </div>

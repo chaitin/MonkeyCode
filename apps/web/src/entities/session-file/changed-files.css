@@ -44,13 +44,13 @@
   white-space: nowrap;
 }
 .changed-file-name > small {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 15px;
   color: var(--muted-foreground);
 }
 .changed-file-operation {
   flex-shrink: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
 .changed-file-operation[data-operation='created'] {

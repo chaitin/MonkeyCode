@@ -34,7 +34,7 @@
 .file-panel-caption {
   margin: 0 6px 8px;
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .file-panel-body {
   flex: 1;
@@ -62,7 +62,7 @@
   margin: 0;
   white-space: pre;
   font-family: var(--font-mono);
-  font-size: var(--text-detail);
+  font-size: var(--text-sm);
   line-height: 1.6;
   tab-size: 2;
 }
@@ -90,5 +90,5 @@
   border-radius: 5px;
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }

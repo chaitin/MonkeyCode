@@ -1,14 +1,14 @@
 /* 更新说明是紧凑的弹窗正文，标题层级不沿用聊天长文的字号。 */
 .update-dialog .update-release-notes,
 .update-dialog .update-release-notes .markstream-react {
-  font-size: var(--text-detail);
+  font-size: var(--text-sm);
   line-height: 1.65;
 }
 .update-dialog .update-release-notes .heading-node {
   margin: 1.1em 0 0.45em;
   padding: 0;
   border: 0;
-  font-size: var(--text-detail);
+  font-size: var(--text-sm);
   line-height: 1.6;
   font-weight: 600;
 }

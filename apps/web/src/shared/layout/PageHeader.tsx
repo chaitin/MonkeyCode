@@ -39,7 +39,7 @@ export function PageHeader({ title, breadcrumb, subtitle, children, right, class
           )}
           {children && <div className="ml-1 flex shrink-0 items-center gap-2">{children}</div>}
         </div>
-        {subtitle && <div className="mt-0.5 truncate text-2xs text-muted-foreground">{subtitle}</div>}
+        {subtitle && <div className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {right}
