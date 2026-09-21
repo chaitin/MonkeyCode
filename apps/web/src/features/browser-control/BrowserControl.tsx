@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Globe02Icon } from '@hugeicons/core-free-icons'
 import type { BrowserHostStatus, BrowserScope, BrowserSessionState, BrowserTab } from '@monkeyai/protocol/browser'
 import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { host } from '@/services/host'
 import { browserState, enableBrowser, onBrowserState } from '@/services/browser'
 import { newerBrowserState } from '@/services/browser/state'
@@ -46,13 +48,18 @@ function useBrowserAction() {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, feedback?: { success: string; failure: string }) => {
     if (busy) return
     setBusy(true); setError(null)
-    try { await action() } catch (error) {
+    try {
+      await action()
+      if (feedback && mounted.current) toast.success(feedback.success)
+    } catch (error) {
       if (mounted.current) {
         const message = String(error), match = message.match(/\b(?:native_host_unavailable|native_host_registration_changed|browser_extension_missing|tab_in_use|browser_tools_disabled|browser_disconnected|session_not_registered|origin_not_granted|stale_ref|outcome_unknown|browser_mcp_name_conflict|model_vision_unavailable|version_mismatch|unsupported_capability|upload_file_limit|upload_file_changed|upload_not_granted|invalid_browser_url|download_permission_required|upload_cleanup_failed)\b/)
-        setError(match ? t('browserControl.errors.' + match[0]) : t('browserControl.failure'))
+        const detail = match ? t('browserControl.errors.' + match[0]) : t('browserControl.failure')
+        if (feedback) toast.error(feedback.failure, { description: detail, closeButton: true, duration: 8000 })
+        else setError(detail)
       }
     } finally { if (mounted.current) setBusy(false) }
   }
@@ -194,7 +201,12 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
   }, [scope.accountId, scope.sessionId, active, connection.instance])
   if (!active) return null
   const change = (operation: () => Promise<unknown>) => action.run(async () => { await operation(); await refresh() })
-  const control = (tab: BrowserTab, command: 'pause' | 'resume' | 'revoke' | 'focus') => change(() => host.browserControl[command](scope, tab.id))
+  const control = (tab: BrowserTab, command: 'pause' | 'resume' | 'revoke' | 'focus') => action.run(async () => {
+    await host.browserControl[command](scope, tab.id)
+    // The host has acknowledged the action. A failed follow-up read must not
+    // tell the user to repeat an action that already succeeded.
+    await refresh().catch(() => {})
+  }, { success: t(`browserControl.feedback.${command}.success`), failure: t(`browserControl.feedback.${command}.failure`) })
   const blocking = browserBlockingStep(connection)
   return <section className="browser-control-panel" aria-label={t('browserControl.title')}>
     <div className="browser-control-heading"><h3>{t('browserControl.panelTitle')}</h3><p>{t('browserControl.hint')}</p></div>
@@ -212,7 +224,16 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
           : null}
       </>}
 
-      {((!blocking && state?.enabled) || !!state?.tabs.length) && <div className="browser-shared-pages"><h4>{t('browserControl.tabs')}</h4>
+      {((!blocking && state?.enabled) || !!state?.tabs.length) && <div className="browser-shared-pages">
+        <div className="browser-pages-heading">
+          <h4>{t('browserControl.tabs')}</h4>
+          {state?.enabled && <Tooltip>
+            <TooltipTrigger render={<Button className="browser-session-toggle" variant="ghost" size="xs" disabled={action.busy} onClick={() => change(() => enableBrowser(scope.sessionId, false))} />}>
+              {t('browserControl.disable')}
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="end">{t('browserControl.disableHint')}</TooltipContent>
+          </Tooltip>}
+        </div>
         {!state?.tabs.length && <div className="browser-control-empty"><HugeiconsIcon icon={Globe02Icon} size={24} aria-hidden="true" /><p>{t('browserControl.none')}</p><p>{t('browserControl.idle')}</p><blockquote>{t('browserControl.example')}</blockquote><p>{t('browserControl.pagesHint')}</p></div>}
         {state?.tabs.map(tab => <div className="browser-page-card" key={tab.id} data-state={tab.state}>
           <div className="browser-page-title"><strong>{tab.title || tab.url}</strong><span className="browser-page-state">{t('browserControl.state.' + tab.state)}</span></div><p className="browser-page-url">{tab.url}</p>
@@ -221,27 +242,20 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
           {tab.state === 'outcome_unknown' && <div className="browser-outcome"><p>{t('browserControl.unknown')}</p><Button variant="outline" size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => change(() => host.browserControl.resolveUnknown(scope, tab.id, tab.unknownOperationId!, tab.revision))}>{t('browserControl.verify')}</Button></div>}
           {!!tab.uploads?.length && <ul className="browser-control-hint">{tab.uploads.map(file => <li key={file.id}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}</ul>}
           {!!tab.downloads?.length && <><ul className="browser-control-hint">{tab.downloads.map(file => <li key={file.id}>{file.name || t('browserControl.download')} · {t('browserControl.downloadState.' + file.state)}{file.dangerous ? ' · ' + t('browserControl.downloadWarning') : ''}{file.error === 'download_origin_not_granted' ? ' · ' + t('browserControl.errors.download_origin_not_granted') : ''}</li>)}</ul><p className="browser-control-hint">{t('browserControl.downloadLifecycle')}</p></>}
-          {!['revoked', 'needs_rebind'].includes(tab.state) && <div className="browser-control-actions">
-            <Button variant="outline" size="sm" disabled={action.busy || !!blocking} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>
-            {['ready', 'running'].includes(tab.state) && <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'pause')}>{t('browserControl.pause')}</Button>}
-            {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
+          {tab.state !== 'revoked' && <div className="browser-control-actions">
+            {tab.state !== 'needs_rebind' && <>
+              <Button variant="outline" size="sm" disabled={action.busy || !!blocking} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>
+              {['ready', 'running'].includes(tab.state) && <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'pause')}>{t('browserControl.pause')}</Button>}
+              {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
+            </>}
+            <Tooltip>
+              <TooltipTrigger render={<Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'revoke')} />}>
+                {t('browserControl.revoke')}
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="end">{t('browserControl.revokeHint')}</TooltipContent>
+            </Tooltip>
           </div>}
-          {tab.state !== 'revoked' && <details className="browser-page-options">
-            <summary role="button">{t('browserControl.moreActions')}</summary>
-            {tab.tools?.includes('browser_upload') && !['needs_rebind', 'outcome_unknown'].includes(tab.state) && <div className="browser-page-option">
-              <Button variant="outline" size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => change(() => host.browserControl.chooseUploadFiles(scope, tab.id))}>{t('browserControl.chooseFiles')}</Button>
-              <p className="browser-control-hint">{t('browserControl.uploadHint')}</p>
-            </div>}
-            <div className="browser-page-option">
-              <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'revoke')}>{t('browserControl.revoke')}</Button>
-              <p className="browser-control-hint">{t('browserControl.revokeHint')}</p>
-            </div>
-          </details>}
         </div>)}
-      </div>}
-      {state?.enabled && <div className="browser-session-control">
-        <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => change(() => enableBrowser(scope.sessionId, false))}>{t('browserControl.disable')}</Button>
-        <p className="browser-control-hint">{t('browserControl.disableHint')}</p>
       </div>}
     </>}
     {connection.reason && <p className="browser-control-hint">{t('browserControl.errors.' + connection.reason, { defaultValue: t('browserControl.failure') })}</p>}

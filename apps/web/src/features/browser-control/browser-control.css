@@ -1,11 +1,11 @@
-.browser-control-panel { padding: 20px; display: flex; flex-direction: column; gap: 20px; height: 100%; min-width: 0; overflow: auto; font-size: 13px; }
+.browser-control-panel { padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; height: 100%; min-width: 0; overflow: auto; font-size: 12px; }
 .browser-control-panel > * { flex-shrink: 0; }
-.browser-control-heading h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.browser-control-heading h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
 .browser-control-heading p,.browser-control-hint { color: var(--muted-foreground); line-height: 1.7; font-size: 12px; }
 .browser-control-settings { display: flex; flex-direction: column; gap: 16px; font-size: 13px; min-width: 0; }
 .browser-control-settings p { line-height: 1.7; }
 .browser-control-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.browser-control-panel [data-slot='button'],.browser-control-settings [data-slot='button'] { max-width: 100%; height: auto; min-height: 32px; padding-block: 6px; white-space: normal; text-align: center; }
+.browser-control-panel button,.browser-control-settings button { max-width: 100%; height: auto; min-height: 28px; padding-block: 4px; font-size: 12px; font-weight: 400; white-space: normal; text-align: center; }
 .browser-connected { display: flex; flex-direction: column; gap: 8px; }
 .browser-connection-status { display: flex; gap: 8px; align-items: center; font-size: 12px; overflow-wrap: anywhere; }
 .browser-status-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 100%; background: var(--muted-foreground); }
@@ -13,7 +13,7 @@
 
 .browser-setup { display: flex; flex-direction: column; gap: 18px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; }
 .browser-setup-intro { display: flex; align-items: flex-start; gap: 12px; }
-.browser-setup-intro h4 { margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.browser-setup-intro h4 { margin-bottom: 6px; font-size: 12px; font-weight: 500; }
 .browser-setup-icon { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); }
 .browser-setup-start { align-self: flex-start; }
 .browser-install-guide { display: flex; flex-direction: column; gap: 20px; border-top: 1px solid var(--border); padding-top: 18px; }
@@ -24,8 +24,8 @@
 .browser-install-browser input { accent-color: var(--primary); }
 .browser-install-steps { list-style: decimal; margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 22px; font-size: 12px; line-height: 1.7; }
 .browser-install-steps li { padding-left: 4px; min-width: 0; }
-.browser-install-steps li::marker { font-weight: 600; color: var(--muted-foreground); }
-.browser-install-steps strong { display: block; font-size: 13px; font-weight: 550; margin-bottom: 6px; }
+.browser-install-steps li::marker { font-weight: 400; color: var(--muted-foreground); }
+.browser-install-steps strong { display: block; font-size: 12px; font-weight: 500; margin-bottom: 6px; }
 .browser-install-steps p { color: var(--muted-foreground); }
 .browser-install-steps li > [data-slot='button'] { margin: 4px 0 8px; }
 .browser-install-address { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 8px 10px; background: var(--muted); border-radius: 8px; }
@@ -34,19 +34,23 @@
 .browser-extension-path { display: block; margin: 8px 0; font-size: 11px; background: var(--muted); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; user-select: all; }
 .browser-connection-help { padding-top: 14px; border-top: 1px solid var(--border); }
 .browser-connection-help > p { margin: 10px 0; }
-.browser-connection-help summary,.browser-install-path summary,.browser-page-options summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
-.browser-connection-help summary:hover,.browser-install-path summary:hover,.browser-page-options summary:hover { color: var(--foreground); }
-.browser-connection-help summary:focus-visible,.browser-install-path summary:focus-visible,.browser-page-options summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 2px; }
+.browser-connection-help summary,.browser-install-path summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
+.browser-connection-help summary:hover,.browser-install-path summary:hover { color: var(--foreground); }
+.browser-connection-help summary:focus-visible,.browser-install-path summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 2px; }
 
 .browser-shared-pages { display: flex; flex-direction: column; gap: 12px; }
-.browser-shared-pages h4 { font-size: 12px; font-weight: 600; }
+.browser-shared-pages h4 { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.browser-pages-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.browser-pages-heading h4 { flex-shrink: 0; }
+.browser-pages-heading .browser-session-toggle { margin-left: auto; flex-shrink: 1; height: auto; min-height: 28px; padding-block: 4px; color: var(--muted-foreground); font-size: 12px; font-weight: 400; white-space: normal; text-align: right; }
+.browser-pages-heading .browser-session-toggle:hover { color: var(--foreground); }
 .browser-step-body { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .browser-control-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--muted-foreground); line-height: 1.7; padding: 20px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 .browser-control-empty > svg { margin-bottom: 2px; }
-.browser-control-empty > p:first-of-type { color: var(--foreground); font-size: 14px; font-weight: 550; }
+.browser-control-empty > p:first-of-type { color: var(--foreground); font-size: 12px; font-weight: 500; }
 .browser-control-empty blockquote { align-self: stretch; padding: 10px 12px; border-radius: 8px; background: var(--muted); color: var(--foreground); }
-.browser-page-card { border: 1px solid var(--border); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.browser-page-card strong { font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.browser-page-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.browser-page-card strong { font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 .browser-page-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .browser-page-title > strong { flex: 1; min-width: min(100%, 140px); }
 .browser-page-url { font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
@@ -54,14 +58,11 @@
 .browser-page-card[data-state='running'] .browser-page-state { background: color-mix(in srgb, #3c9866 12%, var(--background)); }
 .browser-page-card:is([data-state='paused'],[data-state='user_control'],[data-state='outcome_unknown']) .browser-page-state { background: color-mix(in srgb, #c28a39 14%, var(--background)); }
 .browser-page-card[data-state='revoked'] { background: color-mix(in srgb, var(--muted) 40%, var(--background)); }
-.browser-page-options { border-top: 1px solid var(--border); padding-top: 10px; }
-.browser-page-option { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }
-.browser-session-control { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
+.browser-page-card[data-state='revoked'] .browser-page-title { color: var(--muted-foreground); }
 .browser-outcome { border-left: 2px solid #c28a39; padding: 4px 0 4px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 12px; line-height: 1.6; }
 .browser-control-error { color: var(--destructive); font-size: 12px; line-height: 1.6; }
 
-.browser-backend-switch { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.browser-workspace-body { min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.browser-workspace-body { height: 100%; min-height: 0; flex: 1; display: flex; flex-direction: column; }
 .browser-workspace-view { min-height: 0; flex: 1; display: flex; flex-direction: column; }
 .browser-workspace-view[hidden] { display: none; }
 .browser-preview-hint { color: var(--muted-foreground); padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 11px; line-height: 1.6; }

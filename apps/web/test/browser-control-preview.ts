@@ -1,6 +1,8 @@
 // Development-only visual fixture. No real browser or account is connected.
-import { createElement } from 'react'
+import { createElement, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { Toaster } from '@monkeyai/ui/components/sonner'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { ACP_PORT_MESSAGE, createBrowserHost } from '@monkeyai/host-bridge'
 import type { BrowserHostStatus, BrowserSessionState } from '@monkeyai/protocol/browser'
@@ -61,7 +63,15 @@ const { initI18n } = await import('../src/shared/i18n')
 await initI18n(preview.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 if (preview.get('theme') === 'dark') document.documentElement.classList.add('dark')
 const { BrowserControlPanel, BrowserConnectionSettings } = await import('../src/features/browser-control/BrowserControl')
-createRoot(document.getElementById('root')!).render(createElement('main', { style: { maxWidth: preview.has('narrow') ? '360px' : '1100px', margin: '24px auto', padding: '16px', display: 'grid', gridTemplateColumns: preview.has('narrow') ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: '32px', alignItems: 'start' } },
-  createElement('div', { style: { height: '780px', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden' } }, createElement(BrowserControlPanel, { scope: { accountId: 'preview-account', sessionId: 'preview-session' }, active: true })),
+const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
+const { useWorkspacePanel } = await import('../src/features/workspace/store')
+const scope = { accountId: '', sessionId: 'preview-session' }
+useWorkspacePanel.getState().show(scope, 'browser')
+createRoot(document.getElementById('root')!).render(createElement(Fragment, null,
+  createElement(Toaster, { theme: preview.get('theme') === 'dark' ? 'dark' : 'light', position: 'top-center', offset: 64, closeButton: true }),
+  createElement('main', { style: { maxWidth: preview.has('narrow') ? '360px' : '1100px', margin: '24px auto', padding: '16px', display: 'grid', gridTemplateColumns: preview.has('narrow') ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: '32px', alignItems: 'start' } },
+  createElement('div', { style: { height: '780px', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden' } },
+    createElement(MemoryRouter, { initialEntries: ['/sessions/preview-session'] },
+      createElement(WorkspacePanel, { cwd: '/project', browserControl: createElement(BrowserControlPanel, { scope, active: true }) }))),
   !preview.has('narrow') && createElement('div', { style: { padding: '20px' } }, createElement('h1', { style: { fontWeight: 600, marginBottom: '20px' } }, '浏览器连接 · 界面测试'), createElement(BrowserConnectionSettings)),
-))
+)))

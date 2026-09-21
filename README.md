@@ -38,7 +38,7 @@ pnpm package:mac   # macOS 的 dmg 和 zip，默认当前机器架构
 
 不带 dev server 直接跑壳时，壳经 `app://` 协议加载 `apps/web/dist`（先 `pnpm --filter @monkeyai/web build`）。
 
-在工作区「浏览器 → Chrome / Edge」或「设置 → 浏览器」点击「开始连接」，按引导安装扩展后，即可在对话中让 MonkeyAI 使用已登录的网页。「AI 使用的网页」可以查看、暂停或结束网页操作。开发和发行版本使用独立的扩展身份，安装及验证步骤见 [浏览器控制](docs/BROWSER-CONTROL.md)，架构、接口与实施路线见 [技术方案](docs/BROWSER-CONTROL-PLAN.md)。
+在工作区「浏览器 → 系统浏览器」或「设置 → 浏览器」点击「开始连接」，按引导安装扩展后，即可在对话中让 MonkeyAI 使用已登录的网页。「AI 使用的网页」可以查看、暂停或停止网页操作。开发和发行版本使用独立的扩展身份，安装及验证步骤见 [浏览器控制](docs/BROWSER-CONTROL.md)，架构、接口与实施路线见 [技术方案](docs/BROWSER-CONTROL-PLAN.md)。
 
 本机没有签名证书时跳过签名：
 

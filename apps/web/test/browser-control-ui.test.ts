@@ -14,6 +14,8 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
   const status: BrowserHostStatus = { available: true, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
   const state: BrowserSessionState = { available: true, instance: 'test', sessionId: 'session', stateVersion: 1, enabled: true, mode: 'auto', tabs: options.tabs ?? [] }
   const calls: unknown[][] = []
+  const notices: { kind: string; message: string; description?: string }[] = []
+  const failures = new Map<string, Error>()
   const hostListeners = new Set<(next: BrowserHostStatus) => void>()
   const sessionListeners = new Set<(next: BrowserSessionState) => void>()
   const publish = () => {
@@ -24,11 +26,16 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { calls.push(['copy', text]) } } })
   const control = (action: string, nextState?: BrowserTab['state']) => async (...args: unknown[]) => {
     calls.push([action, ...args])
+    if (failures.has(action)) throw failures.get(action)
     if (nextState) state.tabs[0].state = nextState
     publish()
   }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
+    sonner: { toast: {
+      success: (message: string) => notices.push({ kind: 'success', message }),
+      error: (message: string, options?: { description?: string }) => notices.push({ kind: 'error', message, description: options?.description }),
+    } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -42,7 +49,7 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
       chooseUploadFiles: control('upload'), resolveUnknown: control('resolve', 'ready'),
     } } },
     '@/services/browser': {
-      browserState: async () => { calls.push(['session-state']); return structuredClone(state) },
+      browserState: async () => { calls.push(['session-state']); if (failures.has('refresh')) throw failures.get('refresh'); return structuredClone(state) },
       onBrowserState: (listener: (next: BrowserSessionState) => void) => { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
       enableBrowser: async (id: string, enabled: boolean) => { calls.push(['enable', id, enabled]); state.enabled = enabled; publish() },
     },
@@ -60,7 +67,7 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
     assert.equal(matches[0].disabled, false)
     await act(async () => matches[0].click())
   }
-  return { container, status, state, calls, buttons, click, publish: () => act(async () => publish()) }
+  return { container, status, state, calls, notices, failures, buttons, click, publish: () => act(async () => publish()) }
 }
 
 test('connecting opens installation, and checking queries the host without claiming an unconnected browser is ready', async t => {
@@ -88,10 +95,12 @@ test('connecting opens installation, and checking queries the host without claim
   assert.equal(f.container.querySelector('.browser-install-guide'), null)
 })
 
-test('page controls focus, pause and resume the right page, with release and upload explained separately', async t => {
+test('page controls focus, pause, resume and release the right page with success feedback', async t => {
   const f = await fixture(t, { tabs: [structuredClone(page)] })
   assert.equal(f.buttons('takeOver').length, 0)
   assert.equal(f.buttons('approveEach').length, 0)
+  assert.equal(f.buttons('chooseFiles').length, 0)
+  assert.equal(f.container.querySelector('.browser-page-options'), null)
   await f.click('focus')
   assert.deepEqual(f.calls.find(call => call[0] === 'focus'), ['focus', { accountId: 'account', sessionId: 'session' }, 'page'])
   await f.click('pause')
@@ -100,21 +109,31 @@ test('page controls focus, pause and resume the right page, with release and upl
   assert.ok(f.container.textContent?.includes('browserControl.stateHint.paused'))
   await f.click('resume')
   assert.equal(f.state.tabs[0].state, 'ready')
-  const options = f.container.querySelector<HTMLDetailsElement>('.browser-page-options')!
-  assert.equal(options.open, false)
-  options.open = true
-  await f.click('chooseFiles')
-  assert.ok(f.calls.some(call => call[0] === 'upload' && call[2] === 'page'))
-  assert.ok(options.textContent?.includes('browserControl.revokeHint'))
   await f.click('revoke')
   assert.equal(f.state.tabs[0].state, 'revoked')
   assert.equal(f.buttons('focus').length, 0)
   assert.equal(f.buttons('resume').length, 0)
+  assert.deepEqual(f.notices, ['focus', 'pause', 'resume', 'revoke'].map(command => ({ kind: 'success', message: `browserControl.feedback.${command}.success` })))
   await f.click('disable')
   assert.deepEqual(f.calls.at(-2), ['enable', 'session', false])
   await f.click('enable')
   assert.equal(f.state.enabled, true)
   assert.equal(f.state.mode, 'auto', 'browser controls never change the conversation permission mode')
+})
+
+test('failed page actions show an error toast, while a failed refresh cannot turn a successful action into a failure', async t => {
+  const f = await fixture(t, { tabs: [structuredClone(page)] })
+  f.failures.set('pause', new Error('browser_disconnected'))
+  await f.click('pause')
+  assert.equal(f.state.tabs[0].state, 'ready')
+  assert.deepEqual(f.notices, [{ kind: 'error', message: 'browserControl.feedback.pause.failure', description: 'browserControl.errors.browser_disconnected' }])
+  assert.equal(f.container.querySelector('.browser-control-error'), null, 'do not repeat the toast as an inline error')
+  f.failures.delete('pause')
+  f.failures.set('refresh', new Error('refresh failed'))
+  await f.click('pause')
+  assert.equal(f.state.tabs[0].state, 'paused')
+  assert.deepEqual(f.notices.at(-1), { kind: 'success', message: 'browserControl.feedback.pause.success' })
+  assert.equal(f.notices.length, 2)
 })
 
 test('an uncertain action requires checking its specific result and cannot be resumed while disconnected', async t => {
