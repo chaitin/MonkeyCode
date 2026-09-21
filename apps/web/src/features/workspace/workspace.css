@@ -96,11 +96,15 @@
   font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
+/* 终端标题是 user@host:长路径，从尾部截会把唯一有用的工作目录切掉，留一串前缀。
+   容器设成 rtl 让省略号落在开头，里面的 bdi 各自判定方向，路径本身仍按正常顺序显示。 */
 .workspace-pane-toolbar > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  direction: rtl;
+  text-align: left;
 }
 .workspace-pane-scroll {
   overflow: auto;

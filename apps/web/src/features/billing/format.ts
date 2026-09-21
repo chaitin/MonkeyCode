@@ -9,6 +9,18 @@ export function formatCredits(value: CreditAmount, locale: string, signed = fals
   return (units < 0n ? '−' : signed && units > 0n ? '+' : '') + formatter.format(absolute / 1_000_000n) + (fraction ? decimal + fraction : '')
 }
 
+/** 侧栏这类一眼看量级的位置：四舍五入到两位小数。完整的六位精度留给账单面板和流水。 */
+export function formatCreditsShort(value: CreditAmount, locale: string): string {
+  const units = creditUnits(value)
+  const absolute = units < 0n ? -units : units
+  // 微积分单位 → 以 0.01 为单位四舍五入，再拆成整数和小数两截，全程用 bigint，避免大额掉精度
+  const rounded = (absolute + 5_000n) / 10_000n
+  const cents = (rounded % 100n).toString().padStart(2, '0').replace(/0+$/, '')
+  const formatter = new Intl.NumberFormat(locale)
+  const decimal = formatter.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
+  return (units < 0n ? '−' : '') + formatter.format(rounded / 100n) + (cents ? decimal + cents : '')
+}
+
 export type CreditStatus = 'normal' | 'disabled' | 'reserved' | 'insufficient' | 'low'
 export function creditStatus(overview: BillingOverview): CreditStatus {
   if (overview.policy?.enabled === false) return 'disabled'

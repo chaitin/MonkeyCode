@@ -201,7 +201,7 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
   return (
     <div className="workspace-terminal" data-dark={dark || undefined}>
       <div className="workspace-pane-toolbar">
-        <span title={state?.title}>{state?.title || t('workspace.tabs.terminal')}</span>
+        <span title={state?.title}><bdi>{state?.title || t('workspace.tabs.terminal')}</bdi></span>
         <Button variant="ghost" size="icon-xs" title={t('workspace.terminal.restart')} aria-label={t('workspace.terminal.restart')} onClick={() => void restart()}>
           <HugeiconsIcon icon={RefreshIcon} size={13} />
         </Button>

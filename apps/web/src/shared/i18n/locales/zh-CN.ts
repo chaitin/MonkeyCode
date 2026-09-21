@@ -125,7 +125,7 @@ export default {
     modelAndThinking: '模型与思考深度',
     modelGroups: { team: '团队', mine: '我的', shared: '共享' },
     noModelsInGroup: '暂无模型',
-    thinkingShort: { on: '开启', off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' },
+    thinkingShort: { on: '开启', off: '关闭', minimal: '最低', low: '较低', medium: '中等', high: '较高', xhigh: '更高', max: '最高' },
     selectModel: '选择模型',
     modelUnavailable: '模型不可用',
     latest: '回到最新',
