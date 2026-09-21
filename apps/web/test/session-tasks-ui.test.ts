@@ -120,7 +120,7 @@ test('a resumed background agent is visible in the composer even when an old pla
   assert.equal(container.querySelector('.composer-background'), null)
 })
 
-test('the Agent step shows the task status and the child session mini trace, and opens the full transcript', async (t) => {
+test('the Agent step shows the task status and the child session scale, and opens the full transcript', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const opened: string[] = []
@@ -151,7 +151,8 @@ test('the Agent step shows the task status and the child session mini trace, and
     '@monkeyai/ui/components/button': { Button: 'button' },
     '@monkeyai/ui/components/spinner': { Spinner: () => createElement('span', { className: 'spinner' }) },
     '@/shared/notify-error': { notifyError: () => {} },
-    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    // 子代理入口挂在结果卡片的标题行里，桩件把它透出来
+    '@/entities/tool-call/ToolDetails': { ToolDetails: ({ actions }: { actions?: unknown }) => createElement('div', { className: 'tool-details' }, actions as never) },
     './store': { useSessions: (selector: (s: typeof state) => unknown) => selector(state) },
   })
   const { SubagentStep } = loader.load(loader.source('features/sessions/SubagentStep.tsx'))
@@ -166,10 +167,10 @@ test('the Agent step shows the task status and the child session mini trace, and
   assert.equal(container.querySelector('.execution-tool-summary')?.textContent, '查找引用')
   assert.deepEqual(opened, [], 'the child view already exists, nothing to load')
   await act(async () => { container.querySelector<HTMLButtonElement>('.execution-tool-trigger')!.click() })
-  assert.equal(container.querySelector('.subagent-summary')?.textContent?.includes('tasks.trace.calls'), true)
-  const steps = [...container.querySelectorAll('.subagent-trace-step')].map((node) => [node.getAttribute('data-status'), node.querySelector('.execution-tool-name')?.textContent, node.querySelector('.execution-tool-summary')?.textContent])
-  assert.deepEqual(steps, [['completed', 'tools.actions.read', 'src/store.ts'], ['in_progress', 'tools.actions.grep', 'splitByProject']])
-  assert.ok(container.querySelector('.subagent-trace-step[data-status="in_progress"] .spinner'), 'the current step spins')
+  // 展开只有这次调用的说明和结果：过程在弹窗里，行内不再摘一份工具调用或规模
+  assert.equal(container.querySelector('.subagent-steps, .subagent-trace-step, .subagent-summary'), null, 'the child transcript stays in the dialog')
+  assert.doesNotMatch(container.textContent!, /tasks\.trace\./)
+  assert.deepEqual(opened, [], 'the dialog reads the child session itself, the row never preloads it')
   const openButton = [...container.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'tasks.open')
   await act(async () => { openButton!.click() })
   assert.deepEqual(shown, ['child'])
@@ -184,11 +185,11 @@ test('the Agent step shows the task status and the child session mini trace, and
   assert.equal(container.querySelector('.subagent-status')?.textContent, 'tasks.status.running', 'the woken agent is running again even though the SendMessage call itself completed')
   await act(async () => wake.unmount())
 
-  // 子会话视图还没加载而子代理在跑：进入时就去读它
+  // 子会话没加载也不预读：要看过程就开弹窗，由它自己去读
   delete (state.views as Record<string, unknown>).child
   const root2 = createRoot(container)
   await act(async () => root2.render(createElement(SubagentStep, { call, running: true, cwd: '/w', sessionId: 's' })))
-  assert.deepEqual(opened, ['child'])
+  assert.deepEqual(opened, [])
   await act(async () => root2.unmount())
 })
 

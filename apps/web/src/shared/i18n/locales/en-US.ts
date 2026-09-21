@@ -323,9 +323,9 @@ export default {
     title: 'Subtasks', empty: 'No sub-agents or background commands in this session yet', running: 'Running', finished: 'Finished', runningCount: '{{count}} running',
     agent: 'Sub-agent', process: 'Background command', background: 'background',
     status: { running: 'Running', completed: 'Completed', error: 'Failed', stopped: 'Stopped', ready: 'Ready' },
-    exitCode: 'exit code {{code}}', open: 'Open transcript', stop: 'Stop', stopFailed: 'Could not stop', loadFailed: 'Could not load the sub-agent transcript',
+    exitCode: 'exit code {{code}}', open: 'View sub-agent', stop: 'Stop', stopFailed: 'Could not stop', loadFailed: 'Could not load the sub-agent transcript',
     output: 'Output', hideOutput: 'Hide output', loadingOutput: 'Loading output…', noOutput: 'No output yet', outputFailed: 'Could not read the output',
-    trace: { calls: '{{count}} tool calls', files: '{{count}} files changed', pending: 'Waiting for the sub-agent to start…', loading: 'Loading transcript…', none: 'Nothing to show' },
+    trace: { pending: 'Waiting for the sub-agent to start…', none: 'Nothing to show' },
     dialog: { title: 'Sub-agent', readOnly: 'Sub-agent session started by this conversation’s Agent call; it cannot be continued', close: 'Close', back: 'Back to parent' },
   },
   workspace: {

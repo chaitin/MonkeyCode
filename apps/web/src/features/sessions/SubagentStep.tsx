@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -12,10 +12,7 @@ import { notifyError } from '@/shared/notify-error'
 import { useSessions, type ViewToolCall } from './store'
 
 // 执行过程里的 Agent 调用，以及唤醒了后台子代理的 SendMessage 调用：状态来自父会话的任务记录，而不是工具调用本身（后台启动即"完成"）；
-// 展开后是子会话的迷你轨迹——最近几步工具调用和当前活动，不离开父会话就知道子代理在干什么。完整记录在弹窗里。
-
-/** 迷你轨迹最多显示最近这么多步 */
-const TRACE_STEPS = 6
+// 展开后只有这次调用的任务说明和结果，子代理干了什么去它自己的会话里看——行内再摘一遍就是把弹窗抄一份。
 
 export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
   const { t } = useTranslation()
@@ -27,22 +24,26 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
     return tasks?.find((item) => item.toolCallId === call.id || item.lastToolCallId === call.id) ?? (continued ? tasks?.find((item) => item.type === 'agent' && item.agentId === continued) : undefined)
   })
   const childId = task?.sessionId
-  const child = useSessions((s) => (childId ? s.views[childId] : undefined))
-  const loaded = Boolean(child)
-  const openSession = useSessions((s) => s.open)
   const showSubagent = useSessions((s) => s.showSubagent)
   const cancel = useSessions((s) => s.cancel)
   const status: SessionTask['status'] = task?.status ?? (call.status === 'failed' ? 'error' : call.status === 'completed' ? 'completed' : running ? 'running' : 'stopped')
   const active = status === 'running'
-  // 运行中的子代理一直跟着看；结束的只在展开时读一次记录
-  useEffect(() => {
-    if (!childId || loaded || (!active && !open)) return
-    void openSession(childId).catch(() => {})
-  }, [childId, loaded, active, open, openSession])
   const { summary, fullSummary } = describeTool(call, cwd)
-  const steps = child ? child.messages.filter((m) => m.role === 'assistant').flatMap((m) => m.parts).flatMap((part) => (part.type === 'tool_call' && child.toolCalls[part.toolCallId] ? [child.toolCalls[part.toolCallId]] : [])) : []
-  const recent = steps.slice(-TRACE_STEPS)
   const hasDetail = call.input !== undefined || call.output !== undefined
+  // 子会话由弹窗自己按需读取：这里不再预读，运行中的子代理也就不会被整段拉进 store 跟着流
+  const actions = childId ? (
+    <span className="subagent-actions">
+      {task?.background && active && (
+        <Button type="button" variant="ghost" size="xs" onClick={() => void cancel(childId).catch((error: unknown) => notifyError(error, t('tasks.stopFailed')))}>
+          <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />
+          {t('tasks.stop')}
+        </Button>
+      )}
+      <Button type="button" variant="link" size="xs" onClick={() => showSubagent(childId)}>
+        {t('tasks.open')}
+      </Button>
+    </span>
+  ) : null
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-tool subagent-step" data-status={status}>
@@ -58,52 +59,12 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
       <CollapsibleContent>
         {open && (
           <div className="subagent-trace" data-testid="subagent-trace">
-            {childId ? (
-              <>
-                <div className="subagent-summary">
-                  {child ? (
-                    <>
-                      <span>{t('tasks.trace.calls', { count: steps.length })}</span>
-                      {child.files.length > 0 && <span>{t('tasks.trace.files', { count: child.files.length })}</span>}
-                    </>
-                  ) : (
-                    <span>{t('tasks.trace.loading')}</span>
-                  )}
-                  <span className="subagent-actions">
-                    {task?.background && active && (
-                      <Button type="button" variant="ghost" size="xs" onClick={() => void cancel(childId).catch((error: unknown) => notifyError(error, t('tasks.stopFailed')))}>
-                        <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />
-                        {t('tasks.stop')}
-                      </Button>
-                    )}
-                    <Button type="button" variant="link" size="xs" onClick={() => showSubagent(childId)}>
-                      {t('tasks.open')}
-                    </Button>
-                  </span>
-                </div>
-                {recent.length > 0 && (
-                  <ol className="subagent-steps">
-                    {recent.map((step) => {
-                      const described = describeTool(step, child?.cwd ?? cwd)
-                      const stepActive = active && (step.status === 'in_progress' || step.status === 'pending')
-                      return (
-                        <li key={step.id} className="subagent-trace-step" data-status={step.status}>
-                          <span className="execution-marker" aria-hidden="true">
-                            {stepActive ? <Spinner /> : step.status === 'failed' ? <HugeiconsIcon icon={Alert02Icon} size={11} strokeWidth={1.6} /> : <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={1.8} />}
-                          </span>
-                          <span className="execution-tool-name">{t('tools.actions.' + described.action)}</span>
-                          {described.summary && <span className="execution-tool-summary" data-code={described.code || undefined}>{described.summary}</span>}
-                        </li>
-                      )
-                    })}
-                  </ol>
-                )}
-                {child && recent.length === 0 && <div className="subagent-empty">{t(active ? 'tasks.trace.pending' : 'tasks.trace.none')}</div>}
-              </>
+            {/* 入口跟在结果卡片的标题行里；卡片还没有内容（调用刚发出）时单独给一行，免得展开是空的 */}
+            {hasDetail ? (
+              <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} actions={actions} />
             ) : (
-              <div className="subagent-empty">{t(active ? 'tasks.trace.pending' : 'tasks.trace.none')}</div>
+              actions ?? <div className="subagent-empty">{t(active ? 'tasks.trace.pending' : 'tasks.trace.none')}</div>
             )}
-            {hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}
           </div>
         )}
       </CollapsibleContent>

@@ -185,7 +185,7 @@ function useFullOutput(call: ToolCallView, sessionId?: string) {
   return { output: full ?? call.output, truncated: Boolean(call.outputTruncated) && full === null, loadable: Boolean(sessionId), state, load }
 }
 
-export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string }) {
+export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode }) {
   const { t } = useTranslation()
   const full = useFullOutput(call, sessionId)
   const output = full.output
@@ -218,6 +218,8 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       <div className="tool-details-heading">
         <code>{call.name || t('session.executionTool')}</code>
         <span>{t(approval ? 'status.awaitingApproval' : 'session.executionStatus.' + status)}</span>
+        {/* 这条调用专有的入口（子代理的会话、后台命令的停止），跟在状态后面，不另起一行 */}
+        {actions}
       </div>
       {fields.length > 0 && (
         <dl className="tool-fields">

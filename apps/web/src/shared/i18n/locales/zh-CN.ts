@@ -305,9 +305,9 @@ export default {
     title: '子任务', empty: '这个会话还没有子代理或后台命令', running: '运行中', finished: '已结束', runningCount: '{{count}} 个运行中',
     agent: '子代理', process: '后台命令', background: '后台',
     status: { running: '运行中', completed: '已完成', error: '出错', stopped: '已停止', ready: '已就绪' },
-    exitCode: '退出码 {{code}}', open: '查看记录', stop: '停止', stopFailed: '停止失败', loadFailed: '读取子代理记录失败',
+    exitCode: '退出码 {{code}}', open: '查看子代理', stop: '停止', stopFailed: '停止失败', loadFailed: '读取子代理记录失败',
     output: '输出', hideOutput: '收起输出', loadingOutput: '正在读取输出…', noOutput: '还没有输出', outputFailed: '读取输出失败',
-    trace: { calls: '{{count}} 次工具调用', files: '改动 {{count}} 个文件', pending: '等待子代理开始…', loading: '正在读取记录…', none: '没有可显示的过程' },
+    trace: { pending: '等待子代理开始…', none: '没有可显示的过程' },
     dialog: { title: '子代理', readOnly: '子代理会话，由本会话的 Agent 调用发起，不能继续对话', close: '关闭', back: '返回上一级' },
   },
   workspace: {

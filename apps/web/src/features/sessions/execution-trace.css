@@ -445,10 +445,14 @@
   overflow-wrap: anywhere;
 }
 
-/* Agent 调用：状态来自任务记录；展开后是子会话的迷你轨迹 */
+/* Agent 调用：状态来自任务记录；展开后是这次调用的说明和结果，子代理入口挂在卡片标题行里 */
+/* 状态靠右贴着箭头：并行的几个子代理摘要长短不一，状态跟在文字后面会排成锯齿。
+   让摘要吃掉中间的空档，右端就固定是“状态 + 箭头”，一列扫下来能直接比状态。 */
+.subagent-step > .execution-tool-trigger > .execution-tool-summary {
+  flex: 1;
+}
 .subagent-status {
   flex-shrink: 0;
-  margin-left: 4px;
   padding: 0 6px;
   border-radius: 999px;
   font-size: 11px;
@@ -465,31 +469,8 @@
   margin: 4px 0 4px 22px;
   font-size: 12px;
 }
-.subagent-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted-foreground);
-}
 .subagent-actions { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.subagent-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0 0 0 4px;
-  list-style: none;
-  border-left: 1px solid color-mix(in oklab, currentColor 12%, transparent);
-}
-.subagent-trace-step {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 0 1px 6px;
-  line-height: 20px;
-}
-.subagent-trace-step > .execution-marker { position: static; }
-.subagent-trace-step[data-status='failed'] > .execution-marker { color: var(--destructive); }
+/* 卡片标题行本来是「名字 ←→ 状态」两端对齐；多出入口时让名字吃掉空档，状态和入口并排靠右 */
+.tool-details-heading > code { margin-right: auto; }
+.tool-details-heading > .subagent-actions { margin-left: 0; }
 .subagent-empty { color: var(--muted-foreground); }
