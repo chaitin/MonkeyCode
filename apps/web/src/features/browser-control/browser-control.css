@@ -54,7 +54,7 @@
 .browser-page-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .browser-page-title > strong { flex: 1; min-width: min(100%, 140px); }
 .browser-page-url { font-size: var(--text-2xs); color: var(--muted-foreground); overflow-wrap: anywhere; }
-.browser-page-state { border-radius: 5px; background: var(--muted); padding: 2px 6px; font-size: 10px; }
+.browser-page-state { border-radius: 5px; background: var(--muted); padding: 2px 6px; font-size: var(--text-2xs); }
 .browser-page-card[data-state='running'] .browser-page-state { background: color-mix(in srgb, #3c9866 12%, var(--background)); }
 .browser-page-card:is([data-state='paused'],[data-state='user_control'],[data-state='outcome_unknown']) .browser-page-state { background: color-mix(in srgb, #c28a39 14%, var(--background)); }
 .browser-page-card[data-state='revoked'] { background: color-mix(in srgb, var(--muted) 40%, var(--background)); }

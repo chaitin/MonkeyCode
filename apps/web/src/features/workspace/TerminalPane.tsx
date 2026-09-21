@@ -105,6 +105,7 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
         if (disposed || !container.current) return
         const term = new xterm.Terminal({
           fontFamily: 'Menlo, Consolas, monospace',
+          // 终端自己画字，同样读不了 CSS 变量：12 对应 --text-xs
           fontSize: 12,
           lineHeight: 1.25,
           scrollback: 5000,

@@ -121,7 +121,7 @@
 .capability-count {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 400;
   color: var(--muted-foreground);
 }
@@ -226,7 +226,7 @@
   flex-shrink: 0;
 }
 .composer-skill-menu-heading > span:last-child {
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .composer-skill-options {
   min-height: 0;
@@ -250,7 +250,7 @@
 .capability-save-state {
   padding: 0 8px;
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 16px;
   color: var(--muted-foreground);
 }
@@ -387,7 +387,7 @@
   max-width: 100%;
 }
 .composer-project-hint {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .composer-menu.composer-project-menu {
@@ -484,7 +484,7 @@
 }
 .composer-menu [data-slot='dropdown-menu-label'] {
   padding: 7px 9px 5px;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 1.4;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -525,12 +525,12 @@
   text-overflow: ellipsis;
 }
 .composer-menu-model-detail {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .composer-menu-depth {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   flex-shrink: 0;
 }
 .composer-menu-check {
@@ -548,7 +548,7 @@
   gap: 3px;
 }
 .composer-menu-help {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 1.55;
   color: var(--muted-foreground);
 }
@@ -589,7 +589,7 @@
   margin-top: 9px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in oklab, var(--background) 15%, transparent);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   opacity: 0.6;
 }
 
@@ -626,7 +626,7 @@
 }
 .composer-file-size {
   color: var(--muted-foreground);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -638,7 +638,7 @@
   min-width: 0;
   padding: 9px 6px 0;
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .composer-workspace {
   min-width: 0;

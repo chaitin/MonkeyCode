@@ -140,7 +140,7 @@
   font-size: var(--text-xs);
 }
 .workspace-staged {
-  font-size: 8px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .workspace-diff pre {

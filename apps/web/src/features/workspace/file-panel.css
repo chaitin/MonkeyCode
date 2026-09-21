@@ -34,7 +34,7 @@
 .file-panel-caption {
   margin: 0 6px 8px;
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .file-panel-body {
   flex: 1;

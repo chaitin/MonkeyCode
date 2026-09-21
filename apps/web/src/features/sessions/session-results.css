@@ -63,7 +63,7 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .task-progress-chevron {
   flex-shrink: 0;
@@ -167,7 +167,7 @@
 }
 .reply-file-preview > small {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .reply-file-preview > svg {
