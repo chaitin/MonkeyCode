@@ -64,6 +64,8 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { BillingEntry } from '@/features/billing/BillingEntry'
+import { UpdateAction } from '@/features/updates/UpdateAction'
+import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
@@ -84,6 +86,7 @@ export function AppSidebar() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { isOpen: settingsOpen, section: settingsSection, show: openSettings } = useSettingsDialog()
+  const showUpdate = useUpdateDialog((s) => s.show)
   const sessions = useSessions((s) => s.sessions)
   const ready = useSessions((s) => s.ready)
   const projects = useProjects((s) => s.projects)
@@ -487,12 +490,16 @@ export function AppSidebar() {
         )}
         <SidebarMenu>
           <BillingEntry onOpen={() => openSettings('billing')} active={settingsOpen && settingsSection === 'billing'} />
-          <SidebarMenuItem>
+          <SidebarMenuItem className="sidebar-settings">
             <SidebarMenuButton isActive={settingsOpen && settingsSection !== 'billing'} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} />
               <span>{t('nav.settings')}</span>
-              <HotkeyHint id="settings" className="ml-auto" />
             </SidebarMenuButton>
+            {/* 行尾这截浮在按钮上：更新入口自己接点击，快捷键提示不接鼠标，点到它仍然是打开设置 */}
+            <span className="sidebar-settings-tail">
+              <UpdateAction onOpen={() => { openSettings('updates'); showUpdate() }} />
+              <HotkeyHint id="settings" />
+            </span>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

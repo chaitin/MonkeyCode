@@ -215,6 +215,52 @@
 .app-sidebar [data-slot='sidebar-footer'] {
   padding: 10px;
 }
+
+/* 设置行尾：更新入口和快捷键提示并排浮在行上。整截不接鼠标，所以点快捷键那一片仍然落到设置按钮上；
+   只有更新入口自己把点击收回去，成为这行里第二个目标。 */
+.app-sidebar .sidebar-settings-tail {
+  position: absolute;
+  inset-block: 0;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.app-sidebar .sidebar-update {
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.app-sidebar .sidebar-update:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+}
+.app-sidebar .sidebar-update:focus-visible {
+  outline: 2px solid var(--sidebar-ring);
+  outline-offset: 1px;
+}
+/* 鼠标停在更新入口上时，整行照常亮着：它浮在设置行上，行的高亮断掉会让人以为跳出了这一行 */
+.app-sidebar .sidebar-settings > [data-sidebar='menu-button']:has(~ .sidebar-settings-tail .sidebar-update:hover) {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+/* 点过“稍后提醒我”的版本：入口还在，退到和说明文字一样的分量 */
+.app-sidebar .sidebar-update.is-postponed {
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-update.is-postponed:is(:hover, :focus-visible) {
+  background: var(--sidebar-border);
+  color: var(--sidebar-accent-foreground);
+}
+
 .sidebar-popup {
   min-width: 156px;
 }
