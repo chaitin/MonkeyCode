@@ -96,6 +96,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
       const items = [...rules.values()].map((rule) => ({ ...rule, sha256: String(rule.revision), required: false }))
       return Response.json({ version: JSON.stringify(items), rules: items })
     }
+    if (path === '/api/v1/skills/tags') return Response.json({ version: 'tags-v1', tags: [{ id: 'tag', name: 'From the tags API' }] })
     if (path === '/api/v1/skills')
       return Response.json({
         version: 'skills-v1',
@@ -250,6 +251,18 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   new Function('require', 'exports', 'module', storeCode)((name: string) => (name === 'zustand' ? { create } : { connect: async () => connection.agent }), module.exports, module)
   const store = module.exports.useSettings
   await store.getState().load()
+  assert.equal(store.getState().config.server.skills[0].ready, false, 'reading the catalog never downloads skills')
+  assert.equal(requestMethods.includes('GET /api/v1/skills/tags'), false, 'tags are requested on demand')
+  assert.deepEqual(await store.getState().getSkillTags(), { version: 'tags-v1', tags: [{ id: 'tag', name: 'From the tags API' }] })
+  assert.equal(requestMethods.includes('GET /api/v1/skills/tags'), true)
+  await connection.agent.request('_monkeyai/config/experts/set', { experts: [{ id: 'local-reviewer', name: 'Local reviewer', description: '', prompt: 'Review with the selected skill.', default_model: '', builtin_tools: {}, skill_ids: ['skill/server/' + skillId], rule_ids: [], connectors: [] }] })
+  await store.getState().load()
+  assert.ok(store.getState().config.expertSummaries.some((expert: { id: string }) => expert.id === 'local-reviewer'), 'local experts remain selectable before their remote dependencies download')
+  await connection.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [], _meta: { profile: 'local-reviewer' } })
+  assert.ok(calls.at(-1)!.resourceConfig.experts.some(expert => expert.id === 'local-reviewer' && expert.enabled), 'selecting the local role prepares its remote skill dependency')
+  await resources.ensureSkill(skillId)
+  for (const expert of resources.serverExperts().filter(e => e.available)) await resources.ensureExpert(expert.id)
+  await store.getState().syncNow()
   assert.equal(store.getState().config.server.skills[0].ready, true)
   const skillFolder = join(resourceFolder(root, 'skills', 'mine', skillId), hash)
   const importSources = await connection.agent.request('_monkeyai/resources/skills/discover', { paths: [join(skillFolder, '..'), skillFolder] })

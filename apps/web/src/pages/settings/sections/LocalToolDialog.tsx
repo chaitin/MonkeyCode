@@ -1,15 +1,11 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { McpServerIcon } from '@hugeicons/core-free-icons'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
-import { useSettings, type McpServer } from '@/features/settings/store'
-import { ResourceToggle } from '@/features/settings/ResourceToggle'
-import { ResourceActions, ResourceDialog } from '../ResourceEditor'
-import { ResourceCreateButton, ResourceList, ResourceRow } from '../ResourceList'
-import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { type McpServer } from '@/features/settings/store'
+import { ResourceDialog } from '../ResourceEditor'
 
 const kvToText = (o?: Record<string, string>, sep = '=') =>
   Object.entries(o ?? {})
@@ -30,57 +26,7 @@ const textToKv = (text: string, sep: '=' | ':'): Record<string, string> | undefi
   return Object.keys(out).length ? out : undefined
 }
 
-export function LocalToolsSection() {
-  const { t } = useTranslation()
-  const { config, loading, error } = useSettingsData()
-  const save = useSettings((s) => s.saveMcp)
-  const [editing, setEditing] = useState<{ server: McpServer | null } | null>(null),
-    [deleting, setDeleting] = useState<McpServer | null>(null)
-  if (loading && !config) return <SectionLoading />
-  if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
-  const servers = config.mcp
-  return (
-    <div className="space-y-4">
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{t('settings.tools.localHint')}</p>
-        <ResourceCreateButton label={t('settings.tools.addLocal')} onClick={() => setEditing({ server: null })} />
-      </div>
-      <ResourceList>
-        {servers.map((server) => (
-          <ResourceRow
-            key={server.name}
-            icon={McpServerIcon}
-            name={server.name}
-            badges={<ResourceToggle id={'mcp/' + server.name} name={server.name} defaultEnabled={server.enabled !== false} />}
-            description={server.transport === 'stdio' ? server.command : server.url}
-            metadata={t(server.transport === 'stdio' ? 'settings.tools.stdio' : 'settings.tools.http')}
-            onOpen={() => setEditing({ server })}
-            actions={<ResourceActions name={server.name} onEdit={() => setEditing({ server })} onDelete={() => setDeleting(server)} />}
-          />
-        ))}
-      </ResourceList>
-      {editing && (
-        <ServerDialog
-          key={editing.server?.name ?? 'new'}
-          server={editing.server}
-          onClose={() => setEditing(null)}
-          onSave={(server) => save(editing.server ? servers.map((item) => (item.name === editing.server!.name ? server : item)) : [...servers, server])}
-        />
-      )}
-      {deleting && (
-        <ResourceDialog
-          title={t('settings.resources.deleteTitle', { name: deleting.name })}
-          description={t('settings.tools.deleteLocalHint')}
-          destructive
-          onClose={() => setDeleting(null)}
-          onSave={() => save(servers.filter((item) => item.name !== deleting.name))}
-        />
-      )}
-    </div>
-  )
-}
-
-function ServerDialog({ server, onClose, onSave }: { server: McpServer | null; onClose: () => void; onSave: (server: McpServer) => Promise<void> }) {
+export function LocalToolDialog({ server, onClose, onSave }: { server: McpServer | null; onClose: () => void; onSave: (server: McpServer) => Promise<void> }) {
   const { t } = useTranslation()
   const [name, setName] = useState(server?.name ?? '')
   const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'stdio')

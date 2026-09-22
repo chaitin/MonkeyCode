@@ -78,6 +78,7 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
   if (key) return t(key)
   const message = errorMessage(error)
   if (REASON_KEYS[message]) return t(REASON_KEYS[message])
+  if (/^skill_(?:not_found|unavailable|download_failed|checksum_mismatch|version_changed)(?::|$)/.test(message)) return t('capabilities.issues.skillUnavailable')
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
   if (unsupported) {
     const label = (value: string) => /^(minimal|low|medium|high|xhigh|max)$/.test(value) ? t('session.thinkingShort.' + value) : value

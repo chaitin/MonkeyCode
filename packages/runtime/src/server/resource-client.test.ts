@@ -16,6 +16,42 @@ const detail = (extra: Record<string, unknown> = {}) => ({ id, name: 'Example', 
 const response = (value = detail()) => Response.json(value, { headers: { etag: `"${value.revision}"` } })
 const client = () => new ResourceClient(new AgentApi('https://server.invalid', async () => 'oauth-token'), owner)
 
+test('expert previews use the public manifest and return only display fields even for unavailable dependencies', async t => {
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
+    calls.push((options.method ?? 'GET') + ' ' + new URL(url).pathname)
+    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer oauth-token')
+    return Response.json({ expert_id: id, name: 'Team expert', prompt: 'Review the changes', version: 'v1', available: false,
+      rules: [{ id: 'rule', name: 'Policy', content: 'Explain findings', required: true, sha256: 'internal-version' }],
+      skills: [{ id: 'skill', name: 'Reviewer', description: 'Review code', package_sha256: 'hash', download_path: '/package.zip' }],
+      connectors: [{ id: 'connector', name: 'Repository', required: true, tool_allowlist: ['read'], tool_denylist: null, credentials: [{ name: 'Work', secret: 'private' }], mcp_gateway: { url: 'https://private.invalid' } }],
+      issues: [{ code: 'authorization_required', blocking: true, connector_id: 'connector', internal: 'private' }], internal: 'private' })
+  })
+  const preview = await client().expertDetails(id.toUpperCase())
+  assert.deepEqual(preview, { expert_id: id, name: 'Team expert', prompt: 'Review the changes', version: 'v1', available: false,
+    rules: [{ id: 'rule', name: 'Policy', content: 'Explain findings', required: true }], skills: [{ id: 'skill', name: 'Reviewer', description: 'Review code' }],
+    connectors: [{ id: 'connector', name: 'Repository', required: true, tool_allowlist: ['read'], tool_denylist: [] }],
+    issues: [{ code: 'authorization_required', blocking: true, connector_id: 'connector' }] })
+  assert.deepEqual(calls, [`GET /api/v1/experts/${id}/manifest`], 'preview must not read owner-only details or download packages')
+  await assert.rejects(client().expertDetails('../private'), /Invalid resource or user ID/)
+  assert.equal(calls.length, 1)
+})
+
+test('expert previews reject mismatched or malformed manifests and do not mask authorization errors', async t => {
+  const base = { expert_id: id, prompt: '', version: 'v1', available: true, rules: [], skills: [], connectors: [], issues: [] }
+  let response: unknown = base, status = 200
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response, { status }))
+  for (const patch of [{ expert_id: other }, { prompt: null }, { rules: null }, { skills: [{}] }, { connectors: [{ id: 'c', name: 'Connection', required: true, tool_allowlist: 'read' }] }, { issues: [{}] }]) {
+    response = { ...base, ...patch }
+    await assert.rejects(client().expertDetails(id), /Invalid expert manifest/)
+  }
+  response = base
+  status = 403
+  await assert.rejects(client().expertDetails(id), /HTTP 403/)
+  status = 200
+  assert.equal((await client().expertDetails(id)).prompt, '', 'an empty but valid prompt remains distinguishable from a load failure')
+})
+
 test('resource and credential details retain usable revisions behind a gzip proxy', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit = {}) => {
     const headers = new Headers(options.headers)

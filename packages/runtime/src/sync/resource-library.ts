@@ -2,8 +2,8 @@ import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
 import { packageVersion, publishPackage } from '../store/resource-package.ts'
 import { createHash } from 'node:crypto'
-import { readFileSync, rmSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { rmSync, rmdirSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import type { AgentConnector, ResourceCategory, ResourceOrigin, ResourceOwnership, ResourceIssue, ConversationRule, ExpertSummary, LocalExpertDefinition, ResourcePreferenceChange, ResourcePreferences, ResourceSnapshot } from '@monkeyai/protocol'
 import type { EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
 import { getExperts, getMySkills, skillMeta } from '../engines/ohmyagent/config.ts'
@@ -52,6 +52,7 @@ export class ResourceLibrary {
   private readonly expertVersions = new Map<string, { key: string; version: string }>()
   readonly stats = { packageReads: 0, packageHits: 0, expertPacks: 0 }
   private leases = new Map<string, { paths: Set<string>; config?: EngineResourceConfig }>()
+  private readonly sessionSources = new Map<string, Set<string>>()
   private readonly root: string
   private readonly ledger: string
   private readonly profileDir: string
@@ -64,6 +65,9 @@ export class ResourceLibrary {
     this.source = source
     this.root = resourceRoot(profileDir)
     this.ledger = join(this.root, '.resource-versions.json')
+    for (const [id, paths] of Object.entries(readJson<Record<string, string[]>>(join(this.root, '.session-resource-versions.json')) ?? {})) {
+      if (Array.isArray(paths)) this.sessionSources.set(id, new Set(paths.filter(path => typeof path === 'string' && this.owned(join(this.root, path))).map(path => join(this.root, path))))
+    }
     for (const path of readJson<string[]>(this.ledger) ?? []) {
       if (typeof path === 'string' && this.owned(join(this.root, path))) this.known.add(join(this.root, path))
     }
@@ -71,7 +75,8 @@ export class ResourceLibrary {
 
   private owned(path: string): boolean {
     const rel = relative(resolve(this.root), resolve(path)).split('\\').join('/')
-    return /^(?:skills|experts)\/(?:team|user|shared)\/(?:local\/)?[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel)
+    return /^(?:skills|experts)\/(?:team|user|shared)\/(?:local\/)?[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel) ||
+      /^experts\/(?:team|user|shared)\/[a-zA-Z0-9_-]{1,128}\/skills\/[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel)
   }
 
   /** 读取技能包内容与版本；文件名、大小、修改时间都没变时直接用上次的结果 */
@@ -114,17 +119,15 @@ export class ResourceLibrary {
     this.revision++
     const nextPaths = new Set<string>(this.source?.packagePaths() ?? [])
     this.current = nextPaths
-    for (const path of nextPaths) if (this.owned(path)) this.known.add(path)
+    for (const path of [...nextPaths, ...(this.source?.retiredPackagePaths() ?? [])]) if (this.owned(path)) this.known.add(path)
     this.rules = (this.source?.serverRules() ?? []).map(rule => ({ id: 'rule/server/' + rule.id, referenceId: rule.id,
       name: rule.name, content: rule.content, ownership_type: rule.ownership_type, user: rule.user, revision: rule.revision, ...resourcePresentation(rule, this.source?.userId), source: rule.ownership_type === 'user' ? 'personal' : 'team', required: rule.required }))
     if (this.local.myRules().trim()) this.rules.push({ id: 'rule/local/my-rules', referenceId: 'local/my-rules', name: '我的规则', content: this.local.myRules(), source: 'personal', origin: 'local', scope: 'mine', required: false })
     syncRuleFiles(this.profileDir, this.rules, !this.source || this.source.rulesReady())
-    this.skills = (this.source?.serverSkills() ?? []).map(s => {
-      let meta: ReturnType<typeof skillMeta> | undefined
-      try { if (s.package_dir) meta = skillMeta(readFileSync(join(s.package_dir, 'SKILL.md'), 'utf8')) } catch {}
+    this.skills = (this.source?.serverSkills() ?? []).filter(s => this.source!.skillPrepared(s.id)).map(s => {
       return { id: serverSkillId(s.id), path: s.package_dir ?? join(this.root, '.unavailable', hash(s.id + '/' + s.version)),
-        ...resourcePresentation(s, this.source?.userId), ownership_type: s.ownership_type, user: s.user, shared_users: s.shared_users, revision: s.revision, version: s.version ?? 'unavailable', name: s.name, description: s.description, commandName: meta?.name, invokable: meta?.invokable ?? false,
-        enabled: true, ...(!meta ? { error: 'skill_package_unavailable' } : {}) }
+        ...resourcePresentation(s, this.source?.userId), ownership_type: s.ownership_type, user: s.user, shared_users: s.shared_users, revision: s.revision, version: s.version ?? 'unavailable', name: s.name, description: s.description, commandName: s.command_name, invokable: s.invokable,
+        enabled: Boolean(s.package_dir) }
     })
     for (const skill of getMySkills(this.profileDir)) {
       try {
@@ -149,7 +152,7 @@ export class ResourceLibrary {
         id: expert.id, name: expert.name, description: expert.description, prompt: m?.prompt ?? '', default_model: m?.default_model_id ?? '',
         builtin_tools: {}, skill_ids: (m?.skills ?? []).map(s => serverSkillId(s.id)), rule_ids: (m?.rules ?? []).map(r => r.id),
         connectors: (m?.connectors ?? []).map(c => ({ connector_id: c.id, required: c.required ?? false, tool_allowlist: c.tool_allowlist ?? [], tool_denylist: c.tool_denylist ?? [] })),
-      }, available: expert.available, server: true, ownership: { ...resourcePresentation(expert, this.source?.userId), ownership_type: expert.ownership_type, user: expert.user, shared_users: expert.shared_users }, rules: new Map((m?.rules ?? []).map(r => [r.id, r])) })
+      }, available: expert.available && expert.prepared, server: true, ownership: { ...resourcePresentation(expert, this.source?.userId), ownership_type: expert.ownership_type, user: expert.user, shared_users: expert.shared_users }, rules: new Map((m?.rules ?? []).map(r => [r.id, r])) })
     }
     const ids = new Set(definitions.map(e => e.definition.id))
     for (const definition of getExperts(this.profileDir)) {
@@ -215,7 +218,6 @@ export class ResourceLibrary {
   capturePreferences(expert?: CompiledExpert): ResourcePreferences {
     const defaults = this.local.resourcePreferences()
     const result = structuredClone(defaults)
-    for (const skill of this.skills) result.enabled[skill.id] ??= true
     for (const rule of this.rules) if (!rule.required) result.enabled[rule.id] ??= ruleDefault(rule, expert)
     for (const server of this.local.mcpConfig()) {
       result.enabled[serverChoiceId(server.name)] ??= server.enabled ?? true
@@ -291,6 +293,11 @@ export class ResourceLibrary {
   }
 
   validateChange(change: ResourcePreferenceChange, expert?: CompiledExpert): void {
+    const selectedSkills = change.kind === 'skill_selection' ? change.ids : change.kind === 'resource' && change.enabled ? [change.id] : []
+    if (this.source?.ready('skills')) {
+      const visible = new Set(this.source.serverSkills().map(skill => serverSkillId(skill.id)))
+      if (selectedSkills.some(id => id.startsWith('skill/server/') && !visible.has(id))) throw new Error('所选技能已不可用，请刷新技能列表后重新选择')
+    }
     this.validateRuleChange(change)
     if (change.kind === 'resource' && !change.enabled && expert?.definition.connectors.some(c => c.required && serverChoiceId(connectorName(c.connector_id)) === change.id)) throw new Error('专家必需的工具不能关闭')
     if (change.kind === 'connector_credential') {
@@ -333,7 +340,7 @@ export class ResourceLibrary {
     }
     const ref = ({ id, path, version, enabled }: EngineResourceRef, key: string): EngineResourceRef => ({ id, path, version, enabled: enabled && (prefs.enabled[key] ?? defaultEnabled) })
     const requiredSkills = new Set(expert?.definition.skill_ids ?? [])
-    return { revision, rules: this.ruleReferences(prefs, expert), skills: this.skills.filter(skill => !requiredSkills.has(skill.id)).map(s => ref(s, s.id)),
+    return { revision, rules: this.ruleReferences(prefs, expert), skills: this.skills.filter(skill => skill.enabled && !skill.error && prefs.enabled[skill.id] === true && !requiredSkills.has(skill.id)).map(s => ref(s, s.id)),
       experts: [...this.experts.filter(e => e.id !== expert?.id), ...(expert ? [expert] : [])].map(({ id, path, version, enabled }) => ({ id, path, version, enabled })),
       builtin_tools: prefs.builtin_tools, mcp_config: { servers } }
   }
@@ -341,6 +348,16 @@ export class ResourceLibrary {
   retain(sessionId: string, config: EngineResourceConfig, expert?: CompiledExpert): void {
     const paths = new Set([...config.skills, ...config.experts].filter(r => r.enabled && this.owned(r.path)).map(r => r.path))
     this.leases.set(sessionId + '/' + config.revision, { paths, config })
+    // The engine reads client-owned directories, including pinned earlier generations.
+    const retained = this.leases.get(sessionId + '/sources')?.paths ?? new Set<string>()
+    for (const path of paths) retained.add(path)
+    this.leases.set(sessionId + '/sources', { paths: retained })
+    if (!sessionId.startsWith('create-')) {
+      const previous = this.sessionSources.get(sessionId) ?? new Set<string>()
+      const size = previous.size
+      for (const path of retained) previous.add(path)
+      if (previous.size !== size) { this.sessionSources.set(sessionId, previous); this.saveSessionSources() }
+    }
     if (expert) this.leases.set(sessionId + '/expert', { paths: new Set([expert.path]) })
   }
 
@@ -363,12 +380,26 @@ export class ResourceLibrary {
     this.collect()
   }
 
+  forgetSession(sessionId: string): void {
+    if (this.sessionSources.delete(sessionId)) this.saveSessionSources()
+    this.release(sessionId)
+  }
+
+  private saveSessionSources() {
+    writeJson(join(this.root, '.session-resource-versions.json'), Object.fromEntries([...this.sessionSources].map(([id, paths]) => [id, [...paths].map(path => relative(this.root, path))])))
+  }
+
   private collect(): void {
-    const keep = new Set([...this.current, ...[...this.leases.values()].flatMap(l => [...l.paths])])
+    const keep = new Set([...this.current, ...[...this.leases.values()].flatMap(l => [...l.paths]), ...[...this.sessionSources.values()].flatMap(paths => [...paths])])
     if (!this.source || this.source.canPrunePackages()) {
       for (const path of this.known) {
         if (keep.has(path)) continue
-        if (this.owned(path)) rmSync(path, { recursive: true, force: true })
+        if (this.owned(path)) {
+          rmSync(path, { recursive: true, force: true })
+          if (/^skills\/(?:team|user|shared)\/expert-[a-f0-9]{64}\/[a-f0-9]{64}$/.test(relative(this.root, path).split('\\').join('/'))) {
+            try { rmdirSync(dirname(path)) } catch { /* Other retained versions may still use this folder. */ }
+          }
+        }
         this.known.delete(path)
       }
     }

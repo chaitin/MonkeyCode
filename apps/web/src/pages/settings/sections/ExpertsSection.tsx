@@ -1,5 +1,5 @@
 import { ConnectorDependencies } from './ConnectorDependencies'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -10,17 +10,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
+import { indexSkills } from '@/features/settings/skill-library'
 import { useAuth } from '@/entities/account/store'
-import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { resourceCategory } from '@/features/settings/resources'
+import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
-import { ExpertItems } from '../ResourceItems'
+import { ExpertDetails } from '../ResourceItems'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ServerExpertDialog } from './ServerExpertDialog'
 
 const FOLLOW = '__default__'
+
+type ExpertEntry = { kind: 'server'; expert: ServerExpert } | { kind: 'local'; expert: Expert }
 
 export function ExpertsSection() {
   const { t } = useTranslation()
@@ -36,57 +40,47 @@ export function ExpertsSection() {
   useEffect(() => {
     if (sharingId && config && !sharing) setSharingId(null)
   }, [sharingId, config, sharing])
+  const [viewingId, setViewingId] = useState<string | null>(null)
+  const entries = useMemo<ResourceLibraryEntry<ExpertEntry>[]>(() => [
+    ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [expert.description, expert.prompt, expert.user?.name].filter(Boolean).join(' '), value: { kind: 'server' as const, expert } })),
+    ...(config?.experts ?? []).filter(expert => expert.source !== 'server').map(expert => ({ id: 'local/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: expert.description + ' ' + expert.prompt, value: { kind: 'local' as const, expert } })),
+  ], [config?.server.experts, config?.experts, userId])
+  const library = useResourceLibrary(entries)
+  const category = library.category
+  const viewing = config?.server.experts.find(expert => expert.id === viewingId)
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const experts = config.experts.filter((expert) => expert.source !== 'server')
   const users = experts.filter((expert) => expert.source === 'user')
-  const localGroups = groupResources(experts, userId),
-    serverGroups = groupResources(config.server.experts, userId)
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
-      <SectionHint>{t('capabilities.experts.libraryHint')}</SectionHint>
-      {RESOURCE_CATEGORIES.map((category) => (
-        <ResourceGroup
-          key={category}
-          category={category}
-          empty={localGroups[category].length + serverGroups[category].length === 0}
-          actions={category === 'mine' && (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setEditing({ expert: null })}>{t('settings.experts.addLocal')}</Button>
-              <ResourceCreateButton label={t('settings.experts.addTitle')} onClick={() => setServerEditing({ id: null })} />
-            </>
-          )}
-        >
-          <ResourceList>
-            <ExpertItems
-              items={serverGroups[category]}
-              onOpen={category === 'mine' ? (expert) => setServerEditing({ id: expert.id }) : undefined}
-              actions={(expert) => category === 'mine' && <ResourceActions
-                  name={expert.name}
-                  onEdit={() => setServerEditing({ id: expert.id })}
-                  onShare={() => setSharingId(expert.id)}
-                  onDelete={() => setServerDeleting(expert)}
-                />}
+      <ResourceGroup library={library} searchLabel={t('settings.experts.search')}
+        actions={category === 'mine' && <>
+          <Button size="sm" variant="outline" onClick={() => setEditing({ expert: null })}>{t('settings.experts.addLocal')}</Button>
+          <ResourceCreateButton label={t('settings.experts.addTitle')} onClick={() => setServerEditing({ id: null })} />
+        </>}>
+        <ResourceList label={t('settings.sections.experts')} empty={!library.total}>
+          {library.visible.map(({ id, value }) => {
+            const expert = value.expert
+            if (value.kind === 'server') return <ResourceRow key={id} icon={SparklesIcon} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
+              badges={!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
+              metadata={expert.shared_users?.length ? t('settings.resources.sharing.shared', { count: expert.shared_users.length }) : undefined}
+              onOpen={() => category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
+              actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={() => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={() => setServerDeleting(value.expert)} />}
             />
-            {localGroups[category].map((expert) => {
-              const editable = category === 'mine' && expert.source === 'user'
-              return (
-                <ResourceRow
-                  key={expert.source + '-' + expert.id}
-                  icon={SparklesIcon}
-                  name={expert.name}
-                  description={expert.description || expert.prompt.slice(0, 120)}
-                  badges={<Badge variant="outline">{t('settings.experts.local')}</Badge>}
-                  metadata={config.expertIssues[expert.id] ? t('settings.experts.dependenciesUnavailable') : undefined}
-                  onOpen={editable ? () => setEditing({ expert }) : undefined}
-                  actions={editable && <ResourceActions name={expert.name} onEdit={() => setEditing({ expert })} onDelete={() => setDeleting(expert)} />}
-                />
-              )
-            })}
-          </ResourceList>
-        </ResourceGroup>
-      ))}
+            const local = value.expert
+            const editable = category === 'mine' && local.source === 'user'
+            return <ResourceRow key={id} icon={SparklesIcon} name={local.name} description={local.description || local.prompt.slice(0, 120)}
+              badges={<Badge variant="outline">{t('settings.experts.local')}</Badge>}
+              metadata={config.expertIssues[local.id] ? t('settings.experts.dependenciesUnavailable') : undefined}
+              onOpen={editable ? () => setEditing({ expert: local }) : undefined}
+              actions={editable && <ResourceActions name={local.name} onEdit={() => setEditing({ expert: local })} onDelete={() => setDeleting(local)} />}
+            />
+          })}
+        </ResourceList>
+      </ResourceGroup>
+      {viewing && <ExpertDetails key={viewing.id + ':' + viewing.version} expert={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'expert', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
       {serverEditing && <ServerExpertDialog key={serverEditing.id ?? 'new'} id={serverEditing.id} onClose={() => setServerEditing(null)} />}
       {serverDeleting && <ResourceDeleteDialog key={serverDeleting.id} kind="expert" item={serverDeleting} onClose={() => setServerDeleting(null)} />}
@@ -205,7 +199,7 @@ function ExpertDialog({
         <ToolNamesInput id={'e-' + key} names={form.builtin_tools[key] ?? []} change={names => setForm({ ...form, builtin_tools: { ...form.builtin_tools, [key]: names } })} />
         {key === 'whitelist' && <FieldDescription>{t('settings.liveResources.filterHint')}</FieldDescription>}
       </Field>)}
-      <ExpertChoices title={t('settings.liveResources.kinds.skill')} items={(catalog?.resourceSkills ?? []).map(s => ({ id: s.id, name: s.name }))} selected={form.skill_ids} change={skill_ids => setForm({ ...form, skill_ids })} />
+      <ExpertChoices title={t('settings.liveResources.kinds.skill')} items={catalog ? indexSkills(catalog).map(s => ({ id: s.id, name: s.name })) : []} selected={form.skill_ids} change={skill_ids => setForm({ ...form, skill_ids })} />
       <ExpertChoices title={t('settings.liveResources.rules')} items={[...(catalog?.server.rules ?? []), ...(catalog?.rules ? [{ id: 'local/my-rules', name: t('settings.liveResources.myRule') }] : [])]} selected={form.rule_ids} change={rule_ids => setForm({ ...form, rule_ids })} />
       <ConnectorDependencies items={catalog?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
     </ResourceDialog>

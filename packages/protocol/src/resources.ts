@@ -62,6 +62,37 @@ export interface SkillManifest {
 /** 当前可见技能包中的只读指令，不包含编辑授权与凭证。 */
 export interface SkillContent {
   content: string
+  package_sha256?: string
+}
+export interface SkillTags {
+  version: string
+  tags: { id: string; name: string }[]
+}
+export type SkillPackageStatus = 'absent' | 'queued' | 'downloading' | 'verifying' | 'ready' | 'failed'
+/** Download state is account scoped and independent of a session's accepted resource configuration. */
+export interface SkillPackageState {
+  resourceId: string
+  packageVersion: string
+  stateVersion: number
+  status: SkillPackageStatus
+  downloadedBytes?: number
+  totalBytes?: number
+  errorCode?: string
+}
+export interface SkillPackagesChanged { stateVersion: number; items: SkillPackageState[] }
+/** Public catalog view. A downloadable entry does not imply a selected session resource. */
+export interface SkillCatalogItem extends ResourceOwnership {
+  id: string
+  resourceId: string
+  name: string
+  description: string
+  required: boolean
+  version: string | null
+  updated_at: string
+  ready: boolean
+  tags: { id: string; name: string }[]
+  command_name?: string | null
+  invokable?: boolean | null
 }
 /** 本地导入源；父目录会展开为直接包含 SKILL.md 的子目录。 */
 export interface SkillImportSource {
@@ -102,6 +133,19 @@ export interface UserExpert extends UserResource {
   rule_ids: string[]
   skill_ids: string[]
   connectors: ConnectorDependency[]
+}
+/** 只读专家预览；由公开清单投影，不包含包下载路径或连接凭据。 */
+export interface ExpertDetailsView {
+  expert_id: string
+  name?: string
+  prompt: string
+  version: string
+  available: boolean
+  default_model_id?: string | null
+  rules: { id: string; name: string; content: string; required: boolean }[]
+  skills: { id: string; name: string; description: string }[]
+  connectors: { id: string; name: string; required: boolean; tool_allowlist: string[]; tool_denylist: string[] }[]
+  issues: ResourceIssue[]
 }
 export interface OAuthConnectionConfig {
   authorization_url?: string
@@ -200,6 +244,7 @@ export interface AgentCredential extends ConnectorCredential {
 export interface AgentConnector extends ResourceOwnership {
   id: string
   name: string
+  description?: string
   icon_path?: string
   authorization_mode: 'none' | 'centralized' | 'independent'
   authorization_method?: 'http_header' | 'oauth' | null

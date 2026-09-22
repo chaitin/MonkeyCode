@@ -1,7 +1,7 @@
 import type { ModelThinking, UserModelInput } from './models'
 import { isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
-import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType } from './resources'
+import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { BrowserSessionState } from './browser'
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest } from './sessions'
@@ -212,12 +212,17 @@ export const MONKEYAI_METHODS = {
 
   // ---------- 服务端资源 ----------
   resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
+  resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
   resourcesSave: request<{ kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object' })),
   resourcesDelete: request<{ kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
   resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的共享对象', shape({ kind: 'string', ...byId })),
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]', remove: 'boolean?' })),
   resourcesSkillsContent: request<{ id: string }>('_monkeyai/resources/skills/content', '读取技能包的 SKILL.md', shape(byId)),
+  resourcesSkillTags: request<Record<string, never>>('_monkeyai/resources/skills/tags', '读取技能标签目录', shape({})),
+  resourcesSkillPrepare: request<{ id: string }>('_monkeyai/resources/skills/prepare', '按明确选择准备技能，不修改默认值', shape(byId)),
+  resourcesSkillPackages: request<{ ids: string[] }>('_monkeyai/resources/skills/packages', '技能包准备状态', shape({ ids: 'string[]' })),
+  resourcesSkillRetry: request<{ id: string }>('_monkeyai/resources/skills/retry', '重试一个技能包', shape(byId)),
   resourcesSkillsManifest: request<{ id: string }>('_monkeyai/resources/skills/manifest', '读取技能清单', shape(byId)),
   resourcesSkillsDiscover: request<{ paths: string[] }>('_monkeyai/resources/skills/discover', '解析待导入的技能路径', shape({ paths: 'string[]' })),
   resourcesSkillsImport: request<{ path: string; id?: string; etag?: string }>('_monkeyai/resources/skills/import', '导入或替换技能包', shape({ path: 'string', id: 'string?', etag: 'string?' })),
@@ -233,6 +238,7 @@ export const MONKEYAI_METHODS = {
   resourcesConnectorsAuthorization: request<{ id: string }>('_monkeyai/resources/connectors/authorization', '连接器授权状态', shape(byId)),
 
   // ---------- 运行时 → 客户端 ----------
+  skillPackagesChanged: notify<SkillPackagesChanged>('_monkeyai/resources/skills/packages/changed', '技能包状态增量'),
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
   sessionMessage: notify<SessionMessageNotification>('_monkeyai/session/message', '按 ID 更新完整消息，与实时增量分开处理'),
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),

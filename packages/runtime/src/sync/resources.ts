@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events'
+import { SkillPackages, type PackageSource } from './skill-packages.ts'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
 import { createHash } from 'node:crypto'
@@ -6,20 +8,15 @@ import {
   constants,
   existsSync,
   fstatSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readSync,
   realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
 } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
-import type { AgentConnector, MCPGateway, ResourceCategory, ResourceOwnership, ResourceIssue, ResolveResourcesInput, SkillContent } from '@monkeyai/protocol'
+import { join, relative } from 'node:path'
+import type { AgentConnector, MCPGateway, ResourceCategory, ResourceOwnership, ResourceIssue, ResolveResourcesInput, SkillContent, SkillTags } from '@monkeyai/protocol'
 import { AgentApi, Catalog } from '../server/api.ts'
 import { readJson, writeJson } from '../store/files.ts'
-import { readZip } from '../store/zip.ts'
 
 /** UUID 保持完整身份，压缩为短名称，给引擎的 MCP 工具名称留出空间。 */
 export function connectorName(id: string): string {
@@ -43,6 +40,8 @@ export interface AgentSkill extends ResourceOwnership {
   package_size_bytes?: number
   file_count?: number
   download_path: string
+  command_name?: string
+  invokable?: boolean
   tags?: { id: string; name: string }[]
 }
 export interface AgentExpert extends ResourceOwnership {
@@ -119,8 +118,8 @@ export interface ResourceSyncOptions {
   log?: (line: string) => void
 }
 
-type ResourceKind = 'rules' | 'skills' | 'experts' | 'connectors'
-type Document = ResourceBundle & { version: string }
+export type ResourceKind = 'rules' | 'skills' | 'experts' | 'connectors'
+type Document = ResourceBundle & { version: string; total_count?: number }
 
 /**
  * 规则目录的冷启动缓存。规则正文本来就以明文 Markdown 落在 `rules/` 下，这里不多暴露任何东西，
@@ -132,7 +131,7 @@ const rulesCacheFile = (profileDir: string) => join(resourceRoot(profileDir), 'r
 function readRulesCache(profileDir: string): Document | null {
   try {
     const value = readJson<Document>(rulesCacheFile(profileDir))
-    return value && typeof value.version === 'string' && Array.isArray(value.rules) ? value : null
+    return value && typeof value.version === 'string' && Array.isArray(value.rules) && (value.total_count === undefined || value.total_count === value.rules.length) ? value : null
   } catch {
     return null
   }
@@ -158,20 +157,38 @@ function readExpertPackages(profileDir: string): ExpertPackage[] {
   }
 }
 
-export class ResourceSync {
+export class ResourceSync extends EventEmitter {
   private readonly o: ResourceSyncOptions
   private readonly catalogs = new Map<ResourceKind, Catalog<Document>>()
-  private skills: (ResourceRow & { package_dir: string | null; tags: { id: string; name: string }[] })[] = []
-  private experts: (ResourceRow & { manifest: ExpertManifest | null; available: boolean; issues: unknown[] })[] = []
+  private skills: (ResourceRow & { package_dir: string | null; command_name?: string; invokable?: boolean; tags: { id: string; name: string }[] })[] = []
+  private experts: (ResourceRow & { manifest: ExpertManifest | null; available: boolean; prepared: boolean; issues: unknown[] })[] = []
   private expertSkills: ExpertPackage[] = []
   private rules: (ResourceRow & { content: string })[] = []
   private connections: AgentConnector[] = []
   private rulesCache: string | null = null
   private expertPackagesCache: string | null = null
-  lastError: string | null = null
+  readonly packages: SkillPackages
+  private readonly skillSources = new Map<string, AgentSkill>()
+  private readonly tagCatalog = new Catalog<SkillTags>()
+  private tagRequest?: Promise<SkillTags>
+  private readonly preparedSkills = new Map<string, string>()
+  private readonly allowedPackages = new Map<string, PackageSource>()
+  private readonly refreshing = new Map<ResourceKind, Promise<boolean>>()
+  private readonly published = new Set<ResourceKind>()
+  private readonly errors = new Map<ResourceKind, string>()
+  private readonly expertPreparations = new Map<string, Promise<ExpertManifest>>()
+  private stopped = false
+  private readonly abort = new AbortController()
+  get lastError(): string | null { return [...this.errors.values()].join('; ') || null }
+  status() { return Object.fromEntries((['rules', 'skills', 'experts', 'connectors'] as const).map(kind => [kind, { state: this.refreshing.has(kind) ? 'syncing' : this.errors.has(kind) ? 'error' : this.ready(kind) ? 'ok' : 'idle', error: this.errors.get(kind) ?? null }])) }
 
   constructor(o: ResourceSyncOptions) {
+    super()
     this.o = o
+    this.packages = new SkillPackages(o.profileDir, o.api, source => {
+      const current = this.allowedPackages.get(source.resourceId)
+      return !this.stopped && current?.package_sha256 === source.package_sha256 && current.category === source.category && current.storageId === source.storageId && current.expertId === source.expertId
+    })
     this.expertSkills = readExpertPackages(o.profileDir)
     this.expertPackagesCache = JSON.stringify(this.expertSkills)
     const cached = readRulesCache(o.profileDir)
@@ -189,149 +206,234 @@ export class ResourceSync {
   }
   get userId() { return this.o.userId }
 
-  async refresh(): Promise<boolean> {
-    const complete = this.canPrunePackages()
-    const before = JSON.stringify([this.rules, this.skills, this.experts, this.connections])
-    const errors: string[] = []
-    const kinds: ResourceKind[] = ['rules', 'skills', 'experts', 'connectors']
-    const results = await Promise.allSettled(
-      kinds.map(async (kind) => {
-        let catalog = this.catalogs.get(kind)
-        if (!catalog) {
-          catalog = new Catalog<Document>()
-          this.catalogs.set(kind, catalog)
-        }
-        try {
-          await catalog.refresh(this.o.api, `/api/v1/${kind}`, (value) => {
-            const doc = value as Document
-            if (!doc || typeof doc.version !== 'string' || !Array.isArray(doc[kind])) throw new Error(`Invalid ${kind} directory`)
-            return doc
-          })
-        } catch (error) {
-          // 规则目录拉不到时退回上一次的正文：宁可用旧规则，也不能让运行时"以为这台机器没有规则"，
-          // 那会让所有会话在 rulesReady() 上被拦住，或者更糟——带着空规则跑起来。
-          if (kind !== 'rules' || !catalog.value) throw error
-          errors.push((error as Error).message)
-        }
-        return { kind, bundle: catalog.value! }
-      }),
-    )
-    const connectorResult = results.find(result => result.status === 'fulfilled' && result.value.kind === 'connectors')
-    const connectorsChanged = connectorResult?.status === 'fulfilled' && JSON.stringify((connectorResult.value.bundle.connectors ?? []).map(c => ({ ...c, ...resourcePresentation(c, this.o.userId) }))) !== JSON.stringify(this.connections)
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        errors.push((result.reason as Error).message)
-        continue
-      }
-      const { kind, bundle } = result.value
-      const row = (resource: ResourceOwnership & { id: string; name: string }, type: ResourceRow['type'], version: string, description = ''): ResourceRow => ({
-        id: resource.id,
-        name: resource.name,
-        type,
-        source: 'server',
-        ...resourcePresentation(resource, this.o.userId),
-        ownership_type: resource.ownership_type,
-        user: resource.user,
-        shared_users: resource.shared_users,
-        revision: resource.revision,
-        version,
-        description,
-        required: false,
-        updated_at: '',
-      })
-      if (kind === 'rules') {
-        this.rules = (bundle.rules ?? []).map((r) => ({ ...row(r, 'rule', r.sha256), required: r.required, content: r.content }))
-        const serialized = JSON.stringify(bundle)
-        if (serialized !== this.rulesCache) {
-          try {
-            writeJson(rulesCacheFile(this.o.profileDir), bundle)
-            this.rulesCache = serialized
-          } catch (error) {
-            errors.push(`规则目录缓存：${(error as Error).message}`)
-          }
-        }
-      }
-      if (kind === 'connectors') this.connections = (bundle.connectors ?? []).map(c => ({ ...c, ...resourcePresentation(c, this.o.userId) }))
-      // 即使目录 304 也检查文件和清单，下载失败可在下次刷新恢复。
-      if (kind === 'skills') {
-        const next: typeof this.skills = []
-        for (const s of bundle.skills ?? []) {
-          let dir: string | null = null
-          try {
-            dir = await this.downloadSkill(s)
-          } catch (error) {
-            errors.push(`Skill ${s.name}: ${(error as Error).message}`)
-          }
-          next.push({ ...row(s, 'skill', s.package_sha256, s.description), package_dir: dir, tags: s.tags ?? [] })
-        }
-        this.skills = next
-      }
-      if (kind === 'experts') {
-        const next: typeof this.experts = []
-        const packages: typeof this.expertSkills = []
-        for (const e of bundle.experts ?? []) {
-          let manifest = connectorsChanged ? null : this.experts.find((prev) => prev.id === e.id && prev.manifest?.version === e.version)?.manifest ?? null
-          if (!manifest) {
-            try {
-              const candidate = await this.o.api.request<ExpertManifest>(e.manifest_path)
-              if (!candidate || candidate.expert_id !== e.id || candidate.version !== e.version || typeof candidate.prompt !== 'string') throw new Error('Invalid expert manifest')
-              manifest = candidate
-            } catch (error) {
-              errors.push(`Expert ${e.name}: ${(error as Error).message}`)
-            }
-          }
-          // 清单这轮没拉到：把上一轮已下载的技能包原样登记，免得被回收后又要重新下载。
-          // 这些包仍然算"在用"，但专家自己保持不可用（manifest 为空 → canConfigure 为假）。
-          if (!manifest) packages.push(...this.expertSkills.filter(s => s.expert_id === e.id))
-          let skillsReady = true
-          for (const skill of manifest?.skills ?? []) {
-            try {
-              const visible = this.skills.find(s => s.id === skill.id)
-              const scope = visible ? { category: visible.scope!, id: skill.id } : { category: resourcePresentation(e, this.o.userId).scope, id: 'expert-' + createHash('sha256').update(e.id + '/' + skill.id).digest('hex') }
-              packages.push({ ...skill, expert_id: e.id, package_dir: await this.downloadSkill(skill, scope) })
-            } catch (error) {
-              skillsReady = false
-              errors.push(`Expert ${e.name}, skill ${skill.name}: ${(error as Error).message}`)
-            }
-          }
-          // Credential problems can be addressed after selecting the expert in a new conversation.
-          const credentialIssues = (manifest?.issues ?? []).filter(issue => issue.blocking)
-          const canConfigure = Boolean(manifest) && (e.available && manifest!.available || credentialIssues.length > 0 && credentialIssues.every(issue => ['authorization_required', 'credential_selection_required'].includes(issue.code)))
-          next.push({ ...row(e, 'expert', e.version, e.description), manifest, available: canConfigure && skillsReady, issues: e.issues ?? [] })
-        }
-        this.experts = next
-        this.expertSkills = packages
-        const serialized = JSON.stringify(packages)
-        if (serialized !== this.expertPackagesCache) {
-          try {
-            writeJson(expertPackagesFile(this.o.profileDir), packages)
-            this.expertPackagesCache = serialized
-          } catch (error) {
-            errors.push(`专家技能包归属：${(error as Error).message}`)
-          }
-        }
-      }
-    }
-    this.lastError = errors.join('; ') || null
-    if (this.lastError) this.o.log?.(this.lastError)
-    return before !== JSON.stringify([this.rules, this.skills, this.experts, this.connections]) || (!complete && this.canPrunePackages())
+  private row(resource: ResourceOwnership & { id: string; name: string }, type: ResourceRow['type'], version: string, description = ''): ResourceRow {
+    return { id: resource.id, name: resource.name, type, source: 'server', ...resourcePresentation(resource, this.o.userId), ownership_type: resource.ownership_type, user: resource.user, shared_users: resource.shared_users, revision: resource.revision, version, description, required: false, updated_at: '' }
   }
+
+  refresh(kinds: ResourceKind[] = ['rules', 'skills', 'experts', 'connectors']): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(false)
+    return Promise.all(kinds.map(kind => {
+      const running = this.refreshing.get(kind)
+      if (running) return running
+      const task = this.refreshKind(kind).catch(error => {
+        this.errors.set(kind, error instanceof Error ? error.message : 'resource_sync_failed')
+        if (kind === 'rules') this.published.delete(kind)
+        return false
+      }).finally(() => { this.refreshing.delete(kind); this.emit('status') })
+      this.refreshing.set(kind, task)
+      return task
+    })).then(changes => changes.some(Boolean))
+  }
+
+  async refreshAfterMutation(kinds: ResourceKind[]): Promise<void> {
+    await Promise.all(kinds.flatMap(kind => { const task = this.refreshing.get(kind); return task ? [task] : [] }))
+    await this.refresh(kinds)
+  }
+
+  private async refreshKind(kind: ResourceKind): Promise<boolean> {
+    const wasReady = this.ready(kind)
+    let catalog = this.catalogs.get(kind)
+    if (!catalog) { catalog = new Catalog<Document>(); this.catalogs.set(kind, catalog) }
+    try {
+      await catalog.refreshList(this.o.api, `/api/v1/${kind}`, kind, value => {
+        const doc = value as Document
+        if (!doc || typeof doc.version !== 'string' || !Array.isArray(doc[kind])) throw new Error(`Invalid ${kind} directory`)
+        for (const row of doc[kind]!) if (!row || typeof row.id !== 'string' || !row.id || typeof row.name !== 'string') throw new Error(`Invalid ${kind} resource`)
+        if (kind === 'skills') for (const skill of doc.skills!) {
+          if (!/^[a-f0-9]{64}$/.test(skill.package_sha256) || typeof skill.description !== 'string' || typeof skill.download_path !== 'string' || !skill.download_path.startsWith('/') || skill.download_path.startsWith('//')) throw new Error('Invalid skill directory entry')
+          if (skill.tags !== undefined && (!Array.isArray(skill.tags) || skill.tags.some(tag => !tag || typeof tag.id !== 'string' || typeof tag.name !== 'string'))) throw new Error('Invalid skill tags')
+        }
+        return doc
+      }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]))
+      this.errors.delete(kind)
+    } catch (error) {
+      this.errors.set(kind, (error as Error).message)
+      this.o.log?.((error as Error).message)
+      if (kind !== 'rules' || !catalog.value) return false
+    }
+    if (this.stopped) return false
+    const bundle = catalog.value!
+    const before = JSON.stringify([this.rules, this.skills, this.experts, this.connections])
+    if (kind === 'rules') {
+      this.rules = (bundle.rules ?? []).map(r => ({ ...this.row(r, 'rule', r.sha256), required: r.required, content: r.content }))
+      const serialized = JSON.stringify(bundle)
+      if (serialized !== this.rulesCache) { writeJson(rulesCacheFile(this.o.profileDir), bundle); this.rulesCache = serialized }
+    }
+    if (kind === 'connectors') {
+      const next = (bundle.connectors ?? []).map(c => ({ ...c, ...resourcePresentation(c, this.o.userId) }))
+      if (JSON.stringify(next) !== JSON.stringify(this.connections)) for (const expert of this.experts) { expert.manifest = null; expert.prepared = false }
+      this.connections = next
+    }
+    if (kind === 'skills') {
+      for (const id of this.skillSources.keys()) this.allowedPackages.delete('skill/server/' + id)
+      this.skillSources.clear()
+      this.skills = (bundle.skills ?? []).map(s => {
+        this.skillSources.set(s.id, s)
+        const source = this.source(s)
+        this.allowedPackages.set(source.resourceId, source)
+        const cached = this.packages.cached(source)
+        return { ...this.row(s, 'skill', s.package_sha256, s.description), package_dir: cached?.path ?? null, command_name: s.command_name ?? cached?.commandName, invokable: s.invokable ?? cached?.invokable, tags: s.tags ?? [] }
+      })
+      for (const [id, version] of this.preparedSkills) if (this.skillSources.get(id)?.package_sha256 !== version) this.preparedSkills.delete(id)
+    }
+    if (kind === 'experts') {
+      const previous = new Map(this.experts.map(e => [e.id, e]))
+      this.experts = (bundle.experts ?? []).map(e => {
+        const old = previous.get(e.id), same = old?.version === e.version
+        const issues = e.issues ?? []
+        const available = e.available || issues.some(issue => issue.blocking) && issues.filter(issue => issue.blocking).every(issue => ['authorization_required', 'credential_selection_required'].includes(issue.code))
+        if (!same || !available) for (const key of this.allowedPackages.keys()) if (key.startsWith('expert/' + e.id + '/')) this.allowedPackages.delete(key)
+        return { ...this.row(e, 'expert', e.version, e.description), manifest: same ? old.manifest : null, prepared: same && old.prepared || false, available, issues: e.issues ?? [] }
+      })
+      const ids = new Set(this.experts.map(e => e.id))
+      for (const key of this.allowedPackages.keys()) if (key.startsWith('expert/') && !ids.has(key.split('/')[1])) this.allowedPackages.delete(key)
+      this.expertSkills = this.expertSkills.filter(s => ids.has(s.expert_id))
+      this.saveExpertPackages()
+    }
+    this.packages.invalidate()
+    this.published.add(kind)
+    const changed = !wasReady || before !== JSON.stringify([this.rules, this.skills, this.experts, this.connections])
+    // Each directory publishes immediately; a slow unrelated directory never gates rules.
+    if (changed) this.emit('changed', kind)
+    return changed
+  }
+
+  private source(skill: AgentSkill, expertId?: string): PackageSource {
+    const expert = expertId ? this.experts.find(e => e.id === expertId) : undefined
+    const category = resourcePresentation(expert ?? skill, this.o.userId).scope
+    return { ...skill, category, storageId: expertId ? 'expert-' + createHash('sha256').update(expertId + '/' + skill.id).digest('hex') : skill.id, expertId, resourceId: expertId ? 'expert/' + expertId + '/' + skill.id : 'skill/server/' + skill.id }
+  }
+
+  async ensureSkill(id: string, signal?: AbortSignal, priority = 1): Promise<void> {
+    if (!this.ready('skills')) await this.refresh(['skills'])
+    const skill = this.skillSources.get(id)
+    if (!skill) throw new Error('skill_not_found: ' + id)
+    const source = this.source(skill)
+    const prepared = await this.packages.ensure(source, signal, priority)
+    const row = this.skills.find(s => s.id === id && s.version === prepared.version)
+    if (!row) throw new Error('skill_version_changed')
+    row.package_dir = prepared.path
+    row.command_name = prepared.commandName
+    row.invokable = prepared.invokable
+    this.preparedSkills.set(id, prepared.version)
+  }
+
+  skillPrepared(id: string): boolean { return this.preparedSkills.get(id) === this.skillSources.get(id)?.package_sha256 && this.preparedSkills.has(id) }
+
+  async ensureExpert(id: string, signal?: AbortSignal): Promise<void> {
+    if (!this.ready('experts')) await this.refresh(['experts'])
+    signal?.throwIfAborted()
+    const row = this.experts.find(e => e.id === id)
+    if (!row || !row.available) throw new Error('expert_unavailable: ' + id)
+    const version = row.version!, key = id + '/' + version
+    const current = () => this.experts.find(e => e.id === id && e.version === version && e.available)
+    let manifest = row.manifest
+    if (!manifest) {
+      let loading = this.expertPreparations.get(key)
+      if (!loading) {
+        const descriptor = this.catalogs.get('experts')?.value?.experts?.find(e => e.id === id)
+        if (!descriptor) throw new Error('expert_unavailable')
+        loading = this.o.api.fetch(descriptor.manifest_path, { signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]) }).then(response => response.json() as Promise<ExpertManifest>).then(value => {
+          if (!value || value.expert_id !== id || value.version !== version || typeof value.prompt !== 'string' || !Array.isArray(value.skills)) throw new Error('Invalid expert manifest')
+          return value
+        }).finally(() => this.expertPreparations.delete(key))
+        this.expertPreparations.set(key, loading)
+      }
+      manifest = await new Promise<ExpertManifest>((resolve, reject) => {
+        const abort = () => reject(signal?.reason)
+        signal?.addEventListener('abort', abort, { once: true })
+        void loading!.then(resolve, reject).finally(() => signal?.removeEventListener('abort', abort))
+      })
+    }
+    signal?.throwIfAborted()
+    if (this.stopped || !current()) throw new Error('expert_unavailable')
+    current()!.manifest = manifest
+    const group = new AbortController()
+    const preparationSignal = signal ? AbortSignal.any([signal, group.signal]) : group.signal
+    const results = await Promise.allSettled(manifest.skills.map(async skill => {
+      const visible = this.skillSources.get(skill.id)
+      const source = visible?.package_sha256 === skill.package_sha256 ? this.source(visible) : this.source(skill, id)
+      this.allowedPackages.set(source.resourceId, source)
+      try {
+        const prepared = await this.packages.ensure(source, preparationSignal, 2)
+        return { ...skill, expert_id: id, package_dir: prepared.path }
+      } catch (error) { group.abort(error); throw error }
+    }))
+    const packages = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    if (!this.stopped) {
+      // Remember completed dependencies even if a sibling failed; retries reuse
+      // them and catalog removal can still collect these partial preparations.
+      for (const pkg of packages) if (!this.expertSkills.some(old => old.expert_id === id && old.id === pkg.id && old.package_sha256 === pkg.package_sha256 && old.package_dir === pkg.package_dir)) this.expertSkills.push(pkg)
+      this.saveExpertPackages()
+    }
+    signal?.throwIfAborted()
+    if (this.stopped || !current()) throw new Error('expert_unavailable')
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure?.status === 'rejected') throw failure.reason
+    this.expertSkills = [...this.expertSkills.filter(s => s.expert_id !== id), ...packages]
+    current()!.prepared = true
+    this.saveExpertPackages()
+  }
+
+  skillStates(ids?: string[]) {
+    const selected = ids ? new Set(ids) : undefined
+    return [...this.skillSources.values()].filter(s => !selected || selected.has('skill/server/' + s.id)).map(s => this.packages.state(this.source(s)))
+  }
+
+  private saveExpertPackages() {
+    const serialized = JSON.stringify(this.expertSkills)
+    if (serialized === this.expertPackagesCache) return
+    writeJson(expertPackagesFile(this.o.profileDir), this.expertSkills)
+    this.expertPackagesCache = serialized
+  }
+
+  stop() { this.stopped = true; this.abort.abort(); this.packages.stop() }
 
   serverRules() {
     return this.rules
   }
   rulesReady(): boolean {
-    return Boolean(this.catalogs.get('rules')?.value)
+    return this.ready('rules')
   }
-  ready(kind: ResourceKind): boolean { return Boolean(this.catalogs.get(kind)?.value) }
+  ready(kind: ResourceKind): boolean { return this.published.has(kind) }
   serverSkills() {
     return this.skills
   }
-  /** 按当前可见目录中的 ID 读取已校验的包，不能读取其他资源或客户端提供的路径。 */
-  skillContent(id: string): SkillContent {
-    const skill = this.skills.find((item) => item.id === id)
+  skillTags(): Promise<SkillTags> {
+    if (this.stopped) return Promise.reject(new Error('skill_tags_unavailable'))
+    if (this.tagRequest) return this.tagRequest
+    const task = this.tagCatalog.refresh(this.o.api, '/api/v1/skills/tags', value => {
+      const result = value as SkillTags
+      if (!result || typeof result.version !== 'string' || !Array.isArray(result.tags)) throw new Error('Invalid skill tags')
+      const ids = new Set<string>()
+      for (const tag of result.tags) {
+        if (!tag || typeof tag.id !== 'string' || !tag.id || typeof tag.name !== 'string' || !tag.name.trim() || ids.has(tag.id)) throw new Error('Invalid skill tag')
+        ids.add(tag.id)
+      }
+      return result
+    }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]))
+      .then(() => this.tagCatalog.value!)
+      .finally(() => { if (this.tagRequest === task) this.tagRequest = undefined })
+    this.tagRequest = task
+    return task
+  }
+  /** 详情是显式需求：按可见 ID 准备当前包并读取正文，不改变会话或默认选择。 */
+  async skillContent(id: string): Promise<SkillContent> {
+    let skill = this.skills.find((item) => item.id === id)
     if (!skill) throw new Error('skill_not_found')
-    if (!skill.package_dir || !skill.version) throw new Error('skill_content_unavailable')
+    if (!skill.package_dir || !existsSync(join(skill.package_dir, 'SKILL.md'))) {
+      const version = skill.version
+      try {
+        await this.ensureSkill(id, this.abort.signal, 2)
+      } catch (error) {
+        this.o.log?.(String(error))
+        if ((error as Error).message === 'skill_content_too_large') throw error
+        throw new Error('skill_content_unavailable')
+      }
+      // A refresh may have replaced the catalog row while the package was loading.
+      skill = this.skills.find(item => item.id === id && item.version === version)
+    }
+    if (!skill?.package_dir || !skill.version) throw new Error('skill_content_unavailable')
     const path = join(skill.package_dir, 'SKILL.md')
     let file: number | undefined
     try {
@@ -367,69 +469,21 @@ export class ResourceSync {
     return this.connections
   }
 
-  /** 下载技能包，校验 sha256，解到 skills/<归属>/<id>/<sha256>/，返回目录 */
-  private async downloadSkill(s: AgentSkill, scope = { category: resourcePresentation(s, this.o.userId).scope, id: s.id }): Promise<string> {
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(s.id) || !/^[a-f0-9]{64}$/.test(s.package_sha256)) throw new Error('Invalid skill package identity')
-    const target = join(resourceFolder(this.o.profileDir, 'skills', scope.category, scope.id), s.package_sha256)
-    if (existsSync(join(target, 'SKILL.md'))) return target
-    const r = await this.o.api.fetch(s.download_path, { signal: AbortSignal.timeout(60_000) })
-    if (!r.ok) throw new Error(`download ${r.status}`)
-    const reader = r.body?.getReader()
-    if (!reader) throw new Error('Empty skill package')
-    const chunks: Uint8Array[] = []
-    let size = 0
-    try {
-      while (true) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        size += chunk.value.length
-        if (size > 20 * 1024 * 1024) {
-          await reader.cancel().catch(() => {})
-          throw new Error('Skill ZIP exceeds 20 MiB')
-        }
-        chunks.push(chunk.value)
-      }
-    } finally {
-      reader.releaseLock()
-    }
-    const buf = Buffer.concat(chunks)
-    const sha = createHash('sha256').update(buf).digest('hex')
-    if (sha !== s.package_sha256) throw new Error(`sha256 mismatch (${sha.slice(0, 8)} != ${s.package_sha256.slice(0, 8)})`)
-    const entries = readZip(buf, { maxFiles: 500, maxBytes: 50 * 1024 * 1024 })
-    const manifest = entries.find((e) => e.name === 'SKILL.md' || e.name.endsWith('/SKILL.md'))
-    if (!manifest) throw new Error('package has no SKILL.md')
-    const root = manifest.name.slice(0, manifest.name.length - 'SKILL.md'.length)
-    const tmp = `${target}.tmp-${process.pid}`
-    rmSync(tmp, { recursive: true, force: true })
-    for (const e of entries) {
-      if (!e.name.startsWith(root)) continue
-      const rel = e.name.slice(root.length)
-      if (!rel || rel.includes('..') || rel.startsWith('/') || rel.includes('\\')) continue
-      const out = join(tmp, rel)
-      mkdirSync(dirname(out), { recursive: true })
-      writeFileSync(out, e.data)
-    }
-    rmSync(target, { recursive: true, force: true })
-    mkdirSync(dirname(target), { recursive: true })
-    renameSync(tmp, target)
-    this.o.log?.(`skill ${s.name} ${s.package_sha256.slice(0, 8)} downloaded`)
-    return target
-  }
-
   expertSkillPackages() {
     return this.expertSkills
   }
 
   /** Downloaded versions referenced by the current catalog; runtime owns lifetime. */
   packagePaths(): string[] {
-    return [...this.skills.flatMap(s => s.package_dir ? [s.package_dir] : []), ...this.expertSkills.map(s => s.package_dir)]
+    return [...this.skillSources.values()].map(s => join(resourceFolder(this.o.profileDir, 'skills', resourcePresentation(s, this.o.userId).scope, s.id), s.package_sha256)).concat(this.expertSkills.map(s => s.package_dir))
   }
+  retiredPackagePaths(): string[] { return this.packages.retiredPaths() }
   /**
    * 两个目录都拉到了就可以回收：此时 packagePaths() 已经涵盖当前在用的全部包。
    * 清单缺失的专家不再让整体回收停摆——它上一轮的包由 packagePaths() 继续保护，
    * 否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
    */
   canPrunePackages(): boolean {
-    return Boolean(this.catalogs.get('skills')?.value && this.catalogs.get('experts')?.value)
+    return this.ready('skills') && this.ready('experts')
   }
 }

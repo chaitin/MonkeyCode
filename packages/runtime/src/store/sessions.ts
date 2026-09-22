@@ -124,6 +124,8 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     resourceIds: raw.resourceIds ? [...raw.resourceIds] : undefined,
     resourcePreferences: preferences,
     resourcePreferencesRevision: raw.resourcePreferencesRevision,
+    skillSelectionVersion: raw.skillSelectionVersion,
+    skillSelectionNeedsReview: raw.skillSelectionNeedsReview,
     thinking: raw.thinking ? { ...raw.thinking } : null,
     mode: raw.mode,
     status: raw.status,

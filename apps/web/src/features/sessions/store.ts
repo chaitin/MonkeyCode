@@ -300,6 +300,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     onDisconnect,
     onConfigChanged: () => sessionsHooks.onConfigChanged(),
     onResourcesChanged: (value) => sessionsHooks.onResourcesChanged(value),
+    onSkillPackagesChanged: value => sessionsHooks.onSkillPackagesChanged(value),
   })
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {

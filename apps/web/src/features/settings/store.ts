@@ -15,12 +15,16 @@ import type {
   ShareableResourceType,
   SkillManifest,
   SkillContent,
+  SkillTags,
+  SkillPackageState,
+  SkillCatalogItem,
   SkillImportSource,
   AgentConnector,
   ConnectorCredential,
   CredentialDetail,
   CredentialInput,
   CredentialPatch,
+  ExpertDetailsView,
   UserSkill,
 } from '@monkeyai/protocol'
 export type { ModelListing, UserModel, UserModelInput } from '@monkeyai/protocol'
@@ -64,11 +68,7 @@ export interface ServerResource extends ResourceOwnership {
 export interface ServerRule extends ServerResource {
   content: string
 }
-export interface ServerSkill extends ServerResource {
-  resourceId: string
-  ready: boolean
-  tags: { id: string; name: string }[]
-}
+export type ServerSkill = SkillCatalogItem
 export interface ServerExpert extends ServerResource {
   available: boolean
   issues: unknown[]
@@ -79,6 +79,8 @@ export interface ServerExpert extends ServerResource {
 export interface ServerConnector extends AgentConnector { runtimeName: string }
 
 export interface ConfigView {
+  skillPackages?: SkillPackageState[]
+  resourceSyncStatus?: Record<string, { state: string; error: string | null }>
   hostCapabilities?: { browser: { available: boolean; reason?: string } }
   viewRevision: number
   resourcePreferences: ResourcePreferences
@@ -125,6 +127,9 @@ export interface SkillImportResult {
 }
 
 interface SettingsState {
+  confirmSessionSkills(sessionId: string, ids: string[]): Promise<void>
+  skillPackages: Record<string, SkillPackageState>
+  receiveSkillPackages(items: SkillPackageState[]): void
   setSessionResourceEnabled(sessionId: string, id: string, enabled: boolean): Promise<void>
   setSessionToolEnabled(sessionId: string, server: string, name: string, enabled: boolean): Promise<void>
   setSessionBuiltinToolEnabled(sessionId: string, name: string, enabled: boolean): Promise<void>
@@ -157,7 +162,11 @@ interface SettingsState {
   saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
+  getExpertDetails(id: string): Promise<ExpertDetailsView>
   getSkillContent(id: string): Promise<SkillContent>
+  getSkillTags(): Promise<SkillTags>
+  prepareSkill(id: string): Promise<void>
+  retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
@@ -178,6 +187,8 @@ interface SettingsState {
 
 export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
+  let configTask: Promise<void> | null = null
+  let configWanted = false
   let resourceSave: Promise<void> = Promise.resolve()
   const sessionSaves = new Map<string, Promise<void>>()
 
@@ -202,7 +213,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     scoped(run).catch((error) => (isStale(error) ? fallback : Promise.reject(error)))
   /** 只在没被新的视图版本超过时替换配置 */
   const acceptConfig = (config: ConfigView, restart = false) => {
-    if (!(get().config && get().config!.viewRevision > config.viewRevision)) set({ config, error: null, needsRestart: get().needsRestart || restart })
+    if (!(get().config && get().config!.viewRevision > config.viewRevision)) { set({ config, error: null, needsRestart: get().needsRestart || restart }); get().receiveSkillPackages(config.skillPackages ?? []) }
   }
 
   const query = <T>(method: string, params: unknown): Promise<T> =>
@@ -241,6 +252,13 @@ export const useSettings = create<SettingsState>((set, get) => {
     return task
   }
   return {
+    confirmSessionSkills: (sessionId, ids) => changeSessionResource(sessionId, { kind: 'skill_selection', ids }),
+    skillPackages: {},
+    receiveSkillPackages: items => set(state => {
+      const next = { ...state.skillPackages }
+      for (const item of items) if (!next[item.resourceId] || next[item.resourceId].stateVersion < item.stateVersion) next[item.resourceId] = item
+      return { skillPackages: next }
+    }),
     setSessionResourceEnabled: (sessionId, id, enabled) => changeSessionResource(sessionId, { kind: 'resource', id, enabled }),
     setSessionToolEnabled: (sessionId, server, name, enabled) => changeSessionResource(sessionId, { kind: 'mcp_tool', server, name, enabled }),
     setSessionBuiltinToolEnabled: (sessionId, name, enabled) => changeSessionResource(sessionId, { kind: 'builtin_tool', name, enabled }),
@@ -273,7 +291,11 @@ export const useSettings = create<SettingsState>((set, get) => {
     saveResource: (kind, input, id, etag) => mutate('save', { kind, input, id, etag }),
     deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }),
     getSkillManifest: (id) => query('skills/manifest', { id }),
+    getExpertDetails: (id) => query('experts/details', { id }),
     getSkillContent: (id) => query('skills/content', { id }),
+    getSkillTags: () => query('skills/tags', {}),
+    prepareSkill: id => query('skills/prepare', { id }),
+    retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
     discoverSkills: (paths) => query('skills/discover', { paths }),
     importSkills: async (sources, onProgress) => {
@@ -317,19 +339,33 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     reset: () => {
       generation++
+      configTask = null
+      configWanted = false
       resourceSave = Promise.resolve()
       sessionSaves.clear()
-      set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {} })
+      set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {}, skillPackages: {} })
     },
-    load: async () => {
+    load: () => {
+      configWanted = true
+      if (configTask) return configTask
+      const epoch = generation
       set({ loading: true })
-      try {
-        const [config, status] = await scoped((agent) => Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
-        set({ config: get().config && get().config!.viewRevision > config.viewRevision ? get().config : config, status, loading: false, error: null })
-      } catch (err) {
-        // 账号已经换了：新账号的 reset 已把 loading 复位，这里不能再写旧账号的错误
-        if (!isStale(err)) set({ loading: false, error: (err as Error).message })
-      }
+      const task = (async () => {
+        do {
+          configWanted = false
+          try {
+            const [config, status] = await scoped(agent => Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
+            if (generation !== epoch) return
+            acceptConfig(config)
+            set({ status })
+          } catch (err) {
+            if (!isStale(err) && generation === epoch) set({ error: (err as Error).message })
+            return
+          }
+        } while (configWanted && generation === epoch)
+      })().finally(() => { if (configTask === task) { configTask = null; set({ loading: false }) } })
+      configTask = task
+      return task
     },
     loadStatus: async () => {
       const status = await attempt((agent) => agent.request<RuntimeStatus>('_monkeyai/runtime/status', {}), null)
@@ -351,7 +387,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
     syncNow: async () => {
       await apply('_monkeyai/config/sync', {}, false)
-      const error = get().config?.models.status?.error
+      const error = get().config?.models.status?.error ?? Object.values(get().config?.resourceSyncStatus ?? {}).find(status => status.error)?.error
       if (error) throw new Error(error)
     },
     restartEngine: async () => {

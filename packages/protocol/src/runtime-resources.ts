@@ -1,4 +1,4 @@
-import type { AgentConnector, ConnectorDependency, ResourceIssue, ResourceOwnership } from './resources'
+import type { AgentConnector, ConnectorDependency, ResourceIssue, ResourceOwnership, SkillPackageState } from './resources'
 /** Client resource choices and presentation-safe engine snapshots. */
 export interface ToolFilter {
   whitelist?: string[]
@@ -53,6 +53,7 @@ export interface ResourcePreferences {
 }
 
 export type ResourcePreferenceChange =
+  | { kind: 'skill_selection'; ids: string[] }
   | { kind: 'resource'; id: string; enabled: boolean }
   | { kind: 'mcp_tool'; server: string; name: string; enabled: boolean }
   | { kind: 'builtin_tool'; name: string; enabled: boolean }
@@ -116,6 +117,8 @@ export interface ConversationRule extends ResourceOwnership {
 }
 
 export interface SessionResourceState {
+  skillSelectionNeedsReview?: boolean
+  skillPreparations?: SkillPackageState[]
   sessionId: string
   instance: number
   snapshot: ResourceSnapshot | null

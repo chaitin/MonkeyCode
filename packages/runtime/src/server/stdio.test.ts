@@ -26,7 +26,7 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
       res.end(JSON.stringify({ id: 'key', api_key: 'private-gateway-key', key_prefix: 'prefix', scopes: ['model:invoke'], expires_at: null }))
       return
     }
-    const kind = req.url?.split('/').at(-1)
+    const kind = new URL(req.url!, 'http://fixture.invalid').pathname.split('/').at(-1)
     if (kind === 'models') {
       res.end(
         JSON.stringify({
@@ -100,7 +100,7 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
     false,
   )
   assert.equal(requests.includes('GET /api/v1/config'), false)
-  assert.equal(requests.includes('GET /api/v1/models'), true)
+  assert.equal(requests.includes('GET /api/v1/models?page=1&page_size=100'), true)
   assert.equal(stderr.includes('private-gateway-key'), false)
 })
 

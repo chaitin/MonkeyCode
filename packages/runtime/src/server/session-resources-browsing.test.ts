@@ -12,6 +12,7 @@ import { LocalConfig } from '../store/local-config.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { AgentApi } from './api.ts'
 import { installSkill } from '../test-helpers/skills.ts'
+import { SessionStore } from '../store/sessions.ts'
 
 function stubEngine(counters: { created: number; listed: number }): Engine {
   const snapshot = { revision: 1, state_version: 1, items: [] }
@@ -26,6 +27,31 @@ function stubEngine(counters: { created: number; listed: number }): Engine {
 }
 
 const catalog = () => new ConfigSync({ api: new AgentApi('https://server.invalid', async () => 'access-token'), userId: 'owner', deviceName: 'fixture', keys: { get: () => ({ id: 'key', api_key: 'test-key', key_prefix: 'key', scopes: [], expires_at: null }), set: async () => {} } })
+
+test('legacy skill selections migrate without guessing or activating an engine', async t => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-skill-migration-'))
+  const store = new SessionStore(profile)
+  const base = { cwd: profile, mode: 'auto', status: 'idle' as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+  const enabled = { 'skill/server/kept': true, 'skill/local/disabled': false }
+  store.create({ ...base, id: 'with-choices', resourcePreferences: { enabled, tool_states: {}, builtin_tools: {}, connector_bindings: {} } })
+  store.create({ ...base, id: 'with-ids', resourceIds: ['skill/local/old', 'rule/server/rule'] })
+  store.create({ ...base, id: 'unknown' })
+  const counters = { created: 0, listed: 0 }
+  const runtime = new Runtime({ profileDir: profile, engine: stubEngine(counters), local: new LocalConfig(profile, Buffer.alloc(32)) })
+  const connection = acp.client({ name: 'migration' }).connect(runtime.app)
+  t.after(async () => { connection.close(); await runtime.shutdown(); rmSync(profile, { recursive: true, force: true }) })
+  const state = (sessionId: string) => connection.agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId })
+  assert.deepEqual((await state('with-choices')).preferences.enabled, enabled)
+  assert.deepEqual((await state('with-ids')).preferences.enabled, { 'skill/local/old': true })
+  assert.equal((await state('unknown')).skillSelectionNeedsReview, true)
+  assert.deepEqual((await state('unknown')).preferences.enabled, {})
+  const confirmed = await connection.agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId: 'unknown', change: { kind: 'skill_selection', ids: [] } })
+  assert.equal(confirmed.skillSelectionNeedsReview, false)
+  assert.equal((await state('unknown')).skillSelectionNeedsReview, false)
+  assert.equal(new SessionStore(profile).get('unknown')?.skillSelectionVersion, 2)
+  assert.equal(counters.created, 0)
+  assert.equal(counters.listed, 0)
+})
 
 // 前端打开会话时读一次资源状态、从设置视图取技能库，然后在本地算出 / 命令；这两条读取都不能顺带把引擎会话恢复出来。
 test('browsing a stored session reads its resource preferences and the skill library without resuming the engine session', async t => {
@@ -55,8 +81,8 @@ test('browsing a stored session reads its resource preferences and the skill lib
   cleanup.push(async () => { browserClient.close(); await browser.shutdown() })
   const resources = () => browserClient.agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId: session.sessionId })
   const state = await resources()
-  assert.equal(state.preferences.enabled['skill/local/browse-proof'], true, 'library skills are enabled for the session by default')
-  assert.equal(state.preferences.enabled['skill/local/internal-only'], true, 'visibility is not a preference; the library view marks internal skills non-callable')
+  assert.equal(state.preferences.enabled['skill/local/browse-proof'] ?? false, false, 'catalog skills are not enabled implicitly')
+  assert.equal(state.preferences.enabled['skill/local/internal-only'] ?? false, false, 'visibility is not a preference; the library view marks internal skills non-callable')
   assert.equal(counters.created, 1, 'browsing history must not resume the engine session')
   assert.equal(counters.listed, 0, 'the menu no longer needs skill/list from the engine')
 

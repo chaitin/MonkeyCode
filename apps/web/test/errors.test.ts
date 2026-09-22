@@ -36,6 +36,12 @@ test('a working folder that vanished is explained in prose instead of showing th
   assert.equal(errors.friendlyError(invalidParams('invalid_cwd'), t), '这个文件夹不可用，请选择一个已存在的文件夹。')
 })
 
+test('skill preparation errors explain recovery without exposing internal IDs', () => {
+  for (const details of ['skill_not_found: 2d8e14b6-9b6a-4e2b-a2fa-31260479d06b', 'skill_download_failed', 'skill_version_changed']) {
+    assert.equal(errors.friendlyError({ message: 'Internal error', data: { details } }, t), '所选技能暂时无法使用，请重试或取消选择')
+  }
+})
+
 test('the shared reporter displays a detailed operation error and skips a previously reported turn failure', () => {
   const require = createRequire(import.meta.url)
   const ts = require('typescript')

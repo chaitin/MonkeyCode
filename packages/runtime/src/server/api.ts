@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 /** 诊断和错误只展示地址、路径，不包含用户名、密码或查询参数中的凭证。 */
 export function diagnosticUrl(value: string): string {
   const url = new URL(value)
@@ -70,6 +72,69 @@ export class Catalog<T extends { version: string }> {
   value: T | null = null
   fetchedAt: string | null = null
   private etag: string | null = null
+  private pages = new Map<number, { value: T; etag: string | null }>()
+
+  /** Page ETags cover only their own slice. Publish a complete, validated catalog atomically. */
+  async refreshList(api: AgentApi, path: string, key: string, validate: (value: unknown) => T, signal?: AbortSignal): Promise<boolean> {
+    const pending = new Map<number, { value: T; etag: string | null }>()
+    const abort = new AbortController()
+    const requestSignal = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal
+    type Page = T & { total_count?: number; page?: number; page_size?: number; [key: string]: unknown }
+    const read = async (page: number): Promise<Page> => {
+      const cached = this.pages.get(page)
+      const response = await api.fetch(`${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=100`, {
+        headers: cached?.etag ? { 'if-none-match': cached.etag } : {}, signal: AbortSignal.any([requestSignal, AbortSignal.timeout(20_000)]),
+      })
+      let entry: { value: T; etag: string | null }
+      if (response.status === 304) {
+        if (!cached) throw new Error('Catalog page has no cached response')
+        entry = cached
+      } else entry = { value: validate(await response.json()), etag: response.headers.get('etag') }
+      if (!Array.isArray((entry.value as Page)[key])) throw new Error('Invalid catalog collection')
+      pending.set(page, entry)
+      return entry.value as Page
+    }
+    const first = await read(1)
+    const paged = first.total_count !== undefined || first.page !== undefined || first.page_size !== undefined
+    const items: unknown[] = []
+    if (paged) {
+      const total = first.total_count, size = first.page_size
+      if (!Number.isSafeInteger(total) || total! < 0 || !Number.isSafeInteger(size) || size! < 1 || size! > 100 || first.page !== 1) throw new Error('Invalid catalog pagination')
+      // The server's requested page size is part of the cache key; do not combine slices from another size.
+      if (size !== 100) throw new Error('Unexpected catalog page size')
+      const count = Math.max(1, Math.ceil(total! / size))
+      if (count > 10000) throw new Error('Catalog exceeds supported size')
+      let next = 2
+      const workers = Array.from({ length: Math.min(4, count - 1) }, async () => {
+        try {
+          while (next <= count) { requestSignal.throwIfAborted(); await read(next++) }
+        } catch (error) { abort.abort(); throw error }
+      })
+      const settled = await Promise.allSettled(workers)
+      const failed = settled.find(result => result.status === 'rejected')
+      if (failed?.status === 'rejected') throw failed.reason
+      const ids = new Set<string>()
+      for (let page = 1; page <= count; page++) {
+        const value = pending.get(page)!.value as Page, rows = value[key] as { id?: unknown }[]
+        if (value.page !== page || value.page_size !== size || value.total_count !== total || rows.length !== Math.min(size, total! - (page - 1) * size)) throw new Error('Catalog changed during pagination; retry refresh')
+        for (const row of rows) {
+          if (!row || typeof row.id !== 'string' || ids.has(row.id)) throw new Error('Invalid or duplicate catalog identity')
+          ids.add(row.id)
+          items.push(row)
+        }
+      }
+    } else items.push(...first[key] as unknown[]) // Older servers return a complete unpaged document.
+    requestSignal.throwIfAborted()
+    const versions = [...pending].sort(([a], [b]) => a - b).map(([, page]) => page.value.version)
+    const version = paged ? 'sha256:' + createHash('sha256').update(JSON.stringify(versions)).digest('hex') : first.version
+    const { total_count: _total, page: _page, page_size: _size, ...document } = first
+    const value = validate({ ...document, [key]: items, version })
+    const changed = this.value?.version !== value.version
+    this.pages = pending
+    this.value = value
+    this.fetchedAt = new Date().toISOString()
+    return changed
+  }
 
   /**
    * 冷启动种子：用上次成功拉取的正文垫底，服务端暂时不可达时不至于变成"什么都不知道"。
@@ -80,8 +145,8 @@ export class Catalog<T extends { version: string }> {
     this.value = value
   }
 
-  async refresh(api: AgentApi, path: string, validate: (value: unknown) => T): Promise<boolean> {
-    const response = await api.fetch(path, { headers: this.value && this.etag ? { 'if-none-match': this.etag } : {} })
+  async refresh(api: AgentApi, path: string, validate: (value: unknown) => T, signal?: AbortSignal): Promise<boolean> {
+    const response = await api.fetch(path, { headers: this.value && this.etag ? { 'if-none-match': this.etag } : {}, ...(signal ? { signal } : {}) })
     if (response.status === 304) {
       if (!this.value) throw new Error(`${path}: 304 without a cached response`)
       this.fetchedAt = new Date().toISOString()

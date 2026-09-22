@@ -874,6 +874,7 @@ export class SessionManager {
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const expertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
+    if (expertId && this.deps.resources?.serverExperts().some(e => e.id === expertId)) await this.deps.resources.ensureExpert(expertId)
     // 模型优先级：显式指定 > 专家的默认模型 > 最近成功使用的模型（不可用时由目录兜底）。
     const modelId = (typeof meta?.model === 'string' && meta.model) || (expertId ? this.expertModel(expertId) : undefined) || models.defaultId() || undefined
     const selectedThinking = meta && Object.hasOwn(meta, 'thinking') ? meta.thinking : modelId ? local.modelThinking()[modelId] : null
@@ -914,6 +915,7 @@ export class SessionManager {
         resourceIds: this.resources.ids(resourceConfig),
         resourcePreferences,
         resourcePreferencesRevision: 1,
+        skillSelectionVersion: 2,
         thinking,
         mode,
         status: 'created',
@@ -1025,39 +1027,48 @@ export class SessionManager {
 
   // ---------- 一轮对话 ----------
 
-  private requestedSkill(s: LiveSession, text: string): { name: string; ids: string[] } | undefined {
+  private requestedSkill(s: LiveSession, text: string): { name: string; ids: string[]; version: string } | undefined {
     const match = /^\s*\/([^\s/\\]+)(?:\s|$)/u.exec(text)
     if (!match) return
     const name = match[1].toLowerCase()
     const fixed = s.resourceExpert?.skills.find(skill => skill.name.toLowerCase() === name)
     if (fixed) {
       if (fixed.invokable === false) throw new Error('此技能不能直接使用：' + fixed.name)
-      return { name: fixed.name, ids: [] }
+      return { name: fixed.name, ids: [], version: s.resourceExpert!.version }
     }
-    const candidates = this.deps.library.skills.filter(skill => (skill.commandName ?? skill.name).toLowerCase() === name)
+    const compiled = this.deps.library.skills
+    const ids = new Set(compiled.map(s => s.id))
+    const catalog = (this.deps.resources?.serverSkills() ?? []).filter(s => !ids.has('skill/server/' + s.id)).map(s => ({ id: 'skill/server/' + s.id, name: s.name, commandName: s.command_name, version: s.version ?? '', invokable: s.invokable, error: undefined }))
+    const candidates = [...compiled, ...catalog].filter(skill => (skill.commandName ?? skill.name).toLowerCase() === name)
     if (!candidates.length) return
     const preferences = this.resources.preferences(s)
     const selected = candidates.filter(skill => preferences.enabled[skill.id] === true && !skill.error && skill.invokable !== false)
     if (!selected.length) throw new Error('技能未启用或暂不可用：' + match[1])
-    return { name: selected[0].commandName ?? selected[0].name, ids: selected.map(skill => skill.id) }
+    if (selected.length > 1) throw new Error('有多个同名技能，请只启用其中一个：' + match[1])
+    return { name: selected[0].commandName ?? selected[0].name, ids: selected.map(skill => skill.id), version: selected[0].version }
   }
 
   /** Resource preparation is asynchronous; an explicit slash must not fall through as ordinary text. */
-  private async waitForRequestedSkill(s: LiveSession, text: string, signal: AbortSignal): Promise<void> {
+  private async waitForRequestedSkill(s: LiveSession, text: string, signal: AbortSignal, version?: string): Promise<void> {
     const { engine } = this.deps
     const deadline = Date.now() + 20_000
     while (true) {
       signal.throwIfAborted()
       const skill = this.requestedSkill(s, text)
       if (!skill) throw new Error('技能已变化，请重新选择')
+      version ??= skill.version
+      if (version !== skill.version) throw new Error('技能已变化，请重新选择')
       const available = await engine.listSkills(s.stored.id)
       signal.throwIfAborted()
       const current = this.requestedSkill(s, text)
-      if (!current || current.name !== skill.name || JSON.stringify(current.ids) !== JSON.stringify(skill.ids)) continue
-      if (available.some(item => item.name.toLowerCase() === skill.name.toLowerCase())) return
+      if (!current || current.name !== skill.name || current.version !== skill.version || JSON.stringify(current.ids) !== JSON.stringify(skill.ids)) throw new Error('技能已变化，请重新选择')
       const snapshot = await engine.listResources(s.stored.id)
       signal.throwIfAborted()
       const records = snapshot.items.filter(item => item.kind === 'skill' && (skill.ids.includes(item.id) || item.source === 'active_expert' && item.name === skill.name))
+      const ready = skill.ids.length
+        ? skill.ids.every(id => records.some(item => item.id === id && item.enabled && item.available && item.version === this.deps.library.skills.find(candidate => candidate.id === id)?.version))
+        : records.some(item => item.source === 'active_expert' && item.enabled && item.available && item.name === skill.name)
+      if (ready && snapshot.revision >= (s.stored.resourceRevision ?? 0) && available.some(item => item.name.toLowerCase() === skill.name.toLowerCase())) return
       if (records.length && records.every(item => item.status === 'failed' || item.status === 'disabled' || item.reason === 'workflow_internal')) throw new Error('技能暂不可用：' + skill.name)
       if (Date.now() >= deadline) throw new Error('技能仍在准备，请稍后重试：' + skill.name)
       await delay(30, undefined, { signal })
@@ -1321,6 +1332,12 @@ export class SessionManager {
   }
 
   private async prepareInput(s: LiveSession, text: string, files: QueuedAttachment[], submission: MessageSubmission): Promise<void> {
+    const requested = this.requestedSkill(s, text)
+    await this.preparing(this.resources.prepareSkills(s, submission.abort.signal), submission)
+    if (requested) {
+      const prepared = this.requestedSkill(s, text)
+      if (!prepared || prepared.name !== requested.name || prepared.version !== requested.version || JSON.stringify(prepared.ids) !== JSON.stringify(requested.ids)) throw new Error('技能已变化，请重新选择')
+    }
     await this.preparing(this.ensureActive(s), submission)
     this.currentSubmission(s, submission)
     if (this.deps.resources && !this.deps.resources.rulesReady()) throw new Error('规则尚未加载，请刷新配置后重试')
@@ -1330,9 +1347,10 @@ export class SessionManager {
       try { if (!statSync(join(s.stored.cwd, file.path)).isFile()) throw new Error() }
       catch { throw new Error('attachment_unavailable: ' + file.name) }
     }
-    if (this.requestedSkill(s, text)) await this.preparing(this.waitForRequestedSkill(s, text, submission.abort.signal), submission)
+    if (this.requestedSkill(s, text)) await this.preparing(this.waitForRequestedSkill(s, text, submission.abort.signal, requested?.version), submission)
     if (s.resourceTask) await this.preparing(s.resourceTask, submission)
     this.currentSubmission(s, submission)
+    if (requested && JSON.stringify(this.requestedSkill(s, text)) !== JSON.stringify(requested)) throw new Error('技能已变化，请重新选择')
     const error = s.resourceError ?? s.connectorError ?? this.resources.ruleProblem(s)
     if (error) throw new Error(error)
   }

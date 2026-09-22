@@ -1,0 +1,56 @@
+import { resourceCategory } from '@monkeyai/protocol/resource-ownership'
+import type { ResourceCategory } from '@monkeyai/protocol'
+import type { ConfigView, ServerSkill } from './store'
+
+export const SKILL_BATCH_SIZE = 30
+export const UNTAGGED = '__untagged__'
+export interface SkillQuery { text: string; tags: string[]; source: ResourceCategory; defaultOnly: boolean }
+export const emptySkillQuery = (source: ResourceCategory = 'team'): SkillQuery => ({ text: '', tags: [], source, defaultOnly: false })
+const normalize = (text: string) => text.normalize('NFKC').trim().toLocaleLowerCase()
+const collator = new Intl.Collator('zh-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' })
+export const compareSkillNames = (a: { name: string; id: string }, b: { name: string; id: string }) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+export interface SkillEntry {
+  id: string
+  name: string
+  description: string
+  category: ResourceCategory
+  tags: { id: string; name: string }[]
+  server?: ServerSkill
+  search: { name: string; tags: string; description: string }
+}
+
+export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userId?: string): SkillEntry[] {
+  return [
+    ...config.server.skills.map(skill => {
+      const category = resourceCategory(skill, userId)
+      return { id: skill.resourceId, name: skill.name, description: skill.description, category, tags: category === 'team' ? skill.tags : [], server: skill }
+    }),
+    ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [] })),
+  ].map(skill => ({ ...skill, search: { name: normalize(skill.name), tags: normalize(skill.tags.map(t => t.name).join(' ')), description: normalize(skill.description) } })).sort(compareSkillNames)
+}
+
+export function querySkills(entries: SkillEntry[], query: SkillQuery, defaults: Record<string, boolean> = {}) {
+  const needle = normalize(query.text), words = needle.split(/\s+/u).filter(Boolean)
+  const rank = (s: SkillEntry) => !needle || s.search.name === needle ? 0 : s.search.name.startsWith(needle) ? 1 : s.search.name.includes(needle) ? 2 : s.search.tags.includes(needle) ? 3 : 4
+  const tagCounts = new Map<string, { id: string; name: string; count: number }>()
+  let untagged = 0
+  const filtered = entries.filter(skill => {
+    if (skill.category !== query.source) return false
+    if (query.defaultOnly && defaults[skill.id] !== true) return false
+    if (!words.every(word => [skill.search.name, skill.search.tags, skill.search.description].some(value => value.includes(word)))) return false
+    if (query.source !== 'team') return true
+    if (!skill.tags.length) untagged++
+    for (const tag of skill.tags) {
+      const value = tagCounts.get(tag.id)
+      if (value) value.count++
+      else tagCounts.set(tag.id, { ...tag, count: 1 })
+    }
+    return !query.tags.length || skill.tags.some(tag => query.tags.includes(tag.id)) || !skill.tags.length && query.tags.includes(UNTAGGED)
+  })
+  // Keep selected tags reachable even when other filters have no matching skills.
+  if (query.source === 'team') for (const skill of entries) if (skill.category === 'team') for (const tag of skill.tags) if (query.tags.includes(tag.id) && !tagCounts.has(tag.id)) tagCounts.set(tag.id, { ...tag, count: 0 })
+  if (needle || filtered.some(skill => defaults[skill.id] === true)) filtered.sort((a, b) =>
+    rank(a) - rank(b) || Number(defaults[b.id] === true) - Number(defaults[a.id] === true) || compareSkillNames(a, b))
+  return { entries: filtered, tags: [...tagCounts.values()].sort(compareSkillNames), untagged }
+}

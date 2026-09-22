@@ -13,6 +13,7 @@ import type {
   CredentialPatch,
   ConnectorCredential,
   CredentialDetail,
+  ExpertDetailsView,
   UserResource,
   UserSummary,
 } from '@monkeyai/protocol'
@@ -100,7 +101,7 @@ function inputFor<K extends ManagedResourceType>(kind: K, input: ResourceInputs[
   return body
 }
 
-/** 个人资源写入服务端；编辑器持有的 ETag 原样提交，冲突时不自动覆盖。 */
+/** 资源读写；只读预览走公开接口，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。 */
 export class ResourceClient {
   private readonly api: AgentApi
   private readonly userId: string
@@ -157,6 +158,30 @@ export class ResourceClient {
     )
       throw new Error('Invalid skill manifest')
     return manifest
+  }
+  async expertDetails(id: string): Promise<ExpertDetailsView> {
+    id = resourceId(id)
+    // This public endpoint checks use permission, unlike the owner-only edit endpoint.
+    const response = await this.api.fetch(endpoint('expert', id) + '/manifest', { signal: AbortSignal.timeout(20_000) })
+    const manifest = await response.json() as ExpertDetailsView
+    const named = (item: { id: string; name: string }) => item && typeof item.id === 'string' && typeof item.name === 'string'
+    const names = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
+    if (!manifest || manifest.expert_id !== id || typeof manifest.prompt !== 'string' || typeof manifest.version !== 'string' || typeof manifest.available !== 'boolean'
+      || (manifest.name !== undefined && typeof manifest.name !== 'string')
+      || (manifest.default_model_id !== undefined && manifest.default_model_id !== null && typeof manifest.default_model_id !== 'string')
+      || !Array.isArray(manifest.rules) || manifest.rules.some(rule => !named(rule) || typeof rule.content !== 'string' || typeof rule.required !== 'boolean')
+      || !Array.isArray(manifest.skills) || manifest.skills.some(skill => !named(skill) || typeof skill.description !== 'string')
+      || !Array.isArray(manifest.connectors) || manifest.connectors.some(connector => !named(connector) || typeof connector.required !== 'boolean' || (connector.tool_allowlist != null && !names(connector.tool_allowlist)) || (connector.tool_denylist != null && !names(connector.tool_denylist)))
+      || !Array.isArray(manifest.issues) || manifest.issues.some(issue => !issue || typeof issue.code !== 'string' || typeof issue.blocking !== 'boolean' || (issue.connector_id !== undefined && typeof issue.connector_id !== 'string')))
+      throw new Error('Invalid expert manifest')
+    return {
+      expert_id: id, name: manifest.name, prompt: manifest.prompt, version: manifest.version, available: manifest.available,
+      ...(manifest.default_model_id !== undefined ? { default_model_id: manifest.default_model_id } : {}),
+      rules: manifest.rules.map(({ id, name, content, required }) => ({ id, name, content, required })),
+      skills: manifest.skills.map(({ id, name, description }) => ({ id, name, description })),
+      connectors: manifest.connectors.map(({ id, name, required, tool_allowlist, tool_denylist }) => ({ id, name, required, tool_allowlist: tool_allowlist ?? [], tool_denylist: tool_denylist ?? [] })),
+      issues: manifest.issues.map(({ code, blocking, connector_id }) => ({ code, blocking, ...(connector_id !== undefined ? { connector_id } : {}) })),
+    }
   }
   private async upload(bytes: Uint8Array, id?: string, etag?: string): Promise<ResourceDetail<ManagedResources['skill']>> {
     const headers = id ? revision(etag) : undefined

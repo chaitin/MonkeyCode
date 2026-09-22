@@ -22,5 +22,6 @@ export function composeStores(): void {
       if (useSettings.getState().config) void useSettings.getState().load()
     },
     onResourcesChanged: (value) => useSettings.getState().receiveResources(value),
+    onSkillPackagesChanged: value => useSettings.getState().receiveSkillPackages(value.items),
   })
 }

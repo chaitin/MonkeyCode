@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AiBrain01Icon } from '@hugeicons/core-free-icons'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
@@ -7,7 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@monkeyai/ui/components/switch'
 import { useSettings, type ModelListing, type ModelType, type UserModel } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { groupResources, resourceCategory, RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { groupResources, resourceCategory } from '@/features/settings/resources'
+import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
@@ -28,6 +29,12 @@ export function ModelsSection() {
   useEffect(() => {
     if (sharingId && config && !config.models.all.some((model) => model.id === sharingId && model.source === 'mine')) setSharingId(null)
   }, [sharingId, config])
+  const entries = useMemo(() => (config?.models.all ?? []).map(model => ({
+    id: model.id, name: model.display_name, category: resourceCategory(model, userId),
+    search: [model.model, TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
+  })), [config?.models.all, userId])
+  const library = useResourceLibrary(entries)
+  const category = library.category
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const { all, status } = config.models
@@ -44,48 +51,24 @@ export function ModelsSection() {
         </p>
       )}
       {!status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
-      {RESOURCE_CATEGORIES.map((category) => (
-        <ResourceGroup
-          key={category}
-          category={category}
-          empty={!groups[category].length}
-          actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}
-        >
-          <ResourceList>
-            {groups[category].map((model) => {
-              const editable = category === 'mine' && model.source === 'mine'
-              const metadata = [
-                TYPES[model.protocol],
-                t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }),
-                model.user?.name,
-                model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
-                (nameCounts.get(model.display_name) ?? 0) > 1 ? model.id.slice(0, 8) : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')
-              return (
-                <ResourceRow
-                  key={model.id}
-                  icon={AiBrain01Icon}
-                  name={model.display_name}
-                  metadata={metadata}
-                  onOpen={() => (editable ? setEditing({ id: model.id }) : setViewingId(model.id))}
-                  actions={
-                    editable && (
-                      <ResourceActions
-                        name={model.display_name}
-                        onEdit={() => setEditing({ id: model.id })}
-                        onShare={() => setSharingId(model.id)}
-                        onDelete={() => setDeleting(model)}
-                      />
-                    )
-                  }
-                />
-              )
-            })}
-          </ResourceList>
-        </ResourceGroup>
-      ))}
+      <ResourceGroup library={library} searchLabel={t('settings.models.search')}
+        actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
+        <ResourceList label={t('settings.sections.models')} empty={!library.total}>
+          {library.visible.map(({ value: model }) => {
+            const editable = category === 'mine' && model.source === 'mine'
+            const metadata = [
+              TYPES[model.protocol],
+              t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }),
+              model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
+              (nameCounts.get(model.display_name) ?? 0) > 1 ? model.id.slice(0, 8) : '',
+            ].filter(Boolean).join(' · ')
+            return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
+              onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
+              actions={editable && <ResourceActions name={model.display_name} onEdit={() => setEditing({ id: model.id })} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
+            />
+          })}
+        </ResourceList>
+      </ResourceGroup>
       {sharingModel && (
         <ResourceSharingDialog key={sharingModel.id} resource={{ kind: 'model', id: sharingModel.id, name: sharingModel.display_name }} onClose={() => setSharingId(null)} />
       )}

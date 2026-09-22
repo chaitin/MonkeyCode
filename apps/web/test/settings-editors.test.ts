@@ -100,7 +100,6 @@ const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/Ser
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
 const { RulesSection } = load(resolve(source, 'pages/settings/sections/RulesSection.tsx'))
 const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
-const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
@@ -148,8 +147,10 @@ function capabilityFixture() {
   return { catalog, state }
 }
 
-test('capability skills show only task skills and keep expert supplied skills separate', async t => {
+test('capability skills offer only additional skills and omit expert metadata and native supplied skills', async t => {
   const { catalog, state } = capabilityFixture()
+  catalog.resourceSkills.push({ id: 'skill/native-extra', name: 'Native expert skill', description: '', version: '1', enabled: true })
+  state.snapshot.items.push({ id: 'skill/native-extra', name: 'Native expert skill', kind: 'skill', source: 'active_expert', version: '1', enabled: true, available: true, status: 'ready' } as any)
   const calls: unknown[] = []
   const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
     setSessionResourceEnabled: async (sessionId: string, id: string, enabled: boolean) => {
@@ -160,11 +161,10 @@ test('capability skills show only task skills and keep expert supplied skills se
   assert.equal(view.querySelectorAll('button').length, 1, 'infrequent configuration has one entry point')
   await openCapabilities(view, 'skills')
   const dialog = activeSubmenu()!
-  assert.match(dialog.textContent!, /Review checklist/)
-  assert.match(dialog.textContent!, /capabilities.skills.included/)
-  assert.doesNotMatch(dialog.textContent!, /Report writer|Team documents|Bash|state_version/)
+  assert.match(dialog.textContent!, /Meeting notes/)
+  assert.doesNotMatch(dialog.textContent!, /Review checklist|Native expert skill|capabilities.skills.included|Report writer|Team documents|Bash|state_version/)
   const choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
-  assert.equal(choices.length, 1, 'required expert skill has no misleading toggle')
+  assert.equal(choices.length, 1, 'expert supplied skills are managed by the expert, not this picker')
   await click(choices[0] as HTMLElement)
   assert.deepEqual(calls, [['session', 'skill/notes', false]])
   assert.equal(choices[0].getAttribute('aria-checked'), 'false', 'saved choices win over an older native snapshot')
@@ -185,6 +185,156 @@ test('capability skills show only task skills and keep expert supplied skills se
     await tick()
   })
   assert.equal(document.querySelector('.composer-options-menu'), null)
+})
+
+test('selecting a remote skill in a new composer prepares it without saving defaults', async t => {
+  const catalog = config()
+  catalog.server.skills = [{ id: 'remote', resourceId: 'skill/server/remote', name: 'Remote skill', description: 'On demand', ownership_type: 'system', version: 'v1', ready: false, tags: [] }]
+  const prepared: string[] = []
+  const Draft = () => {
+    const [changes, setChanges] = React.useState<any[]>([])
+    return React.createElement(ConversationCapabilities, { draft: { changes, onChange: (change: any) => setChanges([change]), onExpertChange: () => {} }, onManage: () => {} })
+  }
+  const view = await mount(t, Draft, {
+    config: catalog, prepareSkill: async (id: string) => { prepared.push(id) },
+    setResourceEnabled: () => assert.fail('Composer choices must not change new-conversation defaults'),
+  })
+  await openCapabilities(view, 'skills')
+  const choice = activeSubmenu()!.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!
+  await click(choice)
+  assert.deepEqual(prepared, ['remote'])
+  assert.equal(choice.getAttribute('aria-checked'), 'true')
+  await click(choice)
+  assert.deepEqual(prepared, ['remote'], 'deselecting does not start another download')
+  assert.equal(choice.getAttribute('aria-checked'), 'false')
+  assert.deepEqual(settings.getState().config.resourcePreferences.enabled, {})
+})
+
+test('an uncached composer skill keeps its menu item, focus and scroll stable while preparation is pending', async t => {
+  const catalog = config()
+  catalog.server.skills = Array.from({ length: 8 }, (_, i) => ({ id: 'skill' + i, resourceId: 'skill/server/skill' + i, name: 'Skill ' + i, description: 'On demand', ownership_type: 'system', version: 'v1', ready: false, tags: [] }))
+  let finish!: () => void, preparations = 0
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const Draft = () => {
+    const [changes, setChanges] = React.useState<any[]>([])
+    return React.createElement(ConversationCapabilities, { draft: { changes, onChange: (change: any) => setChanges([change]), onExpertChange: () => {} }, onManage: () => {} })
+  }
+  const view = await mount(t, Draft, { config: catalog, prepareSkill: async () => { preparations++; await pending } })
+  await openCapabilities(view, 'skills')
+  const menu = activeSubmenu()!, scroller = menu.querySelector<HTMLElement>('[data-composer-skills-scroll]')!
+  const item = [...scroller.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].at(-1)!
+  await React.act(async () => item.focus())
+  scroller.scrollTop = 100
+  await click(item)
+  assert.equal(scroller.querySelector('[role="menuitemcheckbox"]'), item, 'the selected item moves to the top without remounting')
+  assert.equal(item.getAttribute('aria-checked'), 'true')
+  assert.equal(item.getAttribute('aria-busy'), 'true')
+  assert.notEqual(item.getAttribute('aria-disabled'), 'true', 'preparation must not remove the pointer/focus target')
+  assert.equal(document.activeElement, item)
+  assert.equal(scroller.scrollTop, 100)
+  const children = menu.children.length
+  await click(item)
+  assert.equal(preparations, 1, 'repeated presses are ignored while preparing')
+  assert.equal(item.getAttribute('aria-checked'), 'true')
+  await React.act(async () => {
+    const downloaded = catalog.server.skills[7]
+    settings.setState({ config: { ...catalog, resourceSkills: [{ ...downloaded, id: downloaded.resourceId, commandName: 'skill7', invokable: true, enabled: true }] } })
+    await tick()
+  })
+  assert.equal(scroller.querySelector('[role="menuitemcheckbox"]'), item)
+  assert.equal(document.activeElement, item)
+  assert.equal(scroller.scrollTop, 100)
+  assert.equal(menu.children.length, children)
+  await React.act(async () => { finish(); await tick() })
+  assert.equal(item.getAttribute('aria-busy'), null)
+  assert.notEqual(item.getAttribute('aria-disabled'), 'true')
+  assert.equal(document.activeElement, item)
+  assert.equal(scroller.scrollTop, 100)
+  assert.equal(menu.children.length, children)
+  assert.equal(activeSubmenu(), menu)
+})
+
+test('existing skill preparation does not add transient status rows but still reports failures', async t => {
+  const { catalog, state } = capabilityFixture()
+  state.preferences.enabled['skill/notes'] = false
+  let current: any = state
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
+    setSessionResourceEnabled: async (_sessionId: string, id: string, enabled: boolean) => {
+      current = { ...state, updating: true, preferences: { ...state.preferences, enabled: { ...state.preferences.enabled, [id]: enabled } }, snapshot: { ...state.snapshot, items: state.snapshot.items.map(item => item.id === id ? { ...item, enabled, available: false, status: 'preparing' } : item) } }
+      settings.setState({ sessionResources: { session: current } })
+    },
+  }, { sessionId: 'session', onManage: () => {} })
+  await openCapabilities(view, 'skills')
+  const menu = activeSubmenu()!, item = menu.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!
+  await click(item)
+  assert.equal(item.getAttribute('aria-checked'), 'true')
+  assert.equal(menu.querySelector('.capability-save-state'), null)
+  assert.equal(item.querySelector('.capability-issue'), null)
+  const children = menu.children.length
+  await React.act(async () => {
+    current = { ...current, updating: false, snapshot: { ...current.snapshot, items: current.snapshot.items.map((item: any) => item.id === 'skill/notes' ? { ...item, available: true, status: 'ready' } : item) } }
+    settings.setState({ sessionResources: { session: current } }); await tick()
+  })
+  assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), item)
+  assert.equal(menu.children.length, children)
+  assert.equal(item.querySelector('.capability-issue'), null)
+  await React.act(async () => { settings.setState({ sessionResources: { session: { ...current, error: 'Skill preparation failed' } } }); await tick() })
+  assert.match(menu.querySelector('[role="alert"]')!.textContent!, /Skill preparation failed/)
+})
+
+test('composer skills append on scroll and preserve choices while searching the full catalog', async t => {
+  const catalog = config()
+  catalog.server.skills = Array.from({ length: 95 }, (_, i) => ({ id: 'skill' + i, resourceId: 'skill/server/skill' + i, name: 'Skill ' + i, description: 'On demand', ownership_type: 'system', version: 'v1', ready: false, tags: [] }))
+  const prepared: string[] = []
+  const Draft = () => {
+    const [changes, setChanges] = React.useState<any[]>([])
+    return React.createElement(ConversationCapabilities, { draft: { changes, onChange: (change: any) => setChanges(previous => [...previous.filter(item => item.id !== change.id), change]), onExpertChange: () => {} }, onManage: () => {} })
+  }
+  const view = await mount(t, Draft, { config: catalog, prepareSkill: async (id: string) => { prepared.push(id) } })
+  await openCapabilities(view, 'skills')
+  const menu = activeSubmenu()!
+  const scroller = menu.querySelector<HTMLElement>('[data-composer-skills-scroll]')!
+  const choices = () => [...menu.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+  assert.equal(choices().length, 30)
+  assert.doesNotMatch(menu.textContent!, /capabilities.selected|settings.skills.showMore/)
+  await click(choices()[0])
+  assert.deepEqual(prepared, ['skill0'])
+  Object.defineProperties(scroller, { clientHeight: { configurable: true, value: 280 }, scrollHeight: { configurable: true, value: 1000 } })
+  scroller.scrollTop = 720
+  await React.act(async () => { scroller.dispatchEvent(new dom.window.Event('scroll')); scroller.dispatchEvent(new dom.window.Event('scroll')); await tick() })
+  assert.equal(choices().length, 60)
+  assert.equal(choices()[0].getAttribute('aria-checked'), 'true')
+  assert.deepEqual(prepared, ['skill0'], 'browsing another batch must not start downloads')
+  const search = menu.querySelector<HTMLInputElement>('input[aria-label="capabilities.skills.search"]')!
+  const query = async (value: string) => React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  await query('Skill 94')
+  assert.equal(scroller.scrollTop, 0)
+  assert.equal(choices().length, 1)
+  assert.match(choices()[0].textContent!, /Skill 94/)
+  await click(choices()[0])
+  assert.deepEqual(prepared, ['skill0', 'skill94'])
+  await query('')
+  assert.equal(choices().length, 30)
+  assert.equal(choices()[0].getAttribute('aria-checked'), 'true')
+  assert.match(choices()[0].textContent!, /Skill 0/)
+  assert.match(choices()[1].textContent!, /Skill 94/)
+  assert.equal(choices()[1].getAttribute('aria-checked'), 'true', 'a selected skill moves above unselected skills even when it was on a later batch')
+  assert.match(menu.textContent!, /capabilities.skills.selected/)
+  for (const expected of [60, 90, 95, 95]) {
+    scroller.scrollTop = 720
+    await React.act(async () => { scroller.dispatchEvent(new dom.window.Event('scroll')); await tick() })
+    assert.equal(choices().length, expected)
+  }
+  await click(choices()[1])
+  assert.match(choices().at(-1)!.textContent!, /Skill 94/)
+  assert.equal(choices().at(-1)!.getAttribute('aria-checked'), 'false', 'deselecting returns the skill to its natural position')
+  assert.deepEqual(prepared, ['skill0', 'skill94'])
+  assert.doesNotMatch(menu.textContent!, /capabilities.selected|settings.skills.showMore/)
+  assert.deepEqual(catalog.resourcePreferences.enabled, {})
 })
 
 test('capability tools group service operations and show permission restrictions', async t => {
@@ -303,9 +453,8 @@ test('team rules carry a new-conversation default switch unless the server requi
       settings.setState({ config: { ...current, resourcePreferences: { ...current.resourcePreferences, enabled: { ...current.resourcePreferences.enabled, [id]: enabled } } } })
     },
   })
-  assert.deepEqual([...view.querySelectorAll('[data-resource-category]')].map((node) => node.getAttribute('data-resource-category')), ['team', 'mine', 'shared'],
-    'rules keep all three categories now that they can be shared')
-  const row = (name: string) => button(name, view).closest('[role="listitem"]')!
+  assert.deepEqual([...view.querySelectorAll('[role="tab"]')].map(node => node.getAttribute('aria-label')), ['team', 'mine', 'shared'].map(category => 'settings.resources.categories.' + category))
+  const row = (name: string) => button(name, view).closest('[data-resource-row]')!
   assert.match(row('Required rule').textContent!, /settings.rules.required/)
   assert.equal(row('Required rule').querySelector('[role="switch"]'), null, 'a required rule has no default to change')
   const toggle = row('Optional rule').querySelector<HTMLElement>('[role="switch"]')!
@@ -314,6 +463,7 @@ test('team rules carry a new-conversation default switch unless the server requi
   await click(toggle)
   assert.deepEqual(saved, [['rule/server/optional', false]], 'the switch saves the new-conversation default')
   assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  await click(button('settings.resources.categories.mine', view))
   const mine = row('My rule').querySelector<HTMLElement>('[role="switch"]')!
   assert.equal(mine.getAttribute('aria-checked'), 'false', 'personal rules stay off until the expert or the user asks for them')
   await click(mine)
@@ -334,7 +484,10 @@ test('my rules can be shared while received rules stay read-only', async (t) => 
     searchUsers: async () => [],
     shareResource: async () => {},
   })
+  await click(button('settings.resources.categories.shared', view))
+  assert.ok(button('Received rule', view))
   assert.equal(view.querySelectorAll('[aria-label="settings.resources.actions: Received rule"]').length, 0, 'received rules have no owner actions')
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.resources.actions: My rule'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
   const dialog = document.querySelector('[role="dialog"]')!
@@ -345,7 +498,7 @@ test('my rules can be shared while received rules stay read-only', async (t) => 
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 async function mount(t: TestContext, Component: React.ComponentType<any>, state: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
-  settings = create(() => ({ config: config(), loading: false, error: null, ...state }))
+  settings = create(() => ({ config: config(), skillPackages: {}, loading: false, error: null, ...state }))
   messages.length = 0
   const container = document.createElement('div')
   document.body.append(container)
@@ -409,6 +562,7 @@ test('skill import previews selected ZIPs before confirmation and keeps progress
       return new Promise((resolve) => { finish = resolve })
     },
   })
+  await click(button('settings.skills.categories.mine', container))
   await click(button('settings.skills.import'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromZip') as HTMLElement)
   assert.deepEqual(discovered, [['file:///first.zip', 'file:///second.zip']])
@@ -454,6 +608,7 @@ test('folder selection only parses sources and cancelling the preview uploads no
     discoverSkills: async (paths: string[]) => { received.push(paths); return [{ path: '/collection/skill', name: 'skill', skillName: 'skill' }] },
     importSkills: async () => { uploads++; return [] },
   })
+  await click(button('settings.skills.categories.mine'))
   const choose = async () => {
     await click(button('settings.skills.import'))
     await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromFolder') as HTMLElement)
@@ -540,6 +695,7 @@ test('connector sharing supports adding and revoking users while received connec
     listCredentials: async () => [],
     createCredential: async (...args: unknown[]) => { credentials.push(args) },
   })
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.resources.actions: My connector'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
   assert.deepEqual(reads, [['connector', 'mine-connector']])
@@ -555,6 +711,7 @@ test('connector sharing supports adding and revoking users while received connec
   await click(button('settings.resources.sharing.shareSelected', dialog))
   assert.deepEqual(writes, [['connector', 'mine-connector', ['alice'], true], ['connector', 'mine-connector', ['bob'], false]])
   await click(button('settings.resources.sharing.close', dialog))
+  await click(button('settings.resources.categories.shared'))
   await click(button('settings.resources.actions: Received connector'))
   const menu = document.querySelector('[role="menu"]')!
   assert.ok(menu)
@@ -581,10 +738,12 @@ test('server experts expose sharing only to their owner and explain unavailable 
     config: data,
     getRecipients: async (...args: unknown[]) => { reads.push(args); return [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }] },
     shareResource: async (...args: unknown[]) => { writes.push(args) },
-    getResource: async () => { throw new Error('Received expert details must use the visible catalog') },
+    getResource: async () => { throw new Error('Read-only expert details must not use the owner-only endpoint') },
+    getExpertDetails: async (id: string) => ({ expert_id: id, prompt: 'Expert instructions', version: 'v1', available: false, rules: [], skills: [], connectors: [], issues: [{ code: 'skill_disabled', blocking: true }] }),
   })
   assert.equal(document.querySelector('[aria-label="settings.resources.actions: Received expert"]'), null)
   assert.equal(document.querySelector('[aria-label="settings.resources.actions: Team expert"]'), null)
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.resources.actions: My server expert'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
   assert.deepEqual(reads, [['expert', 'mine-expert']])
@@ -593,10 +752,83 @@ test('server experts expose sharing only to their owner and explain unavailable 
   await click(button('settings.resources.sharing.revoke', dialog))
   assert.deepEqual(writes, [['expert', 'mine-expert', ['recipient'], true]])
   await click(button('settings.resources.sharing.close', dialog))
+  await click(button('settings.resources.categories.shared'))
+  assert.equal(document.querySelector('[aria-label="settings.resources.actions: Received expert"]'), null)
   await click(button('Received expert'))
   dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /Expert instructions/)
-  assert.match(dialog.textContent!, /settings.experts.dependenciesUnavailable/)
+  assert.match(dialog.textContent!, /settings.experts.detailIssues.skill_disabled/)
+})
+
+test('expert details fetch the public manifest on open and show instructions and dependencies without preparing skills', async t => {
+  const data = config()
+  data.server.experts = [{ id: 'team-expert', name: 'Reviewer', description: 'Review projects', ownership_type: 'system', user: { id: 'author', name: 'Author' }, version: 'v1', available: true, prompt: '', skills: [], issues: [], default_model_id: '' }]
+  let finish!: (value: unknown) => void
+  const reads: string[] = []
+  const view = await mount(t, ExpertsSection, {
+    config: data,
+    getExpertDetails: (id: string) => { reads.push(id); return new Promise(resolve => { finish = resolve }) },
+    getResource: () => assert.fail('Preview must not read owner-only editing data'),
+    prepareSkill: () => assert.fail('Preview must not download packages'),
+    setResourceEnabled: () => assert.fail('Preview must not change defaults'),
+  })
+  assert.deepEqual(reads, [], 'browsing the catalog does not load every expert manifest')
+  await click(button('Reviewer', view))
+  let dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.common.loading/)
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.followDefault|settings.experts.noLinkedSkills/)
+  await React.act(async () => {
+    finish({ expert_id: 'team-expert', name: 'Reviewer', prompt: '# Read the project before making changes', version: 'v1', available: true,
+      rules: [{ id: 'rule', name: 'Review policy', content: 'Explain every finding.', required: true }],
+      skills: [{ id: 'skill', name: 'Code review', description: 'Check correctness and maintainability' }],
+      connectors: [{ id: 'connection', name: 'Repository service', required: true, tool_allowlist: ['read_files'], tool_denylist: ['delete_files'] }], issues: [] })
+    await tick()
+  })
+  assert.deepEqual(reads, ['team-expert'])
+  assert.match(dialog.textContent!, /Read the project before making changes/)
+  assert.match(dialog.textContent!, /Code review.*Check correctness and maintainability/)
+  assert.match(dialog.textContent!, /Repository service.*read_files.*delete_files/)
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.defaultModel|settings.experts.followDefault/, 'an omitted model field is not falsely presented as the default model')
+  await click(button('Review policy', dialog))
+  assert.match(dialog.textContent!, /Explain every finding/)
+  await click(button('settings.common.close', dialog))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('expert previews explain when the running local service does not have the new method', async t => {
+  const data = config()
+  data.server.experts = [{ id: 'expert', name: 'Reviewer', description: '', ownership_type: 'system', version: 'v1', available: true, prompt: '', skills: [], issues: [] }]
+  const view = await mount(t, ExpertsSection, { config: data, getExpertDetails: async () => { throw { code: -32601, message: 'Method not found' } } })
+  await click(button('Reviewer', view))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.querySelector('[role="alert"]')!.textContent!, /settings.experts.detailsRuntimeOutdated/)
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.detailsUnavailable|settings.resources.reload/)
+  await click(button('settings.common.close', dialog))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('expert detail errors can be retried and dismissed responses cannot replace a later preview', async t => {
+  const data = config()
+  data.server.experts = ['First', 'Second'].map(name => ({ id: name, name, description: '', ownership_type: 'system', version: 'v1', available: true, prompt: '', skills: [], issues: [] }))
+  const result = (id: string) => ({ expert_id: id, prompt: id + ' instructions', version: 'v1', available: true, rules: [], skills: [], connectors: [], issues: [] })
+  let reads = 0, finish!: (value: unknown) => void
+  const view = await mount(t, ExpertsSection, { config: data, getExpertDetails: (id: string) => {
+    if (++reads === 1) return Promise.reject(new Error('GET https://server.invalid/api/v1/experts/First/manifest: HTTP 503'))
+    if (reads === 2) return new Promise(resolve => { finish = resolve })
+    return Promise.resolve(result(id))
+  } })
+  await click(button('First', view))
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.experts.detailsUnavailable/)
+  assert.doesNotMatch(document.querySelector('[role="dialog"]')!.textContent!, /server.invalid|HTTP 503/)
+  await click(button('settings.resources.reload'))
+  assert.equal(reads, 2)
+  await click(button('settings.common.close'))
+  await click(button('Second', view))
+  await React.act(async () => { finish(result('First')); await tick() })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /Second instructions/)
+  assert.doesNotMatch(dialog.textContent!, /First instructions/)
+  assert.match(dialog.textContent!, /settings.experts.noLinkedRules|settings.experts.noLinkedSkills|settings.experts.noLinkedTools/)
 })
 
 test('creating a server expert saves selected dependencies by ID and uses the server creation endpoint', async (t) => {
@@ -606,6 +838,7 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   data.server.connectors = [{ id: 'connector-id', name: 'Connection', authorization_mode: 'none', authorization_status: 'not_required' }]
   const saved: unknown[] = []
   await mount(t, ExpertsSection, { config: data, saveResource: async (...args: unknown[]) => { saved.push(args); return {} } })
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.experts.addTitle'))
   await type('server-expert-name', 'Reviewer')
   await type('server-expert-prompt', 'Review the project')
@@ -765,8 +998,11 @@ test('duplicate model names remain editable by ID, with loading guarded and blan
       writes.push(args)
     },
   })
-  for (const category of ['team', 'shared'])
+  for (const category of ['team', 'shared']) {
+    await click(button('settings.resources.categories.' + category, view))
     assert.equal(view.querySelector(`[data-resource-category="${category}"]`)!.querySelectorAll('[data-slot="dropdown-menu-trigger"]').length, 0)
+  }
+  await click(button('settings.resources.categories.mine', view))
   const mine = view.querySelector('[data-resource-category="mine"]')!
   await click(button('Same name', mine))
   assert.deepEqual(reads, ['model-1'])
@@ -807,6 +1043,7 @@ test('local expert edits preserve skill and tool bindings and report local persi
       writes.push(value)
     },
   })
+  await click(button('settings.resources.categories.mine'))
   await click(button('Reviewer', view))
   assert.equal((document.getElementById('e-id') as HTMLInputElement).disabled, true)
   await type('e-name', 'Code reviewer')
@@ -826,6 +1063,7 @@ test('new models require credentials and submit the configured upstream model se
       writes.push(args)
     },
   })
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.models.addTitle', view))
   await type('model-name', 'Daily assistant')
   await type('model-upstream', 'upstream-model')
@@ -868,6 +1106,7 @@ test('the model action menu confirms deletion and keeps failed deletions availab
       if (removed.length === 1) throw new Error('Please retry')
     },
   })
+  await click(button('settings.resources.categories.mine'))
   await click(button('settings.resources.actions: My model', view))
   const menu = document.querySelector('[role="menu"]')!
   assert.ok(menu)
@@ -891,12 +1130,13 @@ test('local MCP edits retain transport configuration and preserve other servers'
     { name: 'Remote', transport: 'streamable-http', url: 'https://mcp.invalid' },
   ]
   const writes: unknown[] = []
-  const view = await mount(t, LocalToolsSection, {
+  const view = await mount(t, ToolsSection, {
     config: data,
     saveMcp: async (value: unknown) => {
       writes.push(value)
     },
   })
+  await click(button('settings.resources.categories.mine'))
   await click(button('Filesystem', view))
   await type('s-name', 'Project files')
   assert.equal(document.getElementById('s-name')!.getAttribute('aria-invalid'), 'true')
@@ -931,6 +1171,7 @@ test('team and shared model names open public details without requesting owner-o
     },
   })
   for (const [i, category] of ['team', 'shared'].entries()) {
+    await click(button('settings.resources.categories.' + category, view))
     const opener = button('Same model', view.querySelector(`[data-resource-category="${category}"]`)!)
     await React.act(async () => opener.focus())
     await click(opener)
@@ -949,12 +1190,383 @@ test('team and shared model names open public details without requesting owner-o
   }
 })
 
+for (const [kind, Component] of [['models', ModelsSection], ['tools', ToolsSection], ['rules', RulesSection], ['experts', ExpertsSection]] as const) {
+  test(`${kind} use category tabs, search the complete catalog and append rows without stale loads`, async t => {
+    const observers: BottomObserver[] = []
+    class BottomObserver {
+      target?: Element
+      disconnected = false
+      callback: IntersectionObserverCallback
+      options?: IntersectionObserverInit
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) { this.callback = callback; this.options = options; observers.push(this) }
+      observe(target: Element) { this.target = target }
+      disconnect() { this.disconnected = true }
+      intersect() { this.callback([{ target: this.target!, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+    }
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver')
+    Object.defineProperty(globalThis, 'IntersectionObserver', { configurable: true, value: BottomObserver })
+    t.after(() => { if (previous) Object.defineProperty(globalThis, 'IntersectionObserver', previous); else Reflect.deleteProperty(globalThis, 'IntersectionObserver') })
+    const data = config()
+    const common = Array.from({ length: 97 }, (_, i) => ({
+      id: 'item-' + i, name: 'Item ' + i, ownership_type: i < 95 ? 'system' : 'user',
+      user: { id: i === 95 ? 'me' : 'other', name: 'Owner' },
+    }))
+    if (kind === 'models') data.models.all = common.map((item, i) => ({ ...item, display_name: item.name, model: item.id, source: i < 95 ? 'system' : i === 95 ? 'mine' : 'shared', protocol: 'anthropic', context_window_tokens: 200000 }))
+    if (kind === 'rules') data.server.rules = common.map(item => ({ ...item, content: 'Review the project', required: false }))
+    if (kind === 'experts') data.server.experts = common.map(item => ({ ...item, description: 'Review the project', prompt: 'Review instructions', skills: [], issues: [], available: true }))
+    if (kind === 'tools') data.server.connectors = common.map((item, i) => ({ ...item, description: i === 0 ? undefined : 'Connect projects ' + i, runtimeName: item.id, authorization_mode: 'none', authorization_status: 'not_required', tools: [] }))
+    const Wrapper = () => React.createElement('div', { 'data-settings-scroll': true }, React.createElement(Component))
+    const view = await mount(t, Wrapper, { config: data })
+    const rows = () => [...view.querySelectorAll('[data-resource-row]')]
+    const observer = () => [...observers].reverse().find(value => value.target?.hasAttribute('data-resource-list-bottom') && !value.disconnected)!
+    assert.equal(view.querySelectorAll('table').length, 1)
+    assert.equal(rows().length, 30)
+    assert.ok(button('Item 0', rows()[0]))
+    assert.equal(button('settings.resources.categories.team', view).getAttribute('aria-selected'), 'true')
+    assert.equal(observer().options?.root, view.querySelector('[data-settings-scroll]'))
+    const first = observer()
+    await React.act(async () => { first.intersect(); first.intersect(); await tick() })
+    assert.equal(rows().length, 60)
+    const stale = observer()
+    const input = view.querySelector<HTMLInputElement>(`input[aria-label="settings.${kind}.search"]`)!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Item 94')
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+      await tick()
+    })
+    assert.equal(rows().length, 1)
+    assert.ok(button('Item 94', rows()[0]), 'search includes rows beyond the loaded batch')
+    if (kind === 'tools') {
+      assert.match(rows()[0].textContent!, /Connect projects 94/)
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'projects 93')
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+        await tick()
+      })
+      assert.equal(rows().length, 1)
+      assert.ok(button('Item 93', rows()[0]), 'connector descriptions participate in search')
+    }
+    await click(button('settings.resources.clearFilters', view))
+    await React.act(async () => { stale.intersect(); await tick() })
+    assert.equal(rows().length, 30)
+    for (const [category, name] of [['mine', 'Item 95'], ['shared', 'Item 96']]) {
+      await click(button('settings.resources.categories.' + category, view))
+      assert.equal(rows().length, 1)
+      assert.ok(button(name, rows()[0]))
+      if (kind === 'tools') assert.match(rows()[0].textContent!, /Connect projects/)
+      assert.equal(view.querySelector('[data-resource-list-bottom]'), null)
+    }
+    if (kind === 'models' || kind === 'experts') assert.equal(view.querySelector('[role="switch"]'), null, 'models and experts do not gain an unrelated default switch')
+    await click(button('settings.resources.categories.team', view))
+    assert.equal(rows().length, 30)
+  })
+}
+
+test('rule default filtering includes required rules and preserves the team default fallback', async t => {
+  const data = config()
+  data.server.rules = [
+    { id: 'required', name: 'Required', content: '', ownership_type: 'system', required: true },
+    { id: 'team', name: 'Team', content: '', ownership_type: 'system', required: false },
+    { id: 'off', name: 'Off', content: '', ownership_type: 'system', required: false },
+    { id: 'mine', name: 'Mine', content: '', ownership_type: 'user', user: { id: 'me' }, required: false },
+  ]
+  data.resourcePreferences.enabled = { 'rule/server/required': false, 'rule/server/off': false }
+  const view = await mount(t, RulesSection, { config: data, setResourceEnabled: () => assert.fail('Filtering must not save defaults') })
+  await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
+  assert.equal(button('Required', view).closest('[data-resource-row]')!.querySelector('[role="switch"]'), null)
+  assert.ok(button('Team', view))
+  await click(button('settings.resources.categories.mine', view))
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 0)
+  assert.equal(view.querySelector('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!.getAttribute('aria-checked'), 'true')
+})
+
+test('tool defaults combine remote authorization and local preferences in one personal table', async t => {
+  const data = config()
+  const connection = { ownership_type: 'user', user: { id: 'me' }, authorization_mode: 'independent' }
+  const credential = { id: 'credential', authorization_status: 'authorized', mcp_gateway: { url: 'https://gateway.invalid' } }
+  data.server.connectors = [
+    { ...connection, id: 'ready', runtimeName: 'ready', name: 'Ready connection', credentials: [credential] },
+    { ...connection, id: 'missing', runtimeName: 'missing', name: 'Unconfigured connection', credentials: [] },
+    { ...connection, id: 'multiple', runtimeName: 'multiple', name: 'Choose credential', credentials: [credential, { ...credential, id: 'another' }] },
+  ]
+  data.mcp = [{ name: 'Local on', transport: 'stdio', command: 'local' }, { name: 'Local off', transport: 'stdio', command: 'local', enabled: false }]
+  const view = await mount(t, ToolsSection, { config: data, setResourceEnabled: () => assert.fail('Filtering must not save defaults') })
+  await click(button('settings.resources.categories.mine', view))
+  assert.equal(view.querySelectorAll('table').length, 1)
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 5)
+  await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
+  assert.ok(button('Local on', view))
+  assert.ok(button('Ready connection', view))
+  await React.act(async () => settings.setState({ config: { ...data, resourcePreferences: { ...data.resourcePreferences, enabled: { 'mcp/multiple': true, 'mcp/ready': false } } } }))
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
+  assert.ok(button('Choose credential', view), 'an explicit preference overrides the credential-based default')
+  assert.ok(button('Local on', view))
+})
+
+test('the team tag picker uses API labels and automatically appends on scroll without more requests', async t => {
+  const data = config()
+  const tags = Array.from({ length: 95 }, (_, i) => ({ id: 'tag' + i, name: 'API tag ' + i }))
+  data.server.skills = [{ id: 'team', resourceId: 'skill/server/team', name: 'Team skill', description: 'Tagged', ownership_type: 'system', version: 'v1', tags: [...tags.map(tag => ({ ...tag, name: 'Catalog label ' + tag.id })), { id: 'local-only', name: 'Not in tag API' }] }]
+  let reads = 0
+  const view = await mount(t, SkillsSection, { config: data, getSkillTags: async () => { reads++; return { version: 'v1', tags: [...tags, { id: 'personal-only', name: 'Personal tag' }] } } })
+  assert.equal(reads, 0)
+  const trigger = button('settings.skills.filterTags', view)
+  await click(trigger)
+  const popup = document.querySelector('[data-slot="popover-content"]')!
+  const scroller = popup.querySelector<HTMLElement>('[data-skill-tags-scroll]')!
+  assert.equal(reads, 1)
+  assert.equal(popup.querySelectorAll('[role="checkbox"]').length, 30)
+  assert.match(popup.textContent!, /API tag 0/)
+  assert.doesNotMatch(popup.textContent!, /Catalog label|Not in tag API|Personal tag|settings.skills.moreTags/)
+  Object.defineProperties(scroller, { clientHeight: { configurable: true, value: 256 }, scrollHeight: { configurable: true, value: 1000 } })
+  scroller.scrollTop = 744
+  await React.act(async () => {
+    scroller.dispatchEvent(new dom.window.Event('scroll'))
+    scroller.dispatchEvent(new dom.window.Event('scroll'))
+    await tick()
+  })
+  assert.equal(popup.querySelectorAll('[role="checkbox"]').length, 60, 'one append per rendered boundary')
+  assert.equal(reads, 1)
+  await React.act(async () => { settings.setState({ config: { ...data, server: { ...data.server, skills: [...data.server.skills] } } }); await tick() })
+  assert.equal(reads, 1, 'unrelated catalog snapshots must not restart tag loading')
+  const search = popup.querySelector<HTMLInputElement>('input')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'API tag 94')
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  assert.equal(scroller.scrollTop, 0)
+  assert.equal(popup.querySelectorAll('[role="checkbox"]').length, 1, 'search covers tags beyond the displayed batch')
+  await click(popup.querySelector<HTMLElement>('[role="checkbox"]')!)
+  assert.ok(button('settings.skills.clearTags', popup))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  await click(trigger)
+  await click(button('settings.skills.categories.mine', view))
+  assert.doesNotMatch(view.textContent!, /settings.skills.filterTags/)
+  assert.equal(reads, 1)
+})
+
+test('tag errors can be retried and a dismissed request cannot replace a newer tag response', async t => {
+  const data = config()
+  data.server.skills = [{ id: 'team', resourceId: 'skill/server/team', name: 'Team skill', description: '', ownership_type: 'system', version: 'v1', tags: [{ id: 'tag', name: 'Metadata label' }] }]
+  let reads = 0, finish!: (value: unknown) => void
+  const view = await mount(t, SkillsSection, { config: data, getSkillTags: async () => {
+    if (++reads === 1) throw new Error('GET https://server.invalid/api/v1/skills/tags: HTTP 500')
+    if (reads === 2) return new Promise(resolve => { finish = resolve })
+    return { version: 'v3', tags: [{ id: 'tag', name: 'Current tag' }] }
+  } })
+  const trigger = button('settings.skills.filterTags', view)
+  await click(trigger)
+  const failure = document.querySelector('[role="alert"]')!
+  assert.match(failure.textContent!, /settings.skills.tagsUnavailable/)
+  assert.doesNotMatch(failure.textContent!, /HTTP|server.invalid/)
+  await click(button('settings.skills.retry', failure))
+  assert.equal(reads, 2)
+  await click(trigger)
+  await click(trigger)
+  assert.equal(reads, 3)
+  await React.act(async () => { finish({ version: 'v2', tags: [{ id: 'tag', name: 'Stale tag' }] }); await tick() })
+  const popup = document.querySelector('[data-slot="popover-content"]')!
+  assert.match(popup.textContent!, /Current tag/)
+  assert.doesNotMatch(popup.textContent!, /Stale tag|Metadata label/)
+})
+
+test('a 5000-skill library uses category tabs, appends on scroll, and ignores stale intersections after filtering', async t => {
+  const observers: BottomObserver[] = []
+  class BottomObserver {
+    target?: Element
+    disconnected = false
+    callback: IntersectionObserverCallback
+    options?: IntersectionObserverInit
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) { this.callback = callback; this.options = options; observers.push(this) }
+    observe(target: Element) { this.target = target }
+    disconnect() { this.disconnected = true }
+    intersect() { this.callback([{ target: this.target!, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver')
+  Object.defineProperty(globalThis, 'IntersectionObserver', { configurable: true, value: BottomObserver })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'IntersectionObserver', previous); else Reflect.deleteProperty(globalThis, 'IntersectionObserver') })
+  const data = config()
+  const teamSkills = Array.from({ length: 5000 }, (_, i) => ({ id: 'skill-' + i, resourceId: 'skill/server/skill-' + i, name: 'skill' + (i + 1), description: 'Review code', ownership_type: 'system', version: 'v1', ready: false, tags: [{ id: 'code', name: 'Code' }] }))
+  data.server.skills = [...teamSkills, { ...teamSkills[0], id: 'mine', resourceId: 'skill/server/mine', name: 'My skill', ownership_type: 'user', user: { id: 'me' } }, { ...teamSkills[0], id: 'shared', resourceId: 'skill/server/shared', name: 'Shared skill', ownership_type: 'user', user: { id: 'other' } }]
+  const Wrapper = () => React.createElement('div', { 'data-settings-scroll': true }, React.createElement(SkillsSection))
+  const view = await mount(t, Wrapper, { config: data })
+  const scroller = view.querySelector<HTMLElement>('[data-settings-scroll]')!
+  const observer = () => [...observers].reverse().find(value => value.target?.hasAttribute('data-skill-list-bottom') && !value.disconnected)!
+  assert.equal(view.querySelectorAll('[role="tab"]').length, 3)
+  assert.equal(button('settings.skills.categories.team', view).getAttribute('aria-selected'), 'true')
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 30)
+  assert.ok(button('settings.skills.filterTags', view))
+  assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.searchWithTags')
+  assert.equal(observer().options?.root, scroller)
+  const first = observer()
+  await React.act(async () => { first.intersect(); first.intersect(); await tick() })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 60, 'one batch per observed boundary')
+  assert.ok(button('skill1', view), 'previous rows stay mounted')
+  assert.ok(button('skill60', view))
+  const afterLoad = observer()
+  await React.act(async () => settings.setState({ skillPackages: { 'skill/server/31': { resourceId: 'skill/server/31', packageVersion: 'v1', stateVersion: 1, status: 'ready' } } }))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 60)
+  assert.equal(observer(), afterLoad, 'package progress does not re-arm the boundary')
+  const input = view.querySelector<HTMLInputElement>('input[aria-label="settings.skills.search"]')!
+  scroller.scrollTop = 100
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'skill5000')
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  assert.equal(scroller.scrollTop, 0)
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  assert.ok(button('skill5000', view))
+  assert.equal(view.querySelector('[data-skill-list-bottom]'), null)
+  await click(button('settings.skills.clearFilters', view))
+  await React.act(async () => { afterLoad.intersect(); await tick() })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 30, 'old callbacks cannot load a new query')
+  await click(button('Code', view))
+  assert.ok(button('settings.skills.clearFilters', view))
+  await click(button('settings.skills.categories.mine', view))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  assert.ok(button('My skill', view))
+  assert.ok(button('settings.skills.import', view))
+  assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.search')
+  assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
+  await click(button('settings.skills.categories.shared', view))
+  assert.ok(button('Shared skill', view))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
+  assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
+  await click(button('settings.skills.categories.team', view))
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 30)
+  assert.ok(button('settings.skills.filterTags', view))
+  await React.act(async () => { settings.setState({ config: { ...data, server: { ...data.server, skills: teamSkills.slice(0, 45) } } }); await tick() })
+  const last = observer()
+  await React.act(async () => { last.intersect(); await tick() })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 45)
+  assert.equal(view.querySelector('[data-skill-list-bottom]'), null)
+  await React.act(async () => { last.intersect(); await tick() })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, 45)
+})
+
+test('settings skill defaults are visible at the top of each category and can be turned off', async t => {
+  const data = config()
+  const team = Array.from({ length: 45 }, (_, i) => ({ id: 'skill' + i, resourceId: 'skill/server/skill' + i, name: 'Skill ' + i, description: 'Instructions', ownership_type: 'system', version: 'v1', tags: [] }))
+  data.server.skills = [...team,
+    { ...team[0], id: 'mine', resourceId: 'skill/server/mine', name: 'My skill', ownership_type: 'user', user: { id: 'me' } },
+    { ...team[0], id: 'shared', resourceId: 'skill/server/shared', name: 'Shared skill', ownership_type: 'user', user: { id: 'other' } },
+  ]
+  data.resourcePreferences.enabled = { 'skill/server/skill44': true, 'skill/server/mine': true, 'skill/server/shared': true }
+  const saved: unknown[] = []
+  const view = await mount(t, SkillsSection, { config: data, setResourceEnabled: async (id: string, enabled: boolean) => {
+    saved.push([id, enabled])
+    const config = settings.getState().config
+    settings.setState({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, enabled: { ...config.resourcePreferences.enabled, [id]: enabled } } } })
+  } })
+  let first = view.querySelector('[data-skill-row]')!
+  assert.ok(button('Skill 44', first), 'a default beyond the initial batch is shown first')
+  assert.match(view.querySelector('thead')!.textContent!, /settings.skills.defaultUse/)
+  assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
+  assert.equal(view.querySelectorAll('[data-skill-row]')[1].querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
+  await click(first.querySelector<HTMLElement>('[role="switch"]')!)
+  assert.deepEqual(saved, [['skill/server/skill44', false]])
+  first = view.querySelector('[data-skill-row]')!
+  assert.ok(button('Skill 0', first))
+  assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
+  for (const category of ['mine', 'shared']) {
+    await click(button('settings.skills.categories.' + category, view))
+    const card = view.querySelector('[data-skill-row]')!
+    assert.match(view.querySelector('thead')!.textContent!, /settings.skills.defaultUse/)
+    assert.equal(card.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
+  }
+})
+
+test('the only-default filter persists across categories and updates when defaults are changed', async t => {
+  const data = config()
+  const skill = { description: 'Instructions', version: 'v1', tags: [] }
+  data.server.skills = [
+    { ...skill, id: 'team-default', resourceId: 'skill/server/team-default', name: 'Team default', ownership_type: 'system' },
+    { ...skill, id: 'team-other', resourceId: 'skill/server/team-other', name: 'Team other', ownership_type: 'system' },
+    { ...skill, id: 'mine', resourceId: 'skill/server/mine', name: 'My skill', ownership_type: 'user', user: { id: 'me' } },
+    { ...skill, id: 'shared', resourceId: 'skill/server/shared', name: 'Shared skill', ownership_type: 'user', user: { id: 'other' } },
+  ]
+  data.resourcePreferences.enabled = { 'skill/server/team-default': true, 'skill/server/mine': true, 'rule/keep': true }
+  const saved: unknown[] = []
+  const view = await mount(t, SkillsSection, { config: data, setResourceEnabled: async (id: string, enabled: boolean) => {
+    saved.push([id, enabled])
+    const config = settings.getState().config
+    settings.setState({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, enabled: { ...config.resourcePreferences.enabled, [id]: enabled } } } })
+  } })
+  const rows = () => [...view.querySelectorAll('[data-skill-row]')]
+  const filter = () => view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.skills.onlyDefaults"]')!
+  assert.equal(rows().length, 2)
+  await click(filter())
+  assert.equal(rows().length, 1)
+  assert.ok(button('Team default', rows()[0]))
+  assert.deepEqual(saved, [], 'filtering must not change preferences or prepare any skill')
+  await click(button('settings.skills.categories.mine', view))
+  assert.equal(filter().getAttribute('aria-checked'), 'true')
+  assert.equal(rows().length, 1)
+  await click(rows()[0].querySelector<HTMLElement>('[role="switch"]')!)
+  assert.equal(rows().length, 0)
+  assert.match(view.textContent!, /settings.skills.noDefaults/)
+  assert.deepEqual(saved, [['skill/server/mine', false]])
+  await click(button('settings.skills.categories.shared', view))
+  assert.equal(filter().getAttribute('aria-checked'), 'true')
+  assert.equal(rows().length, 0)
+  await click(button('settings.skills.clearFilters', view))
+  assert.equal(filter().getAttribute('aria-checked'), 'false')
+  assert.equal(rows().length, 1)
+  assert.ok(button('Shared skill', rows()[0]))
+  assert.equal(settings.getState().config.resourcePreferences.enabled['rule/keep'], true)
+})
+
+test('skill rows hide package lifecycle and expose only actionable current failures', async t => {
+  const data = config()
+  const statuses = ['absent', 'queued', 'downloading', 'verifying', 'ready', 'failed', 'failed', 'failed']
+  data.server.skills = statuses.map((status, index) => ({
+    id: String(index), resourceId: 'skill/server/' + index, name: 'Skill ' + index,
+    description: 'Instructions', ownership_type: 'system', version: 'v2', ready: status === 'ready', tags: [],
+  }))
+  data.resourcePreferences.enabled = Object.fromEntries(data.server.skills.map((skill: { resourceId: string }, index: number) => [skill.resourceId, index !== 6]))
+  const skillPackages = Object.fromEntries(statuses.map((status, index) => ['skill/server/' + index, {
+    resourceId: 'skill/server/' + index, packageVersion: index === 7 ? 'v1' : 'v2', stateVersion: 1, status,
+  }]))
+  const retried: string[] = []
+  const saved: [string, boolean][] = []
+  const view = await mount(t, SkillsSection, {
+    config: data, skillPackages, retrySkill: async (id: string) => { retried.push(id) },
+    setResourceEnabled: async (id: string, enabled: boolean) => {
+      saved.push([id, enabled])
+      const current = settings.getState().config
+      settings.setState({ config: { ...current, resourcePreferences: { ...current.resourcePreferences, enabled: { ...current.resourcePreferences.enabled, [id]: enabled } } } })
+    },
+  })
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, statuses.length)
+  assert.doesNotMatch(view.textContent!, /settings.skills.packageStates|settings.skills.filterStatus|settings.skills.filters/)
+  for (let index = 0; index < statuses.length; index++) {
+    const card = button('Skill ' + index, view).closest('[data-skill-row]')!
+    if (index === 5) {
+      assert.match(card.textContent!, /settings.skills.unavailable/)
+      await click(button('settings.skills.retry', card))
+    } else assert.doesNotMatch(card.textContent!, /settings.skills.unavailable|settings.skills.retry/)
+  }
+  assert.deepEqual(retried, ['5'])
+  const toggle = view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.liveResources.defaultToggle: Skill 0"]')!
+  assert.equal(toggle.title, 'settings.liveResources.defaultToggle: Skill 0')
+  assert.equal(toggle.getAttribute('aria-checked'), 'true')
+  await click(toggle)
+  assert.deepEqual(saved, [['skill/server/0', false]], 'the switch saves the new-conversation default')
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  assert.equal(view.querySelectorAll('[data-skill-row]').length, statuses.length, 'default choices must not filter the library')
+})
+
 test('team and shared skill names load read-only instructions by resource ID', async (t) => {
   const data: any = config()
   data.server.skills = ['system', 'user'].map((ownership_type, i) => ({
     id: `skill-${i}`,
     ownership_type,
     user: { id: 'other', name: 'Owner' },
+    resourceId: 'skill/server/skill-' + i,
     name: 'same-skill',
     description: 'Shared instructions',
     ready: true,
@@ -972,11 +1584,13 @@ test('team and shared skill names load read-only instructions by resource ID', a
     getSkillManifest: () => assert.fail('Do not request owner-only skill manifests'),
   })
   for (const [i, category] of ['team', 'shared'].entries()) {
-    await click(button('same-skill', view.querySelector(`[data-resource-category="${category}"]`)!))
+    await click(button('settings.skills.categories.' + category, view))
+    await click(button('same-skill', view))
     const dialog = document.querySelector('[role="dialog"]')!
     assert.ok(dialog.textContent!.includes(`Instructions for skill-${i}`))
     assert.match(dialog.textContent!, /Shared instructions/)
-    assert.match(dialog.textContent!, /Development/)
+    if (category === 'team') assert.match(dialog.textContent!, /Development/)
+    else assert.doesNotMatch(dialog.textContent!, /Development/)
     assert.equal(dialog.querySelectorAll('form, input, textarea').length, 0)
     await click(button('settings.common.close'))
   }
@@ -985,7 +1599,7 @@ test('team and shared skill names load read-only instructions by resource ID', a
 
 test('unavailable skill instructions can be refreshed, and dismissed reads never reopen the dialog', async (t) => {
   const data: any = config()
-  data.server.skills = [{ id: 'team-skill', ownership_type: 'system', name: 'Team skill', description: 'Instructions', ready: true, version: 'v1', tags: [] }]
+  data.server.skills = [{ id: 'team-skill', resourceId: 'skill/server/team-skill', ownership_type: 'system', name: 'Team skill', description: 'Instructions', ready: true, version: 'v1', tags: [] }]
   let reads = 0,
     refreshes = 0,
     finish!: (value: unknown) => void
@@ -996,7 +1610,7 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
     },
     getSkillContent: async () => {
       reads++
-      if (reads === 1) throw new Error('skill_content_unavailable')
+      if (reads === 1) throw new Error('GET https://server.invalid/api/v1/skills/team-skill/content: HTTP 404')
       if (reads === 2) return { content: 'Recovered instructions' }
       return new Promise((resolve) => {
         finish = resolve
@@ -1005,8 +1619,9 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
   })
   await click(button('Team skill', view))
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.skills.contentUnavailable/)
+  assert.doesNotMatch(document.querySelector('[role="alert"]')!.textContent!, /https?:|HTTP|\/api\//)
   await click(button('settings.resources.reload'))
-  assert.equal(refreshes, 1)
+  assert.equal(refreshes, 0, 'preview retry must not refresh the whole catalog')
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /Recovered instructions/)
   await click(button('settings.common.close'))
   await click(button('Team skill', view))
@@ -1027,6 +1642,8 @@ test('draft skill commands use package names and omit disabled, internal, and am
     { id: 'skill/duplicate-a', name: 'Duplicate A', commandName: 'duplicate', description: '', invokable: true },
     { id: 'skill/duplicate-b', name: 'Duplicate B', commandName: 'duplicate', description: '', invokable: true },
   ] }
+  assert.deepEqual(draftSkillCommands(catalog, '', []), [], 'catalog presence is not an enabled choice')
+  catalog.resourcePreferences.enabled = Object.fromEntries(catalog.resourceSkills.map((s: { id: string }) => [s.id, true]))
   assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes' }])
   assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [])
 })
@@ -1048,7 +1665,8 @@ test('local MCP editor prefills masked environment keys with blank values and se
   const data: any = config()
   data.mcp = [{ name: 'Filesystem', transport: 'stdio', command: 'npx', env: { ROOT: '/project', TOKEN: '' }, maskedKeys: { env: ['TOKEN', 'API_KEY'] } }]
   const writes: any[] = []
-  const view = await mount(t, LocalToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  const view = await mount(t, ToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  await click(button('settings.resources.categories.mine'))
   await click(button('Filesystem', view))
   const env = document.getElementById('s-env') as HTMLTextAreaElement
   assert.equal(env.value, 'ROOT=/project\nTOKEN=\nAPI_KEY=', 'masked keys appear as blank lines after the visible values')
@@ -1065,7 +1683,8 @@ test('local MCP editor prefills masked request headers and omits the hint when n
     { name: 'Plain', transport: 'streamable-http', url: 'https://plain.invalid' },
   ]
   const writes: any[] = []
-  const view = await mount(t, LocalToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  const view = await mount(t, ToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
+  await click(button('settings.resources.categories.mine'))
   await click(button('Remote', view))
   const headers = document.getElementById('s-headers') as HTMLTextAreaElement
   assert.equal(headers.value, 'Authorization: ')

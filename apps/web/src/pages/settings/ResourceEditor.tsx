@@ -241,7 +241,7 @@ export function ResourceDetailsDialog({ title, description, children, onClose }:
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="flex w-[calc(100%-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <DialogHeader className="px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

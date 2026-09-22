@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import type { AgentModel, ConfigStatus, GatewayKey, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import { AgentApi, ApiError, Catalog, diagnosticUrl } from '../server/api.ts'
 import { ResourceClient } from '../server/resource-client.ts'
-import type { ResourceSync } from './resources.ts'
+import type { ResourceSync, ResourceKind } from './resources.ts'
 
 const PROTOCOLS = new Set(['openai_chat_completions', 'openai_responses', 'anthropic'])
 const POLL_MS = 5 * 60_000
@@ -96,6 +96,7 @@ export class ConfigSync extends EventEmitter {
   private readonly directory = new Catalog<ModelDirectory>()
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
+  private modelsRunning: Promise<void> | null = null
   private state: ConfigStatus['state'] = 'idle'
   private error: string | null = null
   private stopped = false
@@ -106,6 +107,8 @@ export class ConfigSync extends EventEmitter {
     super()
     this.o = o
     this.resourceClient = new ResourceClient(o.api, o.userId)
+    o.resources?.on('changed', (kind: string) => { if (!this.stopped) this.emit('resourcesChanged', kind) })
+    o.resources?.on('status', () => { if (!this.stopped) this.emit('status') })
   }
   get serverUrl(): string {
     return diagnosticUrl(this.o.api.serverUrl)
@@ -113,9 +116,8 @@ export class ConfigSync extends EventEmitter {
   get userId(): string {
     return this.o.userId
   }
-  async refreshAfterMutation(): Promise<void> {
-    if (this.running) await this.running
-    await this.refresh()
+  async refreshAfterMutation(kinds: ResourceKind[]): Promise<void> {
+    await this.o.resources?.refreshAfterMutation(kinds)
   }
   models(): AgentModel[] {
     return this.directory.value?.models ?? []
@@ -147,6 +149,7 @@ export class ConfigSync extends EventEmitter {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.o.resources?.stop()
     this.o.api.stop()
   }
   refresh(): Promise<void> {
@@ -158,30 +161,31 @@ export class ConfigSync extends EventEmitter {
     return this.running
   }
   private async doRefresh(): Promise<void> {
+    await Promise.allSettled([this.refreshModels(), this.o.resources?.refresh()])
+  }
+  private refreshModels(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.modelsRunning) return this.modelsRunning
     this.state = 'syncing'
-    let changed = false
-    const errors: string[] = []
-    // 各目录独立刷新：技能下载失败不会阻止模型更新。
-    const results = await Promise.allSettled([this.directory.refresh(this.o.api, '/api/v1/models', value => validateDirectory(value, this.userId)), this.o.resources?.refresh() ?? Promise.resolve(false)])
-    for (const result of results) {
-      if (result.status === 'fulfilled') changed ||= result.value
-      else errors.push((result.reason as Error).message)
-    }
-    if (this.o.resources?.lastError) errors.push(this.o.resources.lastError)
-    if (!this.stopped && this.directory.value) {
+    const task = (async () => {
+      let changed = false
+      const errors: string[] = []
       try {
-        changed = (await this.ensureKey()) || changed
+        changed = await this.directory.refreshList(this.o.api, '/api/v1/models', 'models', value => validateDirectory(value, this.userId))
       } catch (error) {
-        errors.push(`调用密钥：${(error as Error).message}`)
+        errors.push((error as Error).message)
       }
-    }
-    this.error = errors.join('; ') || null
-    this.state = this.error ? 'error' : 'ok'
-    if (this.error) this.o.log?.(this.error)
-    if (!this.stopped) {
-      if (changed) this.emit('changed')
-      this.emit('status')
-    }
+      if (!this.stopped && this.directory.value) {
+        try { changed = (await this.ensureKey()) || changed }
+        catch (error) { errors.push(`调用密钥：${(error as Error).message}`) }
+      }
+      this.error = errors.join('; ') || null
+      this.state = this.error ? 'error' : 'ok'
+      if (this.error) this.o.log?.(this.error)
+      if (!this.stopped) { if (changed) this.emit('changed'); this.emit('status') }
+    })().finally(() => { if (this.modelsRunning === task) this.modelsRunning = null })
+    this.modelsRunning = task
+    return task
   }
 
   async getModel(id: string): Promise<UserModel> {
@@ -194,15 +198,15 @@ export class ConfigSync extends EventEmitter {
     // 服务端仍是授权的最终执行方；读取编辑详情也验证所有权。
     if (id) await this.getModel(id)
     const item = await this.o.api.request<UserModel>(id ? `/api/v1/models/${encodeURIComponent(id)}` : '/api/v1/models', id ? 'PUT' : 'POST', body)
-    if (this.running) await this.running
-    await this.refresh()
+    if (this.modelsRunning) await this.modelsRunning
+    await this.refreshModels()
     return item
   }
   async deleteModel(id: string): Promise<void> {
     await this.getModel(id)
     await this.o.api.request(`/api/v1/models/${encodeURIComponent(id)}`, 'DELETE')
-    if (this.running) await this.running
-    await this.refresh()
+    if (this.modelsRunning) await this.modelsRunning
+    await this.refreshModels()
   }
 
   async searchUsers(query: string, limit = 20): Promise<UserSummary[]> {
@@ -251,8 +255,8 @@ export class ConfigSync extends EventEmitter {
     await this.getModel(id)
     const body: ShareResourcesInput = { resources: [{ type: 'model', id }], user_ids: recipients }
     await this.o.api.request<void>('/api/v1/resources/shares', method, body)
-    if (this.running) await this.running
-    await this.refresh()
+    if (this.modelsRunning) await this.modelsRunning
+    await this.refreshModels()
   }
 
   private async ensureKey(): Promise<boolean> {
@@ -289,6 +293,7 @@ export class ConfigSync extends EventEmitter {
   /** 先停止刷新并等待当前请求结束，再清除本地凭据，避免退出期间重新创建密钥。 */
   async revokeKey(): Promise<void> {
     this.stopped = true
+    this.o.resources?.stop()
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     if (this.running) await this.running

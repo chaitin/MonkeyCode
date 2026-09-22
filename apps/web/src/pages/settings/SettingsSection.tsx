@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
+import { cn } from '@monkeyai/ui/lib/utils'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { useSettings } from '@/features/settings/store'
 import { LOCALES, setLocale } from '@/shared/i18n'
@@ -105,10 +106,10 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const Section = SECTIONS[section]
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-6">
+    <div className={cn('flex w-full min-w-0 flex-col gap-6', isResourceSection && 'gap-4')}>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
+          <h2 className={cn('text-lg font-semibold', isResourceSection && 'text-2xl tracking-tight')}>{t(`settings.sections.${section}`)}</h2>
           {isResourceSection && <RefreshResources />}
           {section === 'billing' && <BillingRefresh />}
         </div>

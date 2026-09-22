@@ -1,10 +1,12 @@
+import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
-import { useState, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { Input } from '@monkeyai/ui/components/input'
+import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@monkeyai/ui/components/dropdown-menu'
 import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
@@ -74,13 +76,16 @@ function OriginLabel({ resource }: { resource: ResourceOwnership }) {
 
 function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled?: boolean; onChange: ChoiceProps['onChange'] }) {
   const [pending, setPending] = useState(false)
+  const sending = useRef(false)
   return <DropdownMenuCheckboxItem className="capability-choice" title={item.description || item.name} label={item.name}
-    checked={item.selected} disabled={disabled || item.locked || pending || !item.change} closeOnClick={false} onCheckedChange={enabled => {
-      if (!item.change) return
+    checked={item.selected} aria-busy={pending || undefined} disabled={disabled || item.locked || !item.change} closeOnClick={false} onCheckedChange={(enabled, event) => {
+      if (!item.change || sending.current) { event.cancel(); return }
+      sending.current = true
       setPending(true)
-      void onChange({ ...item.change, enabled }).catch(error => notifyError(error)).finally(() => setPending(false))
+      const change = { ...item.change, enabled }
+      void Promise.resolve().then(() => onChange(change)).catch(error => notifyError(error)).finally(() => { sending.current = false; setPending(false) })
     }}>
-    <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
+    <span className="capability-initial" aria-hidden="true">{pending ? <Spinner className="size-3.5" /> : item.name.slice(0, 1).toLocaleUpperCase()}</span>
     <span className="min-w-0 flex-1">
       <span className="capability-name">{item.name}</span>
       {item.description && <span className="capability-description">{item.description}</span>}
@@ -121,23 +126,26 @@ export function RulesPanel({ items, ...props }: ChoiceProps & { items: Capabilit
   </Panel>
 }
 
-export function SkillsPanel({ items, expertName, onUseSkill, ...props }: ChoiceProps & { items: CapabilityChoice[]; expertName?: string; onUseSkill?(): void }) {
+export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { items: CapabilityChoice[]; onUseSkill?(): void }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const visible = items.filter(i => matches(i, query))
-  const supplied = visible.filter(i => i.locked)
-  const optional = visible.filter(i => !i.locked)
+  const [limit, setLimit] = useState(SKILL_BATCH_SIZE)
+  const listRef = useRef<HTMLDivElement>(null)
+  const filtered = items.filter(i => matches(i, query)).sort((a, b) => Number(b.selected) - Number(a.selected) || compareSkillNames(a, b))
+  const visible = filtered.slice(0, limit)
+  const selectedCount = visible.filter(i => i.selected).length
   return <Panel section="skills" onManage={props.onManage}>
     {onUseSkill && <DropdownMenuItem onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}
-    <Search section="skills" query={query} onChange={setQuery} summary={t('capabilities.selected', { count: items.filter(i => i.selected).length })} />
-    <div className="capability-list">
-      {supplied.length > 0 && <section className="capability-supplied">
-        <p className="capability-section-label">{t('capabilities.skills.suppliedBy', { name: expertName })}</p>
-        {supplied.map(item => <div key={item.id} className="capability-included" title={item.description}>
-          <span className="capability-name">{item.name}</span><span className="capability-count">{t('capabilities.skills.included')}</span>
-        </div>)}
-      </section>}
-      <ResourceGroups items={optional}>{item => <Choice key={item.id} item={item} disabled={props.loading || props.disabled} onChange={props.onChange} />}</ResourceGroups>
+    <Search section="skills" query={query} onChange={value => { setQuery(value); setLimit(SKILL_BATCH_SIZE); if (listRef.current) listRef.current.scrollTop = 0 }} />
+    <div ref={listRef} data-composer-skills-scroll className="capability-list" onScroll={event => {
+      const node = event.currentTarget
+      if (node.scrollHeight - node.scrollTop - node.clientHeight <= 48 && limit < filtered.length) setLimit(Math.min(filtered.length, limit + SKILL_BATCH_SIZE))
+    }}>
+      {visible.map((item, index) => <Fragment key={item.id}>
+        {index === 0 && item.selected && <p className="capability-section-label">{t('capabilities.skills.selected')}</p>}
+        {!item.selected && index === selectedCount && selectedCount > 0 && <p className="capability-section-label">{t('capabilities.skills.additional')}</p>}
+        <Choice item={item} disabled={props.loading || props.disabled} onChange={props.onChange} />
+      </Fragment>)}
       {!visible.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.skills.empty')}</p>}
     </div>
   </Panel>

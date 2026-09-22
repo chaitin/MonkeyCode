@@ -1,4 +1,4 @@
-import type { SessionResourceState } from '@monkeyai/protocol'
+import type { SessionResourceState, SkillPackagesChanged } from '@monkeyai/protocol'
 
 // sessions 与其它 feature 的联动只经这些回调：默认什么都不做，由 app 层的组合根接线。
 // 这样 sessions 不需要知道 settings 的存在，单独加载时也能工作。
@@ -12,6 +12,7 @@ export interface SessionsHooks {
   onConfigChanged(): void
   /** 某个会话的资源状态变了 */
   onResourcesChanged(state: SessionResourceState): void
+  onSkillPackagesChanged(state: SkillPackagesChanged): void
 }
 
 export const sessionsHooks: SessionsHooks = {
@@ -19,6 +20,7 @@ export const sessionsHooks: SessionsHooks = {
   onReset() {},
   onConfigChanged() {},
   onResourcesChanged() {},
+  onSkillPackagesChanged() {},
 }
 
 export function setSessionsHooks(hooks: Partial<SessionsHooks>): void {

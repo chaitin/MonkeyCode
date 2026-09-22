@@ -234,6 +234,8 @@ export interface SessionInfo {
   resourceIds?: string[]
   resourcePreferences?: ResourcePreferences
   resourcePreferencesRevision?: number
+  skillSelectionVersion?: 2
+  skillSelectionNeedsReview?: boolean
   mode: string
   status: SessionStatus
   createdAt: string

@@ -104,6 +104,7 @@ export class Runtime {
   private closing = false
   private engineStarted: Promise<void> | null = null
   private configViewRevision = 0
+  private readonly defaultSkillPreparations = new Map<string, AbortController>()
 
   constructor(opts: RuntimeOptions) {
     this.billing = opts.billing
@@ -139,6 +140,8 @@ export class Runtime {
     })
     this.configSync?.on('changed', () => void this.sessions.applyConfigChange().catch((error) => this.log((error as Error).message)))
     this.configSync?.on('status', () => this.broadcast(M.configChanged.name, {}))
+    this.configSync?.on('resourcesChanged', () => void this.sessions.resources.apply().catch(error => this.log(String(error))))
+    this.resources?.packages.on('changed', (state) => this.broadcast(M.skillPackagesChanged.name, state))
     this.app = this.buildApp()
     this.bindEngine()
     this.sessions.resources.refreshCatalogs()
@@ -196,6 +199,7 @@ export class Runtime {
   }
 
   async shutdown(): Promise<void> {
+    for (const controller of this.defaultSkillPreparations.values()) controller.abort()
     this.closing = true
     this.billing?.stop()
     this.closeBrowserSubscription?.()
@@ -405,7 +409,21 @@ export class Runtime {
         .onRequest(
           ...spec(M.resourcesPreferencesSet),
           async ({ params }) => {
+            const previous = this.local.resourcePreferences()
             this.local.setResourcePreferences(params)
+            for (const [id, controller] of this.defaultSkillPreparations) if (!params.enabled[id]) { controller.abort(); this.defaultSkillPreparations.delete(id) }
+            for (const [id, enabled] of Object.entries(params.enabled)) {
+              if (!enabled || previous.enabled[id] === true || !id.startsWith('skill/server/') || !this.resources) continue
+              const controller = new AbortController()
+              this.defaultSkillPreparations.set(id, controller)
+              void this.resources.ensureSkill(id.slice('skill/server/'.length), controller.signal, 0).then(() => {
+                if (controller.signal.aborted || this.closing) return
+                this.sessions.resources.refreshCatalogs()
+                this.broadcast(M.configChanged.name, {})
+              }).catch(error => { if (!controller.signal.aborted) this.log(String(error)) }).finally(() => {
+                if (this.defaultSkillPreparations.get(id) === controller) this.defaultSkillPreparations.delete(id)
+              })
+            }
             this.broadcast(M.configChanged.name, {})
             return this.configView()
           },
@@ -530,7 +548,8 @@ export class Runtime {
           ...spec(M.configSync),
           async () => {
             await this.requireCatalog().refresh()
-            await this.sessions.resources.apply()
+            this.sessions.resources.refreshCatalogs()
+            void this.sessions.resources.apply().catch(error => this.log(String(error)))
             return this.configView()
           },
         )
@@ -539,12 +558,16 @@ export class Runtime {
           ({ params }) => this.requireCatalog().resourceClient.get(params.kind, params.id),
         )
         .onRequest(
+          ...spec(M.resourcesExpertsDetails),
+          ({ params }) => this.requireCatalog().resourceClient.expertDetails(params.id),
+        )
+        .onRequest(
           ...spec(M.resourcesSave),
-          ({ params }) => this.resourceMutation((client) => client.save(params.kind, params.input, params.id, params.etag)),
+          ({ params }) => this.resourceMutation((client) => client.save(params.kind, params.input, params.id, params.etag), params.kind),
         )
         .onRequest(
           ...spec(M.resourcesDelete),
-          ({ params }) => this.resourceMutation((client) => client.delete(params.kind, params.id, params.etag)),
+          ({ params }) => this.resourceMutation((client) => client.delete(params.kind, params.id, params.etag), params.kind),
         )
         .onRequest(
           ...spec(M.resourcesSkillsContent),
@@ -553,6 +576,29 @@ export class Runtime {
             return this.resources.skillContent(params.id)
           },
         )
+        .onRequest(...spec(M.resourcesSkillTags), () => {
+          if (!this.resources) throw new Error('skill_tags_unavailable')
+          return this.resources.skillTags()
+        })
+        .onRequest(...spec(M.resourcesSkillPrepare), async ({ params }) => {
+          if (!this.resources) throw new Error('skill_unavailable')
+          await this.resources.ensureSkill(params.id)
+          this.sessions.resources.refreshCatalogs()
+          this.broadcast(M.configChanged.name, {})
+          return {}
+        })
+        .onRequest(...spec(M.resourcesSkillPackages), ({ params }) => {
+          if (params.ids.length > 500) throw RequestError.invalidParams('Too many skill IDs')
+          return this.resources?.skillStates(params.ids) ?? []
+        })
+        .onRequest(...spec(M.resourcesSkillRetry), ({ params }) => {
+          if (!this.resources) throw new Error('skill_unavailable')
+          void this.resources.ensureSkill(params.id).then(() => {
+            this.sessions.resources.refreshCatalogs()
+            this.broadcast(M.configChanged.name, {})
+          }).catch(error => this.log(String(error)))
+          return {}
+        })
         .onRequest(
           ...spec(M.resourcesSkillsManifest),
           ({ params }) => this.requireCatalog().resourceClient.skillManifest(params.id),
@@ -563,11 +609,11 @@ export class Runtime {
         )
         .onRequest(
           ...spec(M.resourcesSkillsImport),
-          ({ params }) => this.resourceMutation((client) => client.importSkill(params.path, params.id, params.etag)),
+          ({ params }) => this.resourceMutation((client) => client.importSkill(params.path, params.id, params.etag), 'skill'),
         )
         .onRequest(
           ...spec(M.resourcesSkillsCreate),
-          ({ params }) => this.resourceMutation((client) => client.createSkill(params)),
+          ({ params }) => this.resourceMutation((client) => client.createSkill(params), 'skill'),
         )
         .onRequest(
           ...spec(M.resourcesRecipients),
@@ -582,7 +628,7 @@ export class Runtime {
               return { config: await this.configView() }
             }
             const kind = params.kind
-            return this.resourceMutation((client) => client.share(kind, params.id, params.user_ids, params.remove))
+            return this.resourceMutation((client) => client.share(kind, params.id, params.user_ids, params.remove), kind)
           },
         )
         .onRequest(...spec(M.resourcesConnectorsCredentials),
@@ -682,19 +728,27 @@ export class Runtime {
     return this.configSync
   }
 
-  private async resourceMutation<T>(operation: (client: ResourceClient) => Promise<T>) {
+  private async resourceMutation<T>(operation: (client: ResourceClient) => Promise<T>, kind: 'rule' | 'skill' | 'expert' | 'connector' = 'connector') {
     const catalog = this.requireCatalog()
     const result = await operation(catalog.resourceClient)
-    await catalog.refreshAfterMutation()
-    await this.sessions.resources.apply()
+    const directory = ({ rule: 'rules', skill: 'skills', expert: 'experts', connector: 'connectors' } as const)[kind]
+    await catalog.refreshAfterMutation(directory === 'experts' ? ['experts'] : [directory, 'experts'])
+    this.sessions.resources.refreshCatalogs()
+    void this.sessions.resources.apply().catch(error => this.log(String(error)))
     return { result, config: await this.configView() }
   }
 
   private async configView() {
     const prefs = this.local.resourcePreferences()
     const serverExpertIds = new Set((this.resources?.serverExperts() ?? []).map(e => e.id))
+    const skillMetadata = new Map([
+      ...(this.resources?.serverSkills() ?? []).map(s => [serverSkillId(s.id), { id: serverSkillId(s.id), name: s.command_name ?? s.name, description: s.description, invokable: s.invokable ?? false }] as const),
+      ...this.library.skills.filter(s => !s.error).map(s => [s.id, { id: s.id, name: s.commandName ?? s.name, description: s.description, invokable: s.invokable ?? false }] as const),
+    ])
     return {
       viewRevision: ++this.configViewRevision,
+      skillPackages: this.resources?.packages.states() ?? [],
+      resourceSyncStatus: this.resources?.status() ?? {},
       ...(this.hostResources ? { hostCapabilities: this.hostResources.summary() } : {}),
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
       // 遮蔽后的视图：headers/env 只给键名，值留在加密文件里
@@ -705,13 +759,16 @@ export class Runtime {
       resourceSkills: this.library.skills.map(({ path, ...skill }) => skill),
       resourceRules: this.library.rules,
       rulesReady: !this.resources || this.resources.rulesReady(),
-      expertSummaries: this.library.experts.filter(e => e.enabled && !e.error).map(e => ({ id: e.id, name: e.definition.name, description: e.definition.description, skills: e.skills, ruleIds: e.definition.rule_ids, connectors: e.definition.connectors, scope: e.scope, origin: e.origin, user: e.user, ownership_type: e.ownership_type })),
+      expertSummaries: [
+        ...this.library.experts.filter(e => !e.server && (e.enabled && !e.error || e.error === 'expert_skill_unavailable' && e.definition.skill_ids.every(id => skillMetadata.has(id)))).map(e => ({ id: e.id, name: e.definition.name, description: e.definition.description, skills: e.enabled ? e.skills : e.definition.skill_ids.map(id => skillMetadata.get(id)!), ruleIds: e.definition.rule_ids, connectors: e.definition.connectors, scope: e.scope, origin: e.origin, user: e.user, ownership_type: e.ownership_type })),
+        ...(this.resources?.serverExperts() ?? []).filter(e => e.available).map(e => ({ id: e.id, name: e.name, description: e.description, skills: (e.manifest?.skills ?? []).map(s => ({ id: serverSkillId(s.id), name: s.command_name ?? s.name, description: s.description, invokable: s.invokable })), ruleIds: e.manifest?.rules.map(r => r.id), connectors: e.manifest?.connectors.map(c => ({ connector_id: c.id, required: c.required, tool_allowlist: c.tool_allowlist, tool_denylist: c.tool_denylist })), scope: e.scope, origin: e.origin, user: e.user, ownership_type: e.ownership_type })),
+      ],
       server: {
         rules: this.resources?.serverRules() ?? [],
         skills: this.resources?.serverSkills().map(({ package_dir, ...r }) => ({ ...r, resourceId: serverSkillId(r.id), ready: Boolean(package_dir) })) ?? [],
         experts: (this.resources?.serverExperts() ?? []).map(({ manifest, ...r }) => {
           const compiled = this.library.experts.find(e => e.id === r.id)
-          return { ...r, available: Boolean(compiled?.enabled && !compiled.error), issues: compiled?.error ? [...r.issues, compiled.error] : r.issues,
+            return { ...r, available: r.available, issues: r.prepared && compiled?.error ? [...r.issues, compiled.error] : r.issues,
             prompt: manifest?.prompt ?? '', default_model_id: manifest?.default_model_id ?? '', skills: (manifest?.skills ?? []).map(s => s.name) }
         }),
         connectors: (this.resources?.connectors() ?? []).map(c => ({ ...c, runtimeName: connectorName(c.id) })),
@@ -720,9 +777,9 @@ export class Runtime {
       display: this.local.displayPreferences(),
       experts: [
         ...(this.resources?.serverExperts() ?? []).flatMap(e => {
+          if (!e.available) return []
           const compiled = this.library.experts.find(c => c.id === e.id)
-          if (!compiled?.enabled || compiled.error) return []
-          return [{ ...compiled.definition, ownership_type: e.ownership_type, user: e.user, shared_users: e.shared_users, source: 'server' as const }]
+          return [{ ...(compiled?.definition ?? { id: e.id, name: e.name, description: e.description, prompt: '', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }), ownership_type: e.ownership_type, user: e.user, shared_users: e.shared_users, source: 'server' as const }]
         }),
         ...config.getExperts(this.profileDir).filter(e => !serverExpertIds.has(e.id)),
       ],
@@ -741,6 +798,7 @@ export class Runtime {
     await this.sessions.deleteSession(id)
     await this.hostResources?.revoke(id, true)
     this.store.delete(id)
+    this.library.forgetSession(id)
     this.local.forgetSessionDraft(id)
     this.onSessionDeleted?.(id)
     this.broadcast(M.sessionDeleted.name, { sessionId: id })

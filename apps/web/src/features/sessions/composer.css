@@ -70,6 +70,13 @@
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
 }
+[data-composer-skills-scroll] {
+  /* Keep the popup size stable as selected headings and search results change. */
+  height: 280px;
+  flex: 0 1 280px;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
 .capability-choice {
   display: flex;
   align-items: flex-start;

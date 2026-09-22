@@ -1,4 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
+import type { SkillPackagesChanged } from '@monkeyai/protocol'
 import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import type { BrowserSessionState } from '@monkeyai/protocol/browser'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
@@ -56,6 +57,7 @@ let handlers: {
   /** 会话已从本机删除，本客户端或其它客户端删的都会收到 */
   onSessionDeleted?: (sessionId: string) => void
   onResourcesChanged?: (state: SessionResourceState) => void
+  onSkillPackagesChanged?: (state: SkillPackagesChanged) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
   onRequestCancelled: RequestCancelledHandler
@@ -264,6 +266,8 @@ export function connect(): Promise<acp.ClientContext> {
             if (active()) handlers.onConfigChanged()
           },
         )
+        .onNotification('_monkeyai/resources/skills/packages/changed', p => p as SkillPackagesChanged,
+          ({ params }) => { if (active()) handlers.onSkillPackagesChanged?.(params) })
         .connect(portStream(port))
       pendingConnection = conn
       await conn.agent.request(acp.methods.agent.initialize, {

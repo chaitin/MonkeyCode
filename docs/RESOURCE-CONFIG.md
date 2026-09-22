@@ -32,12 +32,15 @@
     user/<uuid>.md                        个人服务端规则正文
     user/local/my-rules.md                「我的规则」
   skills/
-    team|shared/<skillId>/<package_sha256>/    服务端技能包（解压后）
+    .packages.json                        独立技能包缓存索引
+    team|user|shared/<skillId>/<package_sha256>/    独立服务端技能包（解压后）
     user/local/<name>/
       resource.json                       { id, name, description, version, origin, scope }
       <version>/SKILL.md …                本机导入的技能包
   experts/
-    .packages.json                        专家私有技能包的归属记录（见 §6 回收）
+    .packages.json                        专家与依赖包的引用记录（见 §6 回收）
+    .skill-packages.json                  专家私有技能缓存索引
+    team|user|shared/<expertId>/skills/<skillId>/<package_sha256>/  专家私有技能缓存
     user/local.json                       本机专家定义（LocalExpertDefinition[]）
     team|shared/<uuid>/<version>/         运行时现编的专家包
     user/local/<id>/<version>/
@@ -353,13 +356,13 @@ item 的 id 约定（客户端就是按这个匹配的）：
 - `version = sha256(正文)`，内容没变不重写文件。
 - `.monkeyai-managed.json` 记录受管路径；只有服务端规则目录已就绪（`rulesReady()`）时才清理消失的规则，否则保留，避免网络故障期间删掉正文。
 - 所有会话共享同一份原文件，不按会话复制；引擎在接受资源更新前同步读取规则，每次模型请求动态生成系统提示。
-- 目录本身缓存在 `rules/.directory.json`（只有元信息与正文，没有凭据）。`rulesReady()` 的语义是"这台机器知不知道账号有哪些规则"，它一旦为假就会拦住所有会话发送（见 §8），所以不能让一次请求失败等于"不知道"：拉取失败时退回这份缓存，正文本来也还在磁盘上。从来没成功拉过的情况仍然为假——那才是真的不知道。每次刷新仍是完整 GET，成功即覆盖。
+- 目录本身缓存在 `rules/.directory.json`（只有元信息与正文，没有凭据）。`rulesReady()` 的语义是"这台机器知不知道账号有哪些规则"，它一旦为假就会拦住所有会话发送（见 §8），所以不能让一次请求失败等于"不知道"：拉取失败时退回这份缓存，正文本来也还在磁盘上。从来没成功拉过的情况仍然为假——那才是真的不知道。每次刷新按 page/page_size 读取完整分页目录后覆盖；仅有首页的旧缓存不能作为完整规则目录。
 
 ### 技能
 
 两个来源，落点都是「内容摘要目录」：
 
-- **服务端**：`ResourceSync.downloadSkill()`。校验 `id` 形如 `[a-zA-Z0-9_-]{1,64}`、`package_sha256` 为 64 位十六进制；下载上限 20 MiB，解压上限 500 文件 / 50 MiB；sha256 不匹配直接失败；包内任意深度的 `SKILL.md` 所在层被当作根，其余路径穿越条目跳过。解到 `skills/<group>/<id>/<package_sha256>/`。
+- **服务端**：`ResourceSync.ensureSkill()` / `ensureExpert()` 按显式需求调用 `SkillPackages`。目录刷新不下载；点击技能详情缺少缓存时只准备该包，不改变默认或会话选择；相同账号、授权上下文和包版本合并任务。网络并发 4、异步解包并发 2，校验 ZIP SHA-256，限制 20 MiB ZIP、50 MiB 展开、500 文件及 512 KiB manifest，唯一临时目录校验完再原子发布。
 - **本机导入**：`importSkill()`（`engines/ohmyagent/config.ts`）。要求根目录就有 `SKILL.md`，frontmatter 的 `name` 必须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`；`publishPackage()` 按内容摘要建版本目录，旁边写 `resource.json`。
 
 `skillMeta()` 从 frontmatter 取 `name` / `description` / `visibility`；`invokable = visibility !== 'internal' && name 不含空白和斜杠`，决定这个技能能不能当 `/命令` 用。技能包读取有指纹缓存（文件名 + 大小 + mtime），总量上限 64 MiB，按最久未用淘汰。
@@ -414,9 +417,11 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 - **重算前后校验版本。** 解析连接器是异步的，回来后若 `resourcePreferencesRevision` 或资源目录 `revision` 变了，丢弃这一轮重新算。
 - **实例号作废在途请求。** 引擎退出、会话关闭、重新激活都会 `++instanceSeq`，旧的在途请求发现实例号不符直接返回。
 - **失败保留原请求做幂等重试，但只在选择与目录都没动过时。** pending 带一个 `{ preferences, catalog }` 戳；对不上就作废重算。出错往往正是某个资源引起的，如果重试一直发那份出错的配置，用户"关掉它"的自救操作就永远发不出去。另外两种丢弃条件：引擎快照的 `revision` 已等于 pending 的 revision（其实已生效），或引擎回 `-32602`（参数被拒，重试无意义）。作废与丢弃都会释放那一版的租约。
-- **租约保护版本目录。** `retain(sessionId + '/' + revision)` 登记这一版引用的包路径，引擎快照确认没有 `preparing` 项后才 `settled()` 释放。
+- **租约保护版本目录。** `retain(sessionId + '/' + revision)` 登记应用期路径；`settled()` 只释放短期租约。会话接收过的源路径另写持久引用账本，直到删除会话才释放，以保护引擎直接读取及 Workflow 固定的旧版本。
 
-回收（`collect()`）的前提是 `canPrunePackages()`：技能与专家两个目录都拉到了，此时 `packagePaths()` 才涵盖当前在用的全部包。清单缺失的专家**不**让整体回收停摆——它上一轮的技能包由 `experts/.packages.json` 里的归属记录继续保护（跨进程重启也有效），否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
+专家私有技能原来混存在顶层 `skills/` 的缓存会在使用时异步复制到专家目录，先持久化新索引，再移除旧的独立技能索引条目。旧路径登记给引用回收器，活动及持久会话引用都释放后才删除；专家最终运行包仍包含自己的 `skills/<n>/` 依赖。
+
+回收（`collect()`）的前提是 `canPrunePackages()`：技能与专家两个目录都已经发布到内存，此时 `packagePaths()` 才涵盖当前在用的全部包。清单缺失的专家**不**让整体回收停摆——它上一轮的技能包由 `experts/.packages.json` 里的归属记录继续保护（跨进程重启也有效），否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
 
 ## 7. 更新通知
 
@@ -541,7 +546,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 连接器有 blocking issue | `connectorProblem()` 给出可读原因（需要选凭证 / 需要重新授权 / 工具不可用 / 专家依赖不可用），同样拦住发送 |
 | 资源热更新失败 | `state.error` 带上原因，界面提示；请求保留做幂等重试，不影响已有轮次 |
 | 本机 MCP 读不出来 | 不阻止会话，作为非阻塞 issue `local_mcp_unreadable` 上报；**保存时拒绝覆盖**，避免拿空配置盖掉用户凭证 |
-| 技能包不可用 | 该技能 `error: 'skill_package_unavailable'`，路径指向 `.unavailable/<hash>`，只标状态不阻塞 |
+| 技能包未准备 | 目录仍可搜索和选择；所选资源由按需任务准备，未准备或未选择的引用不进入引擎配置；明确调用的准备失败只阻止该请求 |
 | 引擎退出 | 实例号作废、快照与指纹清空、租约释放，等下次激活重新下发 |
 
 ## 9. ID 与键空间速查
@@ -578,3 +583,10 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 引擎 RPC 与事件分发 | `packages/runtime/src/engines/ohmyagent/engine.ts` |
 | ACP 扩展方法表 | `packages/protocol/src/methods.ts` |
 | 快照 → 界面选择项 | `apps/web/src/widgets/capabilities/capability-choices.ts` |
+
+
+## 技能按需准备补充（2026-09-22）
+
+技能默认值缺省关闭，前端草稿和运行时使用相同语义。`resourceSkills` 是已经准备的执行摘要；完整可选目录仍在 `server.skills` 和本机 `skills`。命令候选合并可信目录元数据与执行摘要，显式调用在包就绪后仍检查引擎实际状态，同名歧义拒绝执行。
+
+`SessionResources.prepareSkills()` 与引擎的 `resourceTask` 分离，等待只限当前会话选择。关闭开关、取消消息、关闭会话会释放对应需求。当前专家使用其固定包；未选择的专家不拉清单和依赖。来源、下载状态和引擎生效状态分别展示。完整方案见 [技能库与按需准备](SKILL-LIBRARY-ON-DEMAND-PLAN.md)。

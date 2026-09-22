@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Shield01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
@@ -10,10 +9,11 @@ import { useSettings, type ServerRule } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { useAuth } from '@/entities/account/store'
-import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { resourceCategory } from '@/features/settings/resources'
+import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
-import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 
 export function RulesSection() {
@@ -24,58 +24,36 @@ export function RulesSection() {
   const [deleting, setDeleting] = useState<ServerRule | null>(null)
   const [sharing, setSharing] = useState<ServerRule | null>(null)
   const [viewing, setViewing] = useState<ServerRule | null>(null)
+  const entries = useMemo(() => (config?.server.rules ?? []).map(rule => ({
+    id: rule.id, name: rule.name, category: resourceCategory(rule, userId), search: [rule.content, rule.user?.name].filter(Boolean).join(' '),
+    defaultUse: rule.required || (config?.resourcePreferences.enabled['rule/server/' + rule.id] ?? resourceCategory(rule, userId) === 'team'), value: rule,
+  })), [config?.server.rules, config?.resourcePreferences.enabled, userId])
+  const library = useResourceLibrary(entries)
+  const category = library.category
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
-  const groups = groupResources(config.server.rules, userId)
   return (
     <ResourcePage>
-      <SectionHint>{t('settings.liveResources.rulesHint')}</SectionHint>
-      {RESOURCE_CATEGORIES.map((category) => (
-        <ResourceGroup
-          key={category}
-          category={category}
-          empty={!groups[category].length}
-          actions={category === 'mine' && <ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}
-        >
-          <ResourceList>
-            {groups[category].map((rule) => (
-              <ResourceRow
-                key={rule.id}
-                icon={Shield01Icon}
-                name={rule.name}
-                description={rule.content}
-                badges={rule.required
-                  ? <Badge variant="outline">{t('settings.rules.required')}</Badge>
-                  : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={category === 'team'} />}
-                onOpen={() => (category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule))}
-                actions={
-                  category === 'mine' && (
-                    <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />
-                  )
-                }
-              />
-            ))}
-          </ResourceList>
-        </ResourceGroup>
-      ))}
+      <ResourceGroup library={library} searchLabel={t('settings.rules.search')} defaults
+        actions={category === 'mine' && <ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}>
+        <ResourceList label={t('settings.sections.rules')} defaults empty={!library.total}>
+          {library.visible.map(({ value: rule }) => <ResourceRow key={rule.id} icon={Shield01Icon} name={rule.name} description={rule.content}
+            user={rule.user ?? null}
+            onOpen={() => category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule)}
+            actions={<>
+              {category === 'mine' && <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />}
+              {rule.required ? <Badge variant="outline">{t('settings.rules.required')}</Badge>
+                : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={category === 'team'} size="default" />}
+            </>}
+          />)}
+        </ResourceList>
+      </ResourceGroup>
       {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="rule" item={deleting} onClose={() => setDeleting(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'rule', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
-      {viewing && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setViewing(null)
-          }}
-        >
-          <DialogContent className="sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{viewing.name}</DialogTitle>
-            </DialogHeader>
-            <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{viewing.content}</div>
-          </DialogContent>
-        </Dialog>
-      )}
+      {viewing && <ResourceDetailsDialog title={viewing.name} onClose={() => setViewing(null)}>
+        <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{viewing.content}</div>
+      </ResourceDetailsDialog>}
     </ResourcePage>
   )
 }

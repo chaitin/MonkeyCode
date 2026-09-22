@@ -77,6 +77,7 @@ export interface LiveSession {
   resourceSignature?: string
   resourceSnapshot?: ResourceSnapshot
   resourceError?: string
+  skillPreparationError?: string
   resourceTask?: Promise<void>
   resourcePending?: EngineResourceConfig
   /** resourcePending 是按哪一版会话选择与资源目录算出来的；对不上就不能再原样重试 */

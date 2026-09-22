@@ -20,6 +20,7 @@ export interface ProfilePreferences {
   last_workspace?: string
   model_thinking?: Record<string, ModelThinking>
   resources?: ResourcePreferences
+  skillSelectionVersion?: 2
   display?: DisplayPreferences
 }
 
@@ -42,13 +43,19 @@ export function validateResourcePreferences(value: ResourcePreferences): Resourc
 }
 
 export function changeResourcePreferences(previous: ResourcePreferences, change: ResourcePreferenceChange): ResourcePreferences {
-  if (!change || change.kind !== 'connector_credential' && typeof change.enabled !== 'boolean') throw new Error('Invalid resource choice')
+  if (!change || change.kind !== 'connector_credential' && change.kind !== 'skill_selection' && typeof change.enabled !== 'boolean') throw new Error('Invalid resource choice')
   const key = (value: string) => {
     if (typeof value !== 'string' || !value || value.length > 256 || value !== value.trim()) throw new Error('Invalid resource identity')
     return value
   }
   const next = structuredClone(previous)
   switch (change.kind) {
+    case 'skill_selection': {
+      if (!Array.isArray(change.ids) || change.ids.length > 10000) throw new Error('Invalid skill selection')
+      for (const id of Object.keys(next.enabled)) if (id.startsWith('skill/')) delete next.enabled[id]
+      for (const id of change.ids) { if (!key(id).startsWith('skill/')) throw new Error('Invalid skill identity'); next.enabled[id] = true }
+      break
+    }
     case 'connector_credential': {
       const id = resourceId(change.connectorId), credential = resourceId(change.credentialId), name = connectorName(id)
       if (next.connector_bindings[id] !== credential) delete next.tool_states[name]
@@ -163,7 +170,7 @@ export class LocalConfig {
   }
   setResourcePreferences(value: ResourcePreferences): ResourcePreferences {
     const clean = validateResourcePreferences(value)
-    this.patchPreferences({ resources: clean })
+    this.patchPreferences({ resources: clean, skillSelectionVersion: 2 })
     return clean
   }
   displayPreferences(): Required<DisplayPreferences> {

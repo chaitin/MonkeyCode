@@ -13,7 +13,7 @@ export interface CapabilityChoice extends ResourceOwnership {
   /** 面板内的分组：规则按团队/个人分段，与「能不能关」无关 */
   group?: 'team' | 'personal'
   issue?: string
-  change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' }>
+  change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' }>
 }
 
 export interface ToolConnection extends CapabilityChoice {
@@ -23,14 +23,23 @@ export interface ToolConnection extends CapabilityChoice {
 
 const sourceOf = (resource?: ResourceOwnership): ResourceOwnership => ({ scope: resource?.scope, origin: resource?.origin, user: resource?.user, ownership_type: resource?.ownership_type })
 
+/** Undownloaded skills remain selectable without inventing an engine path. */
+export function catalogSkills(config: ConfigView): ConfigView['resourceSkills'] {
+  const compiled = new Map(config.resourceSkills.map(s => [s.id, s]))
+  for (const skill of config.server.skills ?? []) if (!compiled.has(skill.resourceId)) compiled.set(skill.resourceId, {
+    ...sourceOf(skill), id: skill.resourceId, name: skill.name, description: skill.description, version: skill.version ?? '', enabled: false,
+    commandName: skill.command_name ?? undefined, invokable: skill.invokable ?? false,
+  })
+  return [...compiled.values()]
+}
+
 /** 运行时同款默认值：团队规则默认开启，个人规则跟随专家引用；必选规则不看默认。 */
 const ruleDefault = (rule: ConversationRule, expert?: ExpertSummary): boolean =>
   rule.source === 'team' || Boolean(expert?.ruleIds?.includes(rule.referenceId))
 
-/** Draft choices remain local until session/new; opening a picker never changes defaults. */
+/** Draft choices remain local until session/new; explicit selection may prepare a package without changing defaults. */
 export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {
   let prefs = structuredClone(config.resourcePreferences)
-  for (const skill of config.resourceSkills) prefs.enabled[skill.id] ??= true
   for (const rule of config.resourceRules ?? []) if (!rule.required) prefs.enabled[rule.id] ??= ruleDefault(rule, expert)
   for (const server of config.mcp) {
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
@@ -39,6 +48,7 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
   for (const server of config.server.connectors) prefs.enabled['mcp/' + server.runtimeName] ??= connectionDefaultEnabled(server)
   for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + server.runtimeName] = true }
   for (const change of changes) {
+    if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }
     if (change.kind === 'connector_credential') {
       const server = config.server.connectors.find(c => c.id === change.connectorId)
       if (server) {
@@ -64,7 +74,7 @@ export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expe
 }
 
 export function replaceDraftChange(changes: ResourcePreferenceChange[], change: ResourcePreferenceChange): ResourcePreferenceChange[] {
-  const key = (c: ResourcePreferenceChange) => c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
+  const key = (c: ResourcePreferenceChange) => c.kind === 'skill_selection' ? ['skill_selection'] : c.kind === 'connector_credential' ? ['connector_credential', c.connectorId] : c.kind === 'resource' ? ['resource', c.id] : c.kind === 'mcp_tool' ? ['mcp_tool', c.server, c.name] : ['builtin_tool', c.name]
   return [...changes.filter(c => JSON.stringify(key(c)) !== JSON.stringify(key(change))), change]
 }
 
@@ -81,21 +91,22 @@ function problem(item?: RuntimeResourceItem): string | undefined {
 
 export function skillChoices(config: ConfigView, prefs: ResourcePreferences, expert?: ExpertSummary, state?: SessionResourceState): CapabilityChoice[] {
   const items = state?.snapshot?.items.filter(i => i.kind === 'skill') ?? []
-  const requiredIds = new Set(expert?.skills.map(s => s.id))
-  const fixed = items.filter(i => i.source === 'active_expert')
-  const required: CapabilityChoice[] = (expert?.skills ?? []).map(skill => ({ ...skill, selected: true, locked: true }))
-  for (const item of fixed) if (!required.some(s => s.name === item.name)) required.push({ id: item.id, name: item.name, description: '', selected: true, locked: true })
-  const choices = config.resourceSkills.filter(s => !requiredIds.has(s.id)).map(skill => {
+  const issueFor = (item?: RuntimeResourceItem) => {
+    const issue = problem(item)
+    return issue === 'connecting' || issue === 'finishing' ? undefined : issue
+  }
+  const suppliedIds = new Set([...(expert?.skills.map(s => s.id) ?? []), ...items.filter(i => i.source === 'active_expert').map(i => i.id)])
+  const choices = catalogSkills(config).filter(s => !suppliedIds.has(s.id)).map(skill => {
     const item = items.find(i => i.id === skill.id)
     return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
-      issue: skill.error ? 'skillUnavailable' : problem(item), change: { kind: 'resource', id: skill.id, enabled: true } as NonNullable<CapabilityChoice['change']> }
+      issue: skill.error ? 'skillUnavailable' : issueFor(item), change: { kind: 'resource', id: skill.id, enabled: true } as NonNullable<CapabilityChoice['change']> }
   })
   for (const item of items) {
-    if (item.source === 'active_expert' || item.reason === 'workflow_internal' || requiredIds.has(item.id) || choices.some(c => c.id === item.id)) continue
-    choices.push({ id: item.id, name: item.name, description: '', selected: prefs.enabled[item.id] ?? item.enabled, issue: problem(item),
+    if (item.source === 'active_expert' || item.reason === 'workflow_internal' || suppliedIds.has(item.id) || choices.some(c => c.id === item.id)) continue
+    choices.push({ id: item.id, name: item.name, description: '', selected: prefs.enabled[item.id] ?? item.enabled, issue: issueFor(item),
       change: { kind: 'resource', id: item.id, enabled: true } })
   }
-  return [...required, ...choices.filter(c => !items.some(i => i.id === c.id && i.reason === 'workflow_internal'))]
+  return choices.filter(c => !items.some(i => i.id === c.id && i.reason === 'workflow_internal'))
 }
 
 const decodeName = (value: string) => { try { return decodeURIComponent(value) } catch { return value } }
@@ -160,7 +171,7 @@ export function skillCommands(expert: ExpertSummary | undefined, enabled: Record
 export function draftSkillCommands(config: ConfigView | null, expertId: string, changes: ResourcePreferenceChange[]): SkillCommand[] {
   if (!config) return []
   const expert = config.expertSummaries.find(e => e.id === expertId)
-  return skillCommands(expert, draftPreferences(config, changes, expert).enabled, config.resourceSkills)
+  return skillCommands(expert, draftPreferences(config, changes, expert).enabled, catalogSkills(config))
 }
 
 /** 已有会话：用运行时推送的会话状态里的专家和启用偏好；状态还没到时先按默认偏好算，推送到达后自然对齐 */
@@ -168,5 +179,5 @@ export function sessionSkillCommands(config: ConfigView | null, state: SessionRe
   if (!config) return []
   const expert = state?.expert ?? config.expertSummaries.find(e => e.id === expertId)
   const enabled = state?.preferences.enabled ?? draftPreferences(config, [], expert).enabled
-  return skillCommands(expert, enabled, config.resourceSkills)
+  return skillCommands(expert, enabled, catalogSkills(config))
 }

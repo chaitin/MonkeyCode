@@ -193,7 +193,7 @@ test('compiled expert packages supply rules and skills, use latest tool semantic
   assert.ok(!JSON.stringify(f.requests.at(-1).messages).includes('EXPERT_RULE_MARKER'), 'expert rules stay scoped to the expert')
   installSkill(f.profile, '---\nname: review\ndescription: RESOURCE_V2_MARKER\n---\nUpdated review instructions.')
   resources.refresh()
-  const upgraded = resources.configuration(2, undefined)
+  const upgraded = resources.configuration(2, undefined, undefined, { ...resources.capturePreferences(), enabled: { 'skill/local/review': true } })
   await f.engine.updateResources(normal.sessionId, upgraded)
   for (let attempt = 0; attempt < 100; attempt++) {
     const snapshot = await f.engine.listResources(normal.sessionId)

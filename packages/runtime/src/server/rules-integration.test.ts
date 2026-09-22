@@ -64,7 +64,7 @@ test('required rules reach every real model turn while optional team and persona
       replyModel(response)
       return
     }
-    const kind = request.url?.split('/').at(-1)
+    const kind = new URL(request.url!, 'http://fixture.invalid').pathname.split('/').at(-1)
     response.setHeader('Content-Type', 'application/json')
     if (kind === 'models') return response.end(JSON.stringify({ version: '1', model_gateway: { base_url: url + '/v1', authentication: 'api_key' }, models: [{ id: 'rule-model', model: 'rule-model', display_name: 'Rule model', protocol: 'openai_chat_completions', ownership_type: 'system', user: { id: '', name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }] }))
     if (kind === 'rules') {
@@ -132,7 +132,9 @@ test('required rules reach every real model turn while optional team and persona
   assert.deepEqual(library.filter(skill => skill.id.startsWith('skill/local/')).map(skill => [skill.id, skill.commandName, skill.invokable]).sort(),
     [['skill/local/hidden-step', 'hidden-step', false], ['skill/local/slash-proof', 'slash-proof', true]], 'only public skills are marked callable; the frontend hides the rest')
   assert.ok(!JSON.stringify(library).includes('SLASH_BODY_MARKER'), 'the library view does not expose skill bodies')
-  assert.equal(await skillEnabled(first.sessionId), true, 'library skills start enabled for a new session')
+  assert.equal(await skillEnabled(first.sessionId) ?? false, false, 'skills default to unselected')
+  await call('_monkeyai/session/resources/set', { sessionId: first.sessionId, change: { kind: 'resource', id: 'skill/local/slash-proof', enabled: true } })
+  await call('_monkeyai/session/resources/set', { sessionId: other.sessionId, change: { kind: 'resource', id: 'skill/local/slash-proof', enabled: true } })
   const attachment = join(profile, 'slash-input.txt')
   writeFileSync(attachment, 'Input for the slash invocation.')
   await call('session/prompt', { sessionId: first.sessionId, prompt: [

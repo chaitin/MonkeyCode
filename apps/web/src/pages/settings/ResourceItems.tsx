@@ -1,91 +1,97 @@
-import { useState, type ReactNode } from 'react'
-import { ResourceRow } from './ResourceList'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SparklesIcon } from '@hugeicons/core-free-icons'
+import type { ExpertDetailsView } from '@monkeyai/protocol'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { Button } from '@monkeyai/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@monkeyai/ui/components/item'
+import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerExpert } from '@/features/settings/store'
+import { resourceOwnerSummary } from '@/features/settings/resources'
+import { Markdown } from '@/shared/markdown/Markdown'
+import { ResourceDetailsDialog } from './ResourceEditor'
+import { SectionLoading } from './shared'
 
-export function ExpertItems({ items, onOpen, actions }: {
-  items: readonly ServerExpert[]
-  onOpen?: (expert: ServerExpert) => void
-  actions?: (expert: ServerExpert) => ReactNode
-}) {
+const KNOWN_ISSUES = ['rule_missing', 'skill_disabled', 'missing_connector', 'authorization_required', 'credential_selection_required']
+
+export function ExpertDetails({ expert, onClose }: { expert: ServerExpert; onClose: () => void }) {
   const { t } = useTranslation()
-  const models = useSettings((s) => s.config?.models.all ?? [])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = items.find((item) => item.id === selectedId)
-  if (!items.length) return null
-  const issues = selected
-    ? [
-        ...new Set(
-          selected.issues.flatMap((issue) => (typeof issue === 'object' && issue !== null && 'message' in issue && typeof issue.message === 'string' ? [issue.message] : [])),
-        ),
-      ]
-    : []
-  if (selected && !selected.available && !issues.length) issues.push(t('settings.experts.dependenciesUnavailable'))
-  return (
-    <>
-      {items.map((expert) => (
-        <ResourceRow
-          key={expert.id}
-          icon={SparklesIcon}
-          name={expert.name}
-          description={expert.description || expert.prompt.slice(0, 120)}
-          badges={!expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
-          metadata={expert.shared_users?.length ? t('settings.resources.sharing.shared', { count: expert.shared_users.length }) : undefined}
-          onOpen={() => onOpen ? onOpen(expert) : setSelectedId(expert.id)}
-          actions={actions?.(expert)}
-        />
-      ))}
-      {selected && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setSelectedId(null)
-          }}
-        >
-          <DialogContent className="sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{selected.name}</DialogTitle>
-            </DialogHeader>
-            {selected.description && <p className="text-sm text-muted-foreground">{selected.description}</p>}
-            <dl className="space-y-3 text-sm">
-              <div className="space-y-1">
-                <dt className="text-xs text-muted-foreground">{t('settings.experts.defaultModel')}</dt>
-                <dd>
-                  {selected.default_model_id
-                    ? (models.find((model) => model.id === selected.default_model_id)?.display_name ?? t('settings.experts.unavailable'))
-                    : t('settings.experts.followDefault')}
-                </dd>
-              </div>
-              {selected.skills.length > 0 && (
-                <div className="space-y-1">
-                  <dt className="text-xs text-muted-foreground">{t('settings.sections.skills')}</dt>
-                  <dd className="flex flex-wrap gap-1">
-                    {selected.skills.map((skill) => (
-                      <Badge key={skill} variant="secondary">
-                        {skill}
-                      </Badge>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-            <div className="space-y-2">
-              <h3 className="text-xs text-muted-foreground">{t('settings.experts.systemPrompt')}</h3>
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{selected.prompt}</p>
-            </div>
-            {issues.length > 0 && (
-              <div role="status" className="space-y-1 text-sm text-destructive">
-                {issues.map((issue) => (
-                  <p key={issue}>{issue}</p>
-                ))}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
-  )
+  const models = useSettings(s => s.config?.models.all ?? [])
+  const getDetails = useSettings(s => s.getExpertDetails)
+  const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))
+  const [details, setDetails] = useState<ExpertDetailsView | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [failure, setFailure] = useState<'load' | 'runtime' | null>(null)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let active = true
+    setDetails(null)
+    setLoading(true)
+    setFailure(null)
+    void getDetails(expert.id).then(value => {
+      if (active) setDetails(value)
+    }).catch(error => {
+      if (active) setFailure(error && typeof error === 'object' && error.code === -32601 ? 'runtime' : 'load')
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [expert.id, expert.version, accountKey, getDetails, retry])
+  const issues = [...new Set((details?.issues ?? []).map(issue => KNOWN_ISSUES.includes(issue.code)
+    ? t('settings.experts.detailIssues.' + issue.code, { name: details?.connectors.find(connector => connector.id === issue.connector_id)?.name ?? t('settings.sections.tools') })
+    : t('settings.experts.dependenciesUnavailable')))]
+  if (details && !details.available && !issues.length) issues.push(t('settings.experts.dependenciesUnavailable'))
+  return <ResourceDetailsDialog title={details?.name || expert.name} description={expert.description} onClose={onClose}>
+    {loading ? <SectionLoading /> : failure ? <div role="alert" className="space-y-3 text-sm">
+      <p className="text-destructive">{t(failure === 'runtime' ? 'settings.experts.detailsRuntimeOutdated' : 'settings.experts.detailsUnavailable')}</p>
+      {failure === 'load' && <Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>{t('settings.resources.reload')}</Button>}
+    </div> : details && <>
+      <dl className="grid gap-4 text-sm sm:grid-cols-2">
+        <div className="space-y-1">
+          <dt className="text-xs text-muted-foreground">{t('settings.resources.owner')}</dt>
+          <dd className="break-words">{resourceOwnerSummary(expert.user) || t('settings.resources.ownerUnknown')}</dd>
+        </div>
+        {details.default_model_id !== undefined && <div className="space-y-1">
+          <dt className="text-xs text-muted-foreground">{t('settings.experts.defaultModel')}</dt>
+          <dd>{details.default_model_id ? models.find(model => model.id === details.default_model_id)?.display_name ?? t('settings.experts.unavailableDependency', { id: details.default_model_id }) : t('settings.experts.followDefault')}</dd>
+        </div>}
+      </dl>
+      {issues.length > 0 && <div role="status" className="space-y-1 rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+        {issues.map(issue => <p key={issue}>{issue}</p>)}
+      </div>}
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">{t('settings.experts.systemPrompt')}</h3>
+        {details.prompt.trim() ? <Markdown text={details.prompt} /> : <p className="text-sm text-muted-foreground">{t('settings.experts.noInstructions')}</p>}
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">{t('settings.sections.rules')}</h3>
+        {details.rules.length ? <div className="space-y-2">{details.rules.map(rule => <Collapsible key={rule.id} className="rounded-md border">
+          <CollapsibleTrigger render={<Button variant="ghost" aria-label={rule.name} className="h-auto w-full justify-between gap-3 px-3 py-2.5 text-left" />}>
+            <span className="min-w-0 flex-1 truncate">{rule.name}</span>
+            {rule.required && <Badge variant="secondary">{t('settings.rules.required')}</Badge>}
+            <HugeiconsIcon icon={ArrowDown01Icon} className="size-4 shrink-0" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="border-t p-3"><div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{rule.content}</div></CollapsibleContent>
+        </Collapsible>)}</div> : <p className="text-sm text-muted-foreground">{t('settings.experts.noLinkedRules')}</p>}
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">{t('settings.sections.skills')}</h3>
+        {details.skills.length ? <ItemGroup className="gap-2">{details.skills.map(skill => <Item key={skill.id} variant="outline" size="sm">
+          <ItemContent className="min-w-0"><ItemTitle>{skill.name}</ItemTitle>{skill.description && <ItemDescription>{skill.description}</ItemDescription>}</ItemContent>
+        </Item>)}</ItemGroup> : <p className="text-sm text-muted-foreground">{t('settings.experts.noLinkedSkills')}</p>}
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">{t('settings.sections.tools')}</h3>
+        {details.connectors.length ? <ItemGroup className="gap-2">{details.connectors.map(connector => <Item key={connector.id} variant="outline" size="sm">
+          <ItemContent className="min-w-0">
+            <ItemTitle>{connector.name}{connector.required && <Badge variant="secondary">{t('settings.experts.requiredConnection')}</Badge>}</ItemTitle>
+            {connector.tool_allowlist.length > 0 && <ItemDescription>{t('settings.liveResources.whitelist')}：{connector.tool_allowlist.join(', ')}</ItemDescription>}
+            {connector.tool_denylist.length > 0 && <ItemDescription>{t('settings.liveResources.blacklist')}：{connector.tool_denylist.join(', ')}</ItemDescription>}
+          </ItemContent>
+        </Item>)}</ItemGroup> : <p className="text-sm text-muted-foreground">{t('settings.experts.noLinkedTools')}</p>}
+      </section>
+    </>}
+  </ResourceDetailsDialog>
 }

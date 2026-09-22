@@ -18,13 +18,14 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 
 test('explicit skills wait for preparation and cancelling never sends a delayed prompt', { timeout: 10000 }, async t => {
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-skill-preparation-'))
-  installSkill(profile, '---\nname: slow\ndescription: Slow preparation fixture\n---\nSkill instructions.')
+  const installed = installSkill(profile, '---\nname: slow\ndescription: Slow preparation fixture\n---\nSkill instructions.')
   t.mock.method(globalThis, 'fetch', async () => Response.json({ version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [{
     id: 'model', model: 'wire-model', display_name: 'Model', ownership_type: 'system', user: { id: '', name: 'Owner' }, protocol: 'openai_responses', context_window_tokens: 32000, max_output_tokens: 2000, supports_vision: false, credit_multiplier: 1,
   }] }))
   const catalog = new ConfigSync({ api: new AgentApi('https://server.invalid', async () => 'access-token'), userId: 'owner', deviceName: 'fixture', keys: { get: () => ({ id: 'key', api_key: 'test-key', key_prefix: 'key', scopes: [], expires_at: null }), set: async () => {} } })
   await catalog.refresh()
   const local = new LocalConfig(profile, Buffer.alloc(32))
+  local.setResourcePreferences({ ...local.resourcePreferences(), enabled: { 'skill/local/slow': true } })
   let ready = false, inspecting = deferred(), sent = deferred()
   const messages: string[] = []
   const snapshot = { revision: 1, state_version: 1, items: [] }
@@ -32,7 +33,7 @@ test('explicit skills wait for preparation and cancelling never sends a delayed 
   const engine = Object.assign(new EventEmitter(), {
     info, start: async () => info, stop: async () => {}, destroySession: async () => {},
     createSession: async (p: EngineCreateSessionParams) => ({ sessionId: 'skill-session', model: p.model, resources: snapshot }),
-    listResources: async () => snapshot,
+    listResources: async () => ({ ...snapshot, items: [{ id: installed.id, kind: 'skill', name: 'slow', version: installed.version, enabled: true, available: ready, status: ready ? 'ready' : 'preparing' }] }),
     listSkills: async () => { inspecting.resolve(); return ready ? [{ name: 'slow', description: 'Slow preparation fixture' }] : [] },
     sendMessage: async (_id: string, text: string) => { messages.push(text); sent.resolve() },
   }) as unknown as Engine

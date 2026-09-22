@@ -1,4 +1,4 @@
-import { resourceFolder } from '../store/resource-paths.ts'
+import { expertSkillFolder, resourceFolder } from '../store/resource-paths.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -20,7 +20,8 @@ function fixture(t: TestContext) {
   const packages = ['normal', 'expert-only'].map((name) => {
     const bytes = createSkillPackage({ name, description: name, content: `${name} instructions` })
     const hash = createHash('sha256').update(bytes).digest('hex')
-    return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(resourceFolder(profile, 'skills', 'team', name === 'normal' ? name : 'expert-' + createHash('sha256').update('expert/' + name).digest('hex')), hash, 'SKILL.md') }
+    const folder = name === 'normal' ? resourceFolder(profile, 'skills', 'team', name) : expertSkillFolder(profile, 'team', 'expert', name)
+    return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(folder, hash, 'SKILL.md') }
   })
   const rule = { id: '33333333-3333-4333-8333-333333333333', name: 'Team', content: 'TEAM_RULE', sha256: createHash('sha256').update('TEAM_RULE').digest('hex'), required: true, ownership_type: 'system' as const, user: null }
   let downloads = 0, failedCatalog = '', failManifest = false, removed = false, skillsRemoved = false
@@ -60,7 +61,12 @@ function fixture(t: TestContext) {
     // Match production startup: construct Runtime before starting the first catalog refresh.
     const runtime = new Runtime({ profileDir: profile, engine, local: new LocalConfig(profile, Buffer.alloc(32, 1)), configSync: catalog, resourceSync: resources })
     runtimes.push(runtime)
-    return { runtime, catalog, resources, logs }
+    const prepare = async () => {
+      await resources.ensureSkill('normal')
+      await resources.ensureExpert('expert')
+      ;(runtime as any).library.refresh()
+    }
+    return { runtime, catalog, resources, logs, prepare }
   }
   t.after(async () => {
     for (const runtime of runtimes) await runtime.shutdown()
@@ -79,6 +85,7 @@ test('restarting the runtime keeps existing skill caches and does not download i
   const f = fixture(t)
   const first = f.boot()
   await first.catalog.refresh()
+  await first.prepare()
   assert.equal(f.downloads(), 2)
   await first.runtime.shutdown()
   const second = f.boot()
@@ -94,11 +101,13 @@ for (const kind of ['skills', 'experts']) {
     const f = fixture(t)
     const first = f.boot()
     await first.catalog.refresh()
+  await first.prepare()
     await first.runtime.shutdown()
     f.setFailedCatalog(kind)
     const second = f.boot()
     await second.catalog.refresh()
-    assert.equal(second.catalog.status().state, 'error')
+    assert.equal(second.resources.status()[kind].state, 'error')
+    assert.equal(second.catalog.status().state, 'ok', 'resource failure does not mark models unavailable')
     assert.ok(f.packages.every((item) => existsSync(item.path)))
     f.setFailedCatalog('')
     await second.catalog.refresh()
@@ -111,14 +120,17 @@ test('failed expert manifests preserve private skill caches, while confirmed rem
   const f = fixture(t)
   const first = f.boot()
   await first.catalog.refresh()
+  await first.prepare()
   await first.runtime.shutdown()
   f.setFailedManifest(true)
   const second = f.boot()
   await second.catalog.refresh()
-  assert.equal(second.resources.serverExperts()[0].available, false)
+  await assert.rejects(second.resources.ensureExpert('expert'), /503/)
+  assert.equal(second.resources.serverExperts()[0].prepared, false)
   assert.ok(f.packages.every((item) => existsSync(item.path)))
   f.setFailedManifest(false)
   await second.catalog.refresh()
+  await second.resources.ensureExpert('expert')
   assert.equal(second.resources.serverExperts()[0].available, true)
   assert.equal(f.downloads(), 2)
   f.removeResources()
@@ -130,12 +142,13 @@ test('a failed rules catalog falls back to the cached directory instead of forge
   const f = fixture(t)
   const first = f.boot()
   await first.catalog.refresh()
+  await first.prepare()
   assert.deepEqual(first.resources.serverRules().map((item) => item.content), ['TEAM_RULE'])
   await first.runtime.shutdown()
   f.setFailedCatalog('rules')
   const second = f.boot()
   await second.catalog.refresh()
-  assert.equal(second.catalog.status().state, 'error', 'the failure is still reported')
+  assert.equal(second.resources.status().rules.state, 'error', 'the failure is still reported independently')
   assert.equal(second.resources.rulesReady(), true, 'an unreachable directory is not the same as an account without rules')
   assert.deepEqual(second.resources.serverRules().map((item) => item.content), ['TEAM_RULE'], 'sessions keep applying the rules this machine already has')
   f.setFailedCatalog('')
@@ -156,6 +169,7 @@ test('an obsolete package is still collected while an expert manifest keeps fail
   const f = fixture(t)
   const first = f.boot()
   await first.catalog.refresh()
+  await first.prepare()
   assert.ok(f.packages.every((item) => existsSync(item.path)))
   await first.runtime.shutdown()
   f.setFailedManifest(true)
@@ -170,6 +184,7 @@ test('an empty catalog recovered after a startup failure still triggers cache cl
   const f = fixture(t)
   const first = f.boot()
   await first.catalog.refresh()
+  await first.prepare()
   await first.runtime.shutdown()
   f.removeResources()
   f.setFailedCatalog('skills')

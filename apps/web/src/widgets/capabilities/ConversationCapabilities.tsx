@@ -33,6 +33,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const setTool = useSettings(s => s.setSessionToolEnabled)
   const setCredential = useSettings(s => s.setSessionCredential)
   const setBuiltin = useSettings(s => s.setSessionBuiltinToolEnabled)
+  const confirmSkills = useSettings(s => s.confirmSessionSkills)
+  const prepareSkill = useSettings(s => s.prepareSkill)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
   const refresh = () => {
@@ -48,11 +50,19 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const skills = config && preferences ? skillChoices(config, preferences, expert, state) : []
   const tools = config && preferences ? toolChoices(config, preferences, state, expert) : { builtin: [], connections: [] }
   const change = async (change: ResourcePreferenceChange) => {
-    if (props.draft) { props.draft.onChange(change); return }
+    if (props.draft) {
+      props.draft.onChange(change)
+      if (change.kind === 'resource' && change.enabled && change.id.startsWith('skill/server/')) {
+        try { await prepareSkill(change.id.slice('skill/server/'.length)) }
+        catch { throw new Error(t('capabilities.issues.skillUnavailable')) }
+      }
+      return
+    }
     if (change.kind === 'connector_credential') await setCredential(props.sessionId, change.connectorId, change.credentialId)
     if (change.kind === 'resource') await setResource(props.sessionId, change.id, change.enabled)
     if (change.kind === 'mcp_tool') await setTool(props.sessionId, change.server, change.name, change.enabled)
     if (change.kind === 'builtin_tool') await setBuiltin(props.sessionId, change.name, change.enabled)
+    if (change.kind === 'skill_selection') await confirmSkills(props.sessionId, change.ids)
   }
   const common = { disabled: props.disabled, draft: Boolean(props.draft), loading: !config || !preferences,
     onManage: (section: CapabilitySection) => { props.onCloseMenu(); props.onManage(section) } }
@@ -70,8 +80,9 @@ export function ConversationCapabilities(props: CapabilityProps & ({
       <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={expert?.id ?? props.expertId ?? ''} onSelect={props.draft.onExpertChange} />
     </ComposerSubmenu>}
     <ComposerSubmenu label={t('capabilities.skills.label')} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>
-      {feedback}<SkillsPanel {...common} items={skills} expertName={expert?.name} onChange={change}
-        onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />{saving}
+      {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}
+      {feedback}<SkillsPanel {...common} items={skills} onChange={change}
+        onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
     </ComposerSubmenu>
     <ComposerSubmenu label={t('capabilities.tools.label')} icon={McpServerIcon} disabled={props.disabled} onOpen={refresh}>
       {feedback}<ToolsPanel {...common} {...tools} onChange={change} />{saving}

@@ -25,7 +25,7 @@ test('skill commands come from the expert first, then enabled library skills wit
 })
 
 test('new sessions apply draft changes on top of defaults while existing sessions use the pushed per-session state', () => {
-  assert.deepEqual(names(draftSkillCommands(config, 'reviewer', [])), ['review', 'alpha'], 'library skills default to enabled for a draft')
+  assert.deepEqual(names(draftSkillCommands(config, 'reviewer', [])), ['review'], 'catalog skills require an explicit selection')
   assert.deepEqual(names(draftSkillCommands(config, 'reviewer', [{ kind: 'resource', id: 'a', enabled: false }])), ['review'])
   assert.deepEqual(draftSkillCommands(null, 'reviewer', []), [])
 
@@ -33,6 +33,6 @@ test('new sessions apply draft changes on top of defaults while existing session
     preferences: { enabled: { b: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} },
     expert: { id: 'writer', name: 'Writer', description: '', skills: [{ id: 'fixed-write', name: 'write', description: 'fixed write' }] } }
   assert.deepEqual(names(sessionSkillCommands(config, state, 'reviewer')), ['write', 'Beta'], 'the session state wins over the expert id from the view')
-  assert.deepEqual(names(sessionSkillCommands(config, undefined, 'reviewer')), ['review', 'alpha'], 'before the state arrives the defaults for the view expert are used')
+  assert.deepEqual(names(sessionSkillCommands(config, undefined, 'reviewer')), ['review'], 'before the state arrives only explicit defaults and the view expert are used')
   assert.deepEqual(sessionSkillCommands(null, state, 'reviewer'), [])
 })
