@@ -214,7 +214,7 @@ export const MONKEYAI_METHODS = {
   resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
   resourcesSave: request<{ kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object' })),
   resourcesDelete: request<{ kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string' })),
-  // 不可共享的类型由资源客户端给出明确原因（如"规则不能共享"），这里只要求是字符串
+  // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
   resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的共享对象', shape({ kind: 'string', ...byId })),
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]', remove: 'boolean?' })),
   resourcesSkillsContent: request<{ id: string }>('_monkeyai/resources/skills/content', '读取技能包的 SKILL.md', shape(byId)),

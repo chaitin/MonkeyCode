@@ -98,6 +98,7 @@ const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/Skil
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
 const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
+const { RulesSection } = load(resolve(source, 'pages/settings/sections/RulesSection.tsx'))
 const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { LocalToolsSection } = load(resolve(source, 'pages/settings/sections/LocalToolsSection.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
@@ -249,10 +250,11 @@ function activeSubmenu(): HTMLElement | null {
   return document.querySelector('.capability-submenu[data-open]')
 }
 
-test('rules menu replaces permissions, keeps team rules automatic and saves personal choices per conversation', async t => {
+test('rules menu replaces permissions, keeps required rules automatic and saves the rest per conversation', async t => {
   const { catalog, state } = capabilityFixture()
   catalog.resourceRules = [
-    { id: 'rule/server/team', referenceId: 'team', name: 'Team language', content: 'Reply in Chinese.', source: 'team' },
+    { id: 'rule/server/team', referenceId: 'team', name: 'Team language', content: 'Reply in Chinese.', source: 'team', required: true },
+    { id: 'rule/server/optional', referenceId: 'optional', name: 'Team tone', content: 'Stay formal.', source: 'team' },
     { id: 'rule/server/personal', referenceId: 'personal', name: 'My writing style', content: 'Keep answers concise.', source: 'personal' },
   ]
   const calls: unknown[] = []
@@ -270,14 +272,75 @@ test('rules menu replaces permissions, keeps team rules automatic and saves pers
   await openCapabilities(view, 'rules')
   const menu = activeSubmenu()!
   assert.match(menu.textContent!, /Team language/)
-  assert.match(menu.textContent!, /capabilities.rules.automatic/)
+  assert.match(menu.textContent!, /capabilities.rules.required/)
   assert.doesNotMatch(menu.textContent!, /capabilities.rules.whenApplied/)
   const choices = menu.querySelectorAll('[role="menuitemcheckbox"]')
-  assert.equal(choices.length, 1, 'team rules have no off switch')
-  assert.equal(choices[0].getAttribute('aria-checked'), 'false')
+  assert.equal(choices.length, 2, 'only the rule the server requires loses its switch')
+  assert.deepEqual([...choices].map(choice => [choice.textContent!.includes('Team tone'), choice.getAttribute('aria-checked')]),
+    [[true, 'true'], [false, 'false']], 'a team rule the server leaves optional starts on and stays switchable')
   await click(choices[0] as HTMLElement)
-  assert.deepEqual(calls, ['files', ['session', 'rule/server/personal', true]])
-  assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+  assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false]])
+  const remaining = activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')
+  assert.equal(remaining[0].getAttribute('aria-checked'), 'false')
+  await click(remaining[1] as HTMLElement)
+  assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false], ['session', 'rule/server/personal', true]])
+  assert.equal(activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')[1].getAttribute('aria-checked'), 'true')
+})
+
+test('team rules carry a new-conversation default switch unless the server requires them', async (t) => {
+  const data: any = config()
+  data.server.rules = [
+    { id: 'must', name: 'Required rule', content: 'Always applies', ownership_type: 'system', required: true },
+    { id: 'optional', name: 'Optional rule', content: 'Usually applies', ownership_type: 'system', required: false },
+    { id: 'mine', name: 'My rule', content: 'Mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, required: false },
+  ]
+  const saved: unknown[] = []
+  const view = await mount(t, RulesSection, {
+    config: data,
+    setResourceEnabled: async (id: string, enabled: boolean) => {
+      saved.push([id, enabled])
+      const current = settings.getState().config
+      settings.setState({ config: { ...current, resourcePreferences: { ...current.resourcePreferences, enabled: { ...current.resourcePreferences.enabled, [id]: enabled } } } })
+    },
+  })
+  assert.deepEqual([...view.querySelectorAll('[data-resource-category]')].map((node) => node.getAttribute('data-resource-category')), ['team', 'mine', 'shared'],
+    'rules keep all three categories now that they can be shared')
+  const row = (name: string) => button(name, view).closest('[role="listitem"]')!
+  assert.match(row('Required rule').textContent!, /settings.rules.required/)
+  assert.equal(row('Required rule').querySelector('[role="switch"]'), null, 'a required rule has no default to change')
+  const toggle = row('Optional rule').querySelector<HTMLElement>('[role="switch"]')!
+  assert.match(toggle.getAttribute('aria-label')!, /Optional rule/)
+  assert.equal(toggle.getAttribute('aria-checked'), 'true', 'team rules are on by default')
+  await click(toggle)
+  assert.deepEqual(saved, [['rule/server/optional', false]], 'the switch saves the new-conversation default')
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  const mine = row('My rule').querySelector<HTMLElement>('[role="switch"]')!
+  assert.equal(mine.getAttribute('aria-checked'), 'false', 'personal rules stay off until the expert or the user asks for them')
+  await click(mine)
+  assert.deepEqual(saved, [['rule/server/optional', false], ['rule/server/mine', true]])
+  assert.equal(mine.getAttribute('aria-checked'), 'true')
+})
+
+test('my rules can be shared while received rules stay read-only', async (t) => {
+  const data: any = config()
+  data.server.rules = [
+    { id: 'mine', name: 'My rule', content: 'Mine', ownership_type: 'user', user: { id: 'me', name: 'Me' } },
+    { id: 'received', name: 'Received rule', content: 'Theirs', ownership_type: 'user', user: { id: 'other', name: 'Colleague' } },
+  ]
+  const reads: unknown[] = []
+  const view = await mount(t, RulesSection, {
+    config: data,
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return [] },
+    searchUsers: async () => [],
+    shareResource: async () => {},
+  })
+  assert.equal(view.querySelectorAll('[aria-label="settings.resources.actions: Received rule"]').length, 0, 'received rules have no owner actions')
+  await click(button('settings.resources.actions: My rule'))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.resources.sharing.title: My rule/)
+  assert.match(dialog.textContent!, /settings.resources.sharing.ruleHint/, 'the dialog says the recipient decides, and that required is not set here')
+  assert.deepEqual(reads, [['rule', 'mine']])
 })
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))

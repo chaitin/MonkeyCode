@@ -21,7 +21,9 @@ const platform = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<stri
 const binary = fileURLToPath(new URL(`../../../../apps/desktop/resources/bin/${platform}-${process.arch}/ohmyagent${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
 const teamId = '11111111-1111-4111-8111-111111111111'
 const personalId = '22222222-2222-4222-8222-222222222222'
+const optionalId = '33333333-3333-4333-8333-333333333333'
 const personalKey = 'rule/server/' + personalId
+const optionalKey = 'rule/server/' + optionalId
 
 function systemRules(request: any): string {
   return JSON.stringify(request.messages.filter((message: any) => ['system', 'developer'].includes(message.role)))
@@ -39,7 +41,7 @@ function replyModel(response: ServerResponse, readFile?: string): void {
   response.end('data: ' + JSON.stringify({ id: 'rules', choices: [{ index: 0, delta: {}, finish_reason: readFile ? 'tool_calls' : 'stop' }] }) + '\n\ndata: [DONE]\n\n')
 }
 
-test('team rules reach every real model turn and personal choices stay optional, isolated, and persistent', { timeout: 30000 }, async t => {
+test('required rules reach every real model turn while optional team and personal choices stay isolated and persistent', { timeout: 30000 }, async t => {
   if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-rules-'))
   const requests: any[] = []
@@ -68,8 +70,11 @@ test('team rules reach every real model turn and personal choices stay optional,
     if (kind === 'rules') {
       if (unavailable) return response.writeHead(503).end('{}')
       return response.end(JSON.stringify({ version: String(version), rules: [
-        ...(team ? [{ id: teamId, name: 'Team rule', content: team, sha256: 'team-' + version, ownership_type: 'system', required: false }] : []),
-        { id: personalId, name: 'My rule', content: 'PERSONAL_RULE', sha256: 'personal', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, required: true },
+        ...(team ? [
+          { id: teamId, name: 'Team rule', content: team, sha256: 'team-' + version, ownership_type: 'system', required: true },
+          { id: optionalId, name: 'Optional team rule', content: 'OPTIONAL_TEAM_BODY', sha256: 'optional', ownership_type: 'system', required: false },
+        ] : []),
+        { id: personalId, name: 'My rule', content: 'PERSONAL_RULE', sha256: 'personal', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, required: false },
       ] }))
     }
     if (['skills', 'experts', 'connectors'].includes(kind ?? '')) return response.end(JSON.stringify({ version: '1', [kind!]: [] }))
@@ -113,7 +118,8 @@ test('team rules reach every real model turn and personal choices stay optional,
   assert.equal(readFileSync(personalFile, 'utf8'), 'PERSONAL_RULE', 'unselected personal rules are also synchronized to the shared library')
   const other = await create()
   const initial = await call<SessionResourceState>('_monkeyai/session/resources', { sessionId: first.sessionId })
-  assert.deepEqual(initial.snapshot!.items.filter(item => item.kind === 'rule').map(item => [item.id, item.enabled, item.available]).sort(), [[personalKey, false, false], ['rule/server/' + teamId, true, true]].sort())
+  assert.deepEqual(initial.snapshot!.items.filter(item => item.kind === 'rule').map(item => [item.id, item.enabled, item.available]).sort(),
+    [[personalKey, false, false], ['rule/server/' + teamId, true, true], [optionalKey, true, true]].sort(), 'team rules start on whether or not the server requires them')
   // 技能命令由前端按会话启用偏好从技能库本地算出，运行时只提供这两样输入：技能库视图标出可调用性和命令名，会话状态带启用偏好
   type LibrarySkill = { id: string; commandName?: string; invokable?: boolean }
   const skillEnabled = async (sessionId: string) => (await call<SessionResourceState>('_monkeyai/session/resources', { sessionId })).preferences.enabled['skill/local/slash-proof']
@@ -150,7 +156,13 @@ test('team rules reach every real model turn and personal choices stay optional,
   }
   let request = await ask(first.sessionId, 'FIRST_DEFAULT')
   assert.match(systemRules(request), /TEAM_RULE_V1/)
+  assert.match(systemRules(request), /OPTIONAL_TEAM_BODY/, 'a team rule the server does not require still applies by default')
   assert.doesNotMatch(systemRules(request), /PERSONAL_RULE/)
+  await call('_monkeyai/session/resources/set', { sessionId: first.sessionId, change: { kind: 'resource', id: optionalKey, enabled: false } })
+  request = await ask(first.sessionId, 'OPTIONAL_TEAM_OFF')
+  assert.doesNotMatch(systemRules(request), /OPTIONAL_TEAM_BODY/, 'a rule the server leaves optional can be turned off for one conversation')
+  assert.match(systemRules(request), /TEAM_RULE_V1/, 'turning it off leaves the required team rule in place')
+  assert.match(systemRules(await ask(other.sessionId, 'OPTIONAL_TEAM_ELSEWHERE')), /OPTIONAL_TEAM_BODY/, 'that choice stays inside the conversation that made it')
   const choose = (sessionId: string, enabled: boolean) => call('_monkeyai/session/resources/set', { sessionId, change: { kind: 'resource', id: personalKey, enabled } })
   const updateResources = engine.updateResources.bind(engine)
   let delayRuleUpdate = true, applyingRule!: () => void, finishRuleUpdate!: () => void
@@ -180,7 +192,13 @@ test('team rules reach every real model turn and personal choices stay optional,
   request = await ask(other.sessionId, 'OTHER_UNCHANGED')
   assert.doesNotMatch(systemRules(request), /PERSONAL_RULE/)
   assert.equal(local.resourcePreferences().enabled[personalKey], undefined, 'session choices do not change defaults')
-  await assert.rejects(call('_monkeyai/session/resources/set', { sessionId: first.sessionId, change: { kind: 'resource', id: 'rule/server/' + teamId, enabled: false } }))
+  await assert.rejects(call('_monkeyai/session/resources/set', { sessionId: first.sessionId, change: { kind: 'resource', id: 'rule/server/' + teamId, enabled: false } }), 'a required rule has no conversation switch')
+  await call('_monkeyai/resources/preferences/set', { enabled: { [optionalKey]: false }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+  const afterDefault = await create()
+  request = await ask(afterDefault.sessionId, 'DEFAULT_SWITCH_OFF')
+  assert.doesNotMatch(systemRules(request), /OPTIONAL_TEAM_BODY/, 'the settings switch decides what new conversations start with')
+  assert.match(systemRules(request), /TEAM_RULE_V1/, 'the default switch never reaches a required rule')
+  assert.match(systemRules(await ask(other.sessionId, 'EXISTING_UNCHANGED')), /OPTIONAL_TEAM_BODY/, 'changing the default leaves existing conversations alone')
   await call('session/close', { sessionId: first.sessionId })
   await call('session/load', { sessionId: first.sessionId, cwd: profile, mcpServers: [] })
   const state = await call<SessionResourceState>('_monkeyai/session/resources', { sessionId: first.sessionId })

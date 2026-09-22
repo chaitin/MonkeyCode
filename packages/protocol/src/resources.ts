@@ -4,7 +4,7 @@ import type { UserSummary } from './models'
 export type ResourceCategory = 'team' | 'mine' | 'shared'
 export type ResourceOrigin = 'server' | 'local' | 'builtin'
 
-export type ShareableResourceType = 'model' | 'skill' | 'connector' | 'expert'
+export type ShareableResourceType = 'model' | 'rule' | 'skill' | 'connector' | 'expert'
 
 /** POST / DELETE /api/v1/resources/shares；只读使用授权。 */
 export interface ShareResourcesInput {

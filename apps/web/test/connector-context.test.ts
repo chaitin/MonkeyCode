@@ -77,7 +77,7 @@ test('composer choices preserve the same ownership and local origins as settings
     { scope: 'mine', origin: 'local' },
   ]
   catalog.resourceSkills = owners.map((owner, id) => ({ ...owner, id: 'skill/' + id, name: 'Skill ' + id, description: '' }))
-  catalog.resourceRules = owners.slice(0, 2).map((owner, id) => ({ ...owner, id: 'rule/' + id, referenceId: String(id), name: 'Rule ' + id, content: '', source: id ? 'personal' : 'team' }))
+  catalog.resourceRules = owners.slice(0, 2).map((owner, id) => ({ ...owner, id: 'rule/' + id, referenceId: String(id), name: 'Rule ' + id, content: '', source: id ? 'personal' : 'team', required: !id }))
   catalog.server.connectors = owners.slice(0, 3).map((owner, id) => ({ ...catalog.server.connectors[0], ...owner, id: 'connector/' + id, runtimeName: 'connection-' + id }))
   catalog.mcp = [{ ...owners[3], name: 'local', transport: 'stdio', command: 'fixture' }]
   const prefs = draftPreferences(catalog, [])
@@ -91,17 +91,25 @@ test('composer choices preserve the same ownership and local origins as settings
   assert.deepEqual(module.exports.ruleChoices(catalog, prefs).map((rule: any) => [rule.scope, rule.locked]), [['team', true], ['mine', false]])
 })
 
-test('rules show native load failures while team policy and optional personal choices stay distinct', () => {
-  const catalog = fixture(), prefs = draftPreferences(catalog, [])
+test('rules show native load failures while required policy and optional choices stay distinct', () => {
+  const catalog = fixture()
   catalog.resourceRules = [
-    { id: 'rule/team', name: 'Team rule', referenceId: 'team', content: 'Team instructions', source: 'team' },
+    { id: 'rule/team', name: 'Team rule', referenceId: 'team', content: 'Team instructions', source: 'team', required: true },
+    { id: 'rule/optional', name: 'Optional rule', referenceId: 'optional', content: 'Optional instructions', source: 'team' },
     { id: 'rule/personal', name: 'My rule', referenceId: 'personal', content: 'Personal instructions', source: 'personal' },
   ]
   const state = { snapshot: { revision: 1, state_version: 1, items: [
     { id: 'rule/team', kind: 'rule', enabled: true, available: false, status: 'failed', reason: 'resource_unavailable' },
     { id: 'rule/personal', kind: 'rule', enabled: false, available: false, status: 'disabled' },
   ] } }
-  const [team, personal] = module.exports.ruleChoices(catalog, prefs, undefined, state)
+  const prefs = draftPreferences(catalog, [])
+  assert.equal(prefs.enabled['rule/team'], undefined, 'a required rule needs no stored choice')
+  assert.equal(prefs.enabled['rule/optional'], true, 'an optional team rule starts on')
+  const [team, optional, personal] = module.exports.ruleChoices(catalog, prefs, undefined, state)
   assert.equal(team.locked, true); assert.equal(team.selected, true); assert.equal(team.issue, 'unavailable')
+  assert.equal(optional.locked, false); assert.equal(optional.selected, true); assert.equal(optional.group, 'team')
   assert.equal(personal.locked, false); assert.equal(personal.selected, false); assert.equal(personal.issue, undefined)
+  const off = draftPreferences(catalog, [{ kind: 'resource', id: 'rule/optional', enabled: false }])
+  assert.equal(module.exports.ruleChoices(catalog, off)[1].selected, false, 'the optional team rule can be turned off')
+  assert.equal(module.exports.ruleChoices(catalog, off)[0].selected, true, 'the required rule cannot')
 })

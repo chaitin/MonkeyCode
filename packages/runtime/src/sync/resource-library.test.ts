@@ -8,6 +8,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ResourceLibrary } from './resource-library.ts'
+import { ResourceSync } from './resources.ts'
+import { AgentApi } from '../server/api.ts'
 import { changeResourcePreferences, LocalConfig } from '../store/local-config.ts'
 import { setExperts } from '../engines/ohmyagent/config.ts'
 
@@ -138,6 +140,52 @@ test('native rule versions track the original Markdown and stale or mismatched s
   library.refresh()
   assert.equal(library.configuration(4, undefined, undefined, enabled).rules[0].version, replacement.version)
   assert.equal(existsSync(join(resourceRoot(profile), 'cache', 'rule-contexts')), false)
+})
+
+test('only rules the server marks required are forced; the rest follow the default switch and per-conversation choices', async t => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-rule-requirement-'))
+  const rules = [
+    { id: 'mandatory', name: 'Mandatory', content: 'MANDATORY', sha256: 'a', ownership_type: 'system', required: true },
+    { id: 'optional', name: 'Optional', content: 'OPTIONAL', sha256: 'b', ownership_type: 'system', required: false },
+    { id: 'personal', name: 'Personal', content: 'PERSONAL', sha256: 'c', ownership_type: 'user', user: { id: 'self', name: 'Me' }, required: false },
+  ]
+  t.mock.method(globalThis, 'fetch', async (value: string) => {
+    const kind = new URL(value).pathname.split('/').at(-1)!
+    return Response.json({ version: 'v1', [kind]: kind === 'rules' ? rules : [] })
+  })
+  const source = new ResourceSync({ userId: 'self', profileDir: profile, api: new AgentApi('https://server.invalid', async () => 'token') })
+  t.after(() => rmSync(profile, { recursive: true, force: true }))
+  await source.refresh()
+  const local = new LocalConfig(profile, Buffer.alloc(32))
+  setExperts(profile, [{ id: 'reviewer', name: 'Reviewer', description: '', prompt: 'Review', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: ['personal'], connectors: [] }])
+  const library = new ResourceLibrary(profile, local, source)
+  library.refresh()
+  const selected = (preferences: ReturnType<typeof library.capturePreferences>, expert?: ReturnType<typeof library.expert>) =>
+    library.selectedRules(preferences, expert).map(rule => rule.referenceId)
+
+  const defaults = library.capturePreferences()
+  assert.deepEqual(selected(defaults), ['mandatory', 'optional'], 'team rules are on by default whether or not they are required')
+  assert.equal(defaults.enabled['rule/server/mandatory'], undefined, 'a required rule needs no stored choice')
+  assert.deepEqual(selected(library.capturePreferences(library.expert('reviewer'))), ['mandatory', 'optional', 'personal'], 'the expert still preselects the personal rules it references')
+
+  const off = changeResourcePreferences(defaults, { kind: 'resource', id: 'rule/server/optional', enabled: false })
+  assert.deepEqual(selected(off), ['mandatory'], 'an optional team rule can be turned off for one conversation')
+  assert.deepEqual(library.configuration(1, undefined, undefined, off).rules.map(rule => [rule.id, rule.enabled]),
+    [['rule/server/mandatory', true], ['rule/server/optional', false], ['rule/server/personal', false]])
+  library.validateRuleChange({ kind: 'resource', id: 'rule/server/optional', enabled: false })
+  assert.throws(() => library.validateRuleChange({ kind: 'resource', id: 'rule/server/mandatory', enabled: false }), /必选规则/)
+  assert.deepEqual(selected(changeResourcePreferences(defaults, { kind: 'resource', id: 'rule/server/mandatory', enabled: false })),
+    ['mandatory', 'optional'], 'a stale stored choice cannot disable a required rule either')
+
+  const setDefault = (id: string, enabled: boolean) =>
+    local.setResourcePreferences({ ...local.resourcePreferences(), enabled: { ...local.resourcePreferences().enabled, [id]: enabled } })
+  setDefault('rule/server/optional', false)
+  assert.deepEqual(selected(library.capturePreferences()), ['mandatory'], 'the settings switch decides what new conversations start with')
+  assert.deepEqual(selected(defaults), ['mandatory', 'optional'], 'conversations keep the selection they captured')
+  setDefault('rule/server/personal', true)
+  assert.deepEqual(selected(library.capturePreferences()), ['mandatory', 'personal'], 'a personal rule can be switched on for every new conversation')
+  setDefault('rule/server/personal', false)
+  assert.deepEqual(selected(library.capturePreferences(library.expert('reviewer'))), ['mandatory'], 'an explicit default outranks the expert that references the rule')
 })
 
 test('unchanged skill packages are not re-read or re-hashed on refresh; edits invalidate the cache', t => {

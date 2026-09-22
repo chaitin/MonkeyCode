@@ -36,7 +36,7 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
     unavailableExpertId = randomUUID()
   const recipientUser = { id: recipient, name: '共享用户', email: 'recipient@example.test' }
   const rules = new Map<string, any>()
-  const connectorShares = new Set<string>(), expertShares = new Set<string>()
+  const connectorShares = new Set<string>(), expertShares = new Set<string>(), ruleShares = new Set<string>()
   const grantsFor = (ids: Set<string>) => [...ids].map((user_id) => ({ user_id, usage_requirement: 'optional' }))
   const usersFor = (ids: Set<string>) => ids.has(recipient) ? [recipientUser] : []
   let connectorRevision = 1, expertRevision = 1
@@ -176,12 +176,13 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
       assert.deepEqual(Object.keys(body).sort(), ['resources', 'user_ids'])
       assert.equal(body.resources.length, 1, 'sharing must not automatically grant access to dependencies')
       const type = body.resources[0].type
-      assert.ok(type === 'connector' || type === 'expert')
-      assert.equal(body.resources[0].id, type === 'connector' ? connectorId : expertId)
-      const ids = type === 'connector' ? connectorShares : expertShares
+      assert.ok(type === 'connector' || type === 'expert' || type === 'rule')
+      if (type !== 'rule') assert.equal(body.resources[0].id, type === 'connector' ? connectorId : expertId)
+      else assert.ok(rules.has(body.resources[0].id))
+      const ids = type === 'connector' ? connectorShares : type === 'expert' ? expertShares : ruleShares
       for (const id of body.user_ids) method === 'POST' ? ids.add(id) : ids.delete(id)
       if (type === 'connector') connectorRevision++
-      else expertRevision++
+      else if (type === 'expert') expertRevision++
       return new Response(null, { status: 204 })
     }
     if (path === '/api/v1/rules' && method === 'POST') {
@@ -203,7 +204,8 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
         return new Response(null, { status: 204 })
       }
       if (method === 'PUT') Object.assign(item, JSON.parse(options.body as string), { revision: item.revision + 1 })
-      return Response.json(item, { headers: omitRuleEtag && method === 'GET' ? {} : { etag: `"${item.revision}"` } })
+      return Response.json({ ...item, grants: grantsFor(ruleShares), shared_users: usersFor(ruleShares) },
+        { headers: omitRuleEtag && method === 'GET' ? {} : { etag: `"${item.revision}"` } })
     }
     throw new Error(`Unexpected fixture request: ${method} ${path}`)
   })
@@ -273,11 +275,12 @@ test('server resource edits refresh the client, preserve conflicts, and supply a
   assert.equal(existsSync(join(root, 'runtime', 'ohmyagent', 'AGENTS.md')), false)
   await assert.rejects(store.getState().saveResource('rule', { name: 'Rule', content: 'Old draft' }, created.resource.id, created.etag), /HTTP 412/)
   assert.equal(store.getState().config.server.rules[0].content, 'Updated')
-  const beforeRuleSharing = requestMethods.length
-  await assert.rejects(store.getState().getRecipients('rule', created.resource.id), /cannot be shared/)
-  await assert.rejects(store.getState().shareResource('rule', created.resource.id, [recipient]), /cannot be shared/)
-  await assert.rejects(store.getState().shareResource('rule', created.resource.id, [recipient], true), /cannot be shared/)
-  assert.equal(requestMethods.length, beforeRuleSharing)
+  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [])
+  await store.getState().shareResource('rule', created.resource.id, [recipient])
+  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [recipientUser], '规则共享和其它资源走同一条授权通路')
+  await store.getState().shareResource('rule', created.resource.id, [recipient], true)
+  assert.deepEqual(await store.getState().getRecipients('rule', created.resource.id), [])
+  await assert.rejects(store.getState().getRecipients('provider' as 'rule', created.resource.id), /cannot be shared/)
   omitRuleEtag = true
   await assert.rejects(store.getState().getResource('rule', created.resource.id), /resource_revision_unavailable/)
   omitRuleEtag = false

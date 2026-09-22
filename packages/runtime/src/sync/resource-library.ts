@@ -25,6 +25,14 @@ const hash = (value: string | Buffer) => createHash('sha256').update(value).dige
 export const serverSkillId = (id: string) => 'skill/server/' + id
 export const serverChoiceId = (name: string) => 'mcp/' + name
 
+/**
+ * 没有明确选择时一条规则用不用。必选规则不走这里——它们在 `selectedRules` 里恒定生效。
+ * 团队规则默认开启，用户可在设置里改掉新会话的默认，或在单个会话里关掉；
+ * 个人规则默认跟随当前专家引用的规则。
+ */
+const ruleDefault = (rule: ConversationRule, expert?: CompiledExpert): boolean =>
+  rule.source === 'team' || Boolean(expert?.definition.rule_ids.includes(rule.referenceId))
+
 interface CachedPackage { fingerprint: string; entries: ZipEntry[]; version: string; bytes: number }
 /** 缓存总量上限；超过后按最久未用淘汰 */
 const PACKAGE_CACHE_BYTES = 64 * 1024 * 1024
@@ -108,8 +116,8 @@ export class ResourceLibrary {
     this.current = nextPaths
     for (const path of nextPaths) if (this.owned(path)) this.known.add(path)
     this.rules = (this.source?.serverRules() ?? []).map(rule => ({ id: 'rule/server/' + rule.id, referenceId: rule.id,
-      name: rule.name, content: rule.content, ownership_type: rule.ownership_type, user: rule.user, revision: rule.revision, ...resourcePresentation(rule, this.source?.userId), source: rule.ownership_type === 'user' ? 'personal' : 'team' }))
-    if (this.local.myRules().trim()) this.rules.push({ id: 'rule/local/my-rules', referenceId: 'local/my-rules', name: '我的规则', content: this.local.myRules(), source: 'personal', origin: 'local', scope: 'mine' })
+      name: rule.name, content: rule.content, ownership_type: rule.ownership_type, user: rule.user, revision: rule.revision, ...resourcePresentation(rule, this.source?.userId), source: rule.ownership_type === 'user' ? 'personal' : 'team', required: rule.required }))
+    if (this.local.myRules().trim()) this.rules.push({ id: 'rule/local/my-rules', referenceId: 'local/my-rules', name: '我的规则', content: this.local.myRules(), source: 'personal', origin: 'local', scope: 'mine', required: false })
     syncRuleFiles(this.profileDir, this.rules, !this.source || this.source.rulesReady())
     this.skills = (this.source?.serverSkills() ?? []).map(s => {
       let meta: ReturnType<typeof skillMeta> | undefined
@@ -208,7 +216,7 @@ export class ResourceLibrary {
     const defaults = this.local.resourcePreferences()
     const result = structuredClone(defaults)
     for (const skill of this.skills) result.enabled[skill.id] ??= true
-    for (const rule of this.rules) if (rule.source === 'personal') result.enabled[rule.id] ??= Boolean(expert?.definition.rule_ids.includes(rule.referenceId))
+    for (const rule of this.rules) if (!rule.required) result.enabled[rule.id] ??= ruleDefault(rule, expert)
     for (const server of this.local.mcpConfig()) {
       result.enabled[serverChoiceId(server.name)] ??= server.enabled ?? true
       result.tool_states[server.name] = { ...server.tool_states, ...result.tool_states[server.name] }
@@ -223,7 +231,7 @@ export class ResourceLibrary {
   }
 
   selectedRules(preferences: ResourcePreferences, expert?: CompiledExpert): ConversationRule[] {
-    return this.rules.filter(rule => rule.source === 'team' || (preferences.enabled[rule.id] ?? Boolean(expert?.definition.rule_ids.includes(rule.referenceId))))
+    return this.rules.filter(rule => rule.required || (preferences.enabled[rule.id] ?? ruleDefault(rule, expert)))
   }
 
   ruleReferences(preferences: ResourcePreferences, expert?: CompiledExpert): EngineResourceRef[] {
@@ -248,7 +256,7 @@ export class ResourceLibrary {
     if (change.kind !== 'resource' || !change.id.startsWith('rule/')) return
     const rule = this.rules.find(rule => rule.id === change.id)
     if (!rule) throw new Error('规则不存在或已不可用')
-    if (rule.source === 'team') throw new Error('团队规则自动生效，不能在会话中修改')
+    if (rule.required) throw new Error('必选规则始终生效，不能在会话中修改')
   }
 
   async resolveConnectors(preferences: ResourcePreferences, expert?: CompiledExpert): Promise<{ connectors: AgentConnector[]; issues: ResourceIssue[]; bindings: Record<string, string> }> {

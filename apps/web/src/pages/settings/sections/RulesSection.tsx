@@ -7,6 +7,8 @@ import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useSettings, type ServerRule } from '@/features/settings/store'
+import { ResourceToggle } from '@/features/settings/ResourceToggle'
+import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { ResourceGroup } from '../ResourceGroup'
@@ -20,6 +22,7 @@ export function RulesSection() {
   const { config, loading, error } = useSettingsData()
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
   const [deleting, setDeleting] = useState<ServerRule | null>(null)
+  const [sharing, setSharing] = useState<ServerRule | null>(null)
   const [viewing, setViewing] = useState<ServerRule | null>(null)
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
@@ -27,7 +30,7 @@ export function RulesSection() {
   return (
     <ResourcePage>
       <SectionHint>{t('settings.liveResources.rulesHint')}</SectionHint>
-      {RESOURCE_CATEGORIES.filter((category) => category !== 'shared' || groups.shared.length > 0).map((category) => (
+      {RESOURCE_CATEGORIES.map((category) => (
         <ResourceGroup
           key={category}
           category={category}
@@ -41,11 +44,13 @@ export function RulesSection() {
                 icon={Shield01Icon}
                 name={rule.name}
                 description={rule.content}
-                badges={rule.required && <Badge variant="outline">{t('settings.rules.required')}</Badge>}
+                badges={rule.required
+                  ? <Badge variant="outline">{t('settings.rules.required')}</Badge>
+                  : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={category === 'team'} />}
                 onOpen={() => (category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule))}
                 actions={
                   category === 'mine' && (
-                    <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onDelete={() => setDeleting(rule)} />
+                    <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />
                   )
                 }
               />
@@ -55,6 +60,7 @@ export function RulesSection() {
       ))}
       {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="rule" item={deleting} onClose={() => setDeleting(null)} />}
+      {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'rule', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {viewing && (
         <Dialog
           open

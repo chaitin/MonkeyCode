@@ -1,5 +1,5 @@
 import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
-import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
+import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import { isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
@@ -10,6 +10,8 @@ export interface CapabilityChoice extends ResourceOwnership {
   description: string
   selected: boolean
   locked?: boolean
+  /** 面板内的分组：规则按团队/个人分段，与「能不能关」无关 */
+  group?: 'team' | 'personal'
   issue?: string
   change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' }>
 }
@@ -21,11 +23,15 @@ export interface ToolConnection extends CapabilityChoice {
 
 const sourceOf = (resource?: ResourceOwnership): ResourceOwnership => ({ scope: resource?.scope, origin: resource?.origin, user: resource?.user, ownership_type: resource?.ownership_type })
 
+/** 运行时同款默认值：团队规则默认开启，个人规则跟随专家引用；必选规则不看默认。 */
+const ruleDefault = (rule: ConversationRule, expert?: ExpertSummary): boolean =>
+  rule.source === 'team' || Boolean(expert?.ruleIds?.includes(rule.referenceId))
+
 /** Draft choices remain local until session/new; opening a picker never changes defaults. */
 export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {
   let prefs = structuredClone(config.resourcePreferences)
   for (const skill of config.resourceSkills) prefs.enabled[skill.id] ??= true
-  for (const rule of config.resourceRules ?? []) if (rule.source === 'personal') prefs.enabled[rule.id] ??= Boolean(expert?.ruleIds?.includes(rule.referenceId))
+  for (const rule of config.resourceRules ?? []) if (!rule.required) prefs.enabled[rule.id] ??= ruleDefault(rule, expert)
   for (const server of config.mcp) {
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
     prefs.tool_states[server.name] = { ...server.tool_states, ...prefs.tool_states[server.name] }
@@ -53,8 +59,8 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
 
 export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expert?: ExpertSummary, state?: SessionResourceState): CapabilityChoice[] {
   return (config.resourceRules ?? []).map(rule => ({ id: rule.id, name: rule.name, description: rule.content,
-    ...sourceOf(rule), selected: rule.source === 'team' || (prefs.enabled[rule.id] ?? Boolean(expert?.ruleIds?.includes(rule.referenceId))),
-    locked: rule.source === 'team', issue: problem(state?.snapshot?.items.find(item => item.kind === 'rule' && item.id === rule.id)), change: { kind: 'resource', id: rule.id, enabled: true } }))
+    ...sourceOf(rule), group: rule.source, selected: Boolean(rule.required) || (prefs.enabled[rule.id] ?? ruleDefault(rule, expert)),
+    locked: Boolean(rule.required), issue: problem(state?.snapshot?.items.find(item => item.kind === 'rule' && item.id === rule.id)), change: { kind: 'resource', id: rule.id, enabled: true } }))
 }
 
 export function replaceDraftChange(changes: ResourcePreferenceChange[], change: ResourcePreferenceChange): ResourcePreferenceChange[] {

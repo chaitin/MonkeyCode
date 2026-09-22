@@ -20,7 +20,7 @@ import { AgentApi } from './api.ts'
 import { readSkillPackage, createSkillPackage } from '../store/skill-package.ts'
 
 const PATHS = { rule: 'rules', skill: 'skills', connector: 'connectors', expert: 'experts' } as const
-const SHAREABLE = ['skill', 'connector', 'expert']
+const SHAREABLE = ['rule', 'skill', 'connector', 'expert']
 const FIELDS = {
   rule: ['name', 'content'],
   skill: ['name', 'description', 'content', 'tag_ids'],

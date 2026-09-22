@@ -159,7 +159,7 @@ test('system resources are read-only and removed resource types are rejected', a
   await assert.rejects(api.delete('rule', id, '"1"'), /not owned/)
   await assert.rejects(api.share('skill', id, [other]), /not owned/)
   const beforeUnsupported = requests
-  for (const kind of ['rule', 'provider'] as const) {
+  for (const kind of ['provider'] as const) {
     await assert.rejects(api.recipients(kind as 'skill', id), /cannot be shared/)
     await assert.rejects(api.share(kind as 'skill', id, [other]), /cannot be shared/)
     await assert.rejects(api.share(kind as 'skill', id, [other], true), /cannot be shared/)
@@ -168,7 +168,7 @@ test('system resources are read-only and removed resource types are rejected', a
   assert.deepEqual(writes, [])
 })
 
-for (const kind of ['skill', 'connector', 'expert'] as const) {
+for (const kind of ['rule', 'skill', 'connector', 'expert'] as const) {
   test(`${kind} sharing reads and mutations do not require an editing ETag`, async (t) => {
     let etag: string | undefined
     const writes: string[] = []

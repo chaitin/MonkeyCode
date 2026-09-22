@@ -96,21 +96,26 @@ export function RulesPanel({ items, ...props }: ChoiceProps & { items: Capabilit
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const visible = items.filter(item => matches(item, query))
-  const team = visible.filter(item => item.locked)
-  const personal = visible.filter(item => !item.locked)
+  // 后台标为必选的规则没有开关，排在各自分组最前面，先说清楚哪些是关不掉的
+  const rank = (item: CapabilityChoice) => (item.locked ? 0 : 1)
+  const team = visible.filter(item => item.group === 'team').sort((a, b) => rank(a) - rank(b))
+  const personal = visible.filter(item => item.group !== 'team').sort((a, b) => rank(a) - rank(b))
+  const row = (item: CapabilityChoice) => item.locked
+    ? <div key={item.id} className="capability-included" title={item.description}>
+        <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span><span className="capability-description">{item.description}</span><Issue value={item.issue} /></span>
+        <span className="capability-count">{t('capabilities.rules.required')}</span>
+      </div>
+    : <Choice key={item.id} item={item} disabled={props.disabled || props.loading} onChange={props.onChange} />
   return <Panel section="rules" onManage={props.onManage}>
     <Search section="rules" query={query} onChange={setQuery} />
     <div className="capability-list">
       {props.loading && <p className="capability-note">{t('session.loading')}</p>}
       {team.length > 0 && <section className="capability-supplied">
         <p className="capability-section-label">{t('capabilities.rules.team')}</p>
-        {team.map(item => <div key={item.id} className="capability-included" title={item.description}>
-          <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span><span className="capability-description">{item.description}</span><Issue value={item.issue} /></span>
-          <span className="capability-count">{t('capabilities.rules.automatic')}</span>
-        </div>)}
+        {team.map(row)}
       </section>}
       {personal.length > 0 && <p className="capability-section-label">{t('capabilities.rules.personal')}</p>}
-      {personal.map(item => <Choice key={item.id} item={item} disabled={props.disabled || props.loading} onChange={props.onChange} />)}
+      {personal.map(row)}
       {!visible.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.rules.empty')}</p>}
     </div>
   </Panel>

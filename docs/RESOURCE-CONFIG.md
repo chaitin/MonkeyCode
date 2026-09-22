@@ -105,7 +105,7 @@ Desktop 使用 Agent 进程内的能力索引，按会话下发 `resource_config
 
 ### 五条组装规则
 
-1. **团队规则恒 `enabled: true`。** 会话开关改不了，`validateRuleChange()` 直接拒绝（`团队规则自动生效，不能在会话中修改`）。个人规则默认跟随专家的 `rule_ids`。
+1. **只有后台标 `required` 的规则恒 `enabled: true`。** 会话开关改不了，`validateRuleChange()` 直接拒绝（`必选规则始终生效，不能在会话中修改`）。其余规则按优先级取值：**会话内的选择 > 设置页的新会话默认（`resourcePreferences.enabled[rule/…]`）> 专家的 `rule_ids` > 类型默认（团队开、个人关）**。后两档是 `ruleDefault()`，只在前面都没有表态时生效；会话创建时 `capturePreferences()` 把结果固化进这个会话自己那份偏好，之后改默认不影响它。设置页开关一旦动过就是显式默认，会盖过专家引用——用户仍可在那次对话里单独打开。
 2. **专家自带技能不出现在顶层 `skills`。** 它们随专家包一起下发，客户端把它们显示为锁定项（快照里 `source: 'active_expert'`）。
 3. **专家私有规则不出现在 `rules`。** 只有"对话里可见"的规则（服务端规则 + 我的规则）走 `resource_config.rules`，这样个人规则在会话里仍可单独开关；其余留在专家包的 `rules/<n>.md` 里，属于专家自己的指令。
 4. **选谁当专家不在 `resource_config` 里。** 由 `session/create.expert_id` 决定；`experts[]` 只负责把整个候选目录交给引擎。
@@ -505,7 +505,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 { "kind": "connector_credential", "connectorId": "9d54e6b1-…", "credentialId": "c0a5f731-…" }
 ```
 
-返回值就是上面的 `SessionResourceState`。会被拒绝的改动：团队规则、专家必需的 connector（`专家必需的工具不能关闭`）、未授权或不存在的凭证。
+返回值就是上面的 `SessionResourceState`。会被拒绝的改动：后台标必选的规则、专家必需的 connector（`专家必需的工具不能关闭`）、未授权或不存在的凭证。
 选择保存在会话 `meta.resourcePreferences`，`resourcePreferencesRevision` 自增；关闭、恢复与默认值变化都不会覆盖它。
 
 ### 新建会话时一次性带上选择
@@ -537,7 +537,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 情况 | 行为 |
 |---|---|
 | 所选规则未生效 | `ruleProblem()` 报「规则尚未生效：…」，并**直接拦住 `session/prompt`**。判定条件：快照里该规则缺失、`!enabled`、`!available`、或 `version !== digest` |
-| 规则目录拉不到 | 有冷启动缓存就用缓存的规则照常运行；从来没拉到过才报「规则尚未加载」并拦住发送。团队规则是强制的，不能悄悄以空规则跑起来 |
+| 规则目录拉不到 | 有冷启动缓存就用缓存的规则照常运行；从来没拉到过才报「规则尚未加载」并拦住发送。必选规则是强制的，不能悄悄以空规则跑起来 |
 | 连接器有 blocking issue | `connectorProblem()` 给出可读原因（需要选凭证 / 需要重新授权 / 工具不可用 / 专家依赖不可用），同样拦住发送 |
 | 资源热更新失败 | `state.error` 带上原因，界面提示；请求保留做幂等重试，不影响已有轮次 |
 | 本机 MCP 读不出来 | 不阻止会话，作为非阻塞 issue `local_mcp_unreadable` 上报；**保存时拒绝覆盖**，避免拿空配置盖掉用户凭证 |

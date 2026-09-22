@@ -111,6 +111,8 @@ export interface ConversationRule extends ResourceOwnership {
   name: string
   content: string
   source: 'team' | 'personal'
+  /** 后台把这条规则标为必选：默认开关与会话开关都不能关掉它。缺省即不强制。 */
+  required?: boolean
 }
 
 export interface SessionResourceState {
