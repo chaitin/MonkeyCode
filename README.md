@@ -40,11 +40,13 @@ pnpm package:mac   # macOS 的 dmg 和 zip，默认当前机器架构
 
 在工作区「浏览器 → 系统浏览器」或「设置 → 浏览器」点击「开始连接」，按引导安装扩展后，即可在对话中让 MonkeyAI 使用已登录的网页。「AI 使用的网页」可以查看、暂停或停止网页操作。开发和发行版本使用独立的扩展身份，安装及验证步骤见 [浏览器控制](docs/BROWSER-CONTROL.md)，架构、接口与实施路线见 [技术方案](docs/BROWSER-CONTROL-PLAN.md)。
 
-本机没有签名证书时跳过签名：
+本机没有签名证书、也不需要更新源时：
 
 ```bash
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package --no-update
 ```
+
+打包一开始就检查 `MONKEYAI_UPDATE_BASE_URL`；没有它的包收不到自动更新，所以本地试装要用 `--no-update` 明说。
 
 ### 版本号与产物名
 
@@ -78,6 +80,8 @@ CI 只在推送 `vYY.MDD.N` tag 时构建。先用 `pnpm version:date` 生成新
 macOS、Windows 和 AppImage 默认在真正退出应用时安装（关窗收进托盘不算退出）；deb 等系统包下载后由用户显式安装，可能需要管理员授权。
 
 更新源使用 HTTPS 静态目录（generic provider）。默认地址是占位值，未配置的安装包会显示“尚未配置更新服务”。
+这种包装上后永远收不到更新，而且要等装完才看得出来，所以 `pnpm package` 一开始就要求 `MONKEYAI_UPDATE_BASE_URL`：
+没设置就直接停下，只有明确加了 `--no-update` 或 `--dir` 的本地试装才放行（地址格式错误仍然一律拦下）。
 在首次对外分发前设置真实地址：
 
 ```bash
@@ -137,8 +141,10 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package:mac # macOS，默认本机架构
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --x64 # 指定 Intel Mac
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --arm64 # 指定 Apple Silicon Mac
 pnpm package -l --x64 --dir                       # 只生成未封装的安装目录
+pnpm package -l --x64 --no-update                 # 不配更新源的本地试装包
 ```
 
+上面这些命令都要先设置 `MONKEYAI_UPDATE_BASE_URL`，或者按最后一行显式声明这次不要更新源。
 一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go。OhMyAgent 已作为 `vendor/ohmyagent`
 子模块锁定到经过验证的 commit，首次使用先运行 `git submodule update --init --recursive`，或克隆时加 `--recurse-submodules`。
 默认构建要求子模块干净且与记录的版本一致；高级开发可通过 `MONKEYAI_OHMYAGENT_SRC` 使用独立源码，改动版本标记为 `-dirty`。

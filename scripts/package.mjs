@@ -27,6 +27,7 @@ export function parsePackageArgs(args, host = process) {
     x64: { type: 'boolean' },
     arm64: { type: 'boolean' },
     dir: { type: 'boolean' },
+    'no-update': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   } })
   const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
@@ -35,7 +36,18 @@ export function parsePackageArgs(args, host = process) {
   const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
   const arch = architectures[0] ?? host.arch
   if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
-  return { os, arch, dir: Boolean(values.dir), help: Boolean(values.help) }
+  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help) }
+}
+
+// 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
+// 而这件事要等用户装完才看得出来。所以除了本地试装，打包一开始就要求把更新根目录交出来。
+export function resolveUpdateFeed(base, target) {
+  // CI 里未配置的仓库变量会变成空串，跟没写一样，不能当成配置过。
+  const configured = base?.trim()
+  if (configured) return updateFeedUrl(configured, target)
+  if (!target.dir && !target.noUpdate) throw new Error('未设置 MONKEYAI_UPDATE_BASE_URL，安装包只会带占位更新地址，装上之后永远收不到更新。\n发布请指定更新根目录：MONKEYAI_UPDATE_BASE_URL=https://updates.example.com pnpm package…\n确实只是本地试装，用 --no-update 或 --dir。')
+  console.log('[package] 未设置 MONKEYAI_UPDATE_BASE_URL：产物带占位更新地址，只能本地试装，不能分发')
+  return undefined
 }
 
 export function packageCommands(project, target, feedUrl, notesFile) {
@@ -131,12 +143,12 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
-    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n产物位于 apps/desktop/dist；只打包，不发布。')
+    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
   console.log(`[package] 目标：${target.os}-${target.arch}`)
-  const feed = updateFeedUrl(process.env.MONKEYAI_UPDATE_BASE_URL, target)
+  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
   const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, Boolean(feed))
   const commands = packageCommands(root, target, feed, notes)
   const run = ({ label, cwd, args }) => {

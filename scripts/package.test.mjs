@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, verifyMacSigning, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
 import { binaryMatchesTarget, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
@@ -21,10 +21,10 @@ test('missing CI certificate secrets stay absent while configured signing inputs
 })
 
 test('package defaults to the host and applies Linux aliases and explicit architecture to the whole build', () => {
-  assert.deepEqual(parsePackageArgs([], mac), { os: 'mac', arch: 'arm64', dir: false, help: false })
+  assert.deepEqual(parsePackageArgs([], mac), { os: 'mac', arch: 'arm64', dir: false, noUpdate: false, help: false })
   for (const flag of ['-l', '--linux']) {
     const target = parsePackageArgs([flag, '--x64'], mac)
-    assert.deepEqual(target, { os: 'linux', arch: 'x64', dir: false, help: false })
+    assert.deepEqual(target, { os: 'linux', arch: 'x64', dir: false, noUpdate: false, help: false })
     const commands = packageCommands('/project', target)
     assert.deepEqual(commands[0].args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
     assert.ok(commands.at(-1).args.includes('--linux'))
@@ -40,6 +40,20 @@ test('package defaults to the host and applies Linux aliases and explicit archit
 
 test('ambiguous targets and unsupported options fail before any build begins', () => {
   for (const args of [['-l', '-m'], ['--x64', '--arm64'], ['--ia32'], ['--linux', 'appimage'], ['--publish', 'always']]) assert.throws(() => parsePackageArgs(args, mac))
+})
+
+test('a distributable build refuses to start without an update root, and saying so out loud keeps local testing working', () => {
+  const target = { os: 'linux', arch: 'x64' }
+  // 未配置的 CI 仓库变量传进来就是空串，和完全没设一样，都不能当作配置过
+  for (const base of [undefined, '', '   ']) {
+    assert.throws(() => resolveUpdateFeed(base, target), /MONKEYAI_UPDATE_BASE_URL/)
+    assert.equal(resolveUpdateFeed(base, { ...target, dir: true }), undefined)
+    assert.equal(resolveUpdateFeed(base, { ...target, noUpdate: true }), undefined)
+  }
+  assert.equal(resolveUpdateFeed(' https://updates.example.test/releases ', target), 'https://updates.example.test/releases/linux/x64/')
+  assert.deepEqual(parsePackageArgs(['-l', '--x64', '--no-update'], mac), { os: 'linux', arch: 'x64', dir: false, noUpdate: true, help: false })
+  // 地址本身写错了，--no-update 不该把它放过去
+  assert.throws(() => resolveUpdateFeed('http://updates.example.test', { ...target, noUpdate: true }), /HTTPS/)
 })
 
 test('macOS installers require a distribution signature while directory-only and other-platform builds retain their existing flow', () => {
