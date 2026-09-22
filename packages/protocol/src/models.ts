@@ -1,7 +1,17 @@
 // https://github.com/chaitin/MonkeyCode/blob/main/monkeyai/backend/api/agent.yaml
 // 模型目录用于调用，UserModel 用于编辑；model 和 model_id 的语义不同。
 import type { ResourceOwnership } from './resources'
+/** 对话协议：能送进引擎跑一轮对话的那几种。个人模型的创建与编辑也只认这些。 */
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
+export const CHAT_PROTOCOLS = ['openai_chat_completions', 'openai_responses', 'anthropic'] as const satisfies readonly ModelProtocol[]
+/** 目录里还有对话之外的模型，交给别的模式使用（如生图 agent），客户端照常展示但不拿它发消息。 */
+export type CatalogModelProtocol = ModelProtocol | 'image_generation'
+export type ModelKind = 'text' | 'image'
+
+/** 能不能拿它跑对话。`kind` 缺省按 `text`，老服务端不带这个字段时靠协议判断。 */
+export function isChatModel<T extends { protocol: CatalogModelProtocol; kind?: ModelKind }>(model: T): model is T & { protocol: ModelProtocol } {
+  return model.kind !== 'image' && (CHAT_PROTOCOLS as readonly string[]).includes(model.protocol)
+}
 
 export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export interface ModelThinking {
@@ -30,7 +40,9 @@ export interface AgentModel extends ModelCapabilities {
   /** 服务端下发的网关调用标识，新版为 model_id@id；送入引擎前经 model-gateway 统一成 上游型号@资源id */
   model: string
   display_name: string
-  protocol: ModelProtocol
+  protocol: CatalogModelProtocol
+  /** 服务端的模型类型；缺省按 `text` 处理。生图模型的上下文与最大输出都是 0。 */
+  kind?: ModelKind
   ownership_type: 'system' | 'user'
   user: UserSummary
   shared_users?: UserSummary[]
@@ -74,6 +86,8 @@ export interface ModelListing extends AgentModel, Pick<ResourceOwnership, 'scope
   source: 'system' | 'mine' | 'shared'
   ready: boolean
 }
+/** 经 `isChatModel` 筛过的目录项：能选来发消息，协议一定在引擎支持的范围内。 */
+export type ChatModelListing = ModelListing & { protocol: ModelProtocol }
 
 /** 只在 main ↔ runtime 传递；不能出现在 renderer 的配置视图中。 */
 export interface GatewayKey {

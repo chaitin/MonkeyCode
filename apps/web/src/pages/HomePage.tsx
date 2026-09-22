@@ -10,6 +10,7 @@ import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCap
 import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
+import { isChatModel } from '@monkeyai/protocol/models'
 import type { ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
@@ -49,7 +50,7 @@ export function HomePage() {
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
-  const models = config?.models.all ?? []
+  const models = config?.models.all.filter(isChatModel) ?? []
   const expertModel = experts.find((item) => item.id === expert)?.default_model
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id

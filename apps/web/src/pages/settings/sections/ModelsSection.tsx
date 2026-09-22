@@ -5,6 +5,8 @@ import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Switch } from '@monkeyai/ui/components/switch'
+import { isChatModel } from '@monkeyai/protocol/models'
+import type { CatalogModelProtocol } from '@monkeyai/protocol'
 import { useSettings, type ModelListing, type ModelType, type UserModel } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, resourceCategory } from '@/features/settings/resources'
@@ -15,7 +17,7 @@ import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '.
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
-const TYPES: Record<ModelType, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses' }
+const TYPES: Record<CatalogModelProtocol, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', image_generation: 'Image' }
 
 export function ModelsSection() {
   const { t } = useTranslation()
@@ -55,16 +57,18 @@ export function ModelsSection() {
         actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.models')} empty={!library.total}>
           {library.visible.map(({ value: model }) => {
-            const editable = category === 'mine' && model.source === 'mine'
+            // 生图模型留在目录里给生图这类模式用，能看能共享，但不能当对话模型编辑或选用
+            const chat = isChatModel(model)
+            const editable = category === 'mine' && model.source === 'mine' && chat
             const metadata = [
-              TYPES[model.protocol],
-              t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }),
+              chat ? TYPES[model.protocol] : t('settings.models.imageModel'),
+              chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
               (nameCounts.get(model.display_name) ?? 0) > 1 ? model.id.slice(0, 8) : '',
             ].filter(Boolean).join(' · ')
             return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
               onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
-              actions={editable && <ResourceActions name={model.display_name} onEdit={() => setEditing({ id: model.id })} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
+              actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={chat ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
             />
           })}
         </ResourceList>
@@ -90,12 +94,17 @@ export function ModelsSection() {
 function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
-  const fields = [
-    [t('settings.models.type'), TYPES[model.protocol]],
-    [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
-    [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
-    [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
-  ]
+  const fields = isChatModel(model)
+    ? [
+        [t('settings.models.type'), TYPES[model.protocol]],
+        [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
+        [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
+        [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
+      ]
+    : [
+        [t('settings.models.type'), TYPES[model.protocol]],
+        [t('settings.models.usage'), t('settings.models.imageUsage')],
+      ]
   return (
     <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + resourceCategory(model, userId))} onClose={onClose}>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm">

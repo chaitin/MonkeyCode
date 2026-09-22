@@ -12,7 +12,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/pages/SessionPage.t
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
   const settings: { config: { models: { all: unknown[] } } | null; loading: boolean } = { config: null, loading: false }
   const dependencies: Record<string, unknown> = {
-    react: { useEffect() {}, useRef: () => ({ current: null }), useState: () => [null, () => {}] },
+    react: { useEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useParams: () => ({ id: 's' }) },

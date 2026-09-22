@@ -105,10 +105,14 @@ export type {
   MCPTool,
   MCPGateway,
 } from './resources'
+export { CHAT_PROTOCOLS, isChatModel } from './models.ts'
 export type {
   AgentModel,
+  CatalogModelProtocol,
+  ChatModelListing,
   ModelCapabilities,
   ModelDirectory,
+  ModelKind,
   ModelListing,
   ModelProtocol,
   ModelThinking,

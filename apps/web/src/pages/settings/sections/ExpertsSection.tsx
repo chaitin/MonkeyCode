@@ -1,3 +1,4 @@
+import { isChatModel } from '@monkeyai/protocol/models'
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -89,7 +90,7 @@ export function ExpertsSection() {
           key={editing.expert?.id ?? 'new'}
           expert={editing.expert}
           existing={config.experts.map((expert) => expert.id)}
-          models={config.models.all}
+          models={config.models.all.filter(isChatModel)}
           onClose={() => setEditing(null)}
           onSave={(expert) => persist([...users.filter((item) => item.id !== expert.id), { ...expert, source: 'user' }])}
         />

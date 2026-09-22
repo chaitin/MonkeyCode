@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { isChatModel } from '@monkeyai/protocol/models'
+import type { ChatModelListing } from '@monkeyai/protocol'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -51,7 +53,9 @@ export function SessionPage() {
   const setModel = useSessions((s) => s.setModel)
   const setThinking = useSessions((s) => s.setThinking)
   const compact = useSessions((s) => s.compact)
-  const modelList = useSettings((s) => s.config?.models.all ?? EMPTY_MODELS)
+  const allModels = useSettings((s) => s.config?.models.all ?? EMPTY_MODELS)
+  // 目录里还有生图这类模型，交给别的模式用；发消息只能选对话模型。过滤放在 selector 外，快照要稳定
+  const modelList = useMemo(() => allModels.filter(isChatModel), [allModels])
   const loadConfig = useSettings((s) => s.load)
   const hasConfig = useSettings((s) => s.config !== null)
   const workspace = useContextPanel()

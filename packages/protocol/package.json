@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./models": "./src/models.ts",
     "./thinking": "./src/thinking.ts",
     "./model-gateway": "./src/model-gateway.ts",
     "./resource-ownership": "./src/resource-ownership.ts",

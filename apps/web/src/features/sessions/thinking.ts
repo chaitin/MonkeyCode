@@ -1,9 +1,9 @@
-import type { ModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import type { ChatModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 
 export type ThinkingChoice = 'off' | 'on' | ThinkingEffort
-type Model = Pick<ModelListing, 'id' | 'protocol' | 'model'>
+type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model'>
 
 export function thinkingForModel(thinking: ModelThinking | null | undefined, model: Model, baseUrl?: string): ModelThinking {
   return thinkingPreference(thinking, thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl))

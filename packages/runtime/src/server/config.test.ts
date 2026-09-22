@@ -320,12 +320,44 @@ test('user-shaped model responses load and preserve system, mine and shared owne
   assert.equal(f.requests.filter(request => request.method === 'PUT').length, writes, 'another user’s nested identity never grants edit access')
 })
 
-test('model responses use user identity and report missing identity or invalid protocols', () => {
+test('model responses use user identity and reject broken identities', () => {
   const item: any = { ...model('example', 'anthropic', 'user', other), user: { id: other, name: 'Colleague' } }
   const directory = { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [item] }
   const before = JSON.stringify(directory)
   assert.equal(validateDirectory(directory).models[0].user?.id, other)
   assert.equal(JSON.stringify(directory), before)
   assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, user: null }] }), /entry #1: user.id/)
-  assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, protocol: 'unknown' }] }), /entry #1: protocol/)
+  assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, id: '' }] }), /entry #1: id/)
+  assert.throws(() => validateDirectory({ ...directory, models: [item, { ...item, model: 'gateway-duplicate' }] }), /entry #2: id/)
+})
+
+test('image models stay in the directory while unknown kinds and protocols are dropped one by one', () => {
+  const text = model('text', 'anthropic', 'system', owner)
+  // 服务端的生图模型：kind 为 image、协议 image_generation，上下文和最大输出都是 0
+  const image: any = { ...model('image', 'image_generation' as any, 'system', owner), kind: 'image', context_window_tokens: 0, max_output_tokens: 0 }
+  // 旧服务端可能不带 kind，只能靠协议认出来
+  const legacyImage: any = { ...model('legacy-image', 'image_generation' as any, 'system', owner), context_window_tokens: 0, max_output_tokens: 0 }
+  const future: any = { ...model('future', 'openai_chat_completions', 'system', owner), kind: 'audio' }
+  const brokenImage: any = { ...image, id: 'broken-image', credit_multiplier: 0 }
+  const skipped: string[] = []
+  const directory = { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [image, text, legacyImage, future, brokenImage] }
+  const result = validateDirectory(directory, owner, (id, reason) => skipped.push(`${id}:${reason}`))
+  assert.deepEqual(result.models.map(m => m.id), ['image', 'text', 'legacy-image'], '生图模型留在目录里，供生图等模式使用')
+  assert.deepEqual(skipped, ['future:kind audio', 'broken-image:capabilities'], '只有不认识的类型和用不了的非对话模型被丢掉')
+  assert.throws(() => validateDirectory({ ...directory, models: [{ ...text, max_output_tokens: 0 }] }), /Invalid model capabilities/, '对话模型的容量非法仍然是整份目录的错误')
+})
+
+test('image models never become a conversation model', async (t) => {
+  const f = fixture(t)
+  f.setDirectory({
+    version: 'v2',
+    model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' },
+    models: [{ ...model('poster', 'image_generation' as any, 'system', owner), kind: 'image', context_window_tokens: 0, max_output_tokens: 0 } as any, model('chat', 'anthropic', 'system', owner)],
+  })
+  await f.sync.refresh()
+  assert.deepEqual(f.registry.list().map(m => m.id), ['poster', 'chat'], '目录照常展示生图模型')
+  assert.deepEqual(f.registry.chatModels().map(m => m.id), ['chat'])
+  assert.equal(f.registry.defaultId(), 'chat', '默认模型不会落到生图模型上')
+  assert.equal(f.registry.runtimeConfig('poster'), null, '生图模型给不出引擎配置，会话也就选不到它')
+  assert.ok(f.registry.runtimeConfig('chat'))
 })

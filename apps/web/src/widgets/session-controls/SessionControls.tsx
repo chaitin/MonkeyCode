@@ -4,7 +4,7 @@ import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
+import type { ChatModelListing, ModelListing, ModelThinking } from '@monkeyai/protocol'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,7 +32,7 @@ export function SessionControls({
   onModelChange,
   onThinkingChange,
 }: {
-  models: ModelListing[]
+  models: ChatModelListing[]
   modelId?: string
   thinking: ModelThinking | null
   disabled?: boolean

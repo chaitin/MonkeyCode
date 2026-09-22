@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
 import type { AgentModel, ConfigStatus, GatewayKey, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import { CHAT_PROTOCOLS, isChatModel } from '@monkeyai/protocol/models'
 import { AgentApi, ApiError, Catalog, diagnosticUrl } from '../server/api.ts'
 import { ResourceClient } from '../server/resource-client.ts'
 import type { ResourceSync, ResourceKind } from './resources.ts'
 
-const PROTOCOLS = new Set(['openai_chat_completions', 'openai_responses', 'anthropic'])
+const PROTOCOLS = new Set<string>(CHAT_PROTOCOLS)
 const POLL_MS = 5 * 60_000
 const ROTATE_BEFORE_MS = 14 * 24 * 60 * 60_000
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -55,7 +56,18 @@ export function validateModelInput(value: UserModelInput, creating: boolean): Us
   }
 }
 
-export function validateDirectory(value: unknown, currentUserId?: string): ModelDirectory {
+/**
+ * 目录里的生图模型（`kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0）要留下来给
+ * 生图这类模式用，只是不参与对话。完全不认识的类型或协议才丢，而且只丢自己：整份目录作废会让所有
+ * 会话连模型都选不到，服务端新增模型类型不该让旧客户端停摆。
+ */
+function unsupportedModel(m: AgentModel): string | null {
+  if (m.kind !== undefined && m.kind !== 'text' && m.kind !== 'image') return `kind ${m.kind}`
+  if (!isChatModel(m) && m.protocol !== 'image_generation') return `protocol ${m.protocol}`
+  return null
+}
+
+export function validateDirectory(value: unknown, currentUserId?: string, onSkip?: (id: string, reason: string) => void): ModelDirectory {
   const d = value as ModelDirectory
   if (!d || typeof d.version !== 'string' || !Array.isArray(d.models) || d.model_gateway?.authentication !== 'api_key') throw new Error('Invalid model directory')
   const url = new URL(d.model_gateway.base_url)
@@ -69,22 +81,32 @@ export function validateDirectory(value: unknown, currentUserId?: string): Model
       (typeof m.id !== 'string' || !m.id || ids.has(m.id)) && 'id (missing or duplicate)',
       (typeof m.model !== 'string' || !m.model) && 'model',
       typeof m.display_name !== 'string' && 'display_name',
-      !PROTOCOLS.has(m.protocol) && 'protocol',
       !['system', 'user'].includes(m.ownership_type) && 'ownership_type',
       typeof m.user?.id !== 'string' && 'user.id',
     ].filter(Boolean)
     if (invalid.length) throw new Error(`Invalid model directory entry #${index + 1}: ${invalid.join(', ')}`)
-    if (
-      !Number.isSafeInteger(m.context_window_tokens) ||
-      m.context_window_tokens <= 0 ||
-      !Number.isSafeInteger(m.max_output_tokens) ||
-      m.max_output_tokens <= 0 ||
-      typeof m.supports_vision !== 'boolean' ||
-      !Number.isFinite(m.credit_multiplier) ||
-      m.credit_multiplier <= 0
-    )
-      throw new Error('Invalid model capabilities')
     ids.add(m.id)
+    const unsupported = unsupportedModel(m)
+    if (unsupported) {
+      onSkip?.(m.id, unsupported)
+      continue
+    }
+    // 对话模型的能力不对是真的契约破了，整份目录不提交；非对话模型只影响自己，坏了就不展示
+    if (isChatModel(m)) {
+      if (
+        !Number.isSafeInteger(m.context_window_tokens) ||
+        m.context_window_tokens <= 0 ||
+        !Number.isSafeInteger(m.max_output_tokens) ||
+        m.max_output_tokens <= 0 ||
+        typeof m.supports_vision !== 'boolean' ||
+        !Number.isFinite(m.credit_multiplier) ||
+        m.credit_multiplier <= 0
+      )
+        throw new Error('Invalid model capabilities')
+    } else if (!Number.isFinite(m.credit_multiplier) || m.credit_multiplier <= 0) {
+      onSkip?.(m.id, 'capabilities')
+      continue
+    }
     models.push(m)
   }
   return { ...d, models }
@@ -101,6 +123,7 @@ export class ConfigSync extends EventEmitter {
   private error: string | null = null
   private stopped = false
   private keyInvalid = false
+  private readonly skippedModels = new Set<string>()
   private readonly o: ConfigSyncOptions
 
   constructor(o: ConfigSyncOptions) {
@@ -163,6 +186,14 @@ export class ConfigSync extends EventEmitter {
   private async doRefresh(): Promise<void> {
     await Promise.allSettled([this.refreshModels(), this.o.resources?.refresh()])
   }
+  /** 每五分钟刷一次目录，同一条只报一次，诊断里能查到「为什么这个模型没出现」 */
+  private reportSkipped(id: string, reason: string): void {
+    const key = id + ':' + reason
+    if (this.skippedModels.has(key)) return
+    this.skippedModels.add(key)
+    this.o.log?.(`模型目录跳过 ${id}：${reason}`)
+  }
+
   private refreshModels(): Promise<void> {
     if (this.stopped) return Promise.resolve()
     if (this.modelsRunning) return this.modelsRunning
@@ -171,7 +202,7 @@ export class ConfigSync extends EventEmitter {
       let changed = false
       const errors: string[] = []
       try {
-        changed = await this.directory.refreshList(this.o.api, '/api/v1/models', 'models', value => validateDirectory(value, this.userId))
+        changed = await this.directory.refreshList(this.o.api, '/api/v1/models', 'models', value => validateDirectory(value, this.userId, (id, reason) => this.reportSkipped(id, reason)))
       } catch (error) {
         errors.push((error as Error).message)
       }

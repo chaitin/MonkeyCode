@@ -460,7 +460,7 @@ export class Runtime {
         .onRequest(
           ...spec(M.preferencesModelThinkingSet),
           ({ params }) => {
-            const model = this.models.list().find((model) => model.id === params.model)
+            const model = this.models.chatModels().find((model) => model.id === params.model)
             if (!model) throw RequestError.resourceNotFound(params.model)
             const thinking = validateThinking(model.protocol, params.thinking, model.model, this.configSync?.gateway()?.base_url)
             this.local.rememberThinking(model.id, thinking)
@@ -539,7 +539,7 @@ export class Runtime {
         .onRequest(
           ...spec(M.configModelsDefault),
           ({ params }) => {
-            if (!this.models.list().some((m) => m.id === params.id)) throw RequestError.invalidParams({ reason: 'unknown_model' })
+            if (!this.models.chatModels().some((m) => m.id === params.id)) throw RequestError.invalidParams({ reason: 'unknown_model' })
             this.local.setDefaultModel(params.id)
             return this.configView()
           },

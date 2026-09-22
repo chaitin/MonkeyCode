@@ -1,6 +1,7 @@
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isChatModel } from '@monkeyai/protocol/models'
 import type { ConnectorDependency, ResourceOwnership, UserExpertInput } from '@monkeyai/protocol'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -46,7 +47,7 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
     }))
   }
   const modelItems: Record<string, string> = { [FOLLOW]: t('settings.experts.followDefault') }
-  for (const item of choices((config?.models.all ?? []).map((model) => ({ ...model, name: model.display_name })))) modelItems[item.id] = item.label
+  for (const item of choices((config?.models.all ?? []).filter(isChatModel).map((model) => ({ ...model, name: model.display_name })))) modelItems[item.id] = item.label
   if (form.model && !modelItems[form.model]) modelItems[form.model] = t('settings.experts.unavailableDependency', { id: form.model })
 
   async function saveExpert() {

@@ -1,6 +1,7 @@
 import { gatewayModel, upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
-import type { ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import { isChatModel } from '@monkeyai/protocol/models'
+import type { ChatModelListing, ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 import type { EngineModelConfig } from './engines/types.ts'
 import type { LocalConfig } from './store/local-config.ts'
@@ -39,8 +40,12 @@ export class ModelRegistry {
       ready: Boolean(this.catalog?.key()),
     }))
   }
+  /** 能选来发消息的模型；生图这类模型留在目录里给别的模式用，不参与对话 */
+  chatModels(): ChatModelListing[] {
+    return this.list().filter(isChatModel)
+  }
   defaultId(): string | null {
-    const list = this.list()
+    const list = this.chatModels()
     const preferred = this.local.defaultModel()
     return (list.find((m) => m.id === preferred) ?? list[0])?.id ?? null
   }
@@ -48,7 +53,7 @@ export class ModelRegistry {
     const m = this.catalog?.models().find((m) => m.id === id)
     const gateway = this.catalog?.gateway()
     const key = this.catalog?.key()
-    if (!m || !gateway || !key) return null
+    if (!m || !isChatModel(m) || !gateway || !key) return null
     const preference = validateThinking(m.protocol, thinking, upstreamModel(m), gateway.base_url)
     return {
       name: m.id,

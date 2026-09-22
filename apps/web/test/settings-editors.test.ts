@@ -1148,6 +1148,31 @@ test('local MCP edits retain transport configuration and preserve other servers'
   assert.deepEqual(messages, ['settings.liveResources.saved'])
 })
 
+test('image models are listed with their purpose and cannot be edited as conversation models', async (t) => {
+  const data: any = config()
+  const base = { source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, supports_vision: false, credit_multiplier: 1, ready: true }
+  data.models.all = [
+    { ...base, id: 'chat', model: 'chat', display_name: 'Chat model', protocol: 'anthropic', context_window_tokens: 200000, max_output_tokens: 8192, supports_vision: true },
+    // 生图模型：上下文和最大输出都是 0，协议不是对话协议
+    { ...base, id: 'poster', model: 'poster', display_name: 'Poster model', protocol: 'image_generation', kind: 'image', context_window_tokens: 0, max_output_tokens: 0 },
+  ]
+  const view = await mount(t, ModelsSection, { config: data, getModel: () => assert.fail('生图模型没有编辑入口，不该读取编辑接口') })
+  await click(button('settings.resources.categories.mine', view))
+  const row = (name: string) => button(name, view).closest('[data-resource-row]')!
+  assert.match(view.textContent!, /Poster model/, '生图模型留在模型列表里')
+  assert.match(row('Poster model').textContent!, /settings.models.imageModel/)
+  assert.doesNotMatch(row('Poster model').textContent!, /settings.models.contextSummary/, '生图模型不显示上下文窗口')
+  assert.match(row('Chat model').textContent!, /Anthropic · settings.models.contextSummary/)
+  await click(button('settings.resources.actions: Poster model', view))
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
+  assert.ok(!items.includes('settings.common.edit'), '生图模型不能按对话模型编辑')
+  assert.ok(items.includes('settings.resources.sharing.action') && items.includes('settings.common.remove'), '仍可共享和删除')
+  await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
+  await click(button('Poster model', view))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.models.imageUsage/, '详情说明它给什么模式用')
+})
+
 test('team and shared model names open public details without requesting owner-only data', async (t) => {
   const data: any = config()
   data.models.all = (['system', 'shared'] as const).map((source, i) => ({
