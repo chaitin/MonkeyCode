@@ -67,25 +67,24 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const common = { disabled: props.disabled, draft: Boolean(props.draft), loading: !config || !preferences,
     onManage: (section: CapabilitySection) => { props.onCloseMenu(); props.onManage(section) } }
   const failure = (error || state?.error) && <div role="alert" className="flex items-center gap-2 text-xs text-destructive"><span className="min-w-0 flex-1">{error || state?.error}</span><Button size="xs" variant="ghost" onClick={refresh}>{t('session.retry')}</Button></div>
-  const feedback = <>
+  const feedback = (loading = common.loading) => <>
     {failure}
-    {common.loading && <p role="status" className="capability-note">{t('session.loading')}</p>}
+    {loading && <p role="status" className="capability-note">{t('session.loading')}</p>}
   </>
-  const saving = state?.updating && <p role="status" className="capability-save-state">{t('capabilities.saving')}</p>
   return <>
     <ComposerSubmenu label={t('capabilities.rules.label')} icon={Shield01Icon} disabled={props.disabled} onOpen={refresh}>
-      {failure}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />{saving}
+      {feedback(common.loading || config?.rulesReady === false)}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />
     </ComposerSubmenu>
     {props.draft && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || !config}>
       <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={expert?.id ?? props.expertId ?? ''} onSelect={props.draft.onExpertChange} />
     </ComposerSubmenu>}
     <ComposerSubmenu label={t('capabilities.skills.label')} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>
       {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}
-      {feedback}<SkillsPanel {...common} items={skills} onChange={change}
+      {feedback()}<SkillsPanel {...common} items={skills} onChange={change}
         onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
     </ComposerSubmenu>
     <ComposerSubmenu label={t('capabilities.tools.label')} icon={McpServerIcon} disabled={props.disabled} onOpen={refresh}>
-      {feedback}<ToolsPanel {...common} {...tools} onChange={change} />{saving}
+      {feedback()}<ToolsPanel {...common} {...tools} onChange={change} />
     </ComposerSubmenu>
   </>
 }

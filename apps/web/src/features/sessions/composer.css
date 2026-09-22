@@ -33,7 +33,8 @@
   border-bottom: 1px solid var(--border);
   font-size: var(--text-sm);
 }
-.composer-menu.capability-submenu {
+.composer-menu.capability-submenu,
+.composer-menu.composer-resource-menu {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -44,7 +45,8 @@
   font-family: var(--font-sans);
   color-scheme: light;
 }
-.dark .capability-submenu {
+.dark .capability-submenu,
+.dark .composer-resource-menu {
   color-scheme: dark;
 }
 .capability-search {
@@ -64,18 +66,20 @@
   min-width: 0;
   min-height: 0;
   max-height: 280px;
+  flex: 0 1 auto;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
-}
-[data-composer-skills-scroll] {
-  /* Keep the popup size stable as selected headings and search results change. */
-  height: 280px;
-  flex: 0 1 280px;
+  /* Selection, search and preparation feedback must not resize the picker. */
   overflow-anchor: none;
   scrollbar-gutter: stable;
+}
+[data-composer-skills-scroll],
+[data-composer-connector-detail] {
+  height: 280px;
+  flex-basis: 280px;
 }
 .capability-choice {
   display: flex;
@@ -94,7 +98,7 @@
   border-radius: 6px;
   flex-shrink: 0;
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--muted-foreground);
   background: var(--muted);
 }
@@ -111,7 +115,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: 400;
   line-height: 20px;
 }
 .capability-description {
@@ -146,17 +150,12 @@
   padding: 2px 0 0;
   white-space: normal;
 }
-.capability-supplied {
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
 .capability-included {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px;
+  padding: 8px 9px;
 }
 .capability-empty {
   padding: 18px 8px;
@@ -186,9 +185,24 @@
 .capability-connection .capability-group-trigger {
   flex: 1;
 }
-.capability-tool-children {
-  margin-left: 16px;
-  border-left: 1px solid var(--border);
+.capability-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  flex-shrink: 0;
+  padding-right: 8px;
+}
+.capability-credential {
+  padding: 4px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.capability-tools-heading {
+  padding: 4px 8px 8px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: 400;
 }
 .capability-panel-footer {
   display: flex;
@@ -494,10 +508,11 @@
   padding: 7px 9px 5px;
   font-size: var(--text-xs);
   line-height: 1.4;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--muted-foreground);
 }
 .composer-menu [data-slot='dropdown-menu-sub-trigger'],
+.composer-menu [data-slot='dropdown-menu-checkbox-item'],
 .composer-menu [data-slot='dropdown-menu-radio-item'],
 .composer-menu [data-slot='dropdown-menu-item'] {
   min-height: 32px;
@@ -508,8 +523,20 @@
   line-height: 1.4;
   font-weight: 400;
 }
-.composer-menu [data-slot='dropdown-menu-radio-item'] {
+.composer-menu [data-slot='dropdown-menu-radio-item'],
+.composer-menu [data-slot='dropdown-menu-checkbox-item'] {
   padding-right: 30px;
+}
+.composer-menu .capability-choice {
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.composer-menu .capability-detail-back {
+  width: 28px;
+  padding: 6px;
+  flex-shrink: 0;
 }
 .composer-menu [data-slot='dropdown-menu-sub-trigger'][data-disabled] {
   pointer-events: none;

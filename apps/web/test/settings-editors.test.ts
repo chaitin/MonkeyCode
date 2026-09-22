@@ -50,15 +50,18 @@ const source = fileURLToPath(new URL('../src/', import.meta.url))
 const modules = new Map<string, any>()
 let settings: UseBoundStore<StoreApi<any>>
 const messages: string[] = []
+const managedSections: string[] = []
+const authState = { account: { id: 'account', user: { id: 'me' } } }
 const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[]> => [], pickFolders: async (): Promise<string[]> => [] }
 const dependencies: Record<string, unknown> = {
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
   'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key) }) },
   sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
+  '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => managedSections.push(section) }) },
   '@/features/settings/store': { useSettings: (select: any) => settings(select) },
   '@/entities/account/store': {
-    useAuth: (select: any) => select({ account: { user: { id: 'me' } } }),
+    useAuth: Object.assign((select: any) => select(authState), { getState: () => authState }),
     hostErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
@@ -102,6 +105,7 @@ const { RulesSection } = load(resolve(source, 'pages/settings/sections/RulesSect
 const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
+const { SessionControls } = load(resolve(source, 'widgets/session-controls/SessionControls.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
   mode: props.mode ?? 'auto', modeDisabled: props.modeDisabled, filesDisabled: props.filesDisabled,
   onAddFiles: () => props.onAddFiles?.(), onModeChange: (mode: string) => props.onModeChange?.(mode),
@@ -351,17 +355,94 @@ test('capability tools group service operations and show permission restrictions
   assert.doesNotMatch(dialog.textContent!, /Meeting notes|Report writer|Review checklist/)
   assert.equal(dialog.querySelectorAll('[role="menuitemcheckbox"]').length, 0, 'details start collapsed')
   await click([...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.includes('Team documents'))!)
+  await settlePickerView()
   let choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal(choices.length, 1)
+  assert.equal(choices[0].getAttribute('aria-disabled'), null, choices[0].outerHTML)
+  assert.equal(choices[0].isConnected, true)
   await click(choices[0] as HTMLElement)
-  assert.deepEqual(calls, [['session', 'team', 'write', true]])
+  assert.deepEqual(calls, [['session', 'team', 'write', true]], choices[0].outerHTML)
   assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+  await click(button('capabilities.tools.back', dialog))
+  await settlePickerView()
   await click([...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.includes('capabilities.tools.builtin'))!)
+  await settlePickerView()
   choices = dialog.querySelectorAll('[role="menuitemcheckbox"]')
-  assert.equal(choices.length, 3, 'internal skill loading is not exposed as a tool toggle')
+  assert.equal(choices.length, 2, 'builtin tools are separate from connector operations and internal skill loading stays hidden')
   assert.match(dialog.textContent!, /capabilities.issues.restricted/)
   const bash = [...dialog.querySelectorAll('[role="menuitemcheckbox"]')].find(item => item.textContent?.includes('Bash'))!
   assert.equal(bash.getAttribute('aria-disabled'), 'true')
+})
+
+test('connector credentials use a dropdown in a separate detail view and tool choices follow the selected credential', async t => {
+  const catalog = config()
+  const credential = (id: string, name: string, tool: string) => ({ id, name, authorization_status: 'authorized', mcp_gateway: { url: 'https://gateway.invalid' }, tools: [{ name: tool, description: tool + ' documents' }] })
+  catalog.server.connectors = [{ id: 'docs', runtimeName: 'docs', name: 'Documents', ownership_type: 'system', authorization_mode: 'independent', credentials: [credential('work', 'Work account', 'work_search'), credential('personal', 'Personal account', 'personal_search')] }]
+  catalog.resourcePreferences.connector_bindings = { docs: 'work' }
+  catalog.resourcePreferences.enabled = { 'mcp/docs': true }
+  const changes: any[] = []
+  const Draft = () => {
+    const [value, setValue] = React.useState<any[]>([])
+    return React.createElement(ConversationCapabilities, { draft: { changes: value, onChange: (change: any) => { changes.push(change); setValue([change]) }, onExpertChange: () => {} }, onManage: () => {} })
+  }
+  const view = await mount(t, Draft, { config: catalog })
+  await openCapabilities(view, 'tools')
+  const menu = activeSubmenu()!
+  assert.equal(menu.querySelector('[role="combobox"]'), null)
+  assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null, 'connector list does not mix in tool operations')
+  assert.doesNotMatch(menu.textContent!, /Work account|Personal account|work_search|personal_search/)
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="docs"]')!)
+  await settlePickerView()
+  assert.equal(document.activeElement, button('capabilities.tools.back', menu))
+  const select = menu.querySelector<HTMLElement>('[role="combobox"]')!
+  assert.ok(select)
+  await React.act(async () => { button('capabilities.tools.back', menu).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick() })
+  assert.equal(document.activeElement, select)
+  assert.match(menu.textContent!, /Work account/)
+  assert.match(menu.textContent!, /work_search/)
+  assert.doesNotMatch(menu.textContent!, /personal_search/)
+  await click(select)
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent!.includes('Personal account'))!
+  assert.ok(option)
+  await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
+  assert.deepEqual(changes, [{ kind: 'connector_credential', connectorId: 'docs', credentialId: 'personal' }])
+  assert.equal(activeSubmenu(), menu, 'choosing a credential keeps the connector detail open')
+  assert.match(menu.textContent!, /personal_search/)
+  assert.doesNotMatch(menu.textContent!, /work_search/)
+  await click(button('capabilities.tools.back', menu))
+  await settlePickerView()
+  assert.equal(document.activeElement, menu.querySelector('[data-connector-id="docs"]'))
+  assert.equal(menu.querySelector('[role="combobox"]'), null)
+  assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null)
+})
+
+test('a connector with one credential skips selection, while an unauthorized connector shows one setup prompt', async t => {
+  const catalog = config()
+  const base = { ownership_type: 'system', authorization_mode: 'independent' }
+  catalog.server.connectors = [
+    { ...base, id: 'ready', runtimeName: 'ready', name: 'Images', credentials: [{ id: 'only', name: 'Original credential', authorization_status: 'authorized', mcp_gateway: { url: 'https://gateway.invalid' }, tools: [{ name: 'generate' }] }] },
+    { ...base, id: 'missing', runtimeName: 'missing', name: 'GitHub', credentials: [] },
+  ]
+  const managed: string[] = []
+  const view = await mount(t, ConversationCapabilities, { config: catalog }, { draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: (section: string) => managed.push(section) })
+  await openCapabilities(view, 'tools')
+  const menu = activeSubmenu()!
+  assert.doesNotMatch(menu.textContent!, /Original credential|capabilities.tools.beforeStart/)
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="ready"]')!)
+  await settlePickerView()
+  assert.equal(menu.querySelector('[role="combobox"]'), null, 'one valid credential is already chosen automatically')
+  assert.match(menu.textContent!, /generate/)
+  await click(button('capabilities.tools.back', menu))
+  await settlePickerView()
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="missing"]')!)
+  await settlePickerView()
+  assert.equal(menu.querySelector('[role="combobox"]'), null)
+  assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null)
+  assert.equal(menu.textContent!.split('capabilities.tools.needsAuthorization').length - 1, 1)
+  assert.doesNotMatch(menu.textContent!, /settings.credentials.select|settings.credentials.configureFirst|capabilities.tools.discover|capabilities.tools.noAvailableTools/)
+  await click(button('capabilities.tools.openSettings', menu))
+  assert.deepEqual(managed, ['tools'])
+  assert.equal(activeSubmenu(), null)
 })
 
 test('capability expert choice is single select and only changes the new conversation draft', async t => {
@@ -379,6 +460,60 @@ test('capability expert choice is single select and only changes the new convers
   assert.deepEqual(selected, ['writer'])
 })
 
+test('composer experts and connectors place selections first without ownership groups', async t => {
+  const catalog = config()
+  catalog.expertSummaries = [
+    { id: 'team', name: 'Alpha expert', description: 'Team expert', skills: [], scope: 'team' },
+    { id: 'mine', name: 'Zulu expert', description: 'My expert', skills: [], scope: 'mine' },
+    { id: 'shared', name: 'Middle expert', description: 'Shared expert', skills: [], scope: 'shared', user: { id: 'other', name: 'Owner' } },
+  ]
+  catalog.server.connectors = ['team', 'mine', 'shared'].map((id, i) => ({ id, runtimeName: id, name: ['Alpha connection', 'Zulu connection', 'Middle connection'][i], scope: id, authorization_mode: 'none', authorization_status: 'not_required', tools: [] }))
+  catalog.resourcePreferences.enabled = { 'mcp/mine': true }
+  const view = await mount(t, ConversationCapabilities, { config: catalog }, { expertId: 'mine', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {} })
+  await openCapabilities(view, 'experts')
+  let menu = activeSubmenu()!
+  assert.match(menu.querySelector('[role="menuitemradio"]')!.textContent!, /Zulu expert/)
+  assert.equal(menu.querySelector('[role="menuitemradio"]')!.getAttribute('aria-checked'), 'true')
+  assert.doesNotMatch(menu.textContent!, /settings.resources.categories/)
+  await click(button('capabilities.tools.label', document.querySelector('.composer-options-menu')!))
+  menu = activeSubmenu()!
+  assert.match(menu.querySelector('.capability-connection')!.textContent!, /Zulu connection/)
+  assert.equal(menu.querySelectorAll('.capability-connection').length, 3)
+  assert.doesNotMatch(menu.textContent!, /settings.resources.categories|capabilities.tools.connectionCount/)
+})
+
+test('composer models search across sources, retain keyboard selection and open model settings', async t => {
+  const catalog = config()
+  catalog.models.all = ['team', 'mine', 'shared'].map((id, i) => ({ id, model: id, display_name: ['Zulu model', 'Alpha model', 'Middle model'][i], protocol: 'openai_responses', source: id === 'team' ? 'system' : id, ownership_type: id === 'team' ? 'system' : 'user', user: { id: id === 'mine' ? 'me' : 'other', name: 'Owner' }, ready: true, context_window_tokens: 200000, max_output_tokens: 2000, supports_vision: true, credit_multiplier: 1 }))
+  const calls: unknown[] = []
+  managedSections.length = 0
+  const view = await mount(t, SessionControls, { config: catalog, rememberThinking: async () => {} }, {
+    models: catalog.models.all, modelId: 'team', thinking: { enabled: true, effort: 'high' }, onModelChange: (...args: unknown[]) => calls.push(args), onThinkingChange: () => {},
+  })
+  await click(view.querySelector('button')!)
+  let menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
+  assert.match(menu.querySelector('.composer-menu-model-row')!.textContent!, /Zulu model/)
+  assert.doesNotMatch(menu.textContent!, /session.modelGroups/)
+  const input = menu.querySelector<HTMLInputElement>('input[aria-label="session.modelSearch"]')!
+  await React.act(async () => {
+    input.focus()
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Alpha')
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  assert.equal(menu.querySelectorAll('.composer-menu-model-row').length, 1)
+  await React.act(async () => { input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick() })
+  const choice = menu.querySelector<HTMLElement>('.composer-menu-model-row [role="menuitem"]')!
+  assert.equal(document.activeElement, choice)
+  await click(choice)
+  assert.deepEqual(calls, [['mine', { enabled: true, effort: 'medium' }]])
+  await click(view.querySelector('button')!)
+  menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
+  assert.equal(menu.querySelectorAll('.composer-menu-model-row').length, 3, 'reopening clears the prior search')
+  await click(button('session.manageModels', menu))
+  assert.deepEqual(managedSections, ['models'])
+})
+
 test('existing conversation menus omit expert selection while keeping rules, skills and tools', async t => {
   const { catalog, state } = capabilityFixture()
   const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {} }, {
@@ -390,6 +525,10 @@ test('existing conversation menus omit expert selection while keeping rules, ski
   assert.doesNotMatch(menu.textContent!, /capabilities.experts.label|capabilities.experts.newConversation/)
   for (const section of ['rules', 'skills', 'tools']) assert.ok(button('capabilities.' + section + '.label', menu))
 })
+
+async function settlePickerView() {
+  await React.act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); await tick() })
+}
 
 async function openCapabilities(view: ParentNode, section: string) {
   await click(button('composer.actions', view))
@@ -423,7 +562,7 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
   const menu = activeSubmenu()!
   assert.match(menu.textContent!, /Team language/)
   assert.match(menu.textContent!, /capabilities.rules.required/)
-  assert.doesNotMatch(menu.textContent!, /capabilities.rules.whenApplied/)
+  assert.doesNotMatch(menu.textContent!, /capabilities.rules.whenApplied|capabilities.rules.team|capabilities.rules.personal/)
   const choices = menu.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal(choices.length, 2, 'only the rule the server requires loses its switch')
   assert.deepEqual([...choices].map(choice => [choice.textContent!.includes('Team tone'), choice.getAttribute('aria-checked')]),
@@ -431,10 +570,10 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
   await click(choices[0] as HTMLElement)
   assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false]])
   const remaining = activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')
-  assert.equal(remaining[0].getAttribute('aria-checked'), 'false')
-  await click(remaining[1] as HTMLElement)
+  assert.equal([...remaining].find(item => item.textContent!.includes('Team tone'))!.getAttribute('aria-checked'), 'false')
+  await click([...remaining].find(item => item.textContent!.includes('My writing style'))! as HTMLElement)
   assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false], ['session', 'rule/server/personal', true]])
-  assert.equal(activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')[1].getAttribute('aria-checked'), 'true')
+  assert.equal(activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')[0].getAttribute('aria-checked'), 'true', 'the selected personal rule is first without an ownership group')
 })
 
 test('team rules carry a new-conversation default switch unless the server requires them', async (t) => {

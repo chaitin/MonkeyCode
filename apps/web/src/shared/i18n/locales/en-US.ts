@@ -143,6 +143,7 @@ export default {
     modelGroups: { team: 'Team', mine: 'Mine', shared: 'Shared' },
     noModelsInGroup: 'No models',
     thinkingShort: { on: 'On', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' },
+    modelSearch: 'Search models', manageModels: 'Manage models',
     selectModel: 'Select model',
     modelUnavailable: 'Model unavailable',
     latest: 'Latest messages',
@@ -376,8 +377,11 @@ export default {
       selected: 'Selected skills', additional: 'Add more skills', empty: 'No skills yet. Add some in the skill library.', manage: 'Manage skills',
     },
     tools: {
-      label: 'Tools', title: 'Choose the tools the assistant can use', hint: 'Choose connected services, then expand one to adjust its operations. Built-in tools handle files, commands, and other tasks.', search: 'Search services or tools',
-      builtin: 'Built-in tools', connections: 'Connected services', connectionCount: '{{count}} connections', empty: 'No services connected yet. Add one in tool settings.', manage: 'Manage tools and connections',
+      label: 'Connectors', title: 'Choose connectors for this conversation', hint: 'Choose connectors, then expand one to adjust its operations. Built-in tools handle files, commands, and other tasks.', search: 'Search connectors or tools',
+      builtin: 'Built-in tools', connections: 'Connectors', connectionCount: '{{count}} connections', empty: 'No connectors yet. Add one in settings.', manage: 'Manage connectors',
+      back: 'Back to connectors', availableTools: 'Available tools', searchOperations: 'Search tools', noAvailableTools: 'No tools available',
+      toolCount_one: '{{count}} tool', toolCount_other: '{{count}} tools',
+      needsAuthorization: 'Add or authorize a credential in connector settings first.', chooseCredential: 'Choose a credential', openSettings: 'Open connector settings',
       beforeStart: 'File and command tools follow the current permission mode. You can adjust individual tools here after starting the conversation.', discover: 'Available tools appear after connecting.',
     },
     experts: {

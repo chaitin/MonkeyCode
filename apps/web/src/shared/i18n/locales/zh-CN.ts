@@ -126,6 +126,7 @@ export default {
     modelGroups: { team: '团队', mine: '我的', shared: '共享' },
     noModelsInGroup: '暂无模型',
     thinkingShort: { on: '开启', off: '关闭', minimal: '最低', low: '较低', medium: '中等', high: '较高', xhigh: '更高', max: '最高' },
+    modelSearch: '搜索模型名称', manageModels: '管理模型',
     selectModel: '选择模型',
     modelUnavailable: '模型不可用',
     latest: '回到最新',
@@ -358,8 +359,11 @@ export default {
       selected: '已选技能', additional: '添加其他技能', empty: '还没有可选技能，可前往技能库添加。', manage: '管理技能',
     },
     tools: {
-      label: '工具', title: '允许助手使用哪些工具', hint: '选择连接的服务，展开后可调整具体操作。内置工具用于处理文件和运行命令等任务。', search: '搜索服务或工具',
-      builtin: '内置工具', connections: '连接的服务', connectionCount: '{{count}} 个连接', empty: '还没有连接服务，可前往工具设置添加。', manage: '管理工具与连接',
+      label: '连接器', title: '选择本次对话使用的连接器', hint: '选择连接器，展开后可调整具体操作。内置工具用于处理文件和运行命令等任务。', search: '搜索连接器或工具',
+      builtin: '内置工具', connections: '连接器', connectionCount: '{{count}} 个连接', empty: '还没有连接器，可前往设置添加。', manage: '管理连接器',
+      back: '返回连接器', availableTools: '可用工具', searchOperations: '搜索工具', noAvailableTools: '暂无可用工具',
+      toolCount: '包含 {{count}} 个工具',
+      needsAuthorization: '请先在连接器设置中添加或授权凭证。', chooseCredential: '选择要使用的凭证', openSettings: '打开连接器设置',
       beforeStart: '文件、命令行等内置工具遵循当前权限模式。开始对话后，可以在这里逐项调整。', discover: '连接后显示可用工具。',
     },
     experts: {
@@ -371,7 +375,7 @@ export default {
     issues: {
       restricted: '受当前权限、专家要求或连接设置限制', connecting: '正在连接或准备…', finishing: '关闭中，等待已开始的操作完成',
       duplicateSkill: '与另一项技能重名，请保留其中一项', notDiscovered: '连接后确认是否可用', unavailable: '暂时不可用，请检查连接或重新加载',
-      skillUnavailable: '所选技能暂时无法使用，请重试或取消选择', authorizationRequired: '需要先在工具设置中授权', credentialRequired: '请选择本会话使用的凭证',
+      skillUnavailable: '所选技能暂时无法使用，请重试或取消选择', authorizationRequired: '需要授权', credentialRequired: '需要选择凭证',
     },
   },
   settings: {

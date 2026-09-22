@@ -1,12 +1,13 @@
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
-import { useAuth } from '@/entities/account/store'
-import { groupResources, RESOURCE_CATEGORIES } from '@/features/settings/resources'
-import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { compareResourceNames } from '@/features/settings/resources'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { Input } from '@monkeyai/ui/components/input'
 import { Spinner } from '@monkeyai/ui/components/spinner'
+import { Field, FieldLabel } from '@monkeyai/ui/components/field'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@monkeyai/ui/components/dropdown-menu'
 import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
@@ -25,46 +26,36 @@ interface ChoiceProps extends PanelProps {
   onChange(change: ResourcePreferenceChange): Promise<void>
 }
 
-function Panel({ section, onManage, children }: Pick<PanelProps, 'onManage'> & { section: CapabilitySection; children: ReactNode }) {
+function Panel({ section, onManage, children, actions, manageLabel }: Pick<PanelProps, 'onManage'> & { section: CapabilitySection; children: ReactNode; actions?: ReactNode; manageLabel?: string }) {
   const { t } = useTranslation()
   return <div className="capability-panel">
     {children}
     <div className="capability-panel-footer">
-      <DropdownMenuItem onClick={() => onManage(section)}>{t('capabilities.' + section + '.manage')}</DropdownMenuItem>
+      {actions}
+      <DropdownMenuItem onClick={() => onManage(section)}>{manageLabel ?? t('capabilities.' + section + '.manage')}</DropdownMenuItem>
     </div>
   </div>
 }
 
-function Search({ section, query, onChange, summary }: { section: CapabilitySection; query: string; onChange(value: string): void; summary?: string }) {
+function Search({ section, query, onChange, label }: { section: CapabilitySection; query: string; onChange(value: string): void; label?: string }) {
   const { t } = useTranslation()
   return <div className="capability-search">
-    <Input className="h-8 min-w-0 text-xs focus-visible:ring-1" value={query} onChange={e => onChange(e.target.value)} placeholder={t('capabilities.' + section + '.search')} aria-label={t('capabilities.' + section + '.search')} onKeyDown={event => {
+    <Input className="h-8 min-w-0 text-xs focus-visible:ring-1" value={query} onChange={event => { onChange(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={label ?? t('capabilities.' + section + '.search')} aria-label={label ?? t('capabilities.' + section + '.search')} onKeyDown={event => {
       if (event.key === 'ArrowDown') {
         event.preventDefault()
         const menu = event.currentTarget.closest('[role="menu"]')
-        const next = menu?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"])')
+        const next = menu?.querySelector('.capability-list')?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])')
           ?? menu?.querySelector<HTMLElement>('.capability-panel-footer [role="menuitem"]:not([aria-disabled="true"])')
         next?.focus()
       }
       if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
     }} />
-    {summary && <span className="capability-count">{summary}</span>}
   </div>
 }
 
 function Issue({ value }: { value?: string }) {
   const { t } = useTranslation()
   return value ? <span className="capability-issue">{t('capabilities.issues.' + value)}</span> : null
-}
-
-function ResourceGroups<T extends ResourceOwnership>({ items, children }: { items: T[]; children(item: T): ReactNode }) {
-  const { t } = useTranslation()
-  const userId = useAuth(s => s.account?.user.id)
-  const groups = groupResources(items, userId)
-  return <>{RESOURCE_CATEGORIES.filter(category => groups[category].length).map(category => <section key={category} className="capability-origin-group">
-    <p className="capability-section-label">{t('settings.resources.categories.' + category)}</p>
-    {groups[category].map(children)}
-  </section>)}</>
 }
 
 function OriginLabel({ resource }: { resource: ResourceOwnership }) {
@@ -96,17 +87,15 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
 }
 
 const matches = (item: Pick<CapabilityChoice, 'name' | 'description'>, query: string) => (item.name + ' ' + item.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+const selectedFirst = (a: { id: string; name: string; selected: boolean }, b: { id: string; name: string; selected: boolean }) => Number(b.selected) - Number(a.selected) || compareResourceNames(a, b)
 
 export function RulesPanel({ items, ...props }: ChoiceProps & { items: CapabilityChoice[] }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const visible = items.filter(item => matches(item, query))
-  // 后台标为必选的规则没有开关，排在各自分组最前面，先说清楚哪些是关不掉的
-  const rank = (item: CapabilityChoice) => (item.locked ? 0 : 1)
-  const team = visible.filter(item => item.group === 'team').sort((a, b) => rank(a) - rank(b))
-  const personal = visible.filter(item => item.group !== 'team').sort((a, b) => rank(a) - rank(b))
+  const visible = items.filter(item => matches(item, query)).sort((a, b) => Number(Boolean(b.locked)) - Number(Boolean(a.locked)) || selectedFirst(a, b))
   const row = (item: CapabilityChoice) => item.locked
     ? <div key={item.id} className="capability-included" title={item.description}>
+        <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
         <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span><span className="capability-description">{item.description}</span><Issue value={item.issue} /></span>
         <span className="capability-count">{t('capabilities.rules.required')}</span>
       </div>
@@ -114,13 +103,7 @@ export function RulesPanel({ items, ...props }: ChoiceProps & { items: Capabilit
   return <Panel section="rules" onManage={props.onManage}>
     <Search section="rules" query={query} onChange={setQuery} />
     <div className="capability-list">
-      {props.loading && <p className="capability-note">{t('session.loading')}</p>}
-      {team.length > 0 && <section className="capability-supplied">
-        <p className="capability-section-label">{t('capabilities.rules.team')}</p>
-        {team.map(row)}
-      </section>}
-      {personal.length > 0 && <p className="capability-section-label">{t('capabilities.rules.personal')}</p>}
-      {personal.map(row)}
+      {visible.map(row)}
       {!visible.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.rules.empty')}</p>}
     </div>
   </Panel>
@@ -134,8 +117,7 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
   const filtered = items.filter(i => matches(i, query)).sort((a, b) => Number(b.selected) - Number(a.selected) || compareSkillNames(a, b))
   const visible = filtered.slice(0, limit)
   const selectedCount = visible.filter(i => i.selected).length
-  return <Panel section="skills" onManage={props.onManage}>
-    {onUseSkill && <DropdownMenuItem onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}
+  return <Panel section="skills" onManage={props.onManage} actions={onUseSkill && <DropdownMenuItem onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}>
     <Search section="skills" query={query} onChange={value => { setQuery(value); setLimit(SKILL_BATCH_SIZE); if (listRef.current) listRef.current.scrollTop = 0 }} />
     <div ref={listRef} data-composer-skills-scroll className="capability-list" onScroll={event => {
       const node = event.currentTarget
@@ -151,55 +133,95 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
   </Panel>
 }
 
+type ConnectorView = { kind: 'builtin' } | { kind: 'connection'; id: string }
+
 export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { builtin: CapabilityChoice[]; connections: ToolConnection[] }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState<string[]>([])
+  const [toolQuery, setToolQuery] = useState('')
+  const [view, setView] = useState<ConnectorView | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const backRef = useRef<HTMLDivElement>(null)
+  const restore = useRef<ConnectorView | null>(null)
   const translateBuiltin = (item: CapabilityChoice) => {
     const action = describeTool({ name: item.name, title: item.name }).action
     return action === 'other' ? item : { ...item, name: t('tools.actions.' + action), description: item.name }
   }
-  const visibleBuiltin = builtin.map(translateBuiltin).filter(i => matches(i, query))
-  const visibleConnections = connections.map(connection => connection.description === 'hostBrowser' ? { ...connection, name: t('browserControl.title'), description: t('browserControl.hint') } : connection).filter(c => matches(c, query) || c.tools.some(tool => matches(tool, query)))
-  const total = builtin.filter(i => i.selected && !i.locked).length + connections.filter(c => c.selected).reduce((n, c) => n + c.tools.filter(i => i.selected && !i.locked).length, 0)
-  const toggleGroup = (id: string) => setExpanded(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
-  const builtinOpen = Boolean(query.trim()) || expanded.includes('builtin')
-  return <Panel section="tools" onManage={props.onManage}>
-    <Search section="tools" query={query} onChange={setQuery} summary={props.draft ? t('capabilities.tools.connectionCount', { count: connections.filter(c => c.selected).length }) : t('capabilities.selected', { count: total })} />
-    <div className="capability-list">
-      {props.draft && <p className="capability-note">{t('capabilities.tools.beforeStart')}</p>}
-      {visibleBuiltin.length > 0 && <section className="capability-tool-group">
-        <DropdownMenuItem closeOnClick={false} className="capability-group-trigger" aria-expanded={builtinOpen} onClick={() => toggleGroup('builtin')}>
-          <HugeiconsIcon icon={ArrowDown01Icon} size={12} className={builtinOpen ? 'rotate-180' : ''} />
-          <span>{t('capabilities.tools.builtin')}</span>
-          <span className="capability-count">{t('capabilities.selected', { count: builtin.filter(i => i.selected && !i.locked).length })}</span>
-        </DropdownMenuItem>
-        {builtinOpen && <div className="capability-tool-children">{visibleBuiltin.map(item => <Choice key={item.id} item={item} disabled={props.loading || props.disabled} onChange={props.onChange} />)}</div>}
-      </section>}
-      <ResourceGroups items={visibleConnections}>{connection => {
-        const open = Boolean(query.trim()) || expanded.includes(connection.id) || Boolean(connection.selected && connection.credential && !connection.credential.name)
-        const tools = matches(connection, query) ? connection.tools : connection.tools.filter(tool => matches(tool, query))
-        return <section key={connection.id} className="capability-tool-group">
-          <div className="capability-connection">
-            <DropdownMenuItem closeOnClick={false} className="capability-group-trigger" aria-expanded={open} onClick={() => toggleGroup(connection.id)}>
-              <HugeiconsIcon icon={ArrowDown01Icon} size={12} className={open ? 'rotate-180' : ''} />
-              <span className="min-w-0 flex-1"><span className="capability-name">{connection.name}</span>
-                <span className="capability-description">{connection.credential?.name && <>{connection.credential.name} · </>}{connection.tools.length ? t('capabilities.selectedOf', { count: connection.tools.filter(i => i.selected && !i.locked).length, total: connection.tools.length }) : t('capabilities.tools.discover')}</span>
-                <OriginLabel resource={connection} /><Issue value={connection.issue} />
-              </span>
-            </DropdownMenuItem>
-            <ResourceSwitch name={connection.name} checked={connection.selected} disabled={connection.locked || props.loading || props.disabled} save={enabled => props.onChange({ ...connection.change!, enabled })} />
+  const builtinTools = builtin.map(translateBuiltin).sort(selectedFirst)
+  const visibleBuiltin = builtinTools.filter(item => matches(item, query))
+  const namedConnections = connections.map(connection => connection.description === 'hostBrowser' ? { ...connection, name: t('browserControl.title'), description: t('browserControl.hint') } : connection)
+  const visibleConnections = namedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query))).sort(selectedFirst)
+  const connection = view?.kind === 'connection' ? namedConnections.find(item => item.id === view.id) : undefined
+  const credential = connection?.credential
+  const needsAuth = connection?.issue === 'authorizationRequired' || Boolean(credential && !credential.choices.length)
+  const needsCredential = Boolean(credential && credential.choices.length && !credential.choices.some(item => item.id === credential.selectedId))
+  const tools = (view?.kind === 'builtin' ? builtinTools : connection?.tools ?? []).filter(item => matches(item, toolQuery)).sort(selectedFirst)
+  const activeKey = view?.kind === 'connection' ? view.id : view?.kind
+  useEffect(() => {
+    let active = true
+    // Let the menu finish registering its replacement items before restoring focus.
+    const frame = requestAnimationFrame(() => {
+      if (!active) return
+      if (view) backRef.current?.focus()
+      else if (restore.current) {
+        const previous = restore.current
+        const target = previous.kind === 'builtin' ? listRef.current?.querySelector<HTMLElement>('[data-connector-builtin]')
+          : [...listRef.current?.querySelectorAll<HTMLElement>('[data-connector-id]') ?? []].find(item => item.dataset.connectorId === previous.id)
+        target?.focus()
+        restore.current = null
+      }
+    })
+    return () => { active = false; cancelAnimationFrame(frame) }
+  }, [activeKey])
+  useEffect(() => { if (view?.kind === 'connection' && !connection) setView(null) }, [activeKey, Boolean(connection)])
+  const open = (next: ConnectorView, search: string) => { restore.current = next; setToolQuery(search); setView(next) }
+  const saveConnection = (item: ToolConnection, enabled: boolean) => props.onChange({ ...item.change!, enabled })
+
+  if (view && (view.kind === 'builtin' || connection)) return <Panel section="tools" onManage={props.onManage} manageLabel={needsAuth ? t('capabilities.tools.openSettings') : undefined}>
+    <div className="capability-detail-header">
+      <DropdownMenuItem ref={backRef} closeOnClick={false} className="capability-detail-back" aria-label={t('capabilities.tools.back')} onClick={() => setView(null)} onKeyDown={event => {
+        if (event.key !== 'ArrowDown') return
+        const target = listRef.current?.querySelector<HTMLElement>('[role="combobox"]:not([aria-disabled="true"]):not(:disabled), input, [role="menuitemcheckbox"]:not([aria-disabled="true"])')
+        if (target) { event.preventDefault(); event.stopPropagation(); target.focus() }
+      }}>
+        <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+      </DropdownMenuItem>
+      <span className="capability-name min-w-0 flex-1">{view.kind === 'builtin' ? t('capabilities.tools.builtin') : connection!.name}</span>
+      {connection && <ResourceSwitch name={connection.name} checked={connection.selected} disabled={connection.locked || props.loading || props.disabled} save={enabled => saveConnection(connection, enabled)} />}
+    </div>
+    <div ref={listRef} data-composer-connector-detail={needsAuth ? undefined : true} className="capability-list">
+      {needsAuth ? <p className="capability-empty">{t('capabilities.tools.needsAuthorization')}</p> : <>
+        {credential && (credential.choices.length > 1 || needsCredential) && <CredentialChoices value={credential} disabled={props.disabled || props.loading} onChange={async change => { await props.onChange(change); setToolQuery('') }} />}
+        {needsCredential ? <p className="capability-empty">{t('capabilities.tools.chooseCredential')}</p> : <>
+          {connection?.issue && <Issue value={connection.issue} />}
+          <div className="capability-tools-heading">{t('capabilities.tools.availableTools')}</div>
+          <Search section="tools" query={toolQuery} onChange={setToolQuery} label={t('capabilities.tools.searchOperations')} />
+          <div className="mt-2">
+            {tools.map(item => <Choice key={item.id} item={item} disabled={Boolean(connection && !connection.selected) || props.loading || props.disabled} onChange={props.onChange} />)}
+            {!tools.length && <p className="capability-empty">{t(toolQuery ? 'capabilities.noMatches' : 'capabilities.tools.noAvailableTools')}</p>}
           </div>
-          {open && <div className="capability-tool-children">
-            {connection.credential && <CredentialChoices value={connection.credential} disabled={props.disabled || props.loading} onChange={change => {
-              setExpanded(ids => ids.includes(connection.id) ? ids : [...ids, connection.id])
-              return props.onChange(change)
-            }} />}
-            {tools.map(item => <Choice key={item.id} item={item} disabled={!connection.selected || props.loading || props.disabled} onChange={props.onChange} />)}
-            {!tools.length && <p className="capability-note">{t('capabilities.tools.discover')}</p>}
-          </div>}
-        </section>
-      }}</ResourceGroups>
+        </>}
+      </>}
+    </div>
+  </Panel>
+
+  return <Panel section="tools" onManage={props.onManage}>
+    <Search section="tools" query={query} onChange={setQuery} />
+    <div ref={listRef} className="capability-list">
+      {visibleBuiltin.length > 0 && <DropdownMenuItem data-connector-builtin closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'builtin' }, query)}>
+        <span className="min-w-0 flex-1"><span className="capability-name">{t('capabilities.tools.builtin')}</span><span className="capability-description">{t('capabilities.tools.toolCount', { count: builtin.length })}</span></span>
+        <HugeiconsIcon icon={ArrowRight01Icon} className="size-3 text-muted-foreground" />
+      </DropdownMenuItem>}
+      {visibleConnections.map(item => <div key={item.id} className="capability-connection">
+        <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
+          <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
+          <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
+            <span className="capability-description">{item.issue ? t('capabilities.issues.' + item.issue) : item.tools.length ? t('capabilities.tools.toolCount', { count: item.tools.length }) : t('capabilities.tools.noAvailableTools')}</span>
+          </span>
+          <HugeiconsIcon icon={ArrowRight01Icon} className="size-3 text-muted-foreground" />
+        </DropdownMenuItem>
+        <ResourceSwitch name={item.name} checked={item.selected} disabled={item.locked || props.loading || props.disabled} save={enabled => saveConnection(item, enabled)} />
+      </div>)}
       {!visibleBuiltin.length && !visibleConnections.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.tools.empty')}</p>}
     </div>
   </Panel>
@@ -207,17 +229,21 @@ export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { b
 
 function CredentialChoices({ value, disabled, onChange }: { value: NonNullable<ToolConnection['credential']>; disabled?: boolean; onChange: ChoiceProps['onChange'] }) {
   const { t } = useTranslation()
+  const id = useId()
   const [pending, setPending] = useState(false)
-  return <div className="mb-2 border-b pb-2">
-    <p className="capability-section-label">{t('settings.credentials.select')}</p>
-    <DropdownMenuRadioGroup value={value.selectedId} aria-label={t('settings.credentials.select')} onValueChange={credentialId => {
+  return <Field className="capability-credential gap-2">
+    <FieldLabel htmlFor={id} className="text-xs font-normal text-muted-foreground">{t('settings.credentials.select')}</FieldLabel>
+    <Select items={Object.fromEntries(value.choices.map(item => [item.id, item.name]))} value={value.choices.some(item => item.id === value.selectedId) ? value.selectedId : null} disabled={disabled || pending} onValueChange={credentialId => {
+      if (!credentialId || credentialId === value.selectedId) return
       setPending(true)
-      void onChange({ kind: 'connector_credential', connectorId: value.connectorId, credentialId: String(credentialId) }).catch(notifyError).finally(() => setPending(false))
+      void Promise.resolve().then(() => onChange({ kind: 'connector_credential', connectorId: value.connectorId, credentialId: String(credentialId) })).catch(notifyError).finally(() => setPending(false))
     }}>
-      {value.choices.map(c => <DropdownMenuRadioItem key={c.id} value={c.id} label={c.name} closeOnClick={false} disabled={disabled || pending} className="min-w-0 text-xs"><span className="truncate">{c.name}</span></DropdownMenuRadioItem>)}
-    </DropdownMenuRadioGroup>
-    {!value.choices.length && <p className="capability-note">{t('settings.credentials.configureFirst')}</p>}
-  </div>
+      <SelectTrigger id={id} size="sm" className="w-full text-xs"><SelectValue placeholder={t('capabilities.tools.chooseCredential')} /></SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false}>
+        {value.choices.map(item => <SelectItem key={item.id} value={item.id} className="text-xs">{item.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  </Field>
 }
 
 export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps & {
@@ -226,8 +252,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
-  const visible = experts.filter(e => matches(e, query))
-  const showGeneral = matches(general, query)
+  const visible = [general, ...experts].filter(e => matches(e, query)).sort((a, b) => Number(b.id === value) - Number(a.id === value) || compareResourceNames(a, b))
   const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id} value={expert.id} disabled={props.disabled} closeOnClick={false} label={expert.name} className="capability-choice" title={expert.description}>
     <span className="capability-initial" aria-hidden="true">{expert.name.slice(0, 1).toLocaleUpperCase()}</span>
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
@@ -240,10 +265,9 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
     <Search section="experts" query={query} onChange={setQuery} />
     <div className="capability-list">
       <DropdownMenuRadioGroup value={value} aria-label={t('capabilities.experts.title')} onValueChange={id => onSelect(String(id))}>
-        {showGeneral && option(general)}
-        <ResourceGroups items={visible}>{option}</ResourceGroups>
+        {visible.map(option)}
       </DropdownMenuRadioGroup>
-      {!showGeneral && !visible.length && <p className="capability-empty">{t('capabilities.noMatches')}</p>}
+      {!visible.length && <p className="capability-empty">{t('capabilities.noMatches')}</p>}
     </div>
   </Panel>
 }

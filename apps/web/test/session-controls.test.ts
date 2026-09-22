@@ -31,6 +31,8 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'Button' },
+    '@monkeyai/ui/components/input': { Input: 'Input' },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => calls.push({ kind: 'manage', args: [section] }) }) },
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
     '@/entities/account/store': { useAuth },
@@ -118,10 +120,9 @@ test('the optional thinking submenu can select a model with a specific depth', a
   const f = fixture()
   const nodes = elements(f.tree)
   const menu = nodes.find((node) => node.type === 'DropdownMenuContent')
-  assert.deepEqual(
-    menu.props.children.map((group: any) => group.key),
-    ['team', 'mine', 'shared'],
-  )
+  assert.deepEqual(nodes.filter(node => node.props.className === 'composer-menu-model-row').map(node => node.key), ['team', 'mine', 'shared'])
+  assert.doesNotMatch(textContent(menu), /session.modelGroups/)
+  assert.ok(nodes.some(node => node.type === 'Input' && node.props['aria-label'] === 'session.modelSearch'))
   assert.equal(nodes.filter((node) => node.type === 'DropdownMenuTrigger').length, 1)
   assert.deepEqual(f.calls, [])
   const submenu = nodes.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
