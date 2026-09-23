@@ -368,7 +368,7 @@ export class Runtime {
             cwd: s.cwd,
             title: s.title ?? null,
             updatedAt: s.updatedAt,
-            _meta: { status: s.status, createdAt: s.createdAt, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
+            _meta: { status: s.status, createdAt: s.createdAt, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.titleSource ? { titleSource: s.titleSource } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
@@ -447,19 +447,21 @@ export class Runtime {
           ...spec(M.workspaceDiff),
           ({ params }) => workspaceDiff(this.store, params.sessionId, params.path),
         )
-        // 手动命名优先于引擎后续自动生成的标题。
+        // 手动命名优先于引擎后续自动生成的标题；传空标题则恢复最近一次自动标题。
         .onRequest(
           ...spec(M.sessionRename),
           ({ params }) => {
             const stored = this.store.get(params.sessionId)
             if (!stored) throw RequestError.resourceNotFound(params.sessionId)
-            const title = String(params.title ?? '')
+            const manual = String(params.title ?? '')
               .trim()
               .slice(0, 120)
-            const state = { title, titleSource: title ? ('user' as const) : undefined }
-            const eventSeq = this.store.setState(stored.id, state)
-            this.broadcast(M.sessionState.name, { sessionId: stored.id, state, finish: false, eventSeq })
-            return { title }
+            const generated = manual ? undefined : this.store.generatedTitle(stored.id)
+            const title = manual || generated?.title || ''
+            const titleSource = manual ? ('user' as const) : generated?.titleSource
+            const eventSeq = this.store.setState(stored.id, { title, titleSource })
+            this.broadcast(M.sessionState.name, { sessionId: stored.id, state: { title, titleSource }, finish: false, eventSeq })
+            return { title, titleSource }
           },
         )
         // 置顶与归档只改本机 meta：取消时去掉键，通知里用 false / null 表示；归档同时取消置顶。

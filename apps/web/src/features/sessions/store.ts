@@ -71,6 +71,7 @@ interface SessionsState {
   setThinking(id: string, thinking: ModelThinking | null): Promise<void>
   /** 手动压缩上下文；会话运行中会被运行时拒绝。返回 undefined 表示连接已更换 */
   compact(id: string): Promise<SessionCompactResult | undefined>
+  /** 空标题表示恢复自动标题 */
   rename(id: string, title: string): Promise<void>
   /** 置顶或取消置顶；先改列表再写回运行时，失败回滚 */
   setPinned(id: string, pinned: boolean): Promise<void>
@@ -487,6 +488,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           cwd: s.cwd,
           isDefaultWorkspace: s._meta?.isDefaultWorkspace === true,
           title: s.title ?? '',
+          ...(s._meta?.titleSource === 'user' || s._meta?.titleSource === 'agent' || s._meta?.titleSource === 'prompt' ? { titleSource: s._meta.titleSource } : {}),
           status: ((s._meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
           ...(typeof s._meta?.createdAt === 'string' ? { createdAt: s._meta.createdAt } : {}),
           updatedAt: s.updatedAt ?? '',
@@ -668,9 +670,9 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     rename: async (id, title) => {
       const agent = await connect()
-      const r = await agent.request<{ title: string }>('_monkeyai/session/rename', { sessionId: id, title })
+      const r = await agent.request<{ title: string; titleSource?: SessionSummary['titleSource'] }>('_monkeyai/session/rename', { sessionId: id, title })
       patchView(id, (v) => ({ ...v, title: r.title }))
-      patchSummary(id, { title: r.title })
+      patchSummary(id, { title: r.title, titleSource: r.titleSource })
     },
 
     setPinned: (id, pinned) => setFlags(id, { pinned }, { pinned }),

@@ -25,6 +25,7 @@ export default {
     noMatch: '没有匹配的会话',
     rename: '重命名',
     renameTitle: '重命名会话',
+    restoreTitle: '恢复自动标题',
     revealWorkspace: '打开工作区目录',
     delete: '删除',
     deleteTitle: '删除这个会话？',

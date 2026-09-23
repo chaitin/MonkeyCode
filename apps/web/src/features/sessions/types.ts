@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -25,6 +25,8 @@ export interface SessionSummary {
   cwd: string
   isDefaultWorkspace?: boolean
   title: string
+  /** 标题来源；user 表示手动命名过，可恢复为自动标题 */
+  titleSource?: SessionInfo['titleSource']
   status: SessionStatus
   /** 建立时间；项目可以按它排任务。旧运行时不带这个字段，排序时按 0 处理 */
   createdAt?: string

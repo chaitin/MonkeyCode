@@ -296,7 +296,7 @@ export function summaryFromState(notification: SessionStateNotification): Partia
     ...(state.status ? { status: state.status } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
-    ...(state.title === undefined ? {} : { title: state.title }),
+    ...(state.title === undefined ? {} : { title: state.title, titleSource: state.titleSource }),
     ...(state.updatedAt === undefined ? {} : { updatedAt: state.updatedAt }),
     // 取消置顶/归档在通知里是 false / null；摘要里统一用 undefined
     ...(state.pinned === undefined ? {} : { pinned: state.pinned || undefined }),

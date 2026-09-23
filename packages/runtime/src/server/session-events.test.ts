@@ -506,6 +506,22 @@ test('renaming publishes local title state and protects it from later generated 
   )
 })
 
+test('clearing a manual title restores the latest generated title', async (t) => {
+  const f = await fixture(t)
+  const agent = f.connection.agent
+  f.event('session_summary', { summary: 'Generated title' })
+  await agent.request('_monkeyai/session/rename', { sessionId: 'session', title: 'My task' })
+  f.event('session_summary', { summary: 'Later generated title' })
+  const restored = await agent.request<{ title: string; titleSource?: string }>('_monkeyai/session/rename', { sessionId: 'session', title: '' })
+  assert.deepEqual(restored, { title: 'Later generated title', titleSource: 'agent' })
+  assert.deepEqual(f.states.at(-1)?.state, { title: 'Later generated title', titleSource: 'agent' })
+  await agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  await agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: '/workspace', mcpServers: [] })
+  const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.equal(page.session.title, 'Later generated title')
+  assert.equal(page.session.titleSource, 'agent')
+})
+
 test('rejected project requests carry their reason instead of an Internal error envelope', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent

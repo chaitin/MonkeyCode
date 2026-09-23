@@ -28,6 +28,7 @@ export default {
     noMatch: 'No matching sessions',
     rename: 'Rename',
     renameTitle: 'Rename session',
+    restoreTitle: 'Restore auto title',
     revealWorkspace: 'Open workspace folder',
     delete: 'Delete',
     deleteTitle: 'Delete this session?',

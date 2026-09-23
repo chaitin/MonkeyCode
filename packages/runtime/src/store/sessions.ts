@@ -20,14 +20,14 @@ import { migrateToolFilter } from '@monkeyai/protocol'
 import { OUTLINE_TEXT_CHARS, type HistoryDirection, type SessionEvent, type SessionHistoryPage, type SessionInfo, type SessionOutline, type SessionOutlineEntry, type StoredMessage, type StoredToolCall, type SessionStatus, type ToolStatus } from '@monkeyai/protocol'
 import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
-import { projectEvent, finishProjection, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
+import { projectEvent, finishProjection, titleFromEvents, REPLAY_VERSION, type ProjectionState, type ReplayRecord } from './session-projector.ts'
 import { successfulFileChanges } from './file-changes.ts'
 import { stopAllTasks } from './session-tasks.ts'
 import type { SessionQueue } from '@monkeyai/protocol'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
-export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'createdAt' | 'updatedAt' | 'pinned' | 'archivedAt' | 'parent' | 'agent'>
+export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'titleSource' | 'status' | 'createdAt' | 'updatedAt' | 'pinned' | 'archivedAt' | 'parent' | 'agent'>
 export type EventInput = Omit<SessionEvent, 'version' | 'seq' | 'at'> & { at?: string }
 export interface RecordedEvent {
   eventSeq: number
@@ -295,6 +295,14 @@ export class SessionStore {
   }
   pendingTool(id: string, toolId: string): StoredToolCall | undefined {
     return this.state(id)?.pending?.toolCalls[toolId]
+  }
+
+  generatedTitle(id: string): Pick<SessionInfo, 'title' | 'titleSource'> | undefined {
+    const state = this.state(id)
+    if (!state) return undefined
+    return titleFromEvents(state.info, (function* () {
+      for (const row of readJsonLinesReverse<SessionEvent>(join(state.path, 'events.jsonl'), state.eventBytes)) yield row.value
+    })())
   }
 
   /** 按需读取某次工具调用的完整记录：先看当前轮次，再倒读 replay。 */
@@ -732,6 +740,7 @@ export class SessionStore {
       isDefaultWorkspace: info.isDefaultWorkspace,
       projectId: info.projectId,
       title: info.title,
+      ...(info.titleSource ? { titleSource: info.titleSource } : {}),
       status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
       createdAt: info.createdAt,
       updatedAt: info.updatedAt,

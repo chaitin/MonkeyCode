@@ -126,6 +126,19 @@ test('manual titles survive later engine summaries and replay rebuilding', (t) =
   reopened.release('session')
 })
 
+test('generated titles are recovered from the event log after a manual rename', (t) => {
+  const f = fixture(t)
+  f.store.create(metadata())
+  turn(f.store, 'First   prompt')
+  turn(f.store, 'Second prompt')
+  f.store.setState('session', { title: 'My task', titleSource: 'user' })
+  assert.deepEqual(f.store.generatedTitle('session'), { title: 'First prompt', titleSource: 'prompt' })
+  event(f.store, 'session_summary', { summary: 'Generated title' })
+  event(f.store, 'session_summary', { summary: ' Later generated title ' })
+  assert.deepEqual(f.store.generatedTitle('session'), { title: 'Later generated title', titleSource: 'agent' })
+  f.store.release('session')
+})
+
 test('Raw engine messages append once, replay combines chunks and meta contains no message bodies', (t) => {
   const f = fixture(t)
   f.store.create(metadata())

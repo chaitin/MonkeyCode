@@ -81,6 +81,26 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
   }))
 }
 
+/** 手动命名会覆盖 title；清空时从事件日志找回自动标题：最近一次引擎摘要，没有就用首条输入。 */
+export function titleFromEvents(info: Pick<SessionInfo, 'id' | 'cwd'>, newestFirst: Iterable<SessionEvent>): Pick<SessionInfo, 'title' | 'titleSource'> | undefined {
+  let prompt = ''
+  for (const event of newestFirst) {
+    const params = event.message.params ?? {}
+    if (typeof params.session_id === 'string' && params.session_id !== info.id) continue
+    const method = event.message.method ?? event.requestMethod
+    if (method === 'session/sendMessage' && event.direction === 'out') {
+      const { text, files } = splitAttachmentMessage(String(params.message ?? ''), info.cwd)
+      prompt = text || files[0]?.name || prompt
+    } else if (method === 'event/stream') {
+      const data = (params.data ?? {}) as Record<string, any>
+      const summary = typeof data.summary === 'string' ? data.summary.trim() : ''
+      if (params.type === 'session_summary' && summary) return { title: summary, titleSource: 'agent' }
+      if (params.type === 'user_message' && data.source !== 'steer' && data.message) prompt = String(data.message)
+    }
+  }
+  return prompt ? { title: prompt.replace(/\s+/g, ' ').slice(0, 60), titleSource: 'prompt' } : undefined
+}
+
 function beginInput(state: ProjectionState, event: SessionEvent, previousAt: string): ReplayRecord[] {
   const records: ReplayRecord[] = []
   if (state.pending) {

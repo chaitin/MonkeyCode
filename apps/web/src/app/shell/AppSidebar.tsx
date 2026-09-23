@@ -720,12 +720,11 @@ function RenameDialog({ session, onClose, onSave }: { session: SessionSummary | 
   useEffect(() => {
     if (session) setTitle(sessionLabel(session, t('nav.newSession')))
   }, [session, t])
-  const submit = async () => {
-    const v = title.trim()
-    if (!v || !session) return
+  const submit = async (value: string) => {
+    if (!session) return
     setBusy(true)
     try {
-      await onSave(v)
+      await onSave(value)
       onClose()
     } finally {
       setBusy(false)
@@ -740,12 +739,17 @@ function RenameDialog({ session, onClose, onSave }: { session: SessionSummary | 
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            void submit()
+            if (title.trim()) void submit(title.trim())
           }}
           className="flex flex-col gap-4"
         >
           <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
           <DialogFooter>
+            {session?.titleSource === 'user' && (
+              <Button type="button" variant="ghost" className="sm:mr-auto" disabled={busy} onClick={() => void submit('')}>
+                {t('nav.restoreTitle')}
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
