@@ -12,7 +12,10 @@ test('a submitting message appears as a user bubble until the authoritative echo
   const dom = createMarkdownDom()
   const { create } = createRequire(import.meta.url)('zustand')
   const { createRoot } = await import('react-dom/client')
-  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const useSessions = create(() => ({
+    views: {} as Record<string, SessionView>,
+    designCatalogDetail: async () => ({ ref: { id: 'winter-deck' }, name: '冬季旅行手帐', previewUrl: 'https://example.test/cover.png' }),
+  }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
     // 缩略图会读取附件；这里只关心消息流本身
@@ -36,7 +39,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  let view: SessionView = emptyView('s', '/w')
+  let view: SessionView = { ...emptyView('s', '/w'), design: { templateRef: { id: 'winter-deck' } } as SessionView['design'] }
   const render = async (patch: Partial<SessionView>) => React.act(async () => {
     view = { ...view, ...patch }
     useSessions.setState({ views: { s: view } })
@@ -47,6 +50,8 @@ test('a submitting message appears as a user bubble until the authoritative echo
   const pending = () => container.querySelector('[data-message-id="submitting:q1"]')
   assert.equal(pending()?.getAttribute('data-role'), 'user')
   assert.match(pending()!.textContent!, /First question/)
+  assert.match(pending()!.textContent!, /冬季旅行手帐/)
+  assert.equal(pending()?.querySelector('img')?.getAttribute('src'), 'https://example.test/cover.png')
   assert.match(pending()!.textContent!, /image.png/)
   assert.match(pending()!.textContent!, /composer.activity.preparing/)
   await render({ queue: { ...queue, dispatchingId: 'q1' } })
@@ -69,6 +74,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
   assert.equal(pending(), null)
   assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
   assert.ok(container.querySelector('[data-message-id="authoritative"]'))
+  assert.match(container.querySelector('[data-message-id="authoritative"]')!.textContent!, /冬季旅行手帐/)
   assert.doesNotMatch(container.textContent!, /session.queue.submitting/)
 
   // 新会话打开时先读到用户消息和助手占位，随后才收到同一条用户消息的实时回显。
@@ -88,7 +94,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
   await render(applyMessage(view, { sessionId: 's', message: { id: 'u-first', queueMessageId: 'q1', role: 'user', at: 2, parts: [{ type: 'text', text: 'hello' }] }, eventSeq: 11 }))
   await render({ queue: { paused: false, messages: [] } })
   assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
-  assert.equal(container.querySelector('[data-message-id="u-first"]')?.textContent, 'hello')
+  assert.match(container.querySelector('[data-message-id="u-first"]')!.textContent!, /hello/)
   await render(applyUpdate(view, { sessionId: 's', _meta: { messageId: 'a-first', eventSeq: 12, updateIndex: 0 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hi!' } } }))
   assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
   assert.equal(container.querySelectorAll('[data-message-id="a-first"]').length, 1)

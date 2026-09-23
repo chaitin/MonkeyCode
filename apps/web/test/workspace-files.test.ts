@@ -8,6 +8,7 @@ import { createInstance } from 'i18next'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { workspaceBreadcrumbs, workspaceRelativePath, parentDirectory } from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -44,7 +45,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
   const listing = (path: string, offset: number) => {
     const entries = offset ? [{ name: 'tail.md', kind: 'file' }]
       : path ? [{ name: 'Architecture.md', kind: 'file' }, { name: 'nested', kind: 'directory' }]
-        : [{ name: 'docs', kind: 'directory' }, { name: 'README.md', kind: 'file' }]
+        : [{ name: 'docs', kind: 'directory' }, { name: 'poster.png', kind: 'file' }, { name: 'README.md', kind: 'file' }]
     return {
       path: '/canonical/project/' + path,
       entries: entries.map(item => ({ ...item, path: '/canonical/project/' + (path ? path + '/' : '') + item.name })),
@@ -159,6 +160,21 @@ test('files navigate by directory and breadcrumbs; returning from a file preserv
   assert.equal(f.current().directory, 'docs')
   await f.click('上一级目录')
   assert.equal(f.current().directory, '')
+})
+
+test('workspace images expose their session-relative path for internal canvas dragging', async t => {
+  const f = await fixture(t)
+  const image = f.button('poster.png')
+  const text = f.button('README.md')
+  assert.equal(image.draggable, true)
+  assert.equal(text.draggable, false)
+  const values = new Map<string, string>()
+  const dataTransfer = { effectAllowed: 'none', setData: (type: string, value: string) => values.set(type, value) }
+  const event = new document.defaultView!.Event('dragstart', { bubbles: true })
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  await React.act(async () => image.dispatchEvent(event))
+  assert.equal(dataTransfer.effectAllowed, 'copy')
+  assert.deepEqual(JSON.parse(values.get(WORKSPACE_IMAGE_DRAG_TYPE)!), { sessionId: 's', path: 'poster.png', name: 'poster.png' })
 })
 
 test('one refresh action reloads the current folder/file, retains content on failure, and folder-reveal failures do not clear the preview', async t => {

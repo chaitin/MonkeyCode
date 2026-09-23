@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "monkeyai-design",
+  "name": "MonkeyAI Design Expert",
+  "description": "面向本地无限画布的数字产品设计专家，创建和精修 HTML、图片与分层海报设计产物。",
+  "category": "design",
+  "tags": ["design", "canvas", "html", "image"],
+  "prompt_file": "prompt.md",
+  "builtin_tools": {
+    "whitelist": [],
+    "blacklist": []
+  },
+  "rules": [
+    {"name": "canvas-contract", "path": "rules/canvas-contract.md"},
+    {"name": "artifact-contract", "path": "rules/artifact-contract.md"},
+    {"name": "design-quality-gates", "path": "rules/design-quality-gates.md"}
+  ],
+  "skills": [
+    {"path": "skills/canvas-workflow"},
+    {"path": "skills/reference-image-style"},
+    {"path": "skills/design-discovery"},
+    {"path": "skills/visual-direction"},
+    {"path": "skills/html-design"},
+    {"path": "skills/image-design"},
+    {"path": "skills/logo-design"},
+    {"path": "skills/poster-design"},
+    {"path": "skills/greeting-card-design"},
+    {"path": "skills/design-refine"},
+    {"path": "skills/design-review"},
+    {"path": "skills/craft-typography"},
+    {"path": "skills/craft-color"},
+    {"path": "skills/craft-anti-ai-slop"},
+    {"path": "skills/craft-accessibility-baseline"},
+    {"path": "skills/craft-state-coverage"}
+  ]
+}

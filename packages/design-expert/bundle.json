@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kind": "expert",
+  "id": "monkeyai-design",
+  "version": "1.5.0",
+  "entry": "expert.json",
+  "requires": {
+    "host_tools": [
+      "canvas_get_document",
+      "canvas_get_selection",
+      "canvas_create_html",
+      "canvas_add_artifact_asset",
+      "canvas_commit_html",
+      "canvas_capture_preview",
+      "design_jury_submit",
+      "canvas_create_image",
+      "canvas_create_layer_group",
+      "canvas_update_node",
+      "canvas_delete_node",
+      "design_catalog_search",
+      "design_catalog_detail",
+      "design_catalog_logo_batch"
+    ],
+    "agent_mcp_servers": ["monkeyai-media"]
+  }
+}

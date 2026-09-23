@@ -62,6 +62,7 @@ function service() {
       if (id === './port-stream') return { portStream }
       if (id === '@/services/host') return { host: { connectAcp: async (id: string) => { requests.push(id) } } }
       if (id === '@monkeyai/protocol') return protocol
+      if (id === '@monkeyai/protocol/methods') return require(id)
       throw new Error(`Unexpected import: ${id}`)
     },
     module.exports, module, window,
@@ -91,6 +92,7 @@ function service() {
 test('request timeouts follow the method policy', () => {
   const { api } = service()
   assert.equal(api.requestTimeout(acp.methods.agent.session.prompt), null)
+  assert.equal(api.requestTimeout('_monkeyai/design/canvas/media'), null)
   assert.equal(api.requestTimeout(acp.methods.agent.session.new), api.LONG_REQUEST_TIMEOUT_MS)
   assert.equal(api.requestTimeout('_monkeyai/resources/skills/import'), api.LONG_REQUEST_TIMEOUT_MS)
   assert.equal(api.requestTimeout('_monkeyai/session/resources/set'), api.LONG_REQUEST_TIMEOUT_MS)
@@ -133,7 +135,7 @@ test('history and configuration loading reset their busy flags when a request ti
   const { create } = require('zustand')
   const { methods } = require('@agentclientprotocol/sdk')
   const agent = { request: async (method: string) => { throw Object.assign(new Error('acp_timeout'), { name: 'AcpTimeoutError', method }) } }
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': { connect: async () => agent, disconnect: () => {}, methods, setHandlers: () => {} }, '@/shared/errors': errors })
+  const loader = createSourceLoader({ '@/services/host': { host: {} }, zustand: { create }, '@/services/acp': { connect: async () => agent, disconnect: () => {}, methods, setHandlers: () => {} }, '@/shared/errors': errors })
   const store = loader.load(loader.source('features/sessions/store.ts')).useSessions
   store.setState({ sessions: [{ id: 's', cwd: '/w', title: '', status: 'idle', updatedAt: '' }] })
   await store.getState().open('s')

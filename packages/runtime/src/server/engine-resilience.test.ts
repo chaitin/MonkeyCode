@@ -92,18 +92,21 @@ setInterval(() => {}, 1000)
 
 test('the engine child does not inherit the runtime credentials from the environment', { timeout: 10000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-engine-env-'))
-  const previous = { key: process.env.MONKEYAI_DATA_KEY, token: process.env.MONKEYAI_ACCESS_TOKEN }
+  const previous = { key: process.env.MONKEYAI_DATA_KEY, token: process.env.MONKEYAI_ACCESS_TOKEN, media: process.env.MONKEYAI_MEDIA_API_KEY }
   process.env.MONKEYAI_DATA_KEY = 'secret-data-key'
   process.env.MONKEYAI_ACCESS_TOKEN = 'secret-access-token'
+  process.env.MONKEYAI_MEDIA_API_KEY = 'secret-media-key'
   t.after(() => {
     if (previous.key === undefined) delete process.env.MONKEYAI_DATA_KEY
     else process.env.MONKEYAI_DATA_KEY = previous.key
     if (previous.token === undefined) delete process.env.MONKEYAI_ACCESS_TOKEN
     else process.env.MONKEYAI_ACCESS_TOKEN = previous.token
+    if (previous.media === undefined) delete process.env.MONKEYAI_MEDIA_API_KEY
+    else process.env.MONKEYAI_MEDIA_API_KEY = previous.media
     rmSync(root, { recursive: true, force: true })
   })
   const bin = script(root, 'engine.mjs', `
-const leaked = Object.keys(process.env).filter(name => name === 'MONKEYAI_DATA_KEY' || name === 'MONKEYAI_ACCESS_TOKEN')
+const leaked = Object.keys(process.env).filter(name => name === 'MONKEYAI_DATA_KEY' || name === 'MONKEYAI_ACCESS_TOKEN' || name === 'MONKEYAI_MEDIA_API_KEY')
 send({ jsonrpc: '2.0', method: 'system/ready', params: { version: 'test', protocolVersion: '1', capabilities: leaked.length ? leaked : ['clean'] } })
 createInterface({ input: process.stdin }).on('close', () => process.exit(0))
 `)

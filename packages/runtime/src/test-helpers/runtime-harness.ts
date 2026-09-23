@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
+import type { CanvasJuryResult, CanvasPreviewRequestNotification, SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Runtime } from '../runtime.ts'
@@ -13,6 +13,7 @@ import type { Engine, EngineAnswer, EngineQuestion } from '../engines/types.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { AgentApi } from '../server/api.ts'
+import type { DesignProvider } from '../server/design-task.ts'
 
 // 一行起一个带假引擎的运行时并连上 ACP 客户端。服务端目录用替身 fetch 提供一个模型；
 // 没有资源同步，所以规则、技能、专家为空，resource_config 只带本机 MCP（也为空）。
@@ -25,6 +26,7 @@ const CATALOG = {
   model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' },
   models: [{ id: MODEL_ID, model: 'wire-model', display_name: 'Model', protocol: 'anthropic', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 2000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }],
 }
+const IMAGE_MODEL = { id: 'image-model', model: 'image-router@image-model', display_name: 'Image Model', protocol: 'image_generation', kind: 'image', ownership_type: 'system', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false, credit_multiplier: 1, image_config: { qualities: ['1K', '2K', '4K'], aspect_ratios: ['1:1', '16:9', '4:3', '3:4'], default_quality: '1K', default_aspect_ratio: '1:1', operations: ['generate', 'edit'] }, image_pricing: { base_credits_per_image: '1' } }
 
 export interface EngineLogEntry {
   direction: 'in' | 'out'
@@ -68,6 +70,9 @@ export interface HarnessOptions extends FakeEngineOptions {
   engine?: Engine
   /** 宿主释放原生资源的回调；批量删除测试用它核对每个会话都通知了宿主 */
   onSessionDeleted?: (sessionId: string) => void
+  designProvider?: DesignProvider
+  mediaFetch?: typeof globalThis.fetch
+  supportsVision?: boolean
 }
 
 export async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
@@ -100,7 +105,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   const logFile = options.logFile ?? join(root, 'fake-engine.log')
   if (!mocked.has(t)) {
     mocked.add(t)
-    t.mock.method(globalThis, 'fetch', async () => Response.json(CATALOG))
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ ...CATALOG, models: [...CATALOG.models.map(model => ({ ...model, supports_vision: options.supportsVision ?? model.supports_vision })), ...(options.mediaFetch ? [IMAGE_MODEL] : [])] }))
   }
   const config = new ConfigSync({
     api: new AgentApi('https://server.invalid', async () => 'access-secret'),
@@ -111,7 +116,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   await config.refresh()
   const engine = options.engine ?? fakeEngine(root, { env: options.env, readyTimeoutMs: options.readyTimeoutMs, logFile })
   const logs: string[] = []
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, browserHost: options.browserHost })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, browserHost: options.browserHost, designProvider: options.designProvider, mediaFetch: options.mediaFetch })
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) return
@@ -126,7 +131,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry) : []
 
   const client = (name: string, handlers: ClientHandlers = {}) => {
-    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[], toolProgress: [] as SessionToolProgressNotification[], toolSummaries: [] as SessionToolSummaryNotification[] }
+    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], previews: [] as CanvasPreviewRequestNotification[], juries: [] as CanvasJuryResult[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[], toolProgress: [] as SessionToolProgressNotification[], toolSummaries: [] as SessionToolSummaryNotification[] }
     const connection = acp
       .client({ name })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
@@ -159,6 +164,16 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
         ({ params }) => {
           received.deleted.push(params.sessionId)
         },
+      )
+      .onNotification(
+        M.designCanvasPreviewRequested.name,
+        (p) => p as CanvasPreviewRequestNotification,
+        ({ params }) => { received.previews.push(params) },
+      )
+      .onNotification(
+        M.designCanvasJuryChanged.name,
+        (p) => p as CanvasJuryResult,
+        ({ params }) => { received.juries.push(params) },
       )
       .onNotification(
         M.sessionRequestCancelled.name,

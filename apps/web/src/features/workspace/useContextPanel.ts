@@ -25,6 +25,9 @@ export function useContextPanel() {
   const openFile = useCallback((file: SessionFileChange, mode: FileMode = 'content') => {
     if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, toolCallId: file.toolCallId, messageId: file.messageId, mode })
   }, [sessionId, scope])
+  const openWorkspaceFile = useCallback((path: string, mode: FileMode = 'preview') => {
+    if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, mode })
+  }, [sessionId, scope])
   const openBrowser = useCallback((url: string) => { if (sessionId) useWorkspacePanel.getState().browse(scope, url) }, [sessionId, scope])
-  return { available, visible, scope, view, toggle, show, openFile, openBrowser, hide: close }
+  return { available, visible, scope, view, toggle, show, openFile, openWorkspaceFile, openBrowser, hide: close }
 }

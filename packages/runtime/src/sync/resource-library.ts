@@ -13,6 +13,7 @@ import type { ZipEntry } from '../store/zip.ts'
 import { readJson, writeJson } from '../store/files.ts'
 import { ruleFilePath, syncRuleFiles } from '../store/rule-files.ts'
 import { connectorName, connectorDefaultEnabled, isCallableConnector, type AgentRule, type ResourceSync } from './resources.ts'
+import { BUILTIN_DESIGN_EXPERT_ID, builtinDesignExpert } from '../builtin/design-expert-resource.ts'
 
 export interface CompiledSkill extends EngineResourceRef, ResourceOwnership { name: string; description: string; commandName?: string; invokable?: boolean; error?: string }
 export interface CompiledExpert extends EngineResourceRef, ResourceOwnership {
@@ -203,6 +204,18 @@ export class ResourceLibrary {
       } catch (error) {
         return { id: d.id, ...ownership, path: join(this.root, '.unavailable', hash(d.id)), version: 'unavailable', definition: d, skills, server, enabled: false, error: (error as Error).message }
       }
+    })
+    if (this.experts.some(expert => expert.id === BUILTIN_DESIGN_EXPERT_ID)) throw new Error('Duplicate expert ID: ' + BUILTIN_DESIGN_EXPERT_ID)
+    const builtin = builtinDesignExpert()
+    this.experts.push({
+      id: BUILTIN_DESIGN_EXPERT_ID,
+      ...this.publish('experts', BUILTIN_DESIGN_EXPERT_ID, builtin.files, 'team', 'local'),
+      scope: 'team',
+      origin: 'local',
+      definition: builtin.definition,
+      skills: builtin.skills,
+      server: false,
+      enabled: true,
     })
     this.collect()
   }

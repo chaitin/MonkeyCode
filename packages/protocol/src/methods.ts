@@ -5,6 +5,8 @@ import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInp
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { BrowserSessionState } from './browser'
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest } from './sessions'
+import type { DesignCatalogDetailRequest, DesignCatalogRequest, DesignHostActionRequest } from './design'
+import type { CanvasApplyRequest, CanvasChangedNotification, CanvasGetRequest, CanvasHtmlImageMediaRequest, CanvasHtmlUpdateRequest, CanvasJuryResult, CanvasMediaProgressNotification, CanvasMediaRequest, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasSelectionSetRequest } from './design-canvas'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -180,6 +182,17 @@ export const MONKEYAI_METHODS = {
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
   sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),
   sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null }>('_monkeyai/session/thinking/set', '修改会话的思考深度', shape({ ...session, thinking: 'thinking|null' })),
+  sessionDesignAction: request<DesignHostActionRequest>('_monkeyai/session/design/action', '由客户端触发设计快照、检查点或生成应用；运行时通过 Host Provider 执行', shape({ ...session, action: ['sync_snapshot', 'submit_checkpoint', 'generate_application'] })),
+  designCatalog: request<DesignCatalogRequest>('_monkeyai/design/catalog', '读取模板和设计系统目录，供首页设计任务选择', shape({ designType: 'string?', query: 'string?' })),
+  designCatalogDetail: request<DesignCatalogDetailRequest>('_monkeyai/design/catalog/detail', '读取模板详情，供首页展示完整模板提示词', shape({ id: 'string' })),
+  designCanvasImportImage: request<{ sessionId: string; name: string; dataUrl: string; x: number; y: number }>('_monkeyai/design/canvas/import-image', '将拖入的图片保存到工作区并创建画布节点', shape({ ...session, name: 'string', dataUrl: 'string', x: 'number', y: 'number' })),
+  designCanvasGet: request<CanvasGetRequest>('_monkeyai/design/canvas/get', '读取当前设计会话绑定的本地画布', shape(session)),
+  designCanvasApply: request<CanvasApplyRequest>('_monkeyai/design/canvas/apply', '通过统一 Canvas Operation 修改当前画布', shape({ ...session, operation: 'object' })),
+  designCanvasHtmlUpdate: request<CanvasHtmlUpdateRequest>('_monkeyai/design/canvas/html/update', '保存 HTML 容器内组件的属性修改', shape({ ...session, nodeId: 'string', content: 'string' })),
+  designCanvasHtmlImageMedia: request<CanvasHtmlImageMediaRequest>('_monkeyai/design/canvas/html/image-media', '处理 HTML 内关联图片容器的图片资源', shape({ ...session, nodeId: 'string', assetPath: 'string', action: ['remove_background', 'upscale', 'repair'] })),
+  designCanvasMedia: request<CanvasMediaRequest>('_monkeyai/design/canvas/media', '对画布图片执行抠图、分层、超分、修复、裁切或擦除', shape({ ...session, nodeId: 'string', action: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'erase'], crop: 'object?', mask: 'array?', points: 'array?', radius: 'number?', replaceNodeId: 'string?', prompt: 'string?', layers: 'array?' })),
+  designCanvasSelectionSet: request<CanvasSelectionSetRequest>('_monkeyai/design/canvas/selection/set', '更新当前设计会话的画布选区', shape({ ...session, nodeIds: 'array', focusedNodeId: 'string?' })),
+  designCanvasPreviewResolve: request<CanvasPreviewResolveRequest>('_monkeyai/design/canvas/preview/resolve', '返回桌面端真实 HTML 预览截图', shape({ requestId: 'string', dataUrl: 'string?', error: 'string?' })),
   workspaceList: request<{ sessionId: string; path?: string; offset?: number }>('_monkeyai/workspace/list', '列出工作区目录', shape({ ...session, path: 'string?', offset: 'number?' })),
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
@@ -244,6 +257,10 @@ export const MONKEYAI_METHODS = {
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
   sessionBrowserChanged: notify<BrowserSessionState>('_monkeyai/session/browser/changed', '浏览器授权和控制状态变化'),
+  designCanvasChanged: notify<CanvasChangedNotification>('_monkeyai/design/canvas/changed', '本地画布文档发生变化'),
+  designCanvasMediaProgress: notify<CanvasMediaProgressNotification>('_monkeyai/design/canvas/media/progress', '画布媒体处理的真实阶段与进度发生变化'),
+  designCanvasPreviewRequested: notify<CanvasPreviewRequestNotification>('_monkeyai/design/canvas/preview/requested', '请求当前桌面客户端渲染并截图设计节点'),
+  designCanvasJuryChanged: notify<CanvasJuryResult>('_monkeyai/design/canvas/jury/changed', 'Design Jury 已完成一轮确定性评分'),
   sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),
   sessionToolProgress: notify<SessionToolProgressNotification>('_monkeyai/session/tool_progress', '本轮工具执行的进度快照：按更大的 sequence 原地替换进度条，轮次结束即清除；瞬态，不持久化也不回放'),
   sessionToolSummary: notify<SessionToolSummaryNotification>('_monkeyai/session/tool_summary', '一批工具完成后的展示小结，按 toolCallIds 补到已发出的工具卡上；历史随工具记录一起回放'),

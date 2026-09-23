@@ -13,6 +13,7 @@ const host: HostApi = {
   kind: 'electron',
   platform: process.platform as HostPlatform,
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  listFonts: () => ipcRenderer.invoke('fonts:list'),
   getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
   openLogsDirectory: () => ipcRenderer.invoke('diagnostics:openLogs'),
   getPrefs: () => ipcRenderer.invoke('prefs:get'),
@@ -67,6 +68,7 @@ const host: HostApi = {
     show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),
     hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
     capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
+    render: (scope, path, content, width, height) => ipcRenderer.invoke('workspace:html-preview:render', scope, path, content, width, height),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
   },
   browser: {

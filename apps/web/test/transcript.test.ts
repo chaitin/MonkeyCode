@@ -2,9 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
-import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
+import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, visibleUserParts, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
+
+test('user message shows selected canvas node once and keeps same-named manual attachments', () => {
+  const node = { type: 'canvas_node' as const, id: 'image-1', title: '主标', nodeType: 'image' as const }
+  const manual = { type: 'file' as const, name: '主标', uri: 'file:///manual.png' }
+  const automatic = { type: 'file' as const, name: '主标', uri: 'file:///canvas.png', canvasNodeId: node.id }
+  assert.deepEqual(visibleUserParts([node, { type: 'text', text: '丑' }, manual, automatic]), [node, { type: 'text', text: '丑' }, manual])
+  assert.deepEqual(visibleUserParts([manual, automatic]), [manual, automatic])
+})
 
 function ids(): TranscriptIds {
   let n = 0
@@ -137,6 +145,19 @@ test('overlapping history completes a partial user echo while unrelated history 
   const older = applyPage(partial, { ...snapshot, messages: [{ id: 'earlier', role: 'user', at: 0, parts: [] }] }, 'older', [])
   const completed = applyUpdate(older, user('lo'))
   assert.deepEqual(completed.messages.at(-1)!.parts, [{ type: 'text', text: 'hello' }], 'loading older history must not freeze a newer live user message')
+})
+
+test('user chunks attach canvas node snapshots once', () => {
+  const i = ids()
+  const meta = { messageId: 'u1', messageAt: 7, messageCanvasNodes: [{ id: 'text-layer', title: '文字层', nodeType: 'html' }] }
+  let view = applyUpdate(emptyView('s', '/w'), update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '修改它' } }, meta), i)
+  view = applyUpdate(view, update({ sessionUpdate: 'user_message_chunk', content: { type: 'resource_link', uri: 'file:///a.png', name: 'a.png' } }, meta), i)
+  assert.deepEqual(view.messages[0]!.parts, [
+    { type: 'canvas_node', id: 'text-layer', title: '文字层', nodeType: 'html' },
+    { type: 'text', text: '修改它' },
+    { type: 'file', name: 'a.png', uri: 'file:///a.png' },
+  ])
+
 })
 
 test('while the range is parked in history, content updates only raise the new-message flag but metadata still applies', () => {

@@ -1,5 +1,6 @@
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
+import type { CanvasNodeReference } from '@monkeyai/protocol'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
@@ -14,6 +15,13 @@ let seq = 0
 export const defaultIds: TranscriptIds = {
   nextId: (prefix) => `${prefix}-${Date.now()}-${++seq}`,
   now: () => Date.now(),
+}
+
+function canvasNodeParts(value: unknown): Array<{ type: 'canvas_node' } & CanvasNodeReference> {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(node => node && typeof node === 'object' && typeof node.id === 'string' && typeof node.title === 'string' && (node.nodeType === 'image' || node.nodeType === 'html')
+    ? [{ type: 'canvas_node' as const, id: node.id, title: node.title, nodeType: node.nodeType }]
+    : [])
 }
 
 export const emptyView = (id: string, cwd: string): SessionView => ({
@@ -38,6 +46,11 @@ export const emptyView = (id: string, cwd: string): SessionView => ({
   newMessages: false,
   sending: false,
 })
+
+export function visibleUserParts(parts: ViewMessage['parts']): ViewMessage['parts'] {
+  const nodeIds = new Set(parts.filter(part => part.type === 'canvas_node').map(part => part.id))
+  return parts.filter(part => part.type !== 'file' || !part.canvasNodeId || !nodeIds.has(part.canvasNodeId))
+}
 
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
 export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = []) {
@@ -166,14 +179,17 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
       // 标准 ACP 分片的兼容路径；MonkeyAI 的用户输入通过 applyMessage 整条更新。
       const index = messageId ? v.messages.findIndex((m) => m.role === 'user' && m.id === messageId) : -1
       const existing = v.messages[index]
-      const message: ViewMessage = existing ?? { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: [], ...(origin ? { origin } : {}) }
+      const nodes = canvasNodeParts(_meta?.messageCanvasNodes)
+      const message: ViewMessage = existing ?? { id: messageId ?? ids.nextId('u'), role: 'user', at: messageAt ?? ids.now(), parts: nodes, ...(origin ? { origin } : {}) }
+      const withNodes = existing && nodes.length && !existing.parts.some(part => part.type === 'canvas_node')
+        ? { ...message, parts: [...nodes, ...message.parts] } : message
       const put = (next: ViewMessage): SessionView => ({ ...v, messages: index < 0 ? [...v.messages, next] : v.messages.map((m, i) => i === index ? next : m) })
       if (u.content.type === 'text') {
-        return put(appendText(message, 'text', u.content.text))
+        return put(appendText(withNodes, 'text', u.content.text))
       }
       if (u.content.type === 'resource_link') {
         const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri }
-        return put({ ...message, parts: [...message.parts, file] })
+        return put({ ...withNodes, parts: [...withNodes.parts, file] })
       }
       return v
     }
@@ -268,6 +284,7 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     // 错误和「是否已在转录里」同生同灭：只更一个会让旧标记挂在新错误上
+    ...(Object.hasOwn(state, 'design') ? { design: state.design } : {}),
     ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError, errorInTranscript: state.lastErrorInTranscript } : {}),
   }
 }
@@ -398,6 +415,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     tasks: info.tasks ?? [],
     parent: info.parent,
     agent: info.agent,
+    design: info.design,
     error: info.lastError,
     errorInTranscript: info.lastErrorInTranscript,
     loading: null,

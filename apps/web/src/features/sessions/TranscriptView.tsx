@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowDown01Icon, File01Icon, Robot01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type SessionFileChange } from '@monkeyai/protocol'
+import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon, Robot01Icon } from '@hugeicons/core-free-icons'
+import { isImageFile, type DesignCatalogItem, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -27,7 +27,7 @@ import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
-import { submittingMessage } from './transcript'
+import { submittingMessage, visibleUserParts } from './transcript'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
 // 流式期间一个 chunk 只让正在生成的那条重渲染，其它行的 props 和订阅结果都不变。
@@ -77,6 +77,20 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
   const clearScrollTarget = useSessions((s) => s.clearScrollTarget)
   const answerQuestion = useSessions((s) => s.answerQuestion)
   const dismissQuestion = useSessions((s) => s.dismissQuestion)
+  const loadTemplate = useSessions((s) => s.designCatalogDetail)
+  const templateId = view.design?.templateRef?.id
+  const [templateDetail, setTemplateDetail] = useState<DesignCatalogItem | null>(null)
+  useEffect(() => {
+    if (!templateId) return
+    let active = true
+    void loadTemplate(templateId).then(detail => { if (active) setTemplateDetail(detail) }).catch(() => {})
+    return () => { active = false }
+  }, [templateId, loadTemplate])
+  const template = templateId ? {
+    name: templateDetail?.ref.id === templateId ? templateDetail.name : templateId,
+    previewUrl: templateDetail?.ref.id === templateId ? templateDetail.previewUrl : undefined,
+  } : undefined
+  const firstUserId = view.olderCursor === null ? view.messages.find(message => message.role === 'user')?.id : undefined
   const topRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const last = view.messages.length - 1
@@ -197,6 +211,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
           sessionId={view.id}
           index={i}
           messageId={m.id}
+          template={m.id === firstUserId ? template : undefined}
           previousAt={view.messages[i - 1]?.at}
           streaming={running && !submission && i === last}
           submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
@@ -209,6 +224,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
+        template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
           ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
@@ -266,6 +282,7 @@ interface MessageRowProps {
   sessionId: string
   index: number
   messageId: string
+  template?: { name: string; previewUrl?: string }
   previousAt: number | undefined
   streaming: boolean
   submitting: boolean
@@ -275,11 +292,21 @@ interface MessageRowProps {
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
 }
 
-function UserMessage({ sessionId, id, parts, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; children: ReactNode }) {
+function UserMessage({ sessionId, id, parts, template, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; children: ReactNode }) {
+  const { t } = useTranslation()
   return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
     <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground">
-      {parts.map((part, partIndex) =>
-        part.type === 'text' ? (
+      {template && <div className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs" role="group" aria-label={t('design.template')}>
+        {template.previewUrl && <img src={template.previewUrl} alt="" className="h-10 w-8 shrink-0 rounded object-cover" />}
+        <span className="min-w-0 truncate">{template.name}</span>
+      </div>}
+      {visibleUserParts(parts).map((part, partIndex) =>
+        part.type === 'canvas_node' ? (
+          <span key={partIndex} title={part.title} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs">
+            <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
+            <span className="truncate">{part.title}</span>
+          </span>
+        ) : part.type === 'text' ? (
           <span key={partIndex}>{part.text}</span>
         ) : part.type === 'file' && isImageFile(part.name) ? (
           // 附件在会话工作区里，经运行时按 file: URI 读成 data URL；进入视口才加载
@@ -296,7 +323,7 @@ function UserMessage({ sessionId, id, parts, children }: { sessionId: string; id
   </div>
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -316,7 +343,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts}>
+        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} />}
         </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error') ? (
@@ -326,6 +353,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, previ
           {message.parts.map((part, partIndex) =>
             part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : null,
           )}
+
         </div>
       ) : (
         <div className="chat-message flex min-w-0 flex-col gap-0.5" data-message-id={message.id} data-role="assistant">

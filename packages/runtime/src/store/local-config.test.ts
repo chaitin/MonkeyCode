@@ -31,6 +31,27 @@ test('legacy infrastructure filters are cleaned on read while new attempts are r
   assert.deepEqual(local.resourcePreferences().builtin_tools.whitelist, ['Read'])
 })
 
+test('media models are encrypted, masked, editable, and independently defaulted', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-media-models-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32, 7))
+  const created = local.saveMediaModel({ display_name: 'Agnes', protocol: 'agnes', model: 'agnes-image-2.5-flash', base_url: 'https://agnes.test/v1/', api_key: 'media-secret', operations: ['generate_image'] })
+  const grok = local.saveMediaModel({ display_name: 'Grok', protocol: 'grok', model: 'grok-imagine-image-2.0', base_url: 'https://api.x.ai/v1/', api_key: 'grok-secret', operations: ['generate_image', 'edit_image'] })
+  assert.equal(created.api_key_configured, true)
+  assert.equal(grok.protocol, 'grok')
+  assert.equal(local.defaultMediaModel(), created.id)
+  assert.equal(local.mediaModelView()[0]?.base_url, 'https://agnes.test/v1')
+  assert.equal(JSON.stringify(local.mediaModelView()).includes('media-secret'), false)
+  assert.equal(readFileSync(join(root, 'media-models.json'), 'utf8').includes('media-secret'), false)
+  local.saveMediaModel({ display_name: 'Agnes updated', protocol: 'agnes', model: 'agnes-image-2.5-flash', base_url: 'https://agnes.test/v2', api_key: '', operations: ['generate_image'] }, created.id)
+  assert.equal(local.mediaModels()[0]?.api_key, 'media-secret')
+  local.deleteMediaModel(created.id)
+  assert.equal(local.defaultMediaModel(), grok.id)
+  local.deleteMediaModel(grok.id)
+  assert.equal(local.mediaModelView().length, 0)
+  assert.equal(local.defaultMediaModel(), null)
+})
+
 test('profile preferences are isolated and MCP secrets survive restart without plaintext files', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-local-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

@@ -1,0 +1,549 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation } from '@monkeyai/protocol'
+
+const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
+const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden'])
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
+
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export class CanvasError extends Error {
+  readonly reason: string
+  constructor(reason: string) {
+    super(reason)
+    this.name = 'CanvasError'
+    this.reason = reason
+  }
+}
+
+function fail(reason: string): never {
+  throw new CanvasError(reason)
+}
+
+function validId(value: unknown, reason = 'invalid_canvas_id'): asserts value is string {
+  if (typeof value !== 'string' || !ID_RE.test(value)) fail(reason)
+}
+
+function finite(value: unknown, reason: string): asserts value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(reason)
+}
+
+function positive(value: unknown, reason: string): asserts value is number {
+  finite(value, reason)
+  if (value <= 0) fail(reason)
+}
+
+function unit(value: unknown, reason: string): asserts value is number {
+  finite(value, reason)
+  if (value < 0 || value > 1) fail(reason)
+}
+
+function parseCrop(value: unknown): { x: number; y: number; width: number; height: number } {
+  if (!record(value)) fail('invalid_canvas_image_crop')
+  unit(value.x, 'invalid_canvas_image_crop')
+  unit(value.y, 'invalid_canvas_image_crop')
+  positive(value.width, 'invalid_canvas_image_crop')
+  positive(value.height, 'invalid_canvas_image_crop')
+  if (value.width > 1 || value.height > 1 || value.x + value.width > 1.000001 || value.y + value.height > 1.000001) fail('invalid_canvas_image_crop')
+  return { x: value.x, y: value.y, width: value.width, height: value.height }
+}
+
+function parseMask(value: unknown): Array<{ x: number; y: number }> {
+  if (!Array.isArray(value) || value.length < 3 || value.length > 256) fail('invalid_canvas_image_mask')
+  return value.map(point => {
+    if (!record(point)) fail('invalid_canvas_image_mask')
+    unit(point.x, 'invalid_canvas_image_mask')
+    unit(point.y, 'invalid_canvas_image_mask')
+    return { x: point.x, y: point.y }
+  })
+}
+
+function safeInteger(value: unknown, reason: string): asserts value is number {
+  if (!Number.isSafeInteger(value)) fail(reason)
+}
+
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
+}
+
+function relativePath(value: unknown, prefix: string, reason: string): asserts value is string {
+  if (typeof value !== 'string' || !value || value.includes('\0') || value.includes('\\') || value.startsWith('/') || value.endsWith('/') || posix.normalize(value) !== value || value.split('/').includes('..') || !value.startsWith(prefix)) fail(reason)
+}
+
+function parseNode(value: unknown): CanvasNode {
+  if (!record(value)) fail('invalid_canvas_node')
+  validId(value.id, 'invalid_canvas_node_id')
+  if (value.type !== 'image' && value.type !== 'html') fail('invalid_canvas_node_type')
+  finite(value.x, 'invalid_canvas_node_x')
+  finite(value.y, 'invalid_canvas_node_y')
+  positive(value.width, 'invalid_canvas_node_width')
+  positive(value.height, 'invalid_canvas_node_height')
+  safeInteger(value.zIndex, 'invalid_canvas_node_z_index')
+  if (value.title !== undefined && typeof value.title !== 'string') fail('invalid_canvas_node_title')
+  if (value.locked !== undefined && typeof value.locked !== 'boolean') fail('invalid_canvas_node_locked')
+  if (value.hidden !== undefined && typeof value.hidden !== 'boolean') fail('invalid_canvas_node_hidden')
+  const base = {
+    id: value.id,
+    type: value.type,
+    x: value.x,
+    y: value.y,
+    width: value.width,
+    height: value.height,
+    zIndex: value.zIndex,
+    ...(value.title === undefined ? {} : { title: value.title }),
+    ...(value.locked === undefined ? {} : { locked: value.locked }),
+    ...(value.hidden === undefined ? {} : { hidden: value.hidden }),
+  }
+  if (value.type === 'image') {
+    relativePath(value.source, 'assets/images/', 'invalid_canvas_image_source')
+    if (value.preview !== undefined) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
+    if (value.rotation !== undefined) finite(value.rotation, 'invalid_canvas_image_rotation')
+    if (value.flipX !== undefined && typeof value.flipX !== 'boolean') fail('invalid_canvas_image_flip')
+    if (value.flipY !== undefined && typeof value.flipY !== 'boolean') fail('invalid_canvas_image_flip')
+    if (value.opacity !== undefined) unit(value.opacity, 'invalid_canvas_image_opacity')
+    if (value.layerGroupId !== undefined) validId(value.layerGroupId, 'invalid_canvas_layer_group')
+    if (value.layerKind !== undefined && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
+    return {
+      ...base, type: 'image', source: value.source,
+      ...(value.preview === undefined ? {} : { preview: value.preview }),
+      ...(value.rotation === undefined ? {} : { rotation: value.rotation }),
+      ...(value.flipX === undefined ? {} : { flipX: value.flipX }),
+      ...(value.flipY === undefined ? {} : { flipY: value.flipY }),
+      ...(value.opacity === undefined ? {} : { opacity: value.opacity }),
+      ...(value.crop === undefined ? {} : { crop: parseCrop(value.crop) }),
+      ...(value.mask === undefined ? {} : { mask: parseMask(value.mask) }),
+      ...(value.layerGroupId === undefined ? {} : { layerGroupId: value.layerGroupId }),
+      ...(value.layerKind === undefined ? {} : { layerKind: value.layerKind as 'background' | 'object' | 'text' | 'effect' }),
+    }
+  }
+  relativePath(value.entry, `artifacts/${value.id}/`, 'invalid_canvas_html_entry')
+  if (value.preview !== undefined) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
+  if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
+  if (value.contentWidth !== undefined) positive(value.contentWidth, 'invalid_canvas_html_content_width')
+  if (value.contentHeight !== undefined) positive(value.contentHeight, 'invalid_canvas_html_content_height')
+  return {
+    ...base,
+    type: 'html',
+    entry: value.entry,
+    ...(value.preview === undefined ? {} : { preview: value.preview }),
+    ...(value.passThrough === undefined ? {} : { passThrough: value.passThrough }),
+    ...(value.contentWidth === undefined ? {} : { contentWidth: value.contentWidth }),
+    ...(value.contentHeight === undefined ? {} : { contentHeight: value.contentHeight }),
+  }
+}
+
+function parsePatch(value: unknown): CanvasNodePatch {
+  if (!record(value) || (value.type !== 'image' && value.type !== 'html')) fail('invalid_canvas_node_patch')
+  const allowed = new Set(COMMON_PATCH_KEYS)
+  if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind']) allowed.add(key)
+  else {
+    allowed.add('entry')
+    allowed.add('preview')
+    allowed.add('passThrough')
+  }
+  if (Object.keys(value).some(key => !allowed.has(key)) || Object.keys(value).length === 1) fail('invalid_canvas_node_patch')
+  if (value.x !== undefined) finite(value.x, 'invalid_canvas_node_x')
+  if (value.y !== undefined) finite(value.y, 'invalid_canvas_node_y')
+  if (value.width !== undefined) positive(value.width, 'invalid_canvas_node_width')
+  if (value.height !== undefined) positive(value.height, 'invalid_canvas_node_height')
+  if (value.zIndex !== undefined) safeInteger(value.zIndex, 'invalid_canvas_node_z_index')
+  if (value.title !== undefined && value.title !== null && typeof value.title !== 'string') fail('invalid_canvas_node_title')
+  if (value.locked !== undefined && typeof value.locked !== 'boolean') fail('invalid_canvas_node_locked')
+  if (value.hidden !== undefined && typeof value.hidden !== 'boolean') fail('invalid_canvas_node_hidden')
+  if (value.type === 'image') {
+    if (value.source !== undefined) relativePath(value.source, 'assets/images/', 'invalid_canvas_image_source')
+    if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
+    if (value.rotation !== undefined) finite(value.rotation, 'invalid_canvas_image_rotation')
+    if (value.flipX !== undefined && typeof value.flipX !== 'boolean') fail('invalid_canvas_image_flip')
+    if (value.flipY !== undefined && typeof value.flipY !== 'boolean') fail('invalid_canvas_image_flip')
+    if (value.opacity !== undefined) unit(value.opacity, 'invalid_canvas_image_opacity')
+    if (value.crop !== undefined && value.crop !== null) parseCrop(value.crop)
+    if (value.mask !== undefined && value.mask !== null) parseMask(value.mask)
+    if (value.layerGroupId !== undefined && value.layerGroupId !== null) validId(value.layerGroupId, 'invalid_canvas_layer_group')
+    if (value.layerKind !== undefined && value.layerKind !== null && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
+  } else {
+    if (value.entry !== undefined && typeof value.entry !== 'string') fail('invalid_canvas_html_entry')
+    if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
+    if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
+  }
+  return value as unknown as CanvasNodePatch
+}
+
+export function parseCanvasOperation(value: unknown): CanvasOperation {
+  if (!record(value) || typeof value.type !== 'string') fail('invalid_canvas_operation')
+  switch (value.type) {
+    case 'node.batch': {
+      if (!Array.isArray(value.operations) || value.operations.length < 1 || value.operations.length > 64) return fail('invalid_canvas_operation')
+      const operations = value.operations.map(operation => parseCanvasOperation(operation))
+      if (operations.some(operation => operation.type === 'node.batch')) return fail('invalid_canvas_operation')
+      return { type: value.type, operations: operations as Exclude<CanvasOperation, { type: 'node.batch' }>[] }
+    }
+    case 'node.create': return { type: value.type, node: parseNode(value.node) }
+    case 'node.move':
+      validId(value.nodeId, 'invalid_canvas_node_id')
+      finite(value.x, 'invalid_canvas_node_x')
+      finite(value.y, 'invalid_canvas_node_y')
+      return { type: value.type, nodeId: value.nodeId, x: value.x, y: value.y }
+    case 'node.resize':
+      validId(value.nodeId, 'invalid_canvas_node_id')
+      positive(value.width, 'invalid_canvas_node_width')
+      positive(value.height, 'invalid_canvas_node_height')
+      return { type: value.type, nodeId: value.nodeId, width: value.width, height: value.height }
+    case 'node.update':
+      validId(value.nodeId, 'invalid_canvas_node_id')
+      return { type: value.type, nodeId: value.nodeId, patch: parsePatch(value.patch) }
+    case 'node.delete':
+      validId(value.nodeId, 'invalid_canvas_node_id')
+      return { type: value.type, nodeId: value.nodeId }
+    case 'node.reorder':
+      validId(value.nodeId, 'invalid_canvas_node_id')
+      safeInteger(value.zIndex, 'invalid_canvas_node_z_index')
+      return { type: value.type, nodeId: value.nodeId, zIndex: value.zIndex }
+    default: return fail('invalid_canvas_operation')
+  }
+}
+
+export function parseCanvasDocument(value: unknown, expectedId?: string): CanvasDocument {
+  if (!record(value) || value.schemaVersion !== DESIGN_CANVAS_SCHEMA_VERSION) fail('canvas_document_unsupported')
+  validId(value.id)
+  if (expectedId !== undefined && value.id !== expectedId) fail('canvas_document_id_mismatch')
+  if (typeof value.title !== 'string' || !Array.isArray(value.nodes)) fail('canvas_document_corrupt')
+  finite(value.createdAt, 'canvas_document_corrupt')
+  finite(value.updatedAt, 'canvas_document_corrupt')
+  const nodes = value.nodes.map(parseNode)
+  if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail('canvas_node_exists')
+  return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, title: value.title, nodes, createdAt: value.createdAt, updatedAt: value.updatedAt }
+}
+
+function updateNode(node: CanvasNode, patch: CanvasNodePatch): CanvasNode {
+  if (patch.type !== node.type) fail('canvas_node_type_mismatch')
+  const next = { ...node } as CanvasNode & Record<string, unknown>
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'type') continue
+    if (value === null) delete next[key]
+    else next[key] = value
+  }
+  if (next.type === 'html') relativePath(next.entry, `artifacts/${next.id}/`, 'invalid_canvas_html_entry')
+  return parseNode(next)
+}
+
+export function applyCanvasOperation(document: CanvasDocument, input: CanvasOperation | unknown, now = Date.now()): CanvasDocument {
+  const operation = parseCanvasOperation(input)
+  if (operation.type === 'node.batch') return operation.operations.reduce((current, item) => applyCanvasOperation(current, item, now), document)
+  const nodes = document.nodes.map(node => ({ ...node }))
+  const index = 'nodeId' in operation ? nodes.findIndex(node => node.id === operation.nodeId) : -1
+  if (operation.type === 'node.create') {
+    if (nodes.some(node => node.id === operation.node.id)) fail('canvas_node_exists')
+    nodes.push(operation.node)
+  } else {
+    if (index < 0) fail('canvas_node_not_found')
+    const current = nodes[index]!
+    if (current.locked && !(operation.type === 'node.update' && Object.keys(operation.patch).every(key => key === 'type' || key === 'locked' || key === 'hidden'))) fail('canvas_node_locked')
+    switch (operation.type) {
+      case 'node.move': nodes[index] = { ...current, x: operation.x, y: operation.y }; break
+      case 'node.resize': nodes[index] = { ...current, width: operation.width, height: operation.height }; break
+      case 'node.update': nodes[index] = updateNode(current, operation.patch); break
+      case 'node.delete': nodes.splice(index, 1); break
+      case 'node.reorder': nodes[index] = { ...current, zIndex: operation.zIndex }; break
+    }
+  }
+  return parseCanvasDocument({ ...document, nodes, updatedAt: now }, document.id)
+}
+
+interface PendingWrite {
+  schemaVersion: 1
+  beforeDigest: string
+  afterDigest: string
+  operation: CanvasOperation
+  document: CanvasDocument
+}
+
+function serialize(value: unknown): string {
+  return JSON.stringify(value, null, 2) + '\n'
+}
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function syncDirectory(path: string): void {
+  try {
+    const fd = openSync(path, 'r')
+    try { fsyncSync(fd) } finally { closeSync(fd) }
+  } catch {
+    // Windows and some filesystems do not support fsync on directories.
+  }
+}
+
+function atomicWrite(path: string, content: string | Buffer): void {
+  const tmp = `${path}.${randomUUID()}.tmp`
+  const fd = openSync(tmp, 'wx', 0o600)
+  try {
+    writeFileSync(fd, content)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  try {
+    renameSync(tmp, path)
+    syncDirectory(dirname(path))
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
+function ensureDirectory(path: string): void {
+  if (existsSync(path)) {
+    const stat = lstatSync(path)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) fail('canvas_storage_unsafe')
+    return
+  }
+  mkdirSync(path, { mode: 0o700 })
+}
+
+function requireDirectory(path: string): void {
+  if (!existsSync(path)) fail('canvas_document_missing')
+  const stat = lstatSync(path)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) fail('canvas_storage_unsafe')
+}
+
+export class CanvasStore {
+  private root(workspace: string, canvasId: string, create = false): string {
+    validId(canvasId)
+    const root = realpathSync(workspace)
+    const monkeyai = join(root, '.monkeyai')
+    const design = join(monkeyai, 'design')
+    const canvas = join(design, canvasId)
+    if (create) {
+      ensureDirectory(monkeyai)
+      ensureDirectory(design)
+      ensureDirectory(canvas)
+      for (const path of ['artifacts', 'assets', 'assets/images', 'previews', 'reviews', 'history']) ensureDirectory(join(canvas, path))
+    } else {
+      for (const path of [monkeyai, design, canvas]) requireDirectory(path)
+    }
+    return canvas
+  }
+
+  create(workspace: string, input: { id: string; title: string; now?: number }): CanvasDocument {
+    const root = this.root(workspace, input.id, true)
+    const path = join(root, 'canvas.json')
+    if (existsSync(path)) fail('canvas_already_exists')
+    const now = input.now ?? Date.now()
+    const document = parseCanvasDocument({ schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: input.id, title: input.title, nodes: [], createdAt: now, updatedAt: now }, input.id)
+    atomicWrite(path, serialize(document))
+    return document
+  }
+
+  get(input: { workspace: string; canvasId: string }): CanvasDocument {
+    const root = this.root(input.workspace, input.canvasId)
+    this.recover(root, input.canvasId)
+    const path = join(root, 'canvas.json')
+    if (!existsSync(path)) fail('canvas_document_missing')
+    const stat = lstatSync(path)
+    if (stat.isSymbolicLink() || !stat.isFile()) fail('canvas_storage_unsafe')
+    try {
+      return parseCanvasDocument(JSON.parse(readFileSync(path, 'utf8')), input.canvasId)
+    } catch (error) {
+      if (error instanceof CanvasError) throw error
+      return fail('canvas_document_corrupt')
+    }
+  }
+
+  importImage(input: { workspace: string; canvasId: string }, sourcePath: string): { source: string; absolutePath: string } {
+    if (typeof sourcePath !== 'string' || !sourcePath || sourcePath.includes('\0')) fail('invalid_canvas_image_source')
+    const workspace = realpathSync(input.workspace)
+    const requested = resolve(workspace, sourcePath)
+    if (!inside(workspace, requested)) fail('invalid_canvas_image_source')
+    const requestedStat = lstatSync(requested)
+    if (requestedStat.isSymbolicLink() || !requestedStat.isFile()) fail('invalid_canvas_image_source')
+    const source = realpathSync(requested)
+    if (!inside(workspace, source)) fail('invalid_canvas_image_source')
+    const extension = extname(source).toLowerCase()
+    if (!IMAGE_EXTENSIONS.has(extension)) fail('invalid_canvas_image_source')
+    const root = this.root(input.workspace, input.canvasId)
+    const name = `${randomUUID()}${extension}`
+    const destination = join(root, 'assets', 'images', name)
+    copyFileSync(source, destination, constants.COPYFILE_EXCL)
+    return { source: `assets/images/${name}`, absolutePath: destination }
+  }
+
+  importHtmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, sourcePath: string): { relativePath: string; absolutePath: string } {
+    validId(nodeId, 'invalid_canvas_node_id')
+    if (typeof sourcePath !== 'string' || !sourcePath || sourcePath.includes('\0')) fail('invalid_canvas_artifact_asset')
+    const workspace = realpathSync(input.workspace)
+    const requested = resolve(workspace, sourcePath)
+    if (!inside(workspace, requested) || !existsSync(requested)) fail('invalid_canvas_artifact_asset')
+    const requestedStat = lstatSync(requested)
+    if (requestedStat.isSymbolicLink() || !requestedStat.isFile()) fail('invalid_canvas_artifact_asset')
+    const source = realpathSync(requested)
+    if (!inside(workspace, source)) fail('invalid_canvas_artifact_asset')
+    const extension = extname(source).toLowerCase()
+    if (!IMAGE_EXTENSIONS.has(extension)) fail('invalid_canvas_artifact_asset')
+    const artifact = this.createHtmlArtifact(input, nodeId)
+    const assets = join(artifact, 'assets')
+    ensureDirectory(assets)
+    const name = `${randomUUID()}${extension}`
+    const destination = join(assets, name)
+    copyFileSync(source, destination, constants.COPYFILE_EXCL)
+    return { relativePath: `assets/${name}`, absolutePath: destination }
+  }
+
+  savePreview(input: { workspace: string; canvasId: string }, nodeId: string, extension: 'jpg' | 'png', data: Buffer): { relativePath: string; absolutePath: string } {
+    validId(nodeId, 'invalid_canvas_node_id')
+    const root = this.root(input.workspace, input.canvasId)
+    const relativePath = `previews/${nodeId}.${extension}`
+    const absolutePath = join(root, relativePath)
+    atomicWrite(absolutePath, data)
+    return { relativePath, absolutePath }
+  }
+
+  saveCompositeImage(input: { workspace: string; canvasId: string }, nodeId: string, extension: 'jpg' | 'png', data: Buffer): { source: string; absolutePath: string; outputRelativePath: string; outputAbsolutePath: string } {
+    validId(nodeId, 'invalid_canvas_node_id')
+    const workspace = realpathSync(input.workspace)
+    const root = this.root(workspace, input.canvasId)
+    const source = `assets/images/${nodeId}.${extension}`
+    const absolutePath = join(root, source)
+    atomicWrite(absolutePath, data)
+    const outputs = join(workspace, 'outputs')
+    ensureDirectory(outputs)
+    const outputRelativePath = `outputs/poster-${nodeId.slice(0, 8)}.${extension}`
+    const outputAbsolutePath = join(workspace, outputRelativePath)
+    atomicWrite(outputAbsolutePath, data)
+    return { source, absolutePath, outputRelativePath, outputAbsolutePath }
+  }
+
+  reviewExists(input: { workspace: string; canvasId: string }, nodeId: string, round: number): boolean {
+    validId(nodeId, 'invalid_canvas_node_id')
+    if (!Number.isInteger(round) || round < 1 || round > 3) fail('invalid_design_jury_round')
+    const reviews = join(this.root(input.workspace, input.canvasId), 'reviews')
+    const cycle = this.latestReviewCycle(reviews, nodeId)
+    if (!cycle) return false
+    return existsSync(this.reviewPath(reviews, nodeId, cycle.number, round, cycle.legacy))
+  }
+
+  saveReview(input: { workspace: string; canvasId: string }, nodeId: string, round: number, value: unknown): string {
+    validId(nodeId, 'invalid_canvas_node_id')
+    if (!Number.isInteger(round) || round < 1 || round > 3) fail('invalid_design_jury_round')
+    const reviews = join(this.root(input.workspace, input.canvasId), 'reviews')
+    const latest = this.latestReviewCycle(reviews, nodeId)
+    const cycle = round === 1 ? (latest?.number ?? 0) + 1 : latest?.number
+    if (!cycle) fail('design_jury_previous_round_required')
+    const path = this.reviewPath(reviews, nodeId, cycle, round, round !== 1 && Boolean(latest?.legacy))
+    if (existsSync(path)) fail('design_jury_round_exists')
+    atomicWrite(path, serialize(value))
+    return path
+  }
+
+  private latestReviewCycle(reviews: string, nodeId: string): { number: number; legacy: boolean } | undefined {
+    let latest = 0
+    const prefix = `${nodeId}-cycle-`
+    for (const name of readdirSync(reviews)) {
+      if (!name.startsWith(prefix)) continue
+      const cycle = Number(name.slice(prefix.length).match(/^(\d+)-round-[1-3]\.json$/)?.[1])
+      if (Number.isSafeInteger(cycle) && cycle > latest) latest = cycle
+    }
+    if (latest) return { number: latest, legacy: false }
+    const legacy = [1, 2, 3].some(round => existsSync(join(reviews, `${nodeId}-round-${round}.json`)))
+    return legacy ? { number: 1, legacy: true } : undefined
+  }
+
+  private reviewPath(reviews: string, nodeId: string, cycle: number, round: number, legacy: boolean): string {
+    return join(reviews, legacy ? `${nodeId}-round-${round}.json` : `${nodeId}-cycle-${cycle}-round-${round}.json`)
+  }
+
+  createHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string): string {
+    validId(nodeId, 'invalid_canvas_node_id')
+    const root = this.root(input.workspace, input.canvasId)
+    const artifact = join(root, 'artifacts', nodeId)
+    ensureDirectory(artifact)
+    return artifact
+  }
+
+  htmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, assetPath: string): string {
+    validId(nodeId, 'invalid_canvas_node_id')
+    if (typeof assetPath !== 'string' || !assetPath || assetPath.includes('\0') || isAbsolute(assetPath)) fail('invalid_canvas_artifact_asset')
+    const artifact = this.createHtmlArtifact(input, nodeId)
+    const requested = resolve(artifact, assetPath)
+    if (!inside(artifact, requested) || !existsSync(requested)) fail('invalid_canvas_artifact_asset')
+    const stat = lstatSync(requested)
+    if (stat.isSymbolicLink() || !stat.isFile() || !IMAGE_EXTENSIONS.has(extname(requested).toLowerCase())) fail('invalid_canvas_artifact_asset')
+    const resolved = realpathSync(requested)
+    if (!inside(realpathSync(artifact), resolved)) fail('invalid_canvas_artifact_asset')
+    return resolved
+  }
+
+  replaceHtmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, assetPath: string, sourcePath: string): string {
+    const destination = this.htmlArtifactAsset(input, nodeId, assetPath)
+    const workspace = realpathSync(input.workspace)
+    const requestedSource = resolve(workspace, sourcePath)
+    if (!inside(workspace, requestedSource) || !existsSync(requestedSource)) fail('invalid_canvas_artifact_asset')
+    const sourceStat = lstatSync(requestedSource)
+    if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) fail('invalid_canvas_artifact_asset')
+    const source = realpathSync(requestedSource)
+    if (!inside(workspace, source) || !IMAGE_EXTENSIONS.has(extname(source).toLowerCase())) fail('invalid_canvas_artifact_asset')
+    const tmp = `${destination}.${randomUUID()}.tmp`
+    try { copyFileSync(source, tmp, constants.COPYFILE_EXCL); renameSync(tmp, destination); syncDirectory(dirname(destination)) } finally { rmSync(tmp, { force: true }) }
+    return destination
+  }
+
+  updateHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string, content: string): string {
+    const artifact = this.createHtmlArtifact(input, nodeId)
+    const entry = join(artifact, 'index.html')
+    if (existsSync(entry)) {
+      const stat = lstatSync(entry)
+      if (stat.isSymbolicLink() || !stat.isFile()) fail('canvas_storage_unsafe')
+    }
+    atomicWrite(entry, content)
+    return entry
+  }
+
+  commitHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string): string {
+    const artifact = this.createHtmlArtifact(input, nodeId)
+    const entry = join(artifact, 'index.html')
+    if (!existsSync(entry)) fail('canvas_html_entry_missing')
+    const stat = lstatSync(entry)
+    if (stat.isSymbolicLink() || !stat.isFile()) fail('canvas_storage_unsafe')
+    return entry
+  }
+
+  apply(input: { workspace: string; canvasId: string }, value: CanvasOperation | unknown, now = Date.now()): CanvasDocument {
+    const current = this.get(input)
+    const operation = parseCanvasOperation(value)
+    const next = applyCanvasOperation(current, operation, now)
+    const root = this.root(input.workspace, input.canvasId)
+    const canvasPath = join(root, 'canvas.json')
+    const pendingPath = join(root, 'history', 'pending.json')
+    const before = readFileSync(canvasPath, 'utf8')
+    const after = serialize(next)
+    const pending: PendingWrite = { schemaVersion: 1, beforeDigest: digest(before), afterDigest: digest(after), operation, document: next }
+    atomicWrite(pendingPath, serialize(pending))
+    atomicWrite(canvasPath, after)
+    rmSync(pendingPath, { force: true })
+    syncDirectory(dirname(pendingPath))
+    return next
+  }
+
+  private recover(root: string, canvasId: string): void {
+    const pendingPath = join(root, 'history', 'pending.json')
+    if (!existsSync(pendingPath)) return
+    const canvasPath = join(root, 'canvas.json')
+    try {
+      const pending = JSON.parse(readFileSync(pendingPath, 'utf8')) as PendingWrite
+      if (!record(pending) || pending.schemaVersion !== 1 || typeof pending.beforeDigest !== 'string' || typeof pending.afterDigest !== 'string') fail('canvas_recovery_conflict')
+      const document = parseCanvasDocument(pending.document, canvasId)
+      const current = readFileSync(canvasPath, 'utf8')
+      const currentDigest = digest(current)
+      if (currentDigest === pending.beforeDigest) atomicWrite(canvasPath, serialize(document))
+      else if (currentDigest !== pending.afterDigest) fail('canvas_recovery_conflict')
+      rmSync(pendingPath, { force: true })
+      syncDirectory(dirname(pendingPath))
+    } catch (error) {
+      if (error instanceof CanvasError) throw error
+      fail('canvas_recovery_conflict')
+    }
+  }
+}

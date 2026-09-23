@@ -17,6 +17,7 @@ const model = (id: string, protocol: AgentModel['protocol'], ownership_type: Age
   model: `gateway-${id}`,
   display_name: 'Same name',
   protocol,
+  kind: 'text',
   ownership_type,
   user: { id: ownerId, name: ownerId === owner ? 'Me' : 'Colleague' },
   context_window_tokens: 128000,
@@ -263,6 +264,31 @@ test('a malformed replacement does not commit its ETag or partial models', async
   )
 })
 
+test('image models are retained in directory order but excluded from chat model selection', async (t) => {
+  const f = fixture(t)
+  const image = (id: string): AgentModel => ({
+    id,
+    model: `image-router@${id}`,
+    display_name: id,
+    protocol: 'image_generation',
+    kind: 'image',
+    ownership_type: 'system',
+    user: { id: other, name: 'Admin' },
+    context_window_tokens: 0,
+    max_output_tokens: 0,
+    supports_vision: false,
+    credit_multiplier: 1,
+    image_config: { qualities: ['1K'], aspect_ratios: ['1:1'], default_quality: '1K', default_aspect_ratio: '1:1', operations: ['generate', 'edit'] },
+    image_pricing: { base_credits_per_image: '1' },
+  })
+  f.setDirectory({ version: 'images', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [model('text', 'anthropic', 'system', other), image('image-first'), image('image-second')] })
+  await f.sync.refresh()
+  assert.equal(f.sync.imageModel()?.id, 'image-first')
+  assert.deepEqual(f.registry.list().map(item => item.id), ['text', 'image-first', 'image-second'])
+  assert.deepEqual(f.registry.chatModels().map(item => item.id), ['text'])
+  assert.equal(f.registry.runtimeConfig('image-first'), null)
+})
+
 test('gateway keys rotate before expiry and logout clears credentials before further refreshes', async (t) => {
   const f = fixture(t)
   await f.keys.set({ id: 'old-key', api_key: 'old-secret', key_prefix: 'old', scopes: [], expires_at: new Date(Date.now() + 60_000).toISOString() })
@@ -336,7 +362,7 @@ test('image models stay in the directory while unknown kinds and protocols are d
   // 服务端的生图模型：kind 为 image、协议 image_generation，上下文和最大输出都是 0
   const image: any = { ...model('image', 'image_generation' as any, 'system', owner), kind: 'image', context_window_tokens: 0, max_output_tokens: 0 }
   // 旧服务端可能不带 kind，只能靠协议认出来
-  const legacyImage: any = { ...model('legacy-image', 'image_generation' as any, 'system', owner), context_window_tokens: 0, max_output_tokens: 0 }
+  const legacyImage: any = { ...model('legacy-image', 'image_generation' as any, 'system', owner), kind: undefined, context_window_tokens: 0, max_output_tokens: 0 }
   const future: any = { ...model('future', 'openai_chat_completions', 'system', owner), kind: 'audio' }
   const brokenImage: any = { ...image, id: 'broken-image', credit_multiplier: 0 }
   const skipped: string[] = []

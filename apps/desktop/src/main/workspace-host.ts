@@ -35,6 +35,7 @@ const url = (value: unknown) => text(value, ErrorCode.htmlPreviewUnavailable, 20
 const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds) as unknown as BrowserBounds
 const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
+const previewSize = (value: unknown) => integer(value, ErrorCode.invalidPreviewBounds, 64, 4096)
 const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
 
 export function setupWorkspaceHost() {
@@ -74,6 +75,10 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:show', (args): [string, BrowserBounds] => [url(args[0]), bounds(args[1])], (event, target, area) => previews.show(ownerOf(event), target, area))
   handle('workspace:html-preview:hide', (args): [string] => [url(args[0])], (event, target) => previews.hide(ownerOf(event), target))
   handle('workspace:html-preview:capture', (args): [string] => [url(args[0])], (event, target) => previews.capture(ownerOf(event), target))
+  handle('workspace:html-preview:render', (args): [unknown, string, string, number, number] => {
+    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
+    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2], previewSize(args[3]), previewSize(args[4])]
+  }, (event, value, path, content, width, height) => previews.render(ownerOf(event), sessionWorkspace(value), path, content, width, height))
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })

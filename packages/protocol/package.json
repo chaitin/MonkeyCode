@@ -11,6 +11,7 @@
     "./model-gateway": "./src/model-gateway.ts",
     "./resource-ownership": "./src/resource-ownership.ts",
     "./methods": "./src/methods.ts",
+    "./design-canvas": "./src/design-canvas.ts",
     "./sessions": "./src/sessions.ts",
     "./errors": "./src/errors.ts",
     "./browser": "./src/browser.ts"

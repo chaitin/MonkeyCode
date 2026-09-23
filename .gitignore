@@ -33,3 +33,5 @@ Thumbs.db
 
 # 引擎二进制由 scripts/engine.mjs 生成
 apps/desktop/resources/bin/
+
+.monkeyai/

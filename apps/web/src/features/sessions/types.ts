@@ -1,4 +1,4 @@
-import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { Question, QuestionResponse } from '@/services/acp'
@@ -119,4 +119,5 @@ export interface SessionView {
   toolProgress?: { summary: string; sequence: number }
   /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
   outline?: SessionOutlineEntry[]
+  design?: DesignTaskState
 }

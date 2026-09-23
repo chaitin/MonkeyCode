@@ -1,0 +1,82 @@
+import type { CanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+
+export type ImageExportFormat = 'png' | 'jpg' | 'webp' | 'svg'
+
+export const canDownloadSvg = (node: CanvasNode): node is ImageCanvasNode => node.type === 'image' && node.source.toLowerCase().endsWith('.svg')
+const MAX_PIXELS = 20_000_000
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('无法读取图片内容'))
+    image.src = url
+  })
+}
+
+export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvasNode[], designPath: string, read: (path: string) => Promise<SessionFilePreview>, format: ImageExportFormat): Promise<void> {
+  if (format === 'svg') {
+    if (!canDownloadSvg(node) || members.length) throw new Error('只有 SVG 源文件可下载为 SVG')
+    const file = await read(`${designPath}/${node.source}`)
+    if (file.kind !== 'image' || !file.imageUrl?.startsWith('data:image/svg+xml;base64,')) throw new Error('SVG 源文件不可用')
+    const blob = await (await fetch(file.imageUrl)).blob()
+    const svg = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml')
+    if (svg.documentElement.localName !== 'svg' || svg.documentElement.namespaceURI !== 'http://www.w3.org/2000/svg' || svg.getElementsByTagName('parsererror').length) throw new Error('SVG 源文件无效')
+    saveDownload(blob, node.title || '图片', format)
+    return
+  }
+  const layers = members.length ? members.filter(layer => !layer.hidden).sort((a, b) => a.zIndex - b.zIndex) : [node]
+  const images = await Promise.all(layers.map(async layer => {
+    const source = layer.type === 'image' ? layer.source : layer.preview
+    if (!source) throw new Error('请先生成 HTML 预览截图，再下载图片')
+    const file = await read(`${designPath}/${source}`)
+    if (file.kind !== 'image' || !file.imageUrl) throw new Error('图片内容不可用')
+    return { layer, image: await loadImage(file.imageUrl) }
+  }))
+  const first = images[0]
+  const crop = node.type === 'image' && !members.length ? node.crop : undefined
+  const width = Math.max(1, Math.round(first ? first.image.naturalWidth * (crop?.width ?? 1) : node.width))
+  const height = Math.max(1, Math.round(first ? first.image.naturalHeight * (crop?.height ?? 1) : node.height))
+  const angle = node.type === 'image' && !members.length ? (node.rotation ?? 0) * Math.PI / 180 : 0
+  const outWidth = Math.ceil(Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle)))
+  const outHeight = Math.ceil(Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle)))
+  if (outWidth * outHeight > MAX_PIXELS) throw new Error('图片过大，暂不支持导出超过 2000 万像素的图片')
+  const canvas = document.createElement('canvas')
+  canvas.width = outWidth; canvas.height = outHeight
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('无法创建图片导出画布')
+  if (format === 'jpg') { context.fillStyle = '#fff'; context.fillRect(0, 0, outWidth, outHeight) }
+  context.translate(outWidth / 2, outHeight / 2)
+  context.rotate(angle)
+  if (node.type === 'image' && !members.length) context.scale(node.flipX ? -1 : 1, node.flipY ? -1 : 1)
+  for (const { layer, image } of images) {
+    context.save()
+    const imageNode = layer.type === 'image' ? layer : undefined
+    context.globalAlpha = imageNode?.opacity ?? 1
+    if (imageNode?.mask?.length) {
+      context.beginPath()
+      imageNode.mask.forEach((point, index) => {
+        const x = (point.x - 0.5) * width, y = (point.y - 0.5) * height
+        if (index === 0) context.moveTo(x, y); else context.lineTo(x, y)
+      })
+      context.closePath(); context.clip()
+    }
+    const region = imageNode?.crop ?? { x: 0, y: 0, width: 1, height: 1 }
+    context.drawImage(image, region.x * image.naturalWidth, region.y * image.naturalHeight, region.width * image.naturalWidth, region.height * image.naturalHeight, -width / 2, -height / 2, width, height)
+    context.restore()
+  }
+  const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('图片导出失败')), mime, 0.95))
+  if (blob.type !== mime) throw new Error('当前客户端不支持此图片格式')
+  saveDownload(blob, node.title || '图片', format)
+}
+
+function saveDownload(blob: Blob, title: string, format: ImageExportFormat): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${format}`
+  document.body.append(anchor)
+  anchor.click(); anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}

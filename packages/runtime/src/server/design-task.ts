@@ -1,0 +1,96 @@
+import { randomUUID } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, canTransitionDesign, type DesignHostAction, type DesignResourceRef, type DesignTaskSelection, type DesignTaskState, type SessionInfo } from '@monkeyai/protocol'
+import { RequestError } from '@agentclientprotocol/sdk'
+import { CanvasStore } from '../store/design-canvas.ts'
+import { templateInstructions, type PreparedDesignTemplate } from './design-template.ts'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
+  if (value === null) return null
+  if (!isRecord(value) || value.kind !== kind || typeof value.id !== 'string' || !value.id || typeof value.version !== 'string' || !value.version || typeof value.digest !== 'string' || !value.digest)
+    throw RequestError.invalidParams({ reason: `invalid_${kind.replace('-', '_')}_ref` })
+  return { kind, id: value.id, version: value.version, digest: value.digest }
+}
+
+/** Validate client-owned routing metadata. Natural-language prompts never enter this function. */
+export function designSelection(value: unknown): DesignTaskSelection | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value) || !DESIGN_TYPES.includes(value.designType as never)) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
+  if (value.designTypeSource !== 'user') throw RequestError.invalidParams({ reason: 'design_type_must_be_user_selected' })
+  if (!Object.hasOwn(value, 'templateRef') || !Object.hasOwn(value, 'designSystemRef') || !Object.hasOwn(value, 'mediaModelId')) throw RequestError.invalidParams({ reason: 'design_refs_must_be_explicit' })
+  if (value.mediaModelId !== null && (typeof value.mediaModelId !== 'string' || !value.mediaModelId.trim())) throw RequestError.invalidParams({ reason: 'invalid_media_model' })
+  // MVP renders prototype and generated-image nodes on the same local canvas.
+  if (value.designType !== 'prototype' && value.designType !== 'image' && value.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'design_type_not_available' })
+  return {
+    designType: value.designType,
+    designTypeSource: 'user',
+    ...(typeof value.initialArtifactType === 'string' && value.initialArtifactType.trim() ? { initialArtifactType: value.initialArtifactType.trim() } : {}),
+    templateRef: resourceRef(value.templateRef, 'template'),
+    designSystemRef: resourceRef(value.designSystemRef, 'design-system'),
+    mediaModelId: value.mediaModelId === null ? null : value.mediaModelId,
+  }
+}
+
+export interface DesignProvider {
+  run(input: { action: DesignHostAction; session: SessionInfo; designPath: string }): Promise<DesignTaskState>
+}
+
+export function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, providerAvailable = false, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate): DesignTaskState {
+  const canvasId = randomUUID()
+  const localDesignPath = `.monkeyai/design/${canvasId}`
+  const target = join(cwd, '.monkeyai', 'design', canvasId)
+  canvasStore.create(cwd, { id: canvasId, title: 'Untitled design' })
+  const state: DesignTaskState = {
+    ...selection,
+    phase: 'BRIEFING',
+    designSessionId: sessionId,
+    canvasId,
+    localDesignPath,
+    snapshot: { localVersion: 0, remoteVersion: 0, status: 'local' },
+    provider: providerAvailable
+      ? { status: 'ready' }
+      : { status: 'unavailable', message: 'OhMyDesign Host API is not available in this client build. Local design files remain usable, but catalog, snapshot, checkpoint, and release operations are disabled.' },
+  }
+  writeFileSync(join(target, 'design-context.json'), JSON.stringify({
+    schemaVersion: 1,
+    designSessionId: state.designSessionId,
+    canvasId: state.canvasId,
+    designType: state.designType,
+    designTypeSource: state.designTypeSource,
+    ...(state.initialArtifactType ? { initialArtifactType: state.initialArtifactType } : {}),
+    templateRef: state.templateRef,
+    ...(template ? { templateResources: template } : {}),
+    designSystemRef: state.designSystemRef,
+    mediaModelId: state.mediaModelId,
+    agentToolAllowlist: DESIGN_AGENT_TOOL_ALLOWLIST,
+    canvasToolAllowlist: DESIGN_CANVAS_TOOLS,
+  }, null, 2) + '\n', { mode: 0o600 })
+  writeFileSync(join(target, 'DESIGN_TASK.md'), `# MonkeyAI Design Task
+
+- The user explicitly selected design capability \`${state.designType}\` for the first turn${state.initialArtifactType ? ` and initial artifact \`${state.initialArtifactType}\`` : ''}. The initial artifact is the first-turn deliverable, not a media subtype: if it is \`logo\`, use the logo workflow: follow a user-specified style or requested reference image directly; otherwise use design_catalog_logo_batch to draw four unused templates at random from the Logo secondary category (20 free entries), passing every previously shown template ID as exclude_ids on reroll; do not use semantic search. If the category API fails, yields fewer than four full prompts, or has fewer than four unused entries, fall back automatically to six distinct brand-led directions; wait for selection or reroll. Never deliver a single generic image as a final vector logo. Treat first-turn text describing icons, illustration, or signage as logo concept input rather than changing the selected route. A provided reference image adds analysis within the logo workflow; without it, skip that step. If logo-critical brand details are missing, ask instead of generating an unrelated image.
+- For an initial \`logo\` task, before any media generation or vectorization, load the \`canvas-workflow\` skill with Skill, select its \`logo\` route with Workflow, and advance that route. Do not bypass it merely because the user pasted a complete image prompt or chose a homepage template. Within the logo route, if the user's complete prompt already specifies the desired target Logo and has no old brand to replace, and the entire current user message consists only of that prompt, call media_generate_user_prompt so the media service supplies the exact user message; do not write prompt yourself, paraphrase, translate, simplify, or add geometric/negative instructions. If the message includes instructions around a quoted prompt, do not send the entire message as the image prompt; clarify the prompt boundary or use the old-brand style-reference route when applicable. Only when the text describes an old-brand style reference should you preserve it as a quoted reference and add separate target-brand instructions; never invent a new subtitle or reuse old-industry metaphors as anatomy. First inspect the generated bitmap; only vectorize when its visual design is suitable.
+- On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
+- If the requested artifact has no dedicated workflow, preserve its name and use the closest supported create workflow only after telling the user that it is a fallback.
+- Template reference: ${state.templateRef ? `\`${state.templateRef.id}\` at \`${state.templateRef.version}\`` : 'none; this does not prevent the logo workflow from searching the catalog when the user has not specified a direction; do not require a manual template selection'}.
+- Design System reference: ${state.designSystemRef ? `\`${state.designSystemRef.id}\` at \`${state.designSystemRef.version}\`` : 'none'}.
+- Media tools automatically use the current default media model from client settings. Do not pass a \`model\` argument; changing the default takes effect on the next tool call.
+- The canvas document at \`${state.localDesignPath}/canvas.json\` is Host-owned. Never edit it directly.
+- ${state.designType === 'slide_deck' ? 'For slide decks, create a real .pptx file in the workspace. Canvas HTML nodes can be used for supplementary previews, but are not the presentation deliverable.' : 'Create HTML nodes with `canvas_create_html`, import workspace images with `canvas_add_artifact_asset`, write only to its returned `artifact_path`, then call `canvas_commit_html`.'}
+- Add workspace images with \`canvas_create_image\`; do not copy files into the canvas asset store yourself.
+- Move, resize, update, reorder, or delete nodes only through Canvas tools: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
+- The Host owns previews, reviews, history, snapshots, checkpoints, and releases.
+- After the task enters \`APPLICATION\`, stop editing design files and modify only the generated application workspace.
+${template ? templateInstructions(template, state.designType) : ''}`, { mode: 0o600 })
+  return state
+}
+
+export function validateProviderResult(current: DesignTaskState, next: DesignTaskState, action: DesignHostAction): void {
+  if (next.designSessionId !== current.designSessionId || next.canvasId !== current.canvasId || next.localDesignPath !== current.localDesignPath || next.designType !== current.designType || next.designTypeSource !== 'user')
+    throw new Error('Design Provider changed immutable session routing')
+  if (next.phase !== current.phase && !canTransitionDesign(current.phase, next.phase)) throw new Error(`Invalid design phase transition: ${current.phase} -> ${next.phase}`)
+  if (next.phase === 'APPLICATION' && action !== 'generate_application') throw new Error('Only generate_application may enter APPLICATION')
+  if (next.snapshot.remoteVersion > next.snapshot.localVersion) throw new Error('Remote snapshot cannot be newer than the local source')
+}

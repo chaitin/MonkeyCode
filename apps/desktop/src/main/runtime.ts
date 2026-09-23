@@ -49,6 +49,10 @@ export function runtimeFailed(): boolean {
   return isCircuitOpen(restart, Date.now())
 }
 
+function designExpertDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert')
+}
+
 function engineBin(): string | undefined {
   if (process.env.MONKEYAI_OHMYAGENT_BIN) return process.env.MONKEYAI_OHMYAGENT_BIN
   const name = process.platform === 'win32' ? 'ohmyagent.exe' : 'ohmyagent'
@@ -77,7 +81,7 @@ async function start(account: Account): Promise<void> {
     serviceName: 'monkeyai-runtime',
     ...(execArgv.length ? { execArgv } : {}),
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONKEYAI_PROFILE_DIR: profile },
+    env: { ...process.env, MONKEYAI_PROFILE_DIR: profile, MONKEYAI_DESIGN_EXPERT_DIR: designExpertDir() },
   })
   child = proc
   if (execArgv.length) console.log('[main] runtime inspector enabled; connect through chrome://inspect')

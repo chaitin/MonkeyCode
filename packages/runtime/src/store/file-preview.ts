@@ -6,7 +6,7 @@ import type { SessionStore } from './sessions.ts'
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 /** 图片整张以 data URL 下发；截图常超过 2MB，单独放宽 */
-const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+const MAX_IMAGE_PREVIEW_BYTES = 12 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',

@@ -28,6 +28,8 @@ export type ComposerActivity = 'preparing' | 'running' | 'awaitingApproval' | 'a
 
 export interface ComposerHandle {
   setText(text: string): void
+  setTextIfEmpty(text: string): void
+  setTextIfEmptyOrMatching(text: string, previous: string | null): void
   /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
   focus(): void
   editQueuedMessage(message: QueuedMessage): Promise<void>
@@ -48,6 +50,7 @@ interface ComposerProps {
   workspace: string
   workspaceControl?: ReactNode
   newSession?: boolean
+  placeholder?: string
   disabled?: boolean
   controlsDisabled?: boolean
   configuring?: boolean
@@ -55,6 +58,7 @@ interface ComposerProps {
   activity?: ComposerActivity
   activitySlot?: ReactNode
   pendingSlot?: ReactNode
+  headerSlot?: ReactNode
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
@@ -86,6 +90,7 @@ function ComposerBody({
   workspace,
   workspaceControl,
   newSession,
+  placeholder,
   disabled,
   controlsDisabled = disabled,
   configuring,
@@ -93,6 +98,7 @@ function ComposerBody({
   activity,
   activitySlot,
   pendingSlot,
+  headerSlot,
   queueEditingIds,
   queueEventSeq,
   error,
@@ -237,6 +243,12 @@ function ComposerBody({
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
+    },
+    setTextIfEmpty(text) {
+      if (!currentDraft.current.text.trim()) positionInput({ text, caret: text.length })
+    },
+    setTextIfEmptyOrMatching(text, previous) {
+      if (!currentDraft.current.text.trim() || previous !== null && currentDraft.current.text === previous) positionInput({ text, caret: text.length })
     },
     focus() {
       focusInput(currentDraft.current.text)
@@ -416,15 +428,21 @@ function ComposerBody({
       }
       return
     }
-    updateDraft(emptyDraft())
-    input.current?.focus()
+    if (!newSession) {
+      updateDraft(emptyDraft())
+      input.current?.focus()
+    }
     try {
       if (compacting) await onCompact!()
       else await onSubmit(sent.text.trim(), sent.files)
+      // 新会话可能已在 onSubmit 中跳转并卸载输入框，仍须清掉已发送的草稿。
+      if (newSession && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
     } catch (err) {
-      // 请求失败时恢复原稿，但不覆盖用户在等待期间新写的内容。
-      const latest = peekDraft(draftKey)
-      if (!latest?.text && !latest?.files.length) updateDraft(sent)
+      if (!newSession) {
+        // 请求失败时恢复原稿，但不覆盖用户在等待期间新写的内容。
+        const latest = peekDraft(draftKey)
+        if (!latest?.text && !latest?.files.length) updateDraft(sent)
+      }
       showError(err)
     } finally {
       inFlight.current = false
@@ -471,119 +489,120 @@ function ComposerBody({
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
         </Button>}
       </div>}
-      <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
-        {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
-          loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
-        {draggingFiles && (
-          <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
-            <HugeiconsIcon icon={Attachment01Icon} size={20} />
-            {t('composer.dropFiles')}
-          </div>
-        )}
-        <InputGroupTextarea
-          ref={input}
-          className="composer-input"
-          rows={2}
-          placeholder={t('composer.placeholder')}
-          aria-label={draft.editing ? t('session.queue.editMessage') : undefined}
-          aria-autocomplete="list"
-          aria-controls={skillMenuOpen ? skillMenuId : undefined}
-          aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}
-          value={draft.text}
-          disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
-          onChange={(event) => {
-            updateDraft({ ...currentDraft.current, text: event.target.value })
-            setCaret(event.target.selectionStart ?? event.target.value.length)
-            setSelectionEnd(event.target.selectionEnd ?? event.target.value.length)
-            setDismissedSlash(null)
-          }}
-          onSelect={event => { setCaret(event.currentTarget.selectionStart); setSelectionEnd(event.currentTarget.selectionEnd) }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          autoFocus
-        />
-        {(pendingSlot || draft.editing || newSession || visibleFiles.length > 0) && (
-          <InputGroupAddon align="block-start" className="flex-col items-stretch gap-0 p-0">
-            {pendingSlot}
-            {draft.editing && <div className="composer-editing" role="status">
-              <span>{t('session.queue.editMessage')}</span>
-              <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
-            </div>}
-            {newSession && (
-              <div className="composer-project">
-                {workspaceControl}
-                {!workspace && <span className="composer-project-hint">{t('composer.projectFolderHint')}</span>}
-              </div>
-            )}
-            {visibleFiles.length > 0 && (
-              <ul className="composer-attachments" aria-label={t('composer.attachments')}>
-                {visibleFiles.map((file) => (
-                  <li key={file.uri} className="composer-file" title={file.name}>
-                    {/* 图片不预读：点文件名才读取并放大。排队的附件已在工作区里经会话读，未发送的还在原位由宿主读 */}
-                    {isImageFile(file.name) && (file.queued ? sessionId : true)
-                      ? <AttachmentImage variant="chip" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name}>
-                          <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} />
-                          <span className="composer-file-name">{file.name}</span>
-                        </AttachmentImage>
-                      : <>
-                          <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
-                          <span className="composer-file-name">{file.name}</span>
-                        </>}
-                    {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={t('composer.removeAttachment', { name: file.name })}
-                      disabled={Boolean(draft.editing && submitting)}
-                      onClick={() => {
-                        const current = currentDraft.current
-                        if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
-                        else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
-                      }}
-                    >
-                      <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </InputGroupAddon>
-        )}
-        <InputGroupAddon align="block-end" className="composer-toolbar">
-          <div className="composer-tools">
-            <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}>
-              {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
-            </ComposerMenu>
-          </div>
-          <div className="composer-actions">
-            {/* 权限模式运行中也能切；模型和思考深度仍要等轮次结束。 */}
-            <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || configuring || (newSession && submitting))} onChange={async next => {
-              try { await onModeChange(next) }
-              catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
-            }} />
-            <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
-              {modelControl}
-              <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
+      <div className="composer-frame">
+        <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
+          {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
+            loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+          {draggingFiles && (
+            <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
+              <HugeiconsIcon icon={Attachment01Icon} size={20} />
+              {t('composer.dropFiles')}
             </div>
-            <Button
-              type="button"
-              size="icon-sm"
-              className="composer-send"
-              disabled={!canSend}
-              aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-              title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
-              onClick={() => void submit()}
-            >
-              {submitting || configuring ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
-            </Button>
-          </div>
-        </InputGroupAddon>
-      </InputGroup>
-      <div className="composer-footnote">
-        <span className="composer-key-hint">{draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
+          )}
+          <InputGroupTextarea
+            ref={input}
+            className="composer-input"
+            rows={2}
+            placeholder={placeholder ?? t('composer.placeholder')}
+            aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
+            aria-autocomplete="list"
+            aria-controls={skillMenuOpen ? skillMenuId : undefined}
+            aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}
+            value={draft.text}
+            disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
+            onChange={(event) => {
+              updateDraft({ ...currentDraft.current, text: event.target.value })
+              setCaret(event.target.selectionStart ?? event.target.value.length)
+              setSelectionEnd(event.target.selectionEnd ?? event.target.value.length)
+              setDismissedSlash(null)
+            }}
+            onSelect={event => { setCaret(event.currentTarget.selectionStart); setSelectionEnd(event.currentTarget.selectionEnd) }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            autoFocus
+          />
+          {(headerSlot || pendingSlot || draft.editing || visibleFiles.length > 0) && (
+            <InputGroupAddon align="block-start" className="flex-col items-stretch gap-0 p-0">
+              {headerSlot}
+              {pendingSlot}
+              {draft.editing && <div className="composer-editing" role="status">
+                <span>{t('session.queue.editMessage')}</span>
+                <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
+              </div>}
+              {visibleFiles.length > 0 && (
+                <ul className="composer-attachments" aria-label={t('composer.attachments')}>
+                  {visibleFiles.map((file) => (
+                    <li key={file.uri} className="composer-file" title={file.name}>
+                      {/* 图片不预读：点文件名才读取并放大。排队的附件已在工作区里经会话读，未发送的还在原位由宿主读 */}
+                      {isImageFile(file.name) && (file.queued ? sessionId : true)
+                        ? <AttachmentImage variant="chip" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name}>
+                            <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} />
+                            <span className="composer-file-name">{file.name}</span>
+                          </AttachmentImage>
+                        : <>
+                            <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
+                            <span className="composer-file-name">{file.name}</span>
+                          </>}
+                      {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={t('composer.removeAttachment', { name: file.name })}
+                        disabled={Boolean(draft.editing && submitting)}
+                        onClick={() => {
+                          const current = currentDraft.current
+                          if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+                          else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+                        }}
+                      >
+                        <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </InputGroupAddon>
+          )}
+          <InputGroupAddon align="block-end" className="composer-toolbar">
+            <div className="composer-tools">
+              <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}>
+                {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
+              </ComposerMenu>
+            </div>
+            <div className="composer-actions">
+              {/* 权限模式运行中也能切；模型和思考深度仍要等轮次结束。 */}
+              <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || configuring || (newSession && submitting))} onChange={async next => {
+                try { await onModeChange(next) }
+                catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
+              }} />
+              <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
+                {modelControl}
+                <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
+              </div>
+              <Button
+                type="button"
+                size="icon-sm"
+                className="composer-send"
+                disabled={!canSend}
+                aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
+                title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                onClick={() => void submit()}
+              >
+                {!newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
+              </Button>
+            </div>
+          </InputGroupAddon>
+        </InputGroup>
+        <div className="composer-footnote">
+          {newSession && <div className="composer-project">
+            {workspaceControl}
+            {!workspace && <span className="composer-project-hint">{t('composer.projectFolderHint')}</span>}
+          </div>}
+          <span className="composer-key-hint">{draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
+        </div>
       </div>
     </div>
   )

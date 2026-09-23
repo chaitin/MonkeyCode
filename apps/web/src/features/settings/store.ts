@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 
-import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelProtocol, ModelThinking, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -28,7 +28,7 @@ import type {
   UserSkill,
 } from '@monkeyai/protocol'
 export type { ModelListing, UserModel, UserModelInput } from '@monkeyai/protocol'
-export type ModelType = ModelProtocol
+export type ModelType = TextModelProtocol
 
 // 模型目录是运行时内存中的服务端视图；个人编辑操作直接请求服务端。
 export interface McpServer extends ResourceOwnership {
