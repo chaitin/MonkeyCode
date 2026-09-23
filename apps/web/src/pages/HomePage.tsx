@@ -11,7 +11,7 @@ import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/c
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
-import type { ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
+import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
@@ -20,6 +20,7 @@ import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
+import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPicker, InspirationGuide, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
 
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
@@ -46,7 +47,13 @@ export function HomePage() {
   const experts = config?.experts.filter(expert => !config.expertIssues[expert.id]) ?? []
   const [expert, setExpert] = useState(requestedExpert)
   const [resourceChanges, setResourceChanges] = useState<ResourcePreferenceChange[]>([])
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]) }, [accountId, projectId, requestedExpert])
+  const [design, setDesign] = useState<DesignTaskSelection>()
+  const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
+  const [designCategory, setDesignCategory] = useState<DesignCategory>()
+  const [selectedTemplate, setSelectedTemplate] = useState<DesignCatalogItem | null>(null)
+  const suggestedPrompt = useRef<string | null>(null)
+  const { catalog: designCatalog, loading: designCatalogLoading } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
@@ -100,7 +107,7 @@ export function HomePage() {
       const id = await createSession(
         dir,
         text,
-        { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges },
+        { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
         attachments,
       )
       void navigate(`/sessions/${id}`, { flushSync: true })
@@ -116,14 +123,29 @@ export function HomePage() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1>{t('home.title')}</h1>
-          <p>{t('home.subtitle')}</p>
+          <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) setDesignPrimary(undefined) }} disabled={!ready || busy} />
         </div>
 
-        <section>
+        {design && designPrimary !== 'logo' && <div className="new-session-resource">
+          <DesignCategoryPicker
+            primary={designPrimary}
+            disabled={!ready || busy}
+            onPrimaryChange={(primary, category) => { setDesignPrimary(primary); setDesignCategory(category); setDesign({ ...design, designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', initialArtifactType: primary, templateRef: null }) }}
+          />
+        </div>}
+
+        <section className="new-session-entry">
           <ConversationComposer
             ref={composer}
             draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
+            placeholder={design ? t('home.designPlaceholder') : undefined}
+            headerSlot={design && designPrimary ? <DesignSelectionChip
+              primary={designPrimary}
+              template={selectedTemplate && selectedTemplate.ref.id === design.templateRef?.id ? selectedTemplate : undefined}
+              disabled={busy}
+              onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setDesign({ ...design, templateRef: null }) }}
+            /> : undefined}
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}
@@ -179,13 +201,28 @@ export function HomePage() {
           )}
         </section>
 
-        <div className="new-session-suggestions" role="group" aria-label={t('home.templates')}>
-          {['notes', 'report', 'todos', 'compare'].map((key) => (
-            <Button key={key} type="button" variant="outline" size="sm" onClick={() => composer.current?.setText(t('home.quickPrompts.' + key))}>
-              {t('home.quickTasks.' + key)}
-            </Button>
-          ))}
-        </div>
+        {design && <InspirationGuide />}
+
+        {design && designPrimary && designCategory && <DesignExamples
+          value={design}
+          onChange={setDesign}
+          catalog={designCatalog}
+          loading={designCatalogLoading}
+          onUse={(item) => {
+            setSelectedTemplate(item)
+            if (design.designType === 'prototype' || design.designType === 'slide_deck') {
+              const request = t(design.designType === 'prototype' ? 'design.prototypeTemplateRequest' : 'design.pptxTemplateRequest', { name: item.name })
+              const style = (item.examplePrompt || item.description || '').trim()
+              const prompt = style ? `${request}\n\n${t('design.templateStyle')}${style}` : request
+              composer.current?.setTextIfEmptyOrMatching(prompt, suggestedPrompt.current)
+              suggestedPrompt.current = prompt
+            } else {
+              composer.current?.setText(item.examplePrompt || item.description || '')
+              suggestedPrompt.current = null
+            }
+          }}
+        />}
+
       </div>
     </div>
   )

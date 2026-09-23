@@ -56,13 +56,20 @@ export function validateModelInput(value: UserModelInput, creating: boolean): Us
   }
 }
 
-/**
- * 目录里的生图模型（`kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0）要留下来给
- * 生图这类模式用，只是不参与对话。完全不认识的类型或协议才丢，而且只丢自己：整份目录作废会让所有
- * 会话连模型都选不到，服务端新增模型类型不该让旧客户端停摆。
- */
+function validImageConfig(value: AgentModel['image_config']): boolean {
+  if (value === undefined) return true
+  if (typeof value !== 'object' || value === null) return false
+  if (value.qualities !== undefined && (!Array.isArray(value.qualities) || value.qualities.some(item => typeof item !== 'string'))) return false
+  if (value.aspect_ratios !== undefined && !Array.isArray(value.aspect_ratios)) return false
+  if (value.operations !== undefined && (!Array.isArray(value.operations) || value.operations.some(item => item !== 'generate' && item !== 'edit'))) return false
+  return true
+}
+
+/** 未知模型只跳过自身，避免服务端新增类型让旧客户端整份目录失效。 */
 function unsupportedModel(m: AgentModel): string | null {
   if (m.kind !== undefined && m.kind !== 'text' && m.kind !== 'image') return `kind ${m.kind}`
+  if (m.kind === 'image' && m.protocol !== 'image_generation') return `kind/protocol ${m.kind}/${m.protocol}`
+  if (m.protocol === 'image_generation' && m.kind !== undefined && m.kind !== 'image') return `kind/protocol ${m.kind}/${m.protocol}`
   if (!isChatModel(m) && m.protocol !== 'image_generation') return `protocol ${m.protocol}`
   return null
 }
@@ -103,7 +110,7 @@ export function validateDirectory(value: unknown, currentUserId?: string, onSkip
         m.credit_multiplier <= 0
       )
         throw new Error('Invalid model capabilities')
-    } else if (!Number.isFinite(m.credit_multiplier) || m.credit_multiplier <= 0) {
+    } else if (m.context_window_tokens !== 0 || m.max_output_tokens !== 0 || !validImageConfig(m.image_config) || !Number.isFinite(m.credit_multiplier) || m.credit_multiplier <= 0) {
       onSkip?.(m.id, 'capabilities')
       continue
     }
@@ -144,6 +151,9 @@ export class ConfigSync extends EventEmitter {
   }
   models(): AgentModel[] {
     return this.directory.value?.models ?? []
+  }
+  imageModel(): AgentModel | null {
+    return this.models().find(model => model.kind === 'image') ?? null
   }
   gateway() {
     return this.directory.value?.model_gateway ?? null

@@ -16,22 +16,22 @@
 }
 .new-session-main {
   flex: none;
-  margin: auto;
-  padding-block: min(14vh, 120px) 48px;
+  margin: 0 auto;
+  padding-block: clamp(88px, 15vh, 144px) 64px;
 }
 .new-session-main.chat-column {
-  max-width: clamp(40rem, calc(80cqw - 24rem), 60rem);
+  max-width: min(100%, 60rem);
 }
 .new-session-intro {
-  margin-bottom: 28px;
   text-align: center;
 }
 .new-session-intro h1 {
-  margin: 0;
-  font-size: clamp(24px, 2.6vw, 30px);
-  line-height: 1.35;
+  margin: 0 0 18px;
+  font-size: clamp(28px, 3.5vw, 38px);
+  line-height: 1.25;
   font-weight: var(--weight-strong);
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
+  white-space: pre-wrap;
 }
 .new-session-intro p {
   margin: 10px 0 0;
@@ -39,27 +39,103 @@
   line-height: 1.7;
   color: var(--muted-foreground);
 }
+.new-session-resource {
+  margin: 52px 0 12px;
+}
 .new-session-suggestions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 24px;
+  gap: 10px;
+  margin: 24px 0 0;
 }
+.new-session-suggestions > button {
+  height: 36px;
+  padding-inline: 16px;
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 450;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.new-session-suggestions > button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.new-session-entry {
+  margin-top: 52px;
+}
+.new-session-entry .composer-frame {
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+}
+.new-session-entry .composer-surface {
+  border: 0;
+  border-radius: 27px;
+  box-shadow: none;
+  background: transparent;
+}
+.new-session-resource + .new-session-entry { margin-top: 0; }
+.new-session-entry .composer-surface:focus-within {
+  box-shadow: none;
+}
+.new-session-entry .composer-frame:focus-within {
+  border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+}
+.new-session-entry .composer-input {
+  min-height: 122px;
+  padding: 18px 20px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+.new-session-entry .composer-toolbar {
+  padding: 0 14px 12px;
+}
+.new-session-entry .composer-send {
+  border-radius: 999px;
+}
+.new-session-entry .composer-footnote {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 45px;
+  padding: 5px 20px 8px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 27px 27px;
+  background: color-mix(in srgb, var(--muted) 36%, var(--card));
+}
+.new-session-entry .composer-project {
+  min-width: 0;
+  padding: 0;
+  gap: 8px;
+}
+.new-session-entry .composer-workspace {
+  max-width: 200px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.new-session-entry .composer-workspace:hover { color: var(--foreground); }
+.new-session-entry .composer-project-hint { font-size: 11px; }
+.new-session-entry .composer-key-hint { flex-shrink: 0; }
 
 @media (max-width: 640px) {
-  .new-session-main {
-    padding-top: 72px;
-  }
-  .new-session-intro {
-    margin-bottom: 24px;
-  }
-  .new-session-suggestions {
-    gap: 6px;
-  }
+  .new-session-main { padding-block: 88px 48px; }
+  .new-session-intro h1 { margin-bottom: 16px; font-size: 28px; }
+  .new-session-resource { margin-top: 38px; }
+  .new-session-suggestions { gap: 8px; margin-top: 20px; }
+  .new-session-suggestions > button { height: 32px; padding-inline: 12px; font-size: 12px; }
+  .new-session-entry { margin-top: 38px; }
+  .new-session-entry .composer-frame { border-radius: 22px; }
+  .new-session-resource + .new-session-entry { margin-top: 0; }
+  .new-session-entry .composer-surface { border-radius: 21px; }
+  .new-session-entry .composer-input { min-height: 108px; padding: 14px 15px; font-size: 14px; }
+  .new-session-entry .composer-footnote { padding-inline: 12px; border-radius: 0 0 21px 21px; }
+  .new-session-entry .composer-project-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .new-session-suggestions > button {
-    transition: none;
-  }
+  .new-session-suggestions > button { transition: none; }
 }

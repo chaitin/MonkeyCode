@@ -520,7 +520,7 @@ function create(id: Id, p: Json): void {
     sessionId = resume
     cwd = known.cwd
   } else {
-    sessionId = randomUUID()
+    sessionId = typeof p.session_id === 'string' && p.session_id ? p.session_id : randomUUID()
     cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : process.cwd()
   }
   const s: Session = {
@@ -574,6 +574,9 @@ function handle(req: Request): void {
   switch (method) {
     case 'ping':
       reply(id, { status: 'pong' })
+      return
+    case 'session/generate_id':
+      reply(id, { session_id: randomUUID(), session_dir: '', skills_dir: '' })
       return
     case 'session/create':
       create(id, p)

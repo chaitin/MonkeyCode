@@ -1,0 +1,383 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { connect } from '@/services/acp'
+import { host } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
+
+interface ElementDraft {
+  key: string
+  tag: string
+  image: boolean
+  imageKind?: 'element' | 'background'
+  assetPath?: string
+  html: string
+  x: number
+  y: number
+  width: number
+  height: number
+  opacity: number
+  color: string
+  background: string
+  fontFamily: string
+  fontSize: number
+  fontWeight: string
+  lineHeight: string
+  letterSpacing: number
+  borderRadius: number
+  borderColor: string
+  borderWidth: number
+  borderStyle: string
+  padding: [number, number, number, number]
+  margin: [number, number, number, number]
+  display: string
+  flexDirection: string
+  justifyContent: string
+  alignItems: string
+  gap: number
+  objectFit: string
+  dirty: Record<string, boolean>
+}
+
+interface PanelPosition { left: number; top: number }
+const EDITABLE = '[data-monkeyai-element]'
+const PANEL_WIDTH = 320
+const PANEL_GAP = 12
+const PANEL_MARGIN = 8
+const FONT_PREVIEW = '永国风字体 123'
+const CHINESE_FONT_SAMPLE = '中文字体示例'
+const chineseFontSupport = new Map<string, boolean>()
+const renderedTextSignatures = new Map<string, number | undefined>()
+
+type FontPreviewStyle = CSSProperties & { '--font-preview-family': string }
+interface LocalFontData { family: string }
+
+function quotedFontFamily(family: string): string {
+  return `"${family.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+}
+
+function fontPreviewStyle(family: string): FontPreviewStyle {
+  return { '--font-preview-family': quotedFontFamily(family) }
+}
+
+function usableFontFamilies(fonts: string[]): string[] {
+  return [...new Set(fonts.map(font => font.trim()).filter(font => font && !font.startsWith('.')))].sort((a, b) => a.localeCompare(b))
+}
+
+function renderedTextSignature(fontFamily: string): number | undefined {
+  if (renderedTextSignatures.has(fontFamily)) return renderedTextSignatures.get(fontFamily)
+  try {
+    const canvas = typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(320, 80)
+      : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: 320, height: 80 }) : undefined
+    if (!canvas) return undefined
+    const context = canvas.getContext('2d')
+    if (!context) return undefined
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.font = `48px ${fontFamily}`
+    context.fillText(CHINESE_FONT_SAMPLE, 4, 56)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    let signature = 2166136261
+    for (let index = 3; index < pixels.length; index += 4) signature = Math.imul(signature ^ pixels[index]!, 16777619)
+    const result = signature >>> 0
+    renderedTextSignatures.set(fontFamily, result)
+    return result
+  } catch {
+    return undefined
+  }
+}
+
+function fontSupportsChinese(family: string): boolean {
+  const cached = chineseFontSupport.get(family)
+  if (cached !== undefined) return cached
+  const quoted = quotedFontFamily(family)
+  const monospace = renderedTextSignature('monospace')
+  const serif = renderedTextSignature('serif')
+  const withMonospace = renderedTextSignature(`${quoted}, monospace`)
+  const withSerif = renderedTextSignature(`${quoted}, serif`)
+  if (monospace === undefined || serif === undefined || withMonospace === undefined || withSerif === undefined) return true
+  const supported = withMonospace !== monospace && withSerif !== serif
+  chineseFontSupport.set(family, supported)
+  return supported
+}
+
+function distinctChineseFontFamilies(families: string[]): string[] {
+  const signatures = new Set<number>()
+  return families.filter(family => {
+    if (!fontSupportsChinese(family)) return false
+    const signature = renderedTextSignature(`${quotedFontFamily(family)}, monospace`)
+    if (signature === undefined) return true
+    if (signatures.has(signature)) return false
+    signatures.add(signature)
+    return true
+  })
+}
+
+async function localFontFamilies(): Promise<string[]> {
+  let families: string[]
+  if (host.kind === 'electron') {
+    try { families = usableFontFamilies(await host.listFonts()) } catch { return [] }
+  } else {
+    const query = (navigator as Navigator & { queryLocalFonts?: () => Promise<LocalFontData[]> }).queryLocalFonts
+    if (!query) return []
+    try {
+      const fonts = await query()
+      families = usableFontFamilies(fonts.map(font => font.family))
+    } catch {
+      // queryLocalFonts requires a browser permission; the editor still works with the current value if it is denied.
+      return []
+    }
+  }
+  return distinctChineseFontFamilies(families)
+}
+
+function FontPicker({ value, onChange }: { value: string; onChange(value: string): void }) {
+  const [fonts, setFonts] = useState<string[]>([])
+  const [open, setOpen] = useState(false)
+  const picker = useRef<HTMLDivElement>(null)
+  const current = value.split(',')[0]?.trim().replaceAll('"', '').replaceAll("'", '') || value
+  const options = fonts.includes(current) || !current || !fontSupportsChinese(current) ? fonts : [current, ...fonts]
+
+  useEffect(() => { void localFontFamilies().then(setFonts) }, [])
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => { if (!picker.current?.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+
+  return <div ref={picker} className="html-element-editor-font-picker">
+    <button type="button" className="html-element-editor-font-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(currentOpen => !currentOpen)}>
+      <span style={fontPreviewStyle(current)}>{FONT_PREVIEW}</span><strong>{current || '选择字体'}</strong><span aria-hidden="true">⌄</span>
+    </button>
+    {open && <div className="html-element-editor-font-options" role="listbox" aria-label="字体">
+      {options.length ? options.map(font => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
+        <span style={fontPreviewStyle(font)}>{FONT_PREVIEW}</span><span>{font}</span>
+      </button>) : <small>无法读取本机字体，请检查浏览器权限</small>}
+    </div>}
+  </div>
+}
+
+function parseEditable(content: string): Document {
+  const document = new DOMParser().parseFromString(content, 'text/html')
+  const elements = [...document.body.querySelectorAll<HTMLElement>('*')].filter(element => !['SCRIPT', 'STYLE', 'LINK', 'META'].includes(element.tagName))
+  elements.forEach((element, index) => element.dataset.monkeyaiElement = String(index))
+  return document
+}
+
+function documentHtml(document: Document): string {
+  return '<!doctype html>\n' + document.documentElement.outerHTML
+}
+
+function serialize(document: Document): string {
+  document.querySelectorAll('[data-monkeyai-element]').forEach(element => element.removeAttribute('data-monkeyai-element'))
+  document.querySelectorAll('[data-monkeyai-selected]').forEach(element => element.removeAttribute('data-monkeyai-selected'))
+  document.querySelectorAll('[data-monkeyai-editor-style]').forEach(element => element.remove())
+  return documentHtml(document)
+}
+
+function number(value: string, fallback = 0): number {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function imageReferences(content: string): string[] {
+  const attributes = [...content.matchAll(/\b(?:src|poster)\s*=\s*(["'])(.*?)\1/gi)].map(match => match[2]!)
+  const css = [...content.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi)].map(match => match[2]!)
+  return [...attributes, ...css]
+}
+
+function backgroundUrl(value: string): string | undefined {
+  return /^url\(["']?(.*?)["']?\)$/.exec(value.trim())?.[1]
+}
+
+function toHex(value: string, fallback: string): string {
+  if (/^#[\da-f]{6}$/i.test(value)) return value
+  const values = value.match(/[\d.]+/g)?.slice(0, 3).map(Number)
+  return values?.length === 3 ? `#${values.map(part => Math.max(0, Math.min(255, Math.round(part))).toString(16).padStart(2, '0')).join('')}` : fallback
+}
+
+function spacing(style: CSSStyleDeclaration, prefix: 'padding' | 'margin'): [number, number, number, number] {
+  return [number(style[`${prefix}Top`]), number(style[`${prefix}Right`]), number(style[`${prefix}Bottom`]), number(style[`${prefix}Left`])]
+}
+
+function applyFontFamily(element: HTMLElement, family: string): void {
+  const value = quotedFontFamily(family)
+  element.style.setProperty('font-family', value, 'important')
+  element.querySelectorAll<HTMLElement>('*').forEach(child => {
+    if (child.textContent?.trim()) child.style.setProperty('font-family', value, 'important')
+  })
+}
+
+function applyDraft(element: HTMLElement, draft: ElementDraft): void {
+  const style = element.style
+  if (draft.dirty.x || draft.dirty.y) { style.position = 'absolute'; style.left = `${draft.x}px`; style.top = `${draft.y}px` }
+  if (draft.dirty.width) style.width = `${Math.max(1, draft.width)}px`
+  if (draft.dirty.height) style.height = `${Math.max(1, draft.height)}px`
+  if (draft.dirty.opacity) style.opacity = String(Math.min(1, Math.max(0, draft.opacity)))
+  if (draft.dirty.html && !draft.image) element.innerHTML = draft.html
+  if (draft.dirty.fontFamily) applyFontFamily(element, draft.fontFamily)
+  for (const [key, property, value] of [
+    ['color', 'color', draft.color], ['background', 'backgroundColor', draft.background],
+    ['fontSize', 'fontSize', `${Math.max(1, draft.fontSize)}px`], ['fontWeight', 'fontWeight', draft.fontWeight], ['lineHeight', 'lineHeight', draft.lineHeight],
+    ['letterSpacing', 'letterSpacing', `${draft.letterSpacing}px`], ['borderRadius', 'borderRadius', `${Math.max(0, draft.borderRadius)}px`],
+    ['borderColor', 'borderColor', draft.borderColor], ['borderWidth', 'borderWidth', `${Math.max(0, draft.borderWidth)}px`], ['borderStyle', 'borderStyle', draft.borderStyle],
+    ['display', 'display', draft.display], ['flexDirection', 'flexDirection', draft.flexDirection], ['justifyContent', 'justifyContent', draft.justifyContent],
+    ['alignItems', 'alignItems', draft.alignItems], ['gap', 'gap', `${Math.max(0, draft.gap)}px`],
+  ] as const) if (draft.dirty[key]) style[property] = value
+  if (draft.dirty.padding) style.padding = draft.padding.map(value => `${value}px`).join(' ')
+  if (draft.dirty.margin) style.margin = draft.margin.map(value => `${value}px`).join(' ')
+  if (draft.dirty.objectFit && draft.imageKind === 'element') style.objectFit = draft.objectFit
+  if (draft.dirty.objectFit && draft.imageKind === 'background') style.backgroundSize = draft.objectFit === 'fill' ? '100% 100%' : draft.objectFit
+}
+
+export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, frameStyle, onDone }: { sessionId: string; nodeId: string; content: string; rawContent: string; frameStyle?: CSSProperties; onDone(): void }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const selectedElement = useRef<HTMLElement | undefined>(undefined)
+  const [sourceContent, setSourceContent] = useState(rawContent)
+  const [draft, setDraft] = useState<ElementDraft>()
+  const [position, setPosition] = useState<PanelPosition>()
+  const [saving, setSaving] = useState(false)
+  const [processing, setProcessing] = useState<string>()
+  const editableContent = useMemo(() => documentHtml(parseEditable(content)), [content])
+  useEffect(() => setSourceContent(rawContent), [rawContent])
+  useLayoutEffect(() => {
+    const element = panel.current
+    if (!element || !position) return
+    try { element.showPopover?.() } catch { /* Already in the top layer. */ }
+    const bounds = element.getBoundingClientRect()
+    const nextLeft = Math.max(PANEL_MARGIN, Math.min(position.left, window.innerWidth - bounds.width - PANEL_MARGIN))
+    const nextTop = bounds.bottom > window.innerHeight - PANEL_MARGIN
+      ? Math.max(PANEL_MARGIN, position.top - bounds.height - PANEL_GAP * 2)
+      : position.top
+    if (nextLeft !== position.left || nextTop !== position.top) setPosition({ left: nextLeft, top: nextTop })
+  }, [position, draft])
+
+  const placeAtClick = (event: MouseEvent) => {
+    const iframe = frame.current
+    if (!iframe) return
+    const bounds = iframe.getBoundingClientRect()
+    const scaleX = bounds.width / Math.max(iframe.clientWidth, 1)
+    const scaleY = bounds.height / Math.max(iframe.clientHeight, 1)
+    const anchorX = bounds.left + event.clientX * scaleX
+    const anchorY = bounds.top + event.clientY * scaleY
+    const availableRight = window.innerWidth - anchorX - PANEL_GAP - PANEL_MARGIN
+    const left = availableRight >= PANEL_WIDTH ? anchorX + PANEL_GAP : anchorX - PANEL_WIDTH - PANEL_GAP
+    setPosition({
+      left: Math.max(PANEL_MARGIN, Math.min(left, window.innerWidth - PANEL_WIDTH - PANEL_MARGIN)),
+      top: Math.max(PANEL_MARGIN, anchorY + PANEL_GAP),
+    })
+  }
+
+  const select = (element: HTMLElement, event: MouseEvent) => {
+    const document = element.ownerDocument
+    document.querySelectorAll('[data-monkeyai-selected]').forEach(current => current.removeAttribute('data-monkeyai-selected'))
+    element.dataset.monkeyaiSelected = 'true'
+    selectedElement.current = element
+    placeAtClick(event)
+    const style = document.defaultView!.getComputedStyle(element)
+    const rect = element.getBoundingClientRect()
+    const key = element.dataset.monkeyaiElement!
+    const rawElement = parseEditable(sourceContent).querySelector<HTMLElement>(`[data-monkeyai-element="${key}"]`)
+    const imageKind = element.tagName === 'IMG' ? 'element' : style.backgroundImage && style.backgroundImage !== 'none' ? 'background' : undefined
+    const backgroundIndex = imageKind === 'background' ? imageReferences(content).indexOf(backgroundUrl(style.backgroundImage) ?? '') : -1
+    const assetPath = imageKind === 'element' ? rawElement?.getAttribute('src') ?? undefined : backgroundIndex >= 0 ? imageReferences(sourceContent)[backgroundIndex] : undefined
+    setDraft({
+      key, tag: element.tagName.toLowerCase(), image: Boolean(imageKind), imageKind, assetPath, html: imageKind ? '' : element.innerHTML,
+      x: Math.round(element.offsetLeft), y: Math.round(element.offsetTop), width: Math.round(rect.width), height: Math.round(rect.height), opacity: number(style.opacity, 1),
+      color: toHex(style.color, '#111111'), background: toHex(style.backgroundColor, '#ffffff'), fontFamily: style.fontFamily.replaceAll('"', ''),
+      fontSize: number(style.fontSize, 16), fontWeight: style.fontWeight, lineHeight: style.lineHeight, letterSpacing: number(style.letterSpacing),
+      borderRadius: number(style.borderRadius), borderColor: toHex(style.borderColor, '#000000'), borderWidth: number(style.borderWidth), borderStyle: style.borderStyle,
+      padding: spacing(style, 'padding'), margin: spacing(style, 'margin'), display: style.display, flexDirection: style.flexDirection,
+      justifyContent: style.justifyContent, alignItems: style.alignItems, gap: number(style.gap),
+      objectFit: imageKind === 'background' ? style.backgroundSize === 'contain' ? 'contain' : style.backgroundSize === 'cover' ? 'cover' : 'fill' : style.objectFit || 'fill', dirty: {},
+    })
+  }
+
+  const install = () => {
+    const document = frame.current?.contentDocument
+    if (!document) return
+    const style = document.createElement('style')
+    style.dataset.monkeyaiEditorStyle = 'true'
+    style.textContent = `${EDITABLE}{cursor:pointer!important}${EDITABLE}:hover{outline:1px dashed #b86e46!important;outline-offset:-1px}[data-monkeyai-selected]{outline:2px solid #ff7a16!important;outline-offset:-2px}`
+    document.head.append(style)
+    document.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation()
+      const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(EDITABLE)
+      if (target) select(target, event as MouseEvent)
+    }, true)
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') onDone() })
+  }
+
+  const persist = async (document: Document): Promise<string> => {
+    const next = serialize(document)
+    const agent = await connect()
+    await agent.request(M.designCanvasHtmlUpdate.name, { sessionId, nodeId, content: next })
+    setSourceContent(next)
+    return next
+  }
+
+  const apply = async () => {
+    if (!draft || saving) return
+    setSaving(true)
+    try {
+      const source = parseEditable(sourceContent)
+      const element = source.querySelector<HTMLElement>(`[data-monkeyai-element="${draft.key}"]`)
+      if (!element) throw new Error('html_component_not_found')
+      applyDraft(element, draft)
+      await persist(source)
+      const live = selectedElement.current
+      if (live) applyDraft(live, draft)
+      setDraft(current => current ? { ...current, dirty: {} } : current)
+    } catch (error) { notifyError(error, '保存 HTML 组件属性失败') }
+    finally { setSaving(false) }
+  }
+
+  const remove = async () => {
+    if (!draft || saving) return
+    setSaving(true)
+    try {
+      const source = parseEditable(sourceContent)
+      const element = source.querySelector(`[data-monkeyai-element="${draft.key}"]`)
+      if (!element) throw new Error('html_component_not_found')
+      element.remove()
+      await persist(source)
+      selectedElement.current?.remove(); selectedElement.current = undefined; setDraft(undefined); setPosition(undefined)
+    } catch (error) { notifyError(error, '删除 HTML 组件失败') }
+    finally { setSaving(false) }
+  }
+
+  const processImage = async (action: 'remove_background' | 'upscale' | 'repair') => {
+    if (!draft?.assetPath || processing) return
+    setProcessing(action)
+    try {
+      const agent = await connect()
+      await agent.request(M.designCanvasHtmlImageMedia.name, { sessionId, nodeId, assetPath: draft.assetPath, action })
+    } catch (error) { notifyError(error, '处理 HTML 图片失败') }
+    finally { setProcessing(undefined) }
+  }
+
+  const patch = <K extends keyof ElementDraft>(key: K, value: ElementDraft[K]) => setDraft(current => current ? { ...current, [key]: value, dirty: { ...current.dirty, [key]: true } } : current)
+  const numeric = (label: string, key: 'x' | 'y' | 'width' | 'height' | 'opacity' | 'fontSize' | 'letterSpacing' | 'borderRadius' | 'borderWidth' | 'gap', step?: number) => draft && <label><span>{label}</span><input type="number" value={draft[key]} step={step} onChange={event => patch(key, number(event.target.value, draft[key]))} /></label>
+  const spacingFields = (label: string, key: 'padding' | 'margin') => draft && <fieldset><legend>{label}</legend><div className="html-element-editor-grid">{['上', '右', '下', '左'].map((name, index) => <label key={name}><span>{name}</span><input type="number" value={draft[key][index]} onChange={event => { const next = [...draft[key]] as [number, number, number, number]; next[index] = number(event.target.value); patch(key, next) }} /></label>)}</div></fieldset>
+  const cancelSelection = () => { selectedElement.current?.removeAttribute('data-monkeyai-selected'); selectedElement.current = undefined; setDraft(undefined); setPosition(undefined) }
+  const localAsset = Boolean(draft?.assetPath && !/^(?:[a-z]+:|\/|#)/i.test(draft.assetPath) && !draft.assetPath.split(/[\\/]/).includes('..'))
+  const elementLabel = draft?.imageKind === 'background' ? '背景图片' : draft?.image ? '图片' : draft?.tag === 'h1' || draft?.tag === 'h2' || draft?.tag === 'h3' ? '标题文字' : draft?.tag === 'p' || draft?.tag === 'span' ? '正文文字' : '文字元素'
+
+  return <>
+    <iframe ref={frame} title="HTML 内容编辑" sandbox="allow-same-origin" srcDoc={editableContent} style={frameStyle} onLoad={install} />
+    {draft && position && createPortal(<div ref={panel} className="html-element-editor" popover="manual" role="dialog" aria-label={`${elementLabel}属性`} style={{ left: position.left, top: position.top }} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
+      <header><div><strong>{elementLabel}</strong><small>{draft.image ? '调整视觉属性' : '调整内容与排版'}</small></div><button type="button" aria-label="关闭属性编辑" onClick={cancelSelection}>×</button></header>
+      <div className="html-element-editor-scroll">
+        {!draft.image && <fieldset><legend>内容</legend><textarea value={draft.html} onChange={event => patch('html', event.target.value)} /></fieldset>}
+        <fieldset><legend>基础</legend><div className="html-element-editor-grid">{numeric('X', 'x')}{numeric('Y', 'y')}{numeric('宽度', 'width')}{numeric('高度', 'height')}{numeric('不透明度', 'opacity', 0.1)}{numeric('圆角', 'borderRadius')}</div></fieldset>
+        {draft.image ? <fieldset><legend>图片</legend><label className="html-element-editor-row"><span>填充方式</span><select value={draft.objectFit} onChange={event => patch('objectFit', event.target.value)}><option value="cover">裁切铺满</option><option value="contain">完整显示</option><option value="fill">拉伸铺满</option></select></label><div className="html-element-editor-image-tools"><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('remove_background')}>抠图</button><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('repair')}>修复</button><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('upscale')}>高清</button></div>{!localAsset && <small>外部或内联图片不能使用图片工具</small>}</fieldset> : <fieldset><legend>文字</legend><label className="html-element-editor-row"><span>字体</span><FontPicker value={draft.fontFamily} onChange={value => patch('fontFamily', value)} /></label><div className="html-element-editor-grid">{numeric('字号', 'fontSize')}<label><span>字重</span><input value={draft.fontWeight} onChange={event => patch('fontWeight', event.target.value)} /></label><label><span>行高</span><input value={draft.lineHeight} onChange={event => patch('lineHeight', event.target.value)} /></label>{numeric('字距', 'letterSpacing')}</div><div className="html-element-editor-colors"><label><span>文字色</span><input type="color" value={draft.color} onChange={event => patch('color', event.target.value)} /></label><label><span>背景色</span><input type="color" value={draft.background} onChange={event => patch('background', event.target.value)} /></label></div></fieldset>}
+        <fieldset><legend>边框</legend><div className="html-element-editor-colors"><label><span>颜色</span><input type="color" value={draft.borderColor} onChange={event => patch('borderColor', event.target.value)} /></label>{numeric('宽度', 'borderWidth')}</div><label className="html-element-editor-row"><span>样式</span><select value={draft.borderStyle} onChange={event => patch('borderStyle', event.target.value)}><option value="none">无</option><option value="solid">实线</option><option value="dashed">虚线</option><option value="dotted">点线</option></select></label></fieldset>
+        {spacingFields('内边距', 'padding')}{spacingFields('外边距', 'margin')}
+        <fieldset><legend>布局</legend><div className="html-element-editor-grid"><label><span>类型</span><select value={draft.display} onChange={event => patch('display', event.target.value)}><option value="block">块</option><option value="inline-block">行内块</option><option value="flex">Flex</option><option value="grid">Grid</option><option value="none">隐藏</option></select></label><label><span>方向</span><select value={draft.flexDirection} onChange={event => patch('flexDirection', event.target.value)}><option value="row">水平</option><option value="column">垂直</option><option value="row-reverse">水平反向</option><option value="column-reverse">垂直反向</option></select></label><label><span>分布</span><select value={draft.justifyContent} onChange={event => patch('justifyContent', event.target.value)}><option value="normal">默认</option><option value="flex-start">起始</option><option value="center">居中</option><option value="flex-end">末尾</option><option value="space-between">两端</option><option value="space-around">环绕</option></select></label><label><span>对齐</span><select value={draft.alignItems} onChange={event => patch('alignItems', event.target.value)}><option value="normal">默认</option><option value="flex-start">起始</option><option value="center">居中</option><option value="flex-end">末尾</option><option value="stretch">拉伸</option></select></label>{numeric('间距', 'gap')}</div></fieldset>
+      </div>
+      <footer><button type="button" className="is-delete" aria-label="删除组件" onClick={() => void remove()}>删除</button><span /><button type="button" onClick={cancelSelection}>取消</button><button type="button" className="is-primary" disabled={saving} onClick={() => void apply()}>{saving ? '保存中…' : '保存'}</button></footer>
+    </div>, document.body)}
+  </>
+}

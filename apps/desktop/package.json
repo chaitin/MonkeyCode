@@ -21,10 +21,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
+    "@neplex/vectorizer": "0.1.0",
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
     "node-pty": "^1.1.0",
-    "semver": "^7.7.4"
+    "semver": "^7.7.4",
+    "sharp": "^0.35.4"
   },
   "devDependencies": {
     "@electron/fuses": "1.8.0",

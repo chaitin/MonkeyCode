@@ -141,6 +141,8 @@ export interface HostApi {
   readonly kind: HostKind
   readonly platform: HostPlatform
   getAppInfo(): Promise<AppInfo>
+  /** 获取本机可用的字体家族名称。浏览器版返回空列表。 */
+  listFonts(): Promise<string[]>
   /** 应用信息加主进程日志的位置与大小 */
   getDiagnostics(): Promise<Diagnostics>
   /** 在系统文件管理器里打开日志目录；浏览器版 reject */
@@ -296,6 +298,7 @@ export function createBrowserHost(): HostApi {
       packaged: false,
       userDataDir: '',
     }),
+    listFonts: async () => [],
     getDiagnostics: async () => ({
       name: 'MonkeyAI',
       version: 'web',
@@ -386,7 +389,7 @@ export function createBrowserHost(): HostApi {
     // 浏览器里没有原生视图，键盘事件不会丢，不需要转发
     setHotkeys: async () => {},
     onHotkey: () => () => {},
-    htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
+    htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, render: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },

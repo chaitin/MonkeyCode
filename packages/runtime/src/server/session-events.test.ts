@@ -1534,6 +1534,17 @@ test('fresh sends wait for a pending stop acknowledgement without requiring queu
   assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['old'])
 })
 
+test('send-if-idle does not announce an idle message as queued before submitting it', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.states.length = 0
+  await queueCall(f, { action: 'add', id: 'direct', text: 'Send directly', sendIfIdle: true })
+  await f.messageSent
+  await new Promise(resolve => setImmediate(resolve))
+  const visible = f.states.flatMap(state => state.queue?.messages.some(message => message.id === 'direct') ? [state.queue] : [])
+  assert.ok(visible.length > 0)
+  assert.equal(visible.every(queue => queue.submittingId === 'direct'), true)
+})
+
 test('send-if-idle still queues during a running turn and never steers implicitly', { timeout: 10000 }, async t => {
   const f = await fixture(t)
   f.emit('turnStarted', { sessionId: 'session', source: 'notification' })

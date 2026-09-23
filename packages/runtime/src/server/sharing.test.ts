@@ -32,7 +32,7 @@ function fixture(t: TestContext) {
   const requests: { method: string; path: string; query: string | null; limit: string | null; body?: any }[] = []
   const entry = (id: string, ownership_type: 'system' | 'user', ownerId: string): AgentModel => ({
     id, model: 'wire-' + id, display_name: 'Model', ownership_type, user: { id: ownerId, name: users.get(ownerId)?.name ?? 'Owner' },
-    protocol: 'openai_responses', context_window_tokens: 1000, max_output_tokens: 100,
+    protocol: 'openai_responses', kind: 'text', context_window_tokens: 1000, max_output_tokens: 100,
     supports_vision: false, credit_multiplier: 1,
     ...(id === MODEL ? { shared_users: [...grants].flatMap(id => users.has(id) ? [users.get(id)!] : []) } : {}),
   })

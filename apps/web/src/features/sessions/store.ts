@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse } from '@monkeyai/protocol'
+import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -10,6 +11,7 @@ import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
+import { renderCanvasPreview, useDesignCanvas } from '@/entities/design-canvas/store'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -58,7 +60,7 @@ interface SessionsState {
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
   create(cwd: string, text: string, options?: NewSessionOptions, attachments?: FileAttachment[]): Promise<string>
-  send(id: string, text: string, attachments?: FileAttachment[]): Promise<void>
+  send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[]): Promise<void>
   queue(request: SessionQueueRequest): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
@@ -74,6 +76,9 @@ interface SessionsState {
   setPinned(id: string, pinned: boolean): Promise<void>
   /** 归档或取消归档；归档同时取消置顶 */
   setArchived(id: string, archived: boolean): Promise<void>
+  designAction(id: string, action: DesignHostAction): Promise<void>
+  designCatalog(params?: DesignCatalogRequest): Promise<DesignCatalog>
+  designCatalogDetail(id: string): Promise<DesignCatalogItem>
   remove(id: string): Promise<void>
   /** 批量删除；返回运行时的成功与失败清单，只移除成功的。连接已更换时为 undefined */
   removeMany(ids: string[]): Promise<SessionsDeleteResult | undefined>
@@ -224,6 +229,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (finish && view && !replay) {
       if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
       else void loadHistory(sessionId, 'refresh', null)
+      if (view.design?.provider.status === 'ready' && view.design.phase !== 'APPLICATION') {
+        void get().designAction(sessionId, 'sync_snapshot').then(() => get().designAction(sessionId, 'submit_checkpoint')).catch(() => {})
+      }
     }
   }
 
@@ -301,6 +309,10 @@ export const useSessions = create<SessionsState>((set, get) => {
     onConfigChanged: () => sessionsHooks.onConfigChanged(),
     onResourcesChanged: (value) => sessionsHooks.onResourcesChanged(value),
     onSkillPackagesChanged: value => sessionsHooks.onSkillPackagesChanged(value),
+    onCanvasChanged: (value) => useDesignCanvas.getState().changed(value),
+    onCanvasMediaProgress: (value) => useDesignCanvas.getState().mediaProgress(value),
+    onCanvasPreviewRequested: (value) => { void renderCanvasPreview(value) },
+    onCanvasJuryChanged: (value) => useDesignCanvas.getState().juryChanged(value),
   })
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
@@ -451,6 +463,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       recentViews.length = 0
       attention.running.clear()
       sessionsHooks.onReset()
+      useDesignCanvas.getState().reset()
       set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null, subagent: null, subagentList: false })
     },
 
@@ -519,6 +532,20 @@ export const useSessions = create<SessionsState>((set, get) => {
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
     loadOutline,
 
+    designAction: async (id, action) => {
+      const agent = await connect()
+      const response = await agent.request<{ design: DesignTaskState }>(M.sessionDesignAction.name, { sessionId: id, action })
+      patchView(id, view => ({ ...view, design: response.design }))
+    },
+    designCatalog: async (params = {}) => {
+      const agent = await connect()
+      return await agent.request<DesignCatalog>(M.designCatalog.name, params)
+    },
+    designCatalogDetail: async (id) => {
+      const agent = await connect()
+      return await agent.request<DesignCatalogItem>(M.designCatalogDetail.name, { id })
+    },
+
     create: async (cwd, text, options = {}, attachments = []) => {
       const current = connection.epoch()
       const agent = await connect()
@@ -526,7 +553,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string }
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; design?: DesignTaskState }
       const workspace = meta.cwd ?? cwd
       set((st) => ({
         views: {
@@ -538,6 +565,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             model: meta.model,
             expertId: meta.expertId,
             thinking: meta.thinking ?? null,
+            design: meta.design,
             mode: r.modes?.currentModeId ?? 'auto',
           },
         },
@@ -561,7 +589,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       return id
     },
 
-    send: async (id, text, attachments = []) => {
+    send: async (id, text, attachments = [], canvasNodes = []) => {
       const current = connection.epoch()
       const view = get().views[id]
       if (view?.status !== 'running' && !view?.queue?.submittingId && (view?.newerCursor !== null || view?.loading)) await loadHistory(id, 'latest', null)
@@ -570,7 +598,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (get().views[id].historyError) throw new Error(get().views[id].historyError)
       patchView(id, v => ({ ...v, sending: true }))
       try {
-        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri })), sendIfIdle: true })
+        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri })), ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true })
       } finally {
         if (connection.current(current)) patchView(id, v => ({ ...v, sending: false }))
       }

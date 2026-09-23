@@ -14,9 +14,10 @@ interface SessionHeaderProps {
   projectName?: string
   /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
   workspace?: { visible: boolean; show(): void }
+  designChat?: { visible: boolean; toggle(): void }
 }
 
-export function SessionHeader({ session, projectName, workspace }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, workspace, designChat }: SessionHeaderProps) {
   const { t } = useTranslation()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
@@ -36,6 +37,9 @@ export function SessionHeader({ session, projectName, workspace }: SessionHeader
     <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined}
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
+        {designChat && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={designChat.toggle} aria-expanded={designChat.visible} aria-controls="design-session-chat" title={designChat.visible ? '收起聊天' : '展开聊天'}>
+          <HugeiconsIcon icon={SidebarRightIcon} size={14} />{designChat.visible ? '收起聊天' : '展开聊天'}
+        </Button>}
         {workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
           <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
         </Button>}

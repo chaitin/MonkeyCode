@@ -86,6 +86,8 @@ export interface EngineExpertCard {
 }
 
 export interface EngineCreateSessionParams {
+  /** 由 session/generate_id 预生成；用于在创建前绑定会话级资源。 */
+  sessionId?: string
   cwd: string
   /** 模型资源 ID，供引擎选择内联配置；请求上游的值在 modelConfig.model */
   model?: string
@@ -190,6 +192,7 @@ export interface Engine {
   readonly info: EngineInfo | null
   start(): Promise<EngineInfo>
   stop(): Promise<void>
+  prepareSession?(): Promise<{ sessionId: string }>
   createSession(params: EngineCreateSessionParams): Promise<EngineSession>
   updateResources(sessionId: string, config: EngineResourceConfig): Promise<void>
   listResources(sessionId: string): Promise<ResourceSnapshot>

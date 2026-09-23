@@ -3,6 +3,7 @@
 import type { ResourceOwnership } from './resources'
 /** 对话协议：能送进引擎跑一轮对话的那几种。个人模型的创建与编辑也只认这些。 */
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
+export type TextModelProtocol = ModelProtocol
 export const CHAT_PROTOCOLS = ['openai_chat_completions', 'openai_responses', 'anthropic'] as const satisfies readonly ModelProtocol[]
 /** 目录里还有对话之外的模型，交给别的模式使用（如生图 agent），客户端照常展示但不拿它发消息。 */
 export type CatalogModelProtocol = ModelProtocol | 'image_generation'
@@ -11,6 +12,26 @@ export type ModelKind = 'text' | 'image'
 /** 能不能拿它跑对话。`kind` 缺省按 `text`，老服务端不带这个字段时靠协议判断。 */
 export function isChatModel<T extends { protocol: CatalogModelProtocol; kind?: ModelKind }>(model: T): model is T & { protocol: ModelProtocol } {
   return model.kind !== 'image' && (CHAT_PROTOCOLS as readonly string[]).includes(model.protocol)
+}
+
+export interface ImageModelConfig {
+  qualities?: string[]
+  aspect_ratios?: string[]
+  default_quality?: string
+  default_aspect_ratio?: string
+  operations?: Array<'generate' | 'edit'>
+  max_images?: number
+  max_reference_images?: number
+  supports_reference_image?: boolean
+  supports_mask?: boolean
+  allowed_aspect_ratios?: Record<string, string[]>
+}
+
+export interface ImageModelPricing {
+  base_credits_per_image: string
+  quality_multipliers?: Array<{ name: string; multiplier: string }>
+  aspect_ratio_multipliers?: Array<{ name: string; multiplier: string }>
+  operation_multipliers?: Array<{ name: string; multiplier: string }>
 }
 
 export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -43,6 +64,8 @@ export interface AgentModel extends ModelCapabilities {
   protocol: CatalogModelProtocol
   /** 服务端的模型类型；缺省按 `text` 处理。生图模型的上下文与最大输出都是 0。 */
   kind?: ModelKind
+  image_config?: ImageModelConfig
+  image_pricing?: ImageModelPricing
   ownership_type: 'system' | 'user'
   user: UserSummary
   shared_users?: UserSummary[]
@@ -59,7 +82,7 @@ export interface UserModelInput {
   /** 上游型号，仅在创建和编辑时提交给服务端 */
   model_id: string
   display_name: string
-  protocol: ModelProtocol
+  protocol: TextModelProtocol
   base_url: string
   /** 更新时省略或为空都保留原密钥 */
   api_key?: string

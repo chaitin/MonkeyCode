@@ -99,7 +99,7 @@ export class OhmyagentEngine implements Engine {
     this.snapshots.clear()
     const env: NodeJS.ProcessEnv = { ...process.env, ...this.opts.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
     // 运行时自己的凭据不能进入引擎及它拉起的工具子进程（不变量 5）；stdio 宿主用环境变量传它们。
-    for (const name of ['MONKEYAI_DATA_KEY', 'MONKEYAI_ACCESS_TOKEN']) delete env[name]
+    for (const name of ['MONKEYAI_DATA_KEY', 'MONKEYAI_ACCESS_TOKEN', 'MONKEYAI_MEDIA_API_KEY', 'MONKEYAI_MEDIA_BASE_URL']) delete env[name]
     const rpc = new NdjsonRpc({ bin: this.bin, args: [...(this.opts.args ?? []), '--stdio'], env })
     this.rpc = rpc
     rpc.on('exchange', (exchange: EngineExchange) => { if (this.rpc === rpc) this.emit('message', exchange) })
@@ -222,6 +222,7 @@ export class OhmyagentEngine implements Engine {
   async createSession(params: EngineCreateSessionParams): Promise<EngineSession> {
     if (!this.info?.capabilities.includes('sessionResources')) throw new Error('引擎不支持会话资源配置，请重新构建最新版 OhMyAgent')
     const r = await this.live.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean; expert_id?: string; resources: ResourceSnapshot }>('session/create', {
+      ...(params.sessionId ? { session_id: params.sessionId } : {}),
       // resume 也要带上 cwd：引擎自己记着这个会话当初的目录，不覆盖的话项目换了文件夹之后它还会回到旧路径
       ...(params.resume ? { resume: params.resume } : {}),
       ...(params.cwd ? { cwd: params.cwd } : {}),
@@ -235,6 +236,12 @@ export class OhmyagentEngine implements Engine {
       execution_mode: 'interactive',
     }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
     return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed, expertId: r.expert_id, resources: this.rememberResources(r.session_id, r.resources) }
+  }
+
+  async prepareSession(): Promise<{ sessionId: string }> {
+    if (!this.info?.capabilities.includes('session/generate_id')) throw new EngineRpcError(-32601, '引擎不支持预生成会话 ID，请更新引擎')
+    const result = await this.live.call<{ session_id: string }>('session/generate_id', {}, undefined, { timeoutMs: QUICK_TIMEOUT_MS })
+    return { sessionId: result.session_id }
   }
 
   private rememberResources(id: string, value: ResourceSnapshot): ResourceSnapshot {

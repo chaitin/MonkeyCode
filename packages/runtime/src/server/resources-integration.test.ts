@@ -11,6 +11,7 @@ import type { EngineResourceConfig, EngineTurnStopped } from '../engines/types.t
 import { LocalConfig } from '../store/local-config.ts'
 import { setExperts } from '../engines/ohmyagent/config.ts'
 import { ResourceLibrary } from '../sync/resource-library.ts'
+import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 const platform = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform]
 const binary = fileURLToPath(new URL(`../../../../apps/desktop/resources/bin/${platform}-${process.arch}/ohmyagent${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
@@ -154,6 +155,21 @@ test('latest engine discovers MCP on the first turn, loads it explicitly, and up
   assert.ok(f.mcpRequests.some(r => r.method === 'initialize' && r.authorization === 'Bearer rotated-fixture-secret'))
   assert.ok((await f.engine.listResources(created.sessionId)).items.some(i => i.kind === 'tool' && i.name.includes('echo') && i.available))
   assert.ok(!JSON.stringify(f.messages).includes('fixture-secret'), 'credential-bearing configuration never enters conversation events')
+})
+
+test('bundled design expert is accepted by the real engine with its poster workflow and Craft skills', { timeout: 20000 }, async t => {
+  if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
+  const f = await fixture(t)
+  const resources = new ResourceLibrary(f.profile, new LocalConfig(f.profile, Buffer.alloc(32)), null)
+  resources.refresh()
+  const expert = resources.expert(BUILTIN_DESIGN_EXPERT_ID)!
+  const created = await f.engine.createSession({ cwd: f.profile, model: 'design-test', modelConfig: f.model('design-test'), resourceConfig: resources.configuration(1, undefined, expert), expertId: expert.id })
+  assert.equal(created.expertId, BUILTIN_DESIGN_EXPERT_ID)
+  const skills = created.resources?.items.filter(item => item.kind === 'skill') ?? []
+  assert.ok(skills.some(item => item.name === 'canvas-workflow' && item.available))
+  assert.ok(skills.some(item => item.name === 'poster-design' && item.available))
+  assert.ok(skills.some(item => item.name === 'craft-typography' && item.available))
+  assert.ok(!skills.some(item => item.reason === 'duplicate_skill_name'))
 })
 
 test('compiled expert packages supply rules and skills, use latest tool semantics, and resume with their identity', { timeout: 20000 }, async t => {

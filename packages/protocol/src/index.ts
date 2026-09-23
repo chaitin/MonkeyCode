@@ -4,6 +4,10 @@ export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditE
 export { creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
+export { DESIGN_TYPES, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_PHASE_TRANSITIONS, canTransitionDesign } from './design.ts'
+export { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CANVAS_TOOLS } from './design-canvas.ts'
+export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem, DesignCatalogRequest, DesignCatalogDetailRequest, DesignCatalog, DesignTaskSelection, DesignSnapshotState, DesignTaskState, DesignHostAction, DesignHostActionRequest, DesignHostActionResponse } from './design'
+export type { CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, CanvasNode, CanvasPoint, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasPreviewResolveResponse, CanvasJuryResult, CanvasChangedNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE } from './methods.ts'
@@ -17,6 +21,7 @@ export type {
   StoredToolCall,
   ToolOutputRequest,
   ToolOutputResponse,
+  CanvasNodeReference,
   MessagePart,
   CompactionPart,
   ErrorPart,
@@ -115,6 +120,9 @@ export type {
   ModelKind,
   ModelListing,
   ModelProtocol,
+  TextModelProtocol,
+  ImageModelConfig,
+  ImageModelPricing,
   ModelThinking,
   ThinkingEffort,
   UserModel,

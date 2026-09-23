@@ -12,6 +12,7 @@ import { getMySkills } from '../engines/ohmyagent/config.ts'
 import { ResourceLibrary } from './resource-library.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { createSkillPackage } from '../store/skill-package.ts'
+import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 function prepare(root: string, source: ResourceSync) {
   const execution = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), source)
@@ -366,7 +367,7 @@ test('expert-only packages prepare on demand, retry after 304, and are removed w
   assert.equal(sync.serverExperts()[0].available, true)
   assert.deepEqual(sync.serverSkills(), [], 'an expert grant does not become a standalone personal skill')
   const execution = prepare(root, sync)
-  const expertPath = execution.experts[0].path
+  const expertPath = execution.experts.find(expert => expert.id === 'expert')!.path
   const privateSkillPath = sync.expertSkillPackages()[0].package_dir
   assert.equal(privateSkillPath, join(expertSkillFolder(root, 'team', 'expert', 'private'), hash))
   assert.match(readFileSync(join(expertPath, 'skills', '0', 'SKILL.md'), 'utf8'), /Expert-only instructions/)
@@ -374,7 +375,7 @@ test('expert-only packages prepare on demand, retry after 304, and are removed w
   removed = true
   await sync.refresh()
   execution.refresh()
-  assert.equal(execution.experts.length, 0)
+  assert.deepEqual(execution.experts.map(expert => expert.id), [BUILTIN_DESIGN_EXPERT_ID])
   assert.equal(existsSync(expertPath), false)
   assert.equal(existsSync(privateSkillPath), false)
 })
@@ -468,9 +469,10 @@ test('experts sharing a dependency ID keep their separately granted skill versio
   await sync.refresh()
   for (const expert of sync.serverExperts()) await sync.ensureExpert(expert.id)
   const library = prepare(root, sync)
-  assert.deepEqual(library.experts.map(e => e.scope), ['team', 'shared'])
+  const granted = library.experts.filter(expert => packages.some(item => item.id === expert.id))
+  assert.deepEqual(granted.map(e => e.scope), ['team', 'shared'])
   assert.deepEqual(library.skills, [], 'expert-only grants never become standalone skills')
-  for (const expert of library.experts) {
+  for (const expert of granted) {
     assert.equal(sync.expertSkillPackages().find(skill => skill.expert_id === expert.id)!.package_dir, join(expertSkillFolder(root, expert.scope!, expert.id, 'same-private-id'), packages.find(p => p.id === expert.id)!.version))
     const markdown = readFileSync(join(expert.path, 'skills/0/SKILL.md'), 'utf8')
     assert.ok(markdown.includes(expert.id + ' instructions'))

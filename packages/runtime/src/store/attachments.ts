@@ -3,10 +3,12 @@ import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, rmdir, stat, writeFile }
 import { basename, extname, join, posix, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isImageFile } from '@monkeyai/protocol'
+import type { CanvasNodeReference } from '@monkeyai/protocol'
 
 export interface AttachmentSource {
   path: string
   name: string
+  canvasNodeId?: string
 }
 
 export interface AttachmentReference extends AttachmentSource {
@@ -82,7 +84,7 @@ export async function stageAttachments(workspace: string, files: AttachmentSourc
         throw new Error('attachment_copy_failed: ' + name)
       }
       signal?.throwIfAborted()
-      references.push({ name, path: `${UPLOADS}/${basename(batch)}/${filename}`, isImage: isImageFile(file.path) })
+      references.push({ name, path: `${UPLOADS}/${basename(batch)}/${filename}`, isImage: isImageFile(file.path), ...(file.canvasNodeId ? { canvasNodeId: file.canvasNodeId } : {}) })
     }
     return { references, discard }
   } catch (error) {
@@ -92,21 +94,40 @@ export async function stageAttachments(workspace: string, files: AttachmentSourc
 }
 
 /** 沿用旧 desktop 的路径行，并附上原名供回放恢复附件卡片。 */
-export function attachmentMessage(text: string, files: AttachmentReference[]): string {
+export function attachmentMessage(text: string, files: AttachmentReference[], canvasNodes: CanvasNodeReference[] = []): string {
   const lines = files.map((file) => {
     // 文件名中的空白编码在 JSON 内，避免被引擎误识别成另一条图片路径。
     const name = JSON.stringify(file.name).replace(/\s/gu, (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'))
     return `[${file.isImage ? '图片' : '文件'}] ${file.path}\t${name}`
   })
-  return [text, ...lines].filter(Boolean).join('\n')
+  const nodes = canvasNodes.map(node => {
+    const attachment = files.find(file => file.canvasNodeId === node.id)
+    return `[画布节点] ${JSON.stringify({ ...node, ...(attachment ? { attachmentPath: attachment.path } : {}) })}`
+  })
+  return [text, ...lines, ...nodes].filter(Boolean).join('\n')
 }
 
 /** 只识别消息末尾由本应用生成的附件行，其余文本保持原样。 */
 export function splitAttachmentMessage(message: string, workspace: string) {
   const lines = message.split('\n')
-  const files: { type: 'file'; name: string; uri: string }[] = []
+  const files: { type: 'file'; name: string; uri: string; canvasNodeId?: string }[] = []
+  const canvasNodes: CanvasNodeReference[] = []
+  const nodeAttachments = new Map<string, string>()
   while (lines.length) {
-    const match = lines.at(-1)!.match(/^\[(?:图片|文件)\] (\.monkeyai\/uploads\/[A-Za-z0-9_-]+\/[^\s/\\]+)\t(.+)$/u)
+    const line = lines.at(-1)!
+    const nodeMatch = line.match(/^\[画布节点\] (.+)$/u)
+    if (nodeMatch) {
+      let node: unknown
+      try { node = JSON.parse(nodeMatch[1]!) } catch { break }
+      if (!node || typeof node !== 'object') break
+      const value = node as Record<string, unknown>
+      if (typeof value.id !== 'string' || !value.id || typeof value.title !== 'string' || !value.title || (value.nodeType !== 'image' && value.nodeType !== 'html')) break
+      canvasNodes.unshift({ id: value.id, title: value.title, nodeType: value.nodeType })
+      if (typeof value.attachmentPath === 'string') nodeAttachments.set(value.attachmentPath, value.id)
+      lines.pop()
+      continue
+    }
+    const match = line.match(/^\[(?:图片|文件)\] (\.monkeyai\/uploads\/[A-Za-z0-9_-]+\/[^\s/\\]+)\t(.+)$/u)
     if (!match || posix.normalize(match[1]!) !== match[1]) break
     let name: unknown
     try {
@@ -115,8 +136,9 @@ export function splitAttachmentMessage(message: string, workspace: string) {
       break
     }
     if (typeof name !== 'string' || !name) break
-    files.unshift({ type: 'file', name, uri: pathToFileURL(resolve(workspace, match[1]!)).href })
+    const canvasNodeId = nodeAttachments.get(match[1]!)
+    files.unshift({ type: 'file', name, uri: pathToFileURL(resolve(workspace, match[1]!)).href, ...(canvasNodeId ? { canvasNodeId } : {}) })
     lines.pop()
   }
-  return { text: lines.join('\n'), files }
+  return { text: lines.join('\n'), files, canvasNodes }
 }

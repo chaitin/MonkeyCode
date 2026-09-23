@@ -99,8 +99,51 @@ test('attachment-only prompts round-trip original names; lookalike user text sta
   assert.equal(splitAttachmentMessage(message, '/workspace').text, '')
   assert.equal(splitAttachmentMessage(message, '/workspace').files[0]!.name, files[0]!.name)
   for (const text of ['[文件] docs/readme.md', '[图片] /some/path.jpg', '[文件] .monkeyai/uploads/folder/..\t"bad"', '[文件] .monkeyai/uploads/folder/file.txt\tnot-json']) {
-    assert.deepEqual(splitAttachmentMessage(text, '/workspace'), { text, files: [] })
+    assert.deepEqual(splitAttachmentMessage(text, '/workspace'), { text, files: [], canvasNodes: [] })
   }
+})
+
+test('canvas node references round-trip into immutable message parts', () => {
+  const canvasNodes = [
+    { id: 'text-layer', title: 'SK-II 前男友面膜文字层', nodeType: 'html' as const },
+    { id: 'hero-image', title: '产品主图', nodeType: 'image' as const },
+  ]
+  const message = attachmentMessage('多加点字介绍', [], canvasNodes)
+  const restored = splitAttachmentMessage(message, '/workspace')
+  assert.equal(restored.text, '多加点字介绍')
+  assert.deepEqual(restored.canvasNodes, canvasNodes)
+
+  const state: ProjectionState = { info: { id: 'canvas', cwd: '/workspace', mode: 'auto', status: 'created', createdAt: '', updatedAt: '' }, pending: null }
+  projectEvent(state, { version: 1, seq: 1, at: '2026-09-09T00:00:00Z', direction: 'out', message: {
+    jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'canvas', message },
+  } })
+  assert.deepEqual(state.pending!.messages[0]!.parts.slice(0, 2), canvasNodes.map(node => ({ type: 'canvas_node', ...node })))
+})
+
+test('staged canvas image keeps its node identity', async (t) => {
+  const { root, workspace } = await fixture(t)
+  const path = join(root, 'canvas.png')
+  await writeFile(path, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  const staged = await stageAttachments(workspace, [{ name: '主标', path, canvasNodeId: 'image-1' }])
+  assert.equal(staged.references[0]?.canvasNodeId, 'image-1')
+  assert.equal(splitAttachmentMessage(attachmentMessage('', staged.references, [{ id: 'image-1', title: '主标', nodeType: 'image' }]), workspace).files[0]?.canvasNodeId, 'image-1')
+})
+
+test('canvas image attachment keeps its node identity without hiding a manual file with the same name', () => {
+  const name = 'MonkeyAI 主标 · 深蓝萃泽'
+  const manual = { path: '.monkeyai/uploads/attachment-ABC123/1-manual.txt', name, isImage: false }
+  const canvas = { path: '.monkeyai/uploads/attachment-ABC123/2-canvas.png', name, isImage: true, canvasNodeId: 'image-1' }
+  const message = attachmentMessage('丑', [manual, canvas], [{ id: 'image-1', title: name, nodeType: 'image' }])
+  const restored = splitAttachmentMessage(message, '/workspace')
+  assert.deepEqual(restored.files, [
+    { type: 'file', name, uri: pathToFileURL(join('/workspace', manual.path)).href },
+    { type: 'file', name, uri: pathToFileURL(join('/workspace', canvas.path)).href, canvasNodeId: 'image-1' },
+  ])
+  const state: ProjectionState = { info: { id: 'canvas', cwd: '/workspace', mode: 'auto', status: 'created', createdAt: '', updatedAt: '' }, pending: null }
+  projectEvent(state, { version: 1, seq: 1, at: '2026-09-09T00:00:00Z', direction: 'out', message: {
+    jsonrpc: '2.0', id: 1, method: 'session/sendMessage', params: { session_id: 'canvas', message },
+  } })
+  assert.deepEqual(state.pending!.messages[0]!.parts.slice(-2), restored.files)
 })
 
 test('native path attachments restore text and original names in the conversation projection', () => {

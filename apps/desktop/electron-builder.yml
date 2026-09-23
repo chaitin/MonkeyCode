@@ -37,6 +37,8 @@ extraResources:
     to: tray
   - from: resources/icon.png
     to: icon.png
+  - from: ../../packages/design-expert
+    to: design-expert
   # 引擎二进制（scripts/engine.mjs 产出，按目标平台/架构选目录）
   - from: resources/bin/${os}-${arch}
     to: bin

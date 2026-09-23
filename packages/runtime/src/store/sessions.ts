@@ -139,6 +139,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     parent: raw.parent ? { ...raw.parent } : undefined,
     agent: raw.agent ? { ...raw.agent } : undefined,
     tasks: raw.tasks?.map(task => ({ ...task })),
+    design: raw.design ? structuredClone(raw.design) : undefined,
   }
 }
 

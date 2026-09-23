@@ -1,0 +1,258 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+test('selection sync preserves multi-select ordering before a prompt is sent', async () => {
+  const requests: any[] = []
+  let releaseFirst!: () => void
+  const firstRequest = new Promise<void>(resolve => { releaseFirst = resolve })
+  const agent = {
+    request: async (_method: string, params: any) => {
+      requests.push(params)
+      if (requests.length === 1) await firstRequest
+      return { selection: { nodeIds: params.nodeIds ?? [], focusedNodeId: params.focusedNodeId } }
+    },
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+
+  useDesignCanvas.getState().select('session', ['background'], 'background')
+  useDesignCanvas.getState().select('session', ['background', 'copy'], 'copy')
+  const synced = useDesignCanvas.getState().syncSelection('session')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(requests.length, 1, '后续选区必须等待前一个同步完成，不能乱序覆盖')
+
+  releaseFirst()
+  await synced
+  assert.deepEqual(requests.map(request => request.nodeIds), [
+    ['background'],
+    ['background', 'copy'],
+    ['background', 'copy'],
+  ])
+  assert.equal(requests.at(-1).focusedNodeId, 'copy')
+})
+
+test('upscale creates and processes an independent image copy', async () => {
+  const requests: Array<{ method: string; params: any }> = []
+  let document: any = {
+    id: 'canvas',
+    nodes: [{ id: 'source', type: 'image', title: '花朵', source: 'source.png', x: 10, y: 20, width: 200, height: 100, zIndex: 2 }],
+    updatedAt: 1,
+  }
+  const agent = {
+    request: async (method: string, params: any) => {
+      requests.push({ method, params })
+      if (params.operation?.type === 'node.create') {
+        document = { ...document, nodes: [...document.nodes, params.operation.node], updatedAt: 2 }
+        return { document }
+      }
+      if (params.action === 'upscale') {
+        const copy = document.nodes.find((node: any) => node.id === params.nodeId)
+        document = {
+          ...document,
+          nodes: document.nodes.map((node: any) => node.id === params.nodeId ? { ...copy, title: '花朵 · 高清', source: 'upscaled.png' } : node),
+          updatedAt: 3,
+        }
+        return { document, nodeIds: [params.nodeId] }
+      }
+      return { selection: { nodeIds: params.nodeIds ?? [] } }
+    },
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: document } })
+
+  await useDesignCanvas.getState().split('session', 'source', false, 'upscale')
+
+  const create = requests.find(request => request.params.operation?.type === 'node.create')!
+  const copy = create.params.operation.node
+  const upscale = requests.find(request => request.params.action === 'upscale')!
+  assert.equal(copy.title, '花朵 · 高清副本')
+  assert.equal(copy.x, 250)
+  assert.equal(copy.zIndex, 3)
+  assert.notEqual(copy.id, 'source')
+  assert.equal(upscale.params.nodeId, copy.id)
+  assert.equal(upscale.params.replaceNodeId, copy.id)
+  assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.id), ['source', copy.id])
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[0].source, 'source.png')
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[1].source, 'upscaled.png')
+  assert.deepEqual(useDesignCanvas.getState().processing.session, {})
+  assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
+})
+
+test('repair creates and processes an independent image copy', async () => {
+  const requests: Array<{ method: string; params: any }> = []
+  let document: any = {
+    id: 'canvas',
+    nodes: [{ id: 'source', type: 'image', title: '花朵', source: 'source.png', x: 10, y: 20, width: 200, height: 100, zIndex: 2 }],
+    updatedAt: 1,
+  }
+  const agent = {
+    request: async (method: string, params: any) => {
+      requests.push({ method, params })
+      if (params.operation?.type === 'node.create') {
+        document = { ...document, nodes: [...document.nodes, params.operation.node], updatedAt: 2 }
+        return { document }
+      }
+      if (params.action === 'repair') {
+        const copy = document.nodes.find((node: any) => node.id === params.nodeId)
+        document = { ...document, nodes: document.nodes.map((node: any) => node.id === params.nodeId ? { ...copy, title: '花朵 · 修复', source: 'repaired.png' } : node), updatedAt: 3 }
+        return { document, nodeIds: [params.nodeId] }
+      }
+      return { selection: { nodeIds: params.nodeIds ?? [] } }
+    },
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: document } })
+
+  await useDesignCanvas.getState().split('session', 'source', false, 'repair')
+
+  const copy = requests.find(request => request.params.operation?.type === 'node.create')!.params.operation.node
+  const repair = requests.find(request => request.params.action === 'repair')!
+  assert.equal(copy.title, '花朵 · 修复副本')
+  assert.equal(copy.x, 250)
+  assert.notEqual(copy.id, 'source')
+  assert.equal(repair.params.nodeId, copy.id)
+  assert.equal(repair.params.replaceNodeId, copy.id)
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[0].source, 'source.png')
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[1].source, 'repaired.png')
+  assert.deepEqual(useDesignCanvas.getState().processing.session, {})
+})
+
+test('layer extraction stores real backend progress for its processing copy', () => {
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ splitting: { session: { copy: { nodeId: 'copy', action: 'extract_layers', status: 'running' } } } })
+
+  useDesignCanvas.getState().mediaProgress({ sessionId: 'session', nodeId: 'other', stage: 'generating', current: 1, total: 3 })
+  assert.equal(useDesignCanvas.getState().splitting.session.copy.progress, undefined)
+  useDesignCanvas.getState().mediaProgress({ sessionId: 'session', nodeId: 'copy', stage: 'generating', current: 1, total: 3 })
+  assert.deepEqual(useDesignCanvas.getState().splitting.session.copy.progress, { sessionId: 'session', nodeId: 'copy', stage: 'generating', current: 1, total: 3 })
+})
+
+test('failed image processing can be dismissed without blocking the canvas', () => {
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({
+    processing: { session: {} },
+    errors: { session: '响应文本为空或过长' },
+    splitting: { session: { copy: { nodeId: 'copy', action: 'extract_layers', status: 'failed', error: '响应文本为空或过长' } } },
+  })
+
+  useDesignCanvas.getState().dismissSplitFailure('session', 'copy')
+
+  assert.deepEqual(useDesignCanvas.getState().processing.session, {})
+  assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
+  assert.equal(useDesignCanvas.getState().errors.session, undefined)
+})
+
+test('erase creates and processes an independent image copy', async () => {
+  const requests: Array<{ method: string; params: any }> = []
+  let document: any = {
+    id: 'canvas',
+    nodes: [{ id: 'source', type: 'image', title: '花朵', source: 'source.png', x: 10, y: 20, width: 200, height: 100, zIndex: 2 }],
+    updatedAt: 1,
+  }
+  const agent = {
+    request: async (method: string, params: any) => {
+      requests.push({ method, params })
+      if (params.operation?.type === 'node.create') {
+        document = { ...document, nodes: [...document.nodes, params.operation.node], updatedAt: 2 }
+        return { document }
+      }
+      if (params.action === 'erase') {
+        const copy = document.nodes.find((node: any) => node.id === params.replaceNodeId)
+        document = { ...document, nodes: document.nodes.map((node: any) => node.id === params.replaceNodeId ? { ...copy, title: '花朵 · 智能消除', source: 'erased.png' } : node), updatedAt: 3 }
+        return { document, nodeIds: [params.replaceNodeId] }
+      }
+      return { selection: { nodeIds: params.nodeIds ?? [] } }
+    },
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: document } })
+  const points = [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }]
+
+  await useDesignCanvas.getState().erase('session', 'source', points, 0.1)
+
+  const create = requests.find(request => request.params.operation?.type === 'node.create')!
+  const copy = create.params.operation.node
+  const erase = requests.find(request => request.params.action === 'erase')!
+  assert.equal(copy.title, '花朵 · 消除副本')
+  assert.equal(copy.x, 250)
+  assert.notEqual(copy.id, 'source')
+  assert.equal(erase.params.nodeId, 'source')
+  assert.equal(erase.params.replaceNodeId, copy.id)
+  assert.deepEqual(erase.params.points, points)
+  assert.equal(erase.params.radius, 0.1)
+  assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.id), ['source', copy.id])
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[0].source, 'source.png')
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[1].source, 'erased.png')
+  assert.deepEqual(useDesignCanvas.getState().processing.session, {})
+  assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
+})
+
+test('concurrent media responses keep both node results', async () => {
+  const pending = new Map<string, (value: any) => void>()
+  const original = [
+    { id: 'first', type: 'image', source: 'first.png', x: 0, y: 0, width: 100, height: 100, zIndex: 1 },
+    { id: 'second', type: 'image', source: 'second.png', x: 120, y: 0, width: 100, height: 100, zIndex: 2 },
+  ]
+  const document = { id: 'canvas', nodes: original, updatedAt: 1 }
+  const agent = {
+    request: async (_method: string, params: any) => new Promise(resolve => pending.set(params.nodeId, resolve)),
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: document }, selected: { session: { nodeIds: ['second'], focusedNodeId: 'second' } } })
+
+  const first = useDesignCanvas.getState().media('session', { nodeId: 'first', replaceNodeId: 'first', action: 'upscale' })
+  const second = useDesignCanvas.getState().media('session', { nodeId: 'second', replaceNodeId: 'second', action: 'repair' })
+  assert.deepEqual(useDesignCanvas.getState().processing.session, { first: true, second: true })
+  await Promise.resolve()
+
+  pending.get('second')!({ document: { ...document, nodes: [original[0], { ...original[1], source: 'second-repaired.png' }], updatedAt: 2 }, nodeIds: ['second'] })
+  await second
+  assert.deepEqual(useDesignCanvas.getState().processing.session, { first: true })
+  pending.get('first')!({ document: { ...document, nodes: [{ ...original[0], source: 'first-upscaled.png' }, original[1]], updatedAt: 3 }, nodeIds: ['first'] })
+  await first
+
+  assert.deepEqual(useDesignCanvas.getState().processing.session, {})
+  assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.source), ['second-repaired.png', 'first-upscaled.png'])
+})

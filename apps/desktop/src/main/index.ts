@@ -36,6 +36,7 @@ import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
+import { listSystemFonts } from './fonts'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
@@ -233,6 +234,7 @@ function onReady(): void {
     packaged: app.isPackaged,
     userDataDir: app.getPath('userData'),
   }))
+  handle('fonts:list', none, () => listSystemFonts())
   setupDiagnosticsIpc(runtimeStatus)
 
   registerWebProtocol(reportMissingWebPayload)

@@ -18,6 +18,7 @@ import { ruleFilePath } from '../store/rule-files.ts'
 import { isActive, setPhase, type LiveSession } from './live-session.ts'
 import { ApiError } from './api.ts'
 import type { HostResources } from './host-resources.ts'
+import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 // 会话资源协调：把账号资源目录、会话的资源选择和连接器解析组合成引擎的 resource_config，
 // 负责激活时下发、变化时热更新、状态快照合并，以及把实际生效状态广播给客户端。
@@ -60,6 +61,8 @@ export interface SessionResourcesDeps {
   writeState(s: LiveSession, state: Partial<StoredSession>): void
   broadcast(method: string, params: unknown): void
   log(line: string): void
+  decorateConfig?(s: LiveSession, config: EngineResourceConfig): Promise<EngineResourceConfig>
+  preloadTools?(s: LiveSession): string[] | undefined
 }
 
 export class SessionResources {
@@ -212,12 +215,14 @@ export class SessionResources {
   }
 
   private async prepare(expertId: string | undefined, changes: unknown): Promise<Prepared> {
+    const startedAt = Date.now()
     const hasRemoteSkill = (id: string) => id.startsWith('skill/server/')
     const needsSkills = Object.entries(this.deps.local.resourcePreferences().enabled).some(([id, enabled]) => enabled && hasRemoteSkill(id)) ||
       Array.isArray(changes) && changes.some(change => change?.kind === 'resource' && change.enabled && typeof change.id === 'string' && hasRemoteSkill(change.id) || change?.kind === 'skill_selection' && Array.isArray(change.ids) && change.ids.some((id: unknown) => typeof id === 'string' && hasRemoteSkill(id)))
     if (needsSkills && this.deps.resources && !this.deps.resources.ready('skills')) await this.deps.resources.refresh(['skills'])
     await this.prepareSelected({ ...this.library.capturePreferences(), enabled: {} }, expertId)
     this.refreshCatalogs()
+    this.deps.log(`[session/new] resources.refreshCatalogs ${Date.now() - startedAt}ms`)
     const expert = this.library.expert(expertId)
     let preferences = this.library.capturePreferences(expert)
     if (changes !== undefined) {
@@ -249,7 +254,7 @@ export class SessionResources {
     if (expertId) {
       const local = getExperts(this.deps.profileDir).find(e => e.id === expertId)
       if (local) for (const id of local.skill_ids) { if (id.startsWith('skill/server/')) selected.add(id.slice('skill/server/'.length)) }
-      else { changed = !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
+      else if (expertId !== BUILTIN_DESIGN_EXPERT_ID) { changed = !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
     }
     await Promise.all([...selected].map(async id => {
       try { await source.ensureSkill(id, signal) }
@@ -322,7 +327,9 @@ export class SessionResources {
   /** 解析连接器并生成首个 resource_config；阻塞性问题直接抛错 */
   private async resolvePrepared(prepared: Prepared): Promise<PreparedSession> {
     const { preparationId, expert, preferences } = prepared
+    const startedAt = Date.now()
     const resolved = await this.library.resolveConnectors(preferences, expert)
+    this.deps.log(`[session/new] resources.resolveConnectors ${Date.now() - startedAt}ms`)
     const connectionError = this.connectorProblem(resolved.issues)
     if (connectionError) throw new Error(connectionError)
     const bound = { ...preferences, connector_bindings: resolved.bindings }
@@ -405,7 +412,8 @@ export class SessionResources {
     if (s.connectorError) { this.library.release(s.stored.id); throw new Error(s.connectorError) }
     await this.deps.hostResources?.ready()
     const baseConfig = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences, resolved.connectors)
-    const resourceConfig = this.deps.hostResources?.decorate(baseConfig, preferences) ?? baseConfig
+    let resourceConfig = this.deps.hostResources?.decorate(baseConfig, preferences) ?? baseConfig
+    if (this.deps.decorateConfig) resourceConfig = await this.deps.decorateConfig(s, resourceConfig)
     const instance = s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
     // 激活按 meta 里已生效的 revision 起算，之前那个引擎实例上发过的尝试不再计入
@@ -414,7 +422,7 @@ export class SessionResources {
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
       await this.deps.hostResources?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
-      const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.preloadTools(resourceConfig) })
+      const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s) ?? this.preloadTools(resourceConfig) })
       if (this.deps.closing() || !this.deps.current(s) || s.resourceInstance !== instance) {
         await engine.destroySession(r.sessionId).catch(() => {})
         throw new Error('Session closed during activation')
@@ -472,6 +480,7 @@ export class SessionResources {
             const base = this.library.configuration(this.nextRevision(s), this.apiKey(), s.resourceExpert, this.preferences(s), resolved.connectors)
             config = this.deps.hostResources?.decorate(base, this.preferences(s)) ?? base
           }
+          if (this.deps.decorateConfig) config = await this.deps.decorateConfig(s, config)
           const signature = this.fingerprint(config)
           if (signature === s.resourceSignature && !s.resourceError && !retryRules) {
             await this.deps.hostResources?.commit(s, config, Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images))

@@ -81,6 +81,15 @@ test('a window keeps at most the limit of previews and evicts the oldest hidden 
   assert.equal(alive(f.views), f.limit)
 })
 
+test('offscreen rendering captures without waiting for a throttled animation frame', async () => {
+  const f = fixture()
+  const window = f.owner(1)
+  const dataUrl = await f.host.render(window, scope, '/project/poster.html', '<img src="data:image/png;base64,AA==">', 1080, 1080)
+  assert.equal(dataUrl, 'data:image/jpeg;base64,' + Buffer.from('jpeg').toString('base64'))
+  assert.deepEqual(f.views[0].bounds, { x: 0, y: 0, width: 1080, height: 1080 })
+  assert.equal(f.views[0].destroyed, true)
+})
+
 test('limits apply per window and revoking an evicted preview is harmless', async () => {
   const f = fixture()
   const first = f.owner(1), second = f.owner(2)

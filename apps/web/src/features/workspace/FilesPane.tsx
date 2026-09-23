@@ -10,6 +10,7 @@ import { connect } from '@/services/acp'
 import { useWorkspacePanel } from './store'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { parentDirectory } from './workspace-path'
+import { isWorkspaceImagePath, serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 
 export function FilesPane({ scope, cwd, active, directory = '' }: { scope: WorkspaceScope; cwd: string; active: boolean; directory?: string }) {
   const { t } = useTranslation()
@@ -66,9 +67,16 @@ export function FilesPane({ scope, cwd, active, directory = '' }: { scope: Works
           const folder = entry.kind === 'directory'
           // Use relative paths for navigation, even if the runtime resolves the cwd through a symlink.
           const path = directory ? `${directory}/${entry.name}` : entry.name
+          const draggableImage = !folder && entry.kind !== 'symlink' && isWorkspaceImagePath(path)
           return <li key={entry.path}>
             <Button variant="ghost" className="workspace-file-entry" data-kind={entry.kind}
               disabled={entry.kind === 'symlink'} title={entry.kind === 'symlink' ? t('workspace.files.symlink') : entry.path}
+              draggable={draggableImage}
+              onDragStart={event => {
+                if (!draggableImage) return
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId: scope.sessionId, path, name: entry.name }))
+              }}
               onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, mode: /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
               <HugeiconsIcon icon={folder ? Folder01Icon : File01Icon} size={16} />
               <span>{entry.name}</span>

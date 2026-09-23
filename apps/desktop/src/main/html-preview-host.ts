@@ -1,4 +1,4 @@
-import { WebContentsView, session, type BrowserWindow } from 'electron'
+import { BrowserWindow, WebContentsView, session } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
@@ -95,7 +95,46 @@ export class HtmlPreviewHost {
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     const image = await preview.view.webContents.capturePage()
     if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-    return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
+    return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+  }
+
+  async render(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
+    if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
+    const url = this.documents.create(owner.id, scope, path, content)
+    const renderer = new BrowserWindow({
+      show: false,
+      frame: false,
+      useContentSize: true,
+      width,
+      height,
+      paintWhenInitiallyHidden: true,
+      webPreferences: {
+        session: this.isolated(scope.accountId),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        backgroundThrottling: false,
+      },
+    })
+    renderer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    renderer.webContents.on('will-navigate', event => event.preventDefault())
+    renderer.webContents.on('will-frame-navigate', event => event.preventDefault())
+    renderer.webContents.on('will-redirect', event => event.preventDefault())
+    try {
+      await renderer.loadURL(url)
+      await renderer.webContents.executeJavaScript(`Promise.all([
+        document.fonts ? document.fonts.ready : true,
+        ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
+        ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
+      ]).then(() => true)`)
+      const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
+      if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
+      return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+    } finally {
+      this.documents.revoke(owner.id, url)
+      if (!renderer.isDestroyed()) renderer.destroy()
+    }
   }
 
   revoke(owner: BrowserWindow, url: string): void {

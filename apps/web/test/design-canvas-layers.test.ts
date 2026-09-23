@@ -1,0 +1,184 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
+
+test('overlapping layers have individual toolbars, drag, download, and delete actions', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const nodes = [
+    { id: 'background', type: 'image', title: '背景', source: 'assets/images/bg.png', x: 0, y: 0, width: 400, height: 300, zIndex: 0, layerGroupId: 'group', layerKind: 'background', locked: true },
+    { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1, opacity: 0.4, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, layerGroupId: 'group', layerKind: 'object' },
+    { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
+  ]
+  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = []
+  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null },
+    './download-image': { canDownloadSvg: (node: any) => node.type === 'image' && node.source.endsWith('.svg'), downloadCanvasImage: async (...args: any[]) => { downloads.push(args) } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  assert.equal(container.querySelectorAll('.design-canvas-node').length, 3)
+  assert.ok(container.querySelector('[aria-label="容器工具"]'))
+  const layerPanel = container.querySelector('.design-canvas-layer-panel') as HTMLElement
+  assert.ok(layerPanel, '分层容器被选中时应显示跟随容器的图层入口')
+  assert.equal(layerPanel.style.left, '370px')
+  assert.equal(layerPanel.style.top, '80px')
+  assert.equal(container.querySelector('.design-canvas-layer-panel-list'), null, '图层列表默认收起')
+  const layerTrigger = layerPanel.querySelector('button') as HTMLButtonElement
+  assert.equal(layerTrigger.textContent, '2 个图层')
+  const selectedNode = container.querySelector('.design-canvas-node.is-selected') as HTMLElement
+  assert.equal(selectedNode.style.zIndex, '1', '选中容器应保留原有图层顺序')
+  assert.equal(selectedNode.style.opacity, '', '透明度不能作用于承载选框和操作控件的容器')
+  assert.equal((selectedNode.querySelector('.design-canvas-node-content') as HTMLElement).style.opacity, '0.4', '透明度只作用于当前图像内容')
+  const selectedImage = selectedNode.querySelector('img') as HTMLElement
+  assert.equal(selectedImage.style.position, 'absolute', '图片应定位在容器内部，避免独立变换层与容器移动不同步')
+  assert.equal(selectedImage.style.left, '-50%')
+  assert.equal(selectedImage.style.top, '-12.5%')
+  assert.equal(selectedImage.style.width, '200%', '图片宽度应相对容器计算，容器缩小时同步缩小')
+  assert.equal(selectedImage.style.height, '125%', '图片高度应相对容器计算，容器缩小时同步缩小')
+  assert.equal(selectedImage.style.transform, '')
+  assert.match(container.textContent ?? '', /正在高清处理/)
+  assert.equal(container.querySelector('.design-canvas-overlay'), null, '高清处理只遮罩副本容器，不遮罩整个画布')
+  const click = async (text: string) => {
+    const target = [...container.querySelectorAll('button')].find(node => node.textContent === text)!
+    assert.ok(target, text)
+    assert.equal(target.disabled, false)
+    await React.act(async () => target.click())
+  }
+  const dispatch = (element: Element, type: string, x: number, y: number, modifiers: MouseEventInit = {}) => {
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, ...modifiers })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    element.dispatchEvent(event)
+  }
+  assert.match(container.querySelector('.design-canvas-global-toolbar')?.textContent ?? '', /选择.*移动.*图层.*合成图片/)
+  const globalLayerRows = [...container.querySelectorAll('.design-global-layer-row')]
+  assert.deepEqual(globalLayerRows.map(row => row.querySelector('.design-global-layer-name')?.textContent), ['另一容器', '花朵', '背景'], '全局图层列表应从上到下展示全部容器')
+  const moveFlowerUp = container.querySelector('[aria-label="上移花朵"]') as HTMLButtonElement
+  assert.equal(moveFlowerUp.disabled, false)
+  await React.act(async () => moveFlowerUp.click())
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.reorder', nodeId: 'flower', zIndex: 2 },
+    { type: 'node.reorder', nodeId: 'other', zIndex: 1 },
+  ] }, '图层工具应持久调整顺序')
+  assert.ok(container.querySelector('.design-canvas-node.is-node-editing'))
+  await click('移动')
+  assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动工具应退出当前编辑模式')
+  selectedNode.setPointerCapture = () => {}
+  await React.act(async () => dispatch(selectedNode, 'pointerdown', 108, 101))
+  assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动画布时点击容器不应进入编辑模式')
+  await React.act(async () => dispatch(selectedNode, 'pointerup', 108, 101))
+  const backgroundLabel = container.querySelector('.design-canvas-node:not(.is-selected) .design-canvas-node-label') as HTMLElement
+  backgroundLabel.setPointerCapture = () => {}
+  await React.act(async () => dispatch(backgroundLabel, 'pointerdown', 90, 90))
+  assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动画布时点击未选中容器的标题也不应进入编辑模式')
+  await React.act(async () => dispatch(backgroundLabel, 'pointerup', 90, 90))
+  await click('选择')
+  await click('合成图片')
+  const waitingCompose = [...container.querySelectorAll('button')].find(node => node.textContent === '请选择容器') as HTMLButtonElement
+  assert.equal(waitingCompose.disabled, true)
+  assert.match(container.querySelector('.design-canvas-compose-hint')?.textContent ?? '', /还需要选择一个文字容器.*Esc 取消/)
+  await click('选择')
+  assert.equal(container.querySelector('.design-canvas-compose-hint'), null)
+  await click('翻转')
+  assert.deepEqual(operations.pop(), { type: 'node.update', nodeId: 'flower', patch: { type: 'image', flipX: true } })
+  await click('PNG')
+  assert.equal(downloads[0][0].id, 'flower')
+  assert.deepEqual(downloads[0][1], [])
+  const selected = container.querySelector('.is-selected') as HTMLElement
+  selected.setPointerCapture = () => {}
+  await React.act(async () => dispatch(selected, 'pointerdown', 108, 101, { metaKey: true }))
+  assert.deepEqual(selections.pop(), { nodeIds: [], focusedNodeId: undefined }, 'Cmd 点击已选容器应移出选区')
+  await React.act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  selections.length = 0
+  const background = container.querySelector('.design-canvas-node') as HTMLElement
+  await React.act(async () => dispatch(background, 'pointerdown', 90, 90, { shiftKey: true }))
+  assert.deepEqual(selections.pop(), { nodeIds: ['flower', 'background'], focusedNodeId: 'background' }, 'Shift 点击应追加容器')
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  const transfer = {
+    types: [WORKSPACE_IMAGE_DRAG_TYPE], files: [], dropEffect: '',
+    getData: (type: string) => type === WORKSPACE_IMAGE_DRAG_TYPE ? JSON.stringify({ sessionId: 's', path: 'outputs/poster.png', name: 'poster.png' }) : '',
+  }
+  const dispatchDrag = (type: string) => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 220, clientY: 150 })
+    Object.defineProperty(event, 'dataTransfer', { value: transfer })
+    viewport.dispatchEvent(event)
+  }
+  await React.act(async () => dispatchDrag('dragover'))
+  assert.equal(transfer.dropEffect, 'copy')
+  assert.match(container.querySelector('.design-canvas-drop-hint')?.textContent ?? '', /松手添加图片/)
+  await React.act(async () => dispatchDrag('drop'))
+  await dom.settle()
+  assert.deepEqual(imports.pop(), { name: 'poster.png', dataUrl: 'data:image/png;base64,AA==', x: 200, y: 100 })
+  viewport.setPointerCapture = () => {}
+  await React.act(async () => dispatch(viewport, 'pointerdown', 70, 70, { shiftKey: true }))
+  await React.act(async () => dispatch(viewport, 'pointermove', 400, 300, { shiftKey: true }))
+  assert.ok(container.querySelector('.design-canvas-marquee'), '拖动画布空白区域应显示框选框')
+  await React.act(async () => dispatch(viewport, 'pointerup', 400, 300, { shiftKey: true }))
+  assert.deepEqual(selections.pop(), { nodeIds: ['flower', 'background'], focusedNodeId: 'flower' }, 'Shift 框选应追加命中的容器')
+  selections.length = 0
+  await React.act(async () => dispatch(viewport, 'pointerdown', 500, 400))
+  await React.act(async () => dispatch(viewport, 'pointerup', 500, 400))
+  assert.deepEqual(selections.at(-1), { nodeIds: [], focusedNodeId: undefined }, '点击画布空白处应清空选区')
+  await React.act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.deepEqual(selections.at(-1), { nodeIds: [], focusedNodeId: undefined }, 'Esc 应清空选区')
+  const resizeHandle = selected.querySelector('.design-canvas-resize') as HTMLElement
+  resizeHandle.setPointerCapture = () => {}
+  await React.act(async () => dispatch(resizeHandle, 'pointerdown', 108, 101))
+  await React.act(async () => dispatch(selected, 'pointermove', 80, 73))
+  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.width, '80px')
+  assert.equal(((container.querySelector('.is-selected img') as HTMLElement).style.width), '200%', '图片保持相对尺寸并随容器缩小')
+  await React.act(async () => dispatch(selected, 'pointerup', 80, 73))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'flower', width: 80, height: 60 }] })
+  await React.act(async () => dispatch(selected, 'pointerdown', 108, 101))
+  await React.act(async () => dispatch(selected, 'pointermove', 178, 171))
+  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.left, '140px')
+  assert.equal((container.querySelector('.design-canvas-node') as HTMLElement).style.left, '0px')
+  await React.act(async () => dispatch(selected, 'pointerup', 178, 171))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.move', nodeId: 'flower', x: 140, y: 130 },
+  ] }, '拖动容器时应保留原有图层顺序')
+  await click('删除')
+  assert.deepEqual(operations.pop(), { type: 'node.delete', nodeId: 'flower' })
+  await React.act(async () => layerTrigger.click())
+  const layerList = container.querySelector('.design-canvas-layer-panel-list') as HTMLElement
+  assert.match(layerList.textContent ?? '', /花朵/)
+  assert.match(layerList.textContent ?? '', /背景/)
+  assert.doesNotMatch(layerList.textContent ?? '', /另一容器/, '列表不能混入其他容器的图层')
+
+  state.processing.s = { flower: true }
+  state.splitting.s = { flower: { nodeId: 'flower', action: 'upscale', status: 'running' } }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  const processingNode = container.querySelector('.design-image-processing.is-running')!.closest('.design-canvas-node') as HTMLElement
+  assert.match(processingNode.textContent ?? '', /高清中/)
+  assert.ok(processingNode.querySelector('.design-image-processing-pill.is-compact'))
+  processingNode.setPointerCapture = () => {}
+  await React.act(async () => dispatch(processingNode.querySelector('.design-image-processing')!, 'pointerdown', 108, 101))
+  await React.act(async () => dispatch(processingNode, 'pointermove', 178, 171))
+  assert.equal(processingNode.style.left, '140px', '生成中的容器应显示拖动预览')
+  await React.act(async () => dispatch(processingNode, 'pointerup', 178, 171))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.move', nodeId: 'flower', x: 140, y: 130 },
+  ] }, '拖动容器时应保留原有图层顺序')
+})

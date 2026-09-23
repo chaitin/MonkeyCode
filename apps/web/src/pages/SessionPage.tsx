@@ -1,5 +1,4 @@
 import { isChatModel } from '@monkeyai/protocol/models'
-import type { ChatModelListing } from '@monkeyai/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
@@ -26,6 +25,8 @@ import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
+import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
+import { useDesignCanvas } from '@/entities/design-canvas/store'
 
 // Zustand 的快照必须保持引用稳定，包括配置尚未加载或断线清空后的空列表。
 const EMPTY_MODELS: ModelListing[] = []
@@ -43,6 +44,15 @@ export function SessionPage() {
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
   const ready = useSessions((s) => s.ready)
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
+  const canvasSelection = useDesignCanvas((s) => s.selected[id])
+  const canvasDocument = useDesignCanvas((s) => s.documents[id])
+  const selectedCanvasNodes = useMemo(() => {
+    const nodes = new Map(canvasDocument?.nodes.map(node => [node.id, node]))
+    return (canvasSelection?.nodeIds ?? []).flatMap(nodeId => {
+      const node = nodes.get(nodeId)
+      return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
+    })
+  }, [canvasDocument, canvasSelection])
   const open = useSessions((s) => s.open)
   const acknowledge = useSessions((s) => s.acknowledge)
   const showSubagentList = useSessions((s) => s.showSubagentList)
@@ -53,6 +63,7 @@ export function SessionPage() {
   const setModel = useSessions((s) => s.setModel)
   const setThinking = useSessions((s) => s.setThinking)
   const compact = useSessions((s) => s.compact)
+  const designAction = useSessions((s) => s.designAction)
   const allModels = useSettings((s) => s.config?.models.all ?? EMPTY_MODELS)
   // 目录里还有生图这类模型，交给别的模式用；发消息只能选对话模型。过滤放在 selector 外，快照要稳定
   const modelList = useMemo(() => allModels.filter(isChatModel), [allModels])
@@ -62,6 +73,7 @@ export function SessionPage() {
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
 
   useEffect(() => {
     if (ready && !hasConfig) void loadConfig()
@@ -108,21 +120,22 @@ export function SessionPage() {
                 ? 'interrupted'
                 : undefined
 
-  return (
-    <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} />
-
-      <DisconnectedBanner />
-      <div ref={transcriptRef} className="chat-body">
-        <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
-        <div className="chat-main">
-          <TranscriptView view={view} onOpenFile={workspace.openFile} />
+  const conversation = <>
+    <DisconnectedBanner />
+    <div ref={transcriptRef} className="chat-body">
+      <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
+      <div className="chat-main">
+        <TranscriptView view={view} onOpenFile={workspace.openFile} />
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             <ConversationComposer
               ref={composerRef}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
+              headerSlot={view.design && selectedCanvasNodes.length > 0 ? <div className="composer-canvas-selection" role="status">
+                <span>已选择 {selectedCanvasNodes.length} 个画布对象</span>
+                <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
+              </div> : undefined}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
@@ -135,9 +148,14 @@ export function SessionPage() {
               onModeChange={(mode) => setMode(view.id, mode)}
               context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
               workspace={view.cwd}
-              onSubmit={(text, files) => send(view.id, text, files)}
+              onSubmit={async (text, files) => {
+                if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
+                await send(view.id, text, files, view.design ? selectedCanvasNodes : undefined)
+              }}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
+
+
                 await queue({ sessionId: view.id, action: 'beginEdit', id, editId })
                 const current = useSessions.getState().views[view.id]?.queue?.messages.find(message => message.id === id)
                 if (!current) throw new Error(t('session.queue.editUnavailable'))
@@ -177,9 +195,22 @@ export function SessionPage() {
               }
             />
           </div>
-        </div>
       </div>
       <SubagentDialog onOpenFile={workspace.openFile} />
+    </div>
+  </>
+
+  return (
+    <div className="chat-page flex h-full flex-col">
+      <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} />
+      {view.design ? <div className="design-session-body">
+        <div className="design-session-canvas"><DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {
+          setDesignChatCollapsed(false)
+          const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
+          await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
+        }} /></div>
+        <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>{conversation}</div>
+      </div> : conversation}
     </div>
   )
 }

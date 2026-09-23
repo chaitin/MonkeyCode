@@ -1,0 +1,30 @@
+---
+name: canvas-workflow
+description: 在 MonkeyAI 本地画布中执行新建设计、样例图仿制、Logo、分层海报或精修设计的受控工作流。
+---
+
+# Canvas Workflow
+
+先读取画布上下文和当前任务规则，再判断本轮是继续当前产物还是开始新产物，然后选择一条 route：
+
+- `create`：创建新的通用 HTML 或图片节点。
+- `reference`：用户给出样例图并要求照着制作；先提取风格和识别类型，再匹配内置类型流程或使用模型兜底，并始终分离无字底图与真实文字。
+- `logo`：用户指定风格或要求按样例图设计时直接生成一个 Logo；否则每批从 OhMyInspire 的 Logo 二级分类免费池随机抽四个未使用模版；接口失败或可用池不足四个时退回六个无模版方向。位图成立后才矢量化精修。
+- `poster`：创建先定表达和版式、再生成无字底图并叠加真实文字的分层海报。
+- `refine`：对现有目标节点做范围明确的最小有效修改。
+
+## 长对话中的产物路由
+
+- 首轮先读取 `DESIGN_TASK.md` 或 `design-context.json`：`designType=image` 是能力范围，`initialArtifactType=logo` 才是用户选定的产物。选择 Logo 必须走 `logo` route，用户指定风格或样例图时优先直接设计，否则优先走四模版一批流程，目录实际不可用时退回六方向；即使提示词描述的是标牌、图标或插画，也不能静默走单图 `create`。首轮粘贴的插画或标牌描述只作为 Logo 视觉线索，不能覆盖分类选择；缺少品牌名等会改变 Logo 构形的资料时先问。用户未指定方向时不用一张栅格图代替四模版或六方向探索；要求按参考图设计时直接遵循参考而不搜索模版，route 仍为 logo。
+- 后续每轮重新判断：仅修改当前产物时保持原 route；明确出现新的产物名称或交付目标时切换 route，并以当前轮意图为准。
+- `poster` 只服务海报、宣传图、活动主视觉等明确的单幅传播产物；贺卡、邀请函、菜单等不能因为首轮是海报就自动套用 poster。
+- `logo` 服务 Logo、品牌标志、字标、Monogram 和品牌符号任务；用户指定风格或提供样例图要求照其设计时，直接按用户方向生成并审看一张位图，不搜索 OhMyInspire、不强制四案。否则调用 `design_catalog_logo_batch` 从 Logo 二级分类免费池随机取四个未使用模版与完整提示词，生成四张位图供选择或换批；接口实际失败或可用完整提示词不足四份时，自动按品牌简报探索六个无模版位图方向供选案/换批，不虚构模版。直接路径在位图质量成立后、探索路径在用户选中且位图成立后，才用 `media_vectorize_image` 转为真实 SVG 路径并重建字标；位图不得作为最终矢量交付。
+- 没有专用 route 时保留用户的产物称呼，采用 `create` 作为最近似流程，并在交付说明中明确这是 fallback；不得悄悄改成另一种产物。
+
+除 Logo 外，选择 `reference` 必须同时有两项明确证据：当前请求中存在用户实际提供的图片；用户明确要求照其风格、构图或视觉语言仿制、复刻、参考创作。Logo、品牌标志、字标或品牌符号任务始终选择 `logo` route；若提供 Logo 参考图，先在该 route 的分析步骤实际读取图片，复用 `reference-image-style` 的视觉反推提示词及 Logo 适配维度，区分自有旧标与外部参考，不得直接描摹或冒充原创。其他任务仅上传图片、仅要求识图/分析/提取文字、仅把图片作为内容素材，或没有表达参考创作意图时，都不得选择 `reference` 或提取图片风格，应按真实任务选择 `create`、`poster` 或 `refine`。意图确有歧义且会改变结果时才简短澄清，不要看到图片就机械追问。没有参考仿制意图时，明确要求海报、宣传图、活动主视觉或单幅传播画面才选择 `poster`；不要用通用 `create` 绕过专用步骤。
+
+使用 OMA `Workflow` 工具选择 route、提交每步证据并推进。严格遵守 Canvas 与 Artifact Rules。当前可调用的设计会话 MCP 包括 Logo 分类抽样工具 `design_catalog_logo_batch`，目录工具 `design_catalog_search`、`design_catalog_detail`，以及 Canvas MCP 的 `canvas_get_document`、`canvas_get_selection`、`canvas_create_html`、`canvas_add_artifact_asset`、`canvas_commit_html`、`canvas_capture_preview`、`design_jury_submit`、`canvas_create_image`、`canvas_create_layer_group`、`canvas_update_node`、`canvas_delete_node`。媒体模型可用时，还可调用 `media_generate_image` 与其他 Media MCP 工具；Logo route 使用 `media_generate_image` 生成概念位图，四模版和六方向概念路径都只有用户选中且质量成立的方向才调用 `media_vectorize_image` 取得真实 SVG 路径。所有生成式底图都必须将媒体工具返回的工作区 `source_path` 交给 `canvas_create_image`，成为可独立选择、拖动和编辑的图片节点；`reference` 和 `poster` routes 的 HTML Artifact 只承载透明的真实文字与装饰覆盖层，创建时设置 `pass_through=true`，不得再把底图复制进 HTML。
+
+每轮正式评审前必须调用 `canvas_capture_preview` 获取 MonkeyAI 隔离 Renderer 的真实截图；分层海报以 HTML 文字层的 `node.id` 作为 `node_id`，并通过 `include_node_ids` 包含独立底图的 `node.id`，再按五个固定视角形成结构化评审并调用 `design_jury_submit`。五份 review 的 `role` 参数必须恰好使用小写 `designer`、`critic`、`brand`、`accessibility`、`copy`，must-fix 只能写入 finding 的 `severity`，不得添加独立 `must_fix` 字段。每次新的创建或精修任务从 `round=1` 开启独立评审周期；参数错误时修正后重试原 `round`，不得把失败调用算作一轮或跳轮。图片节点直接使用 `canvas_create_image` 返回的 `node.id`，不要删除节点或虚构 `.ohmyagent/design` 目录。只以 Host 返回的 composite、must-fix 和 passed 为准；不得自行宣布正式通过。
+
+客户端既有 OhMyDesign 资源 API 对非 Logo 任务仅作为可选上下文，不可用时从空白完成。Logo 仅在用户未指定风格或要求参照样例图时，才须调用内置 `design_catalog_logo_batch`，从与首页相同的 OhMyInspire 公开目录按 Logo 二级分类随机读取四份未用过的完整模版提示词；不以额外 MCP 未连接为目录不可用。实际查询失败、详情不足四份或免费 20 项池中未用项不足四个时，记录原因并自动退回六方向位图探索，不编造模版或让用户承担服务故障。用户指定方向时不依赖模版服务。

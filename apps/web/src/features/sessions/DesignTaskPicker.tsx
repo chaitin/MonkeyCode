@@ -1,0 +1,278 @@
+import { useEffect, useRef, useState } from 'react'
+import type { DesignCatalog, DesignCatalogItem, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
+import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, Globe02Icon, Image02Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@monkeyai/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { useSessions } from '@/features/sessions/store'
+import '@/shared/styles/design-task.css'
+
+const prototypeSelection = (): DesignTaskSelection => ({
+  designType: 'prototype',
+  designTypeSource: 'user',
+  initialArtifactType: 'prototype',
+  templateRef: null,
+  designSystemRef: null,
+  mediaModelId: null,
+})
+
+export type DesignPrimaryCategory = 'poster' | 'logo' | 'prototype' | 'pptx'
+export type DesignCategory = 'poster' | 'logo' | 'prototype' | 'pptx'
+
+export function DesignTaskPicker({ value, onChange, disabled }: { value?: DesignTaskSelection; onChange(value?: DesignTaskSelection): void; disabled?: boolean }) {
+  const { t } = useTranslation()
+  return <div className="design-task-modes" role="group" aria-label={t('design.taskMode')}>
+    <button type="button" aria-pressed={!value} disabled={disabled} onClick={() => onChange(undefined)}>
+      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.standardTask')}
+    </button>
+    <button type="button" aria-pressed={Boolean(value)} disabled={disabled} onClick={() => onChange(value ?? prototypeSelection())}>
+      <HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.designTask')}
+    </button>
+  </div>
+}
+
+export function DesignSelectionChip({ primary, template, onRemove, disabled }: { primary: DesignPrimaryCategory; template?: DesignCatalogItem; onRemove(): void; disabled?: boolean }) {
+  const { t } = useTranslation()
+  return <div className="design-selection-chip">
+    <span>
+      <HugeiconsIcon icon={primary === 'poster' ? Image02Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
+      {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : 'design.logoDesign')}
+    </span>
+    {template && <span className="design-selection-template" title={template.name}>
+      {template.previewUrl && <img src={template.previewUrl} alt="" />}
+      <span>{template.name}</span>
+    </span>}
+    <button type="button" disabled={disabled} aria-label={t('design.clearPrimaryCategory')} onClick={onRemove}>
+      <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.8} aria-hidden="true" />
+    </button>
+  </div>
+}
+
+export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
+  primary?: DesignPrimaryCategory
+  onPrimaryChange(primary: DesignPrimaryCategory, category?: DesignCategory): void
+  disabled?: boolean
+}) {
+  const { t } = useTranslation()
+  if (!primary) return <div className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('poster', 'poster')}>
+      <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.posterDesign')}
+    </button>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('logo', 'logo')}>
+      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.logoDesign')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
+    </button>
+    <button type="button" disabled onClick={() => onPrimaryChange('prototype', 'prototype')}>
+      <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.prototypeDesign')}
+    </button>
+    <button type="button" disabled onClick={() => onPrimaryChange('pptx', 'pptx')}>
+      <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
+    </button>
+  </div>
+  return null
+}
+
+const categoryQueries: Record<DesignCategory, { mode: string; category?: string; query: string }> = {
+  poster: { mode: 'image', category: 'posters-typography', query: '' },
+  logo: { mode: 'image', category: 'logo', query: '' },
+  prototype: { mode: 'prototype', query: '' },
+  pptx: { mode: 'deck', query: '' },
+}
+
+export function useDesignCatalog(designType: DesignType | undefined, category: DesignCategory | undefined) {
+  const loadCatalog = useSessions((state) => state.designCatalog)
+  const [catalog, setCatalog] = useState<DesignCatalog>()
+  const [loading, setLoading] = useState(false)
+  useEffect(() => {
+    if (!designType || !category) {
+      setCatalog(undefined)
+      setLoading(false)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    void loadCatalog({ designType, ...categoryQueries[category] }).then((next) => {
+      if (!cancelled) { setCatalog(next); setLoading(false) }
+    }, (error) => {
+      if (!cancelled) { setCatalog({ templates: [], designSystems: [], ohMyInspireMcpConnected: false, error: error instanceof Error ? error.message : String(error) }); setLoading(false) }
+    })
+    return () => { cancelled = true }
+  }, [category, designType, loadCatalog])
+  return { catalog, loading }
+}
+
+export function InspirationGuide() {
+  const { t } = useTranslation()
+  return <aside className="inspiration-guide" aria-label={t('design.inspirationGuide')}>
+    <span className="inspiration-guide-label">{t('design.inspirationGuide')}</span>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={SparklesIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
+      <span>{t('design.ohMyInspireTemplates')}</span>
+    </button>
+  </aside>
+}
+
+export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
+  value: DesignTaskSelection
+  onChange(value: DesignTaskSelection): void
+  catalog?: DesignCatalog
+  loading: boolean
+  onUse(item: DesignCatalogItem): void
+}) {
+  const { t } = useTranslation()
+  const loadDetail = useSessions((state) => state.designCatalogDetail)
+  const rail = useRef<HTMLDivElement>(null)
+  const detailRequest = useRef(0)
+  const [selectedItem, setSelectedItem] = useState<DesignCatalogItem | null>(null)
+  const [detail, setDetail] = useState<DesignCatalogItem | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const items = catalog?.templates ?? []
+  const openDetail = (item: DesignCatalogItem) => {
+    const request = ++detailRequest.current
+    setSelectedItem(item)
+    setDetail(null)
+    setDetailError(null)
+    setDetailLoading(true)
+    void loadDetail(item.ref.id).then((loaded) => {
+      if (detailRequest.current !== request) return
+      setDetail({ ...item, ...loaded })
+      setDetailLoading(false)
+    }, (error) => {
+      if (detailRequest.current !== request) return
+      setDetailError(error instanceof Error ? error.message : String(error))
+      setDetailLoading(false)
+    })
+  }
+  const closeDetail = () => {
+    detailRequest.current += 1
+    setSelectedItem(null)
+    setDetail(null)
+    setDetailError(null)
+    setDetailLoading(false)
+  }
+  if (!loading && items.length === 0) return <section className="design-examples" aria-labelledby="design-examples-title">
+    <header><h2 id="design-examples-title">{t('home.examples')}</h2></header>
+    <p className="design-examples-empty" role="status">{catalog?.error || t('design.templatesEmpty')}</p>
+  </section>
+  const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: 'smooth' })
+  return <><section className="design-examples" aria-labelledby="design-examples-title">
+    <header>
+      <h2 id="design-examples-title">{t('home.examples')}</h2>
+      <div className="design-example-nav">
+        <button type="button" aria-label={t('design.previousExamples')} onClick={() => scroll(-1)}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label={t('design.nextExamples')} onClick={() => scroll(1)}>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </div>
+    </header>
+    <div ref={rail} className="design-example-rail">
+      {loading
+        ? Array.from({ length: 6 }, (_, index) => <div key={index} className="design-example-card is-loading" aria-hidden="true" />)
+        : items.map((item, index) => {
+          const selected = value.templateRef?.id === item.ref.id
+          return <button
+            key={item.ref.id}
+            type="button"
+            className="design-example-card"
+            aria-pressed={selected}
+            title={item.description || item.name}
+            onClick={() => openDetail(item)}
+          >
+            <TemplatePreview item={item} index={index} />
+            <span className="design-example-name">{item.name}</span>
+          </button>
+        })}
+    </div>
+  </section>
+    <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>
+      {selectedItem && <DialogContent className="design-example-dialog">
+        <div className="design-example-detail-media">
+          {(detail ?? selectedItem).previewVideoUrl
+            ? <video controls playsInline preload="metadata" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} />
+            : (detail ?? selectedItem).previewUrl
+              ? <img src={(detail ?? selectedItem).previewUrl} alt={(detail ?? selectedItem).name} />
+              : <TemplatePreview item={detail ?? selectedItem} index={0} />}
+        </div>
+        <div className="design-example-detail-copy">
+          <DialogTitle>{(detail ?? selectedItem).name}</DialogTitle>
+          {detailLoading && <DialogDescription>{t('design.templateDetailLoading')}</DialogDescription>}
+          {detailError && <DialogDescription>{t('design.templateDetailError')}: {detailError}</DialogDescription>}
+          {detail && (detail.examplePrompt || detail.description) && <DialogDescription className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap text-left">
+            {normalizeTemplatePrompt(detail.examplePrompt || detail.description)}
+          </DialogDescription>}
+          <Button type="button" disabled={!detail || detailLoading || Boolean(detailError)} onClick={() => {
+            if (!detail) return
+            const prompt = normalizeTemplatePrompt(detail.examplePrompt || detail.description)
+            onChange({ ...value, templateRef: detail.ref })
+            onUse({ ...detail, examplePrompt: prompt })
+            closeDetail()
+          }}>
+            {t('design.useTemplate')}
+          </Button>
+        </div>
+      </DialogContent>}
+    </Dialog>
+  </>
+}
+
+function normalizeTemplatePrompt(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return value
+  try {
+    const parsed = JSON.parse(trimmed) as unknown
+    const direct = findPromptText(parsed)
+    return direct || structuredPromptText(parsed)
+  } catch {
+    return value
+  }
+}
+
+function findPromptText(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = findPromptText(item); if (found) return found }
+    return undefined
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (/^(prompt|text_prompt|image_prompt)$/i.test(key) && typeof item === 'string' && item.trim()) return item.trim()
+  }
+  for (const item of Object.values(value)) { const found = findPromptText(item); if (found) return found }
+  return undefined
+}
+
+function structuredPromptText(value: unknown, depth = 0): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'object') return String(value)
+  if (Array.isArray(value)) return value.map(item => structuredPromptText(item, depth + 1)).filter(Boolean).map(item => `${'  '.repeat(depth)}- ${item}`).join('\n')
+  return Object.entries(value).map(([key, item]) => {
+    const label = key.replaceAll('_', ' ')
+    const rendered = structuredPromptText(item, depth + 1)
+    if (!rendered) return ''
+    return item && typeof item === 'object' ? `${'  '.repeat(depth)}${label}:\n${rendered}` : `${'  '.repeat(depth)}${label}: ${rendered}`
+  }).filter(Boolean).join('\n')
+}
+
+function TemplatePreview({ item, index }: { item: DesignCatalogItem; index: number }) {
+  const [failed, setFailed] = useState(false)
+  return <span className="design-example-preview" data-variant={index % 6}>
+    {item.previewUrl && !failed
+      ? <img src={item.previewUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
+      : <span className="design-example-mock" aria-hidden="true"><i /><i /><i /></span>}
+  </span>
+}
+

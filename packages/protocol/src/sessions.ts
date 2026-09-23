@@ -1,5 +1,6 @@
 import type { ModelThinking } from './models'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
+import type { DesignTaskSelection, DesignTaskState } from './design'
 
 export interface NewSessionOptions {
   projectId?: string
@@ -9,6 +10,8 @@ export interface NewSessionOptions {
   mode?: SessionPermissionMode
   /** Choices made before the first message, applied to this session's defaults. */
   resourceChanges?: ResourcePreferenceChange[]
+  /** Explicit client selection. Omit this field for an ordinary conversation. */
+  design?: DesignTaskSelection
 }
 
 export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermissions'
@@ -16,12 +19,16 @@ export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermiss
 export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'error'
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
+/** 发送消息时固定下来的画布节点引用；标题是快照，不随画布后续修改而变化。 */
+export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' }
+
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
-export interface QueuedAttachment { name: string; path: string; isImage: boolean }
+export interface QueuedAttachment { name: string; path: string; isImage: boolean; canvasNodeId?: string }
 export interface QueuedMessage {
   id: string
   text: string
   attachments: QueuedAttachment[]
+  canvasNodes?: CanvasNodeReference[]
   /** 原生 steer 已提交，收到引擎的 user_message 后才移出；order 保留相同内容的提交顺序。 */
   steer?: { state: 'pending' | 'unconfirmed'; order: number }
 }
@@ -43,7 +50,7 @@ export interface QueueInputAttachment { uri: string; name: string }
 export type SessionQueueRequest = { sessionId: string } & (
   | { action: 'get' }
   | { action: 'resume' }
-  | { action: 'add'; id: string; text: string; attachments?: QueueInputAttachment[]; sendIfIdle?: boolean }
+  | { action: 'add'; id: string; text: string; attachments?: QueueInputAttachment[]; canvasNodes?: CanvasNodeReference[]; sendIfIdle?: boolean }
   | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
   | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: QueueInputAttachment[]; editId?: string }
   | { action: 'move'; id: string; beforeId: string | null }
@@ -127,9 +134,10 @@ export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool_call'; toolCallId: string }
-  | { type: 'file'; name: string; uri: string }
+  | { type: 'file'; name: string; uri: string; canvasNodeId?: string }
   | CompactionPart
   | ErrorPart
+  | ({ type: 'canvas_node' } & CanvasNodeReference)
 
 /**
  * 输入框里打了字、挑了附件但还没发送的内容。附件只记名字和路径，文件本身不进草稿。
@@ -253,6 +261,7 @@ export interface SessionInfo {
   parent?: SessionParent
   agent?: SessionAgent
   tasks?: SessionTask[]
+  design?: DesignTaskState
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */

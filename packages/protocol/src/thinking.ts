@@ -1,5 +1,5 @@
 import catalog from './engine-thinking.json' with { type: 'json' }
-import type { ModelProtocol, ModelThinking, ThinkingEffort } from './models'
+import type { ModelThinking, TextModelProtocol, ThinkingEffort } from './models'
 
 export interface ThinkingCapabilities { canDisable: boolean; efforts: ThinkingEffort[] }
 interface Capabilities {
@@ -8,7 +8,7 @@ interface Capabilities {
   protocols?: Record<string, Capabilities>
 }
 const models = catalog.models as Record<string, Capabilities>
-const protocols: Record<ModelProtocol, string> = { anthropic: 'anthropic', openai_chat_completions: 'openai-chat', openai_responses: 'openai-responses' }
+const protocols: Record<TextModelProtocol, string> = { anthropic: 'anthropic', openai_chat_completions: 'openai-chat', openai_responses: 'openai-responses' }
 const openAI: ThinkingEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
 const anthropic: ThinkingEffort[] = ['low', 'medium', 'high', 'max']
 
@@ -23,7 +23,7 @@ function lookup(model: string, baseUrl?: string): Capabilities {
 }
 
 /** Matches the bundled engine's model catalog and per-protocol overrides. */
-export function thinkingCapabilities(protocol: ModelProtocol, model: string, baseUrl?: string): ThinkingCapabilities {
+export function thinkingCapabilities(protocol: TextModelProtocol, model: string, baseUrl?: string): ThinkingCapabilities {
   // The Responses provider validates the protocol range and does not apply model overrides.
   if (protocol === 'openai_responses') return { canDisable: true, efforts: [...openAI] }
   const entry = lookup(model, baseUrl)

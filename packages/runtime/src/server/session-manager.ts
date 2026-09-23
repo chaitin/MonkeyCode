@@ -15,9 +15,9 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import { TOOL_OUTPUT_PREVIEW_CHARS, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, type CanvasNodeReference, type DesignHostAction, type DesignHostActionResponse, type DesignTaskState, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig } from '../engines/types.ts'
+import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig, EngineResourceConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
 import * as config from '../engines/ohmyagent/config.ts'
 import { toolTitle, toolKind } from '../engines/ohmyagent/tool-display.ts'
@@ -31,6 +31,23 @@ import type { LocalConfig } from '../store/local-config.ts'
 import { folderAvailable, type ProjectStore } from '../store/projects.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
 import { stopAllTasks, taskOfNotification } from '../store/session-tasks.ts'
+import { MEDIA_MCP_TOOLS, type MediaMcpServer } from '../media/media-mcp.ts'
+import type { CanvasMcpServer } from './canvas-mcp.ts'
+import type { DesignCanvasService } from './design-canvas.ts'
+import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
+import { prepareDesignTemplate } from './design-template.ts'
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+const DESIGN_PRELOAD_TOOLS = [
+  ...DESIGN_CANVAS_TOOLS.map(name => `mcp__monkeyai-canvas__${name}`),
+  ...MEDIA_MCP_TOOLS.map(name => `mcp__monkeyai-media__${name}`),
+]
 import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
 
 /** ACP 的 invalid_params 把原因码放在 data.reason，message 只是 "Invalid params" 信封。
@@ -45,6 +62,7 @@ import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOut
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { SessionResources } from './session-resources.ts'
 import type { HostResources } from './host-resources.ts'
+import { designSelection, initializeDesignTask, validateProviderResult, type DesignProvider } from './design-task.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
 // 资源协调交给 SessionResources，审批投递交给 ApprovalQueue，连接登记交给 ClientRegistry。
@@ -61,6 +79,10 @@ const PERMISSION_OPTIONS: PermissionOption[] = [
   { optionId: 'allow_always', kind: 'allow_always', name: '总是允许' },
   { optionId: 'reject', kind: 'reject_once', name: '拒绝' },
 ]
+
+function canvasLayerPrompt(input: { sourcePath: string; replaceNodeId: string; x: number; y: number; width: number; height: number }): string {
+  return `你正在执行一次隔离的画布图层分离任务，不要询问用户，也不要输出解释。不要调用 Skill、SkillSearch、Workflow 或其他工具。媒体分层和画布写回工具已经预加载，可以直接调用。\n\n必须严格完成以下步骤：\n1. 使用 Read 查看图片 ${JSON.stringify(input.sourcePath)}。\n2. 识别 1 到 10 个可独立操作的视觉元素，按从底到顶排序。每层必须包含中文 name、可执行的 description、kind（background/object/text/effect）和 0~1 归一化 bounds。优先少而可靠的完整元素，不要把同一物体拆成碎片；普通可编辑文字不要单独做栅格图层。\n3. 调用 mcp__monkeyai-media__media_extract_layers，source_path 必须是 ${JSON.stringify(input.sourcePath)}，并传入完整 layers。不得省略 layers。\n4. 从工具结果中仅保留带 source_path 的成功图层，调用 mcp__monkeyai-canvas__canvas_create_layer_group；将 name 映射为 title，并传入 replace_node_id=${JSON.stringify(input.replaceNodeId)}、x=${input.x}、y=${input.y}、width=${input.width}、height=${input.height}。\n5. 只有 canvas_create_layer_group 成功后任务才算完成；不得只输出文字后结束。任何工具失败都直接结束，不要尝试其他工具。`
+}
 
 /** 会话的模型配置：runtimeConfig 的非空结果，thinking 已归一化 */
 type Configuration = { model: string; modelConfig: EngineModelConfig & { thinking: ModelThinking } }
@@ -80,6 +102,10 @@ export interface SessionManagerDeps {
   log(line: string): void
   ensureEngine(): Promise<void>
   closing(): boolean
+  designProvider?: DesignProvider
+  canvasMcp: CanvasMcpServer
+  designCanvas: DesignCanvasService
+  mediaMcp: MediaMcpServer
 }
 
 export class SessionManager {
@@ -90,6 +116,7 @@ export class SessionManager {
   private restartPending = false
   /** 工具小结展示开关。prefs.json 每次读都是一次同步 IO，缓存起来；改设置时由 refreshDisplayPreferences 作废 */
   private toolSummaries?: boolean
+  private readonly designTasks = new Map<string, { action: DesignHostAction; promise: Promise<DesignHostActionResponse> }>()
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -120,6 +147,8 @@ export class SessionManager {
       writeState: (s, state) => this.writeState(s, state),
       broadcast: (method, params) => clients.broadcast(method, params),
       log: line => deps.log(line),
+      decorateConfig: (s, resourceConfig) => this.decorateDesignConfig(s.stored.id, s.stored.cwd, s.stored.design, resourceConfig),
+      preloadTools: (s) => s.stored.design ? DESIGN_PRELOAD_TOOLS : undefined,
     })
     this.bindEngine()
   }
@@ -141,6 +170,68 @@ export class SessionManager {
 
   hasRunning(): number {
     return [...this.sessions.values()].filter((s) => s.turn || s.submission || s.stored.status === 'running').length
+  }
+
+  /** 在独立引擎会话中执行一次画布分层；不写主会话 transcript，完成后立即删除临时会话。 */
+  async runCanvasLayerAgent(id: string, input: { sourcePath: string; replaceNodeId: string; x: number; y: number; width: number; height: number }, onProgress: (progress: { stage: 'identifying' | 'generating'; current?: number; total?: number }) => void): Promise<void> {
+    const parent = this.must(id)
+    const configuration = this.sessionConfig(parent.stored.model, parent.stored.thinking ?? null)
+    if (!configuration.modelConfig.supports_images) throw new Error('当前会话模型不支持图片识别，请切换到支持视觉的模型后再分层')
+    await this.deps.ensureEngine()
+    const media = await this.deps.mediaMcp.operationConfiguration(id, progress => onProgress(progress))
+    let temporaryId: string | undefined
+    try {
+      const resourceConfig: EngineResourceConfig = {
+        revision: 1,
+        rules: [],
+        skills: [],
+        experts: [],
+        builtin_tools: { whitelist: ['Read'] },
+        mcp_config: { servers: [media.config, await this.deps.canvasMcp.configuration(id, ['canvas_create_layer_group'])] },
+      }
+      const created = await this.deps.engine.createSession({
+        cwd: parent.stored.cwd,
+        ...configuration,
+        permissionMode: 'bypassPermissions',
+        resourceConfig,
+        preloadTools: [
+          'mcp__monkeyai-media__media_extract_layers',
+          'mcp__monkeyai-canvas__canvas_create_layer_group',
+        ],
+      })
+      temporaryId = created.sessionId
+      onProgress({ stage: 'identifying' })
+      let cancelCompletion = () => {}
+      const completion = new Promise<EngineTurnStopped>((resolve, reject) => {
+        const stopped = (info: EngineTurnStopped) => {
+          if (info.sessionId !== temporaryId) return
+          cleanup()
+          resolve(info)
+        }
+        const exited = () => { cleanup(); reject(new Error('图层识别 Agent 已意外退出')) }
+        const timer = setTimeout(() => { cleanup(); reject(new Error('图层识别 Agent 执行超时')) }, 10 * 60_000)
+        const cleanup = () => {
+          clearTimeout(timer)
+          this.deps.engine.off('turnStopped', stopped)
+          this.deps.engine.off('exit', exited)
+        }
+        cancelCompletion = cleanup
+        this.deps.engine.on('turnStopped', stopped)
+        this.deps.engine.on('exit', exited)
+      })
+      try {
+        const [, result] = await Promise.all([this.deps.engine.sendMessage(temporaryId, canvasLayerPrompt(input)), completion])
+        if (result.stopReason !== 'complete') throw new Error(result.error || `图层识别 Agent 未正常完成（${result.stopReason}）`)
+      } finally {
+        cancelCompletion()
+      }
+    } finally {
+      media.release()
+      if (temporaryId) {
+        const deleted = await this.deps.engine.deleteSession(temporaryId).catch(() => false)
+        if (!deleted) await this.deps.engine.destroySession(temporaryId).catch(() => {})
+      }
+    }
   }
 
   modeState(mode: string): SessionModeState {
@@ -414,7 +505,11 @@ export class SessionManager {
     const child = Boolean(s.stored.parent)
     if (ev.type === 'compaction') s.compaction = compactionOutcome(ev.data ?? {}) ?? s.compaction
     if (ev.type === 'user_message') {
-      this.notifyUser(s)
+      const queue = this.deps.store.queue(s.stored.id)
+      const id = ev.data?.source === 'steer'
+        ? queue.messages.filter(message => message.steer && attachmentMessage(message.text, message.attachments, message.canvasNodes) === ev.data?.message).sort((a, b) => a.steer!.order - b.steer!.order)[0]?.id
+        : s.submission?.steer ? undefined : s.submission?.id
+      this.notifyUser(s, id)
       return
     }
     const outcome = translateEngineEvent(ev, { id: s.stored.id, get streamed() { return s.streamed }, set streamed(value: string) { s.streamed = value }, title: s.stored.title, titleSource: s.stored.titleSource, updatedAt: s.stored.updatedAt }, (toolCallId) => this.deps.store.pendingTool(s.stored.id, toolCallId))
@@ -508,16 +603,18 @@ export class SessionManager {
     for (const cx of targets.filter(cx => this.deps.clients.messageSnapshots(cx))) {
       void cx.notify(M.sessionMessage.name, snapshot).catch((err: Error) => this.deps.log('notify failed: ' + err.message))
     }
+    const messageCanvasNodes = message.parts.flatMap(part => part.type === 'canvas_node' ? [part] : [])
     for (const part of legacy.length ? message.parts : []) {
       if (part.type !== 'text' && part.type !== 'file') continue
       const content = part.type === 'text' ? { type: 'text' as const, text: part.text } : { type: 'resource_link' as const, uri: part.uri, name: part.name }
-      this.notifyClient(s, { sessionUpdate: 'user_message_chunk', content }, { messageId: message.id, messageAt: message.at, ...(message.origin ? { messageOrigin: message.origin } : {}), ...(queueMessageId ? { queueMessageId } : {}) }, false, legacy)
+      this.notifyClient(s, { sessionUpdate: 'user_message_chunk', content }, { messageId: message.id, messageAt: message.at, messageCanvasNodes, ...(message.origin ? { messageOrigin: message.origin } : {}), ...(queueMessageId ? { queueMessageId } : {}) }, false, legacy)
     }
     // 先让同一条消息进入历史投影，再移除提交占位，避免确认过程中短暂消失。
     if (queueMessageId) {
       const queue = this.deps.store.queue(s.stored.id)
       this.saveQueue(s, { ...queue, messages: queue.messages.filter(item => item.id !== queueMessageId), ...(queue.dispatchingId === queueMessageId ? { dispatchingId: undefined } : {}) })
     }
+
   }
 
   writeState(s: LiveSession, state: Partial<StoredSession>, finish = false): void {
@@ -856,12 +953,67 @@ export class SessionManager {
     return state
   }
 
+  designAction(id: string, action: DesignHostAction): Promise<DesignHostActionResponse> {
+    const existing = this.designTasks.get(id)
+    if (existing) {
+      if (existing.action === action) return existing.promise
+      throw RequestError.invalidParams({ reason: 'design_action_in_progress' })
+    }
+    const task = this.runDesignAction(id, action).finally(() => this.designTasks.delete(id))
+    this.designTasks.set(id, { action, promise: task })
+    return task
+  }
+
+  private async runDesignAction(id: string, action: DesignHostAction): Promise<DesignHostActionResponse> {
+    const stored = this.deps.store.get(id)
+    if (!stored) throw RequestError.resourceNotFound(id)
+    const current = stored.design
+    if (!current) throw RequestError.invalidParams({ reason: 'not_a_design_session' })
+    if (current.phase === 'APPLICATION') throw RequestError.invalidParams({ reason: 'design_session_is_application' })
+    if (action === 'generate_application' && current.phase !== 'READY_TO_GENERATE') throw RequestError.invalidParams({ reason: 'design_not_ready_to_generate' })
+    const provider = this.deps.designProvider
+    if (!provider) throw RequestError.invalidParams({ reason: 'design_provider_unavailable' })
+    const active = action === 'generate_application' ? { ...current, phase: 'GENERATING_APPLICATION' as const } : current
+    if (active !== current) {
+      const eventSeq = this.deps.store.setState(id, { design: structuredClone(active) })
+      this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: active }, finish: false, eventSeq })
+    }
+    let next
+    try {
+      next = await provider.run({ action, session: { ...structuredClone(stored), design: structuredClone(active) }, designPath: join(stored.cwd, current.localDesignPath) })
+      validateProviderResult(active, next, action)
+    } catch (error) {
+      if (active !== current) {
+        const eventSeq = this.deps.store.setState(id, { design: structuredClone(current) })
+        this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: current }, finish: false, eventSeq })
+      }
+      throw error
+    }
+    const eventSeq = this.deps.store.setState(id, { design: structuredClone(next) })
+    this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: next }, finish: false, eventSeq })
+    return { design: next }
+  }
+
+  private async decorateDesignConfig(sessionId: string, cwd: string, design: DesignTaskState | undefined, resourceConfig: EngineResourceConfig): Promise<EngineResourceConfig> {
+    if (!design) return resourceConfig
+    resourceConfig.revision += 1
+    const ruleId = `design-task/${sessionId}`
+    if (!resourceConfig.rules.some(rule => rule.id === ruleId)) resourceConfig.rules.push({ id: ruleId, path: join(cwd, design.localDesignPath, 'DESIGN_TASK.md'), version: '1', enabled: true })
+    resourceConfig.mcp_config.servers = resourceConfig.mcp_config.servers.filter(server => server.name !== 'monkeyai-canvas' && server.name !== 'monkeyai-media')
+    if (design.canvasId) {
+      resourceConfig.mcp_config.servers.push(await this.deps.canvasMcp.configuration(sessionId))
+      resourceConfig.mcp_config.servers.push(await this.deps.mediaMcp.configuration(sessionId))
+    }
+    return resourceConfig
+  }
+
   // ---------- 生命周期 ----------
 
   async newSession(cwd: string, meta: Record<string, unknown> | null, cx: AgentContext): Promise<NewSessionResponse> {
     const { engine, store, projects, local, models, profileDir } = this.deps
     if (this.deps.closing()) throw new Error('Runtime is shutting down')
     const projectId = typeof meta?.projectId === 'string' && meta.projectId ? meta.projectId : undefined
+    const selectedDesign = designSelection(meta?.design)
     if (projectId) {
       const project = projects.get(projectId)
       if (!project) throw RequestError.resourceNotFound(projectId)
@@ -874,17 +1026,25 @@ export class SessionManager {
     if (cwd.trim() && !(isAbsolute(cwd) && folderAvailable(cwd))) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
-    const expertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
+    const requestedExpertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
+    const expertId = selectedDesign ? BUILTIN_DESIGN_EXPERT_ID : requestedExpertId
     if (expertId && this.deps.resources?.serverExperts().some(e => e.id === expertId)) await this.deps.resources.ensureExpert(expertId)
     // 模型优先级：显式指定 > 专家的默认模型 > 最近成功使用的模型（不可用时由目录兜底）。
     const modelId = (typeof meta?.model === 'string' && meta.model) || (expertId ? this.expertModel(expertId) : undefined) || models.defaultId() || undefined
     const selectedThinking = meta && Object.hasOwn(meta, 'thinking') ? meta.thinking : modelId ? local.modelThinking()[modelId] : null
     const configuration = this.sessionConfig(modelId, (selectedThinking ?? null) as ModelThinking | null)
     const thinking = configuration.modelConfig.thinking
+    const startedAt = Date.now()
+    const mark = (phase: string, since = startedAt) => this.deps.log(`[session/new] ${phase} ${Date.now() - since}ms total=${Date.now() - startedAt}ms`)
+    const engineStartedAt = Date.now()
     await this.deps.ensureEngine()
+    mark('ensureEngine', engineStartedAt)
+    const prepareStartedAt = Date.now()
     const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges)
+    mark('prepareNew', prepareStartedAt)
     const { resolved, config: resourceConfig, preferences: resourcePreferences } = prepared
     let activatedId: string | undefined
+    let preparedId: string | undefined
     try {
       const isDefaultWorkspace = !cwd.trim()
       if (isDefaultWorkspace) {
@@ -892,7 +1052,19 @@ export class SessionManager {
         mkdirSync(workspaces, { recursive: true, mode: 0o700 })
         cwd = mkdtempSync(join(workspaces, 'chat-'))
       }
-      const r = await engine.createSession({ cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig) }).catch((error) => {
+      const template = await prepareDesignTemplate(cwd, selectedDesign)
+      const preparedSession = selectedDesign ? await engine.prepareSession?.() : undefined
+      preparedId = preparedSession?.sessionId
+      let design = selectedDesign && preparedId ? initializeDesignTask(cwd, preparedId, selectedDesign, Boolean(this.deps.designProvider), undefined, template) : undefined
+      if (design) {
+        await this.decorateDesignConfig(preparedId!, cwd, design, resourceConfig)
+        for (const server of resourceConfig.mcp_config.servers) {
+          const names = server.tool_filter?.whitelist ?? []
+          if (names.includes('get_design_brief_schema') && names.includes('create_design_session')) server.tool_filter = { whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }
+        }
+      }
+      const createStartedAt = Date.now()
+      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? DESIGN_PRELOAD_TOOLS : this.resources.preloadTools(resourceConfig) }).catch((error) => {
         // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
         if (isDefaultWorkspace) {
           try {
@@ -902,9 +1074,19 @@ export class SessionManager {
         throw error
       })
       activatedId = r.sessionId
+      mark('engine.createSession', createStartedAt)
       if (this.deps.closing()) throw new Error('Runtime is shutting down')
       if (!isDefaultWorkspace) local.setLastWorkspace(cwd)
       const now = new Date().toISOString()
+      if (!design && selectedDesign) {
+        design = initializeDesignTask(cwd, r.sessionId, selectedDesign, Boolean(this.deps.designProvider), undefined, template)
+        await this.decorateDesignConfig(r.sessionId, cwd, design, resourceConfig)
+        for (const server of resourceConfig.mcp_config.servers) {
+          const names = server.tool_filter?.whitelist ?? []
+          if (names.includes('get_design_brief_schema') && names.includes('create_design_session')) server.tool_filter = { whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }
+        }
+        await engine.updateResources(r.sessionId, resourceConfig)
+      }
       const stored = store.create({
         id: r.sessionId,
         projectId,
@@ -923,6 +1105,7 @@ export class SessionManager {
         createdAt: now,
         updatedAt: now,
         context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
+        design,
       })
       const live = newLiveSession(stored, 'ready')
       live.browserSupportsImages = Boolean(configuration.modelConfig.supports_images)
@@ -932,15 +1115,18 @@ export class SessionManager {
       this.resources.adopt(live, prepared.expert, resolved, resourceConfig, r.resources)
       await this.resources.queue(live)
       this.rememberModel(modelId)
+      mark('return', startedAt)
       return {
         sessionId: stored.id,
         modes: this.modeState(mode),
-        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}) },
+        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(design ? { design } : {}) },
       }
     } catch (error) {
       if (activatedId && !this.sessions.has(activatedId)) {
         await engine.destroySession(activatedId).catch(() => {})
         this.resources.release(activatedId)
+      } else if (preparedId) {
+        await engine.deleteSession(preparedId).catch(() => false)
       }
       throw error
     } finally {
@@ -966,9 +1152,11 @@ export class SessionManager {
         return cx.notify(M.sessionMessage.name, { sessionId: id, message: m, toolCalls, eventSeq: page.eventSeq })
       }))
     } else for (const m of page.messages) {
+      const messageCanvasNodes = m.parts.flatMap(part => part.type === 'canvas_node' ? [part] : [])
       const replay = (update: SessionUpdate, extra?: Record<string, unknown>) =>
-        cx.notify(methods.client.session.update, { sessionId: id, update, _meta: { messageId: m.id, messageAt: m.at, eventSeq: page.eventSeq, replay: true, ...extra } })
+        cx.notify(methods.client.session.update, { sessionId: id, update, _meta: { messageId: m.id, messageAt: m.at, eventSeq: page.eventSeq, replay: true, messageCanvasNodes, ...extra } })
       for (const part of m.parts) {
+        if (part.type === 'canvas_node') continue
         if (part.type === 'tool_call') {
           const tool = page.toolCalls[part.toolCallId]
           if (tool) await replay(toolCallUpdate(tool, true), toolOutputMeta(tool))
@@ -988,6 +1176,8 @@ export class SessionManager {
   }
 
   async closeSession(id: string): Promise<void> {
+    this.deps.canvasMcp.release(id)
+    this.deps.mediaMcp.release(id)
     const s = this.sessions.get(id)
     if (!s) return
     const { engine, store, clients } = this.deps
@@ -1210,16 +1400,22 @@ export class SessionManager {
       let staged: Awaited<ReturnType<typeof stageAttachments>> | undefined
       let saved = false
       try {
-        staged = await stageAttachments(s.stored.cwd, this.attachmentSources(request.attachments ?? []))
+        const sources = this.attachmentSources(request.attachments ?? [])
+        if (request.action === 'add' && s.stored.design) sources.push(...await this.deps.designCanvas.selectedAttachmentSources(s.stored.id))
+        staged = await stageAttachments(s.stored.cwd, sources)
         if ((s.phase as string) === 'closing' || this.deps.closing() || this.sessions.get(s.stored.id) !== s) throw new Error('Session closed')
         const current = read()
         const previous = current.messages.find(item => item.id === id)
         if (request.action === 'update' && !previous) throw new Error('这条消息已发送或删除')
         const kept = (previous?.attachments ?? []).filter(file => request.action === 'add' || request.keepAttachments === undefined || request.keepAttachments.includes(file.path))
         if (request.action === 'update' && request.keepAttachments?.some(path => !previous!.attachments.some(file => file.path === path))) throw RequestError.invalidParams({ reason: 'invalid_attachment' })
-        const next = { id, text: request.text.trim(), attachments: [...kept, ...staged.references] }
+        const canvasNodes = request.action === 'add' ? await this.canvasNodeReferences(s, request.canvasNodes) : previous?.canvasNodes
+        const next = { id, text: request.text.trim(), attachments: [...kept, ...staged.references], ...(canvasNodes?.length ? { canvasNodes } : {}) }
         if (!next.text && !next.attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
-        this.saveQueue(s, { ...current, messages: previous ? current.messages.map(item => item.id === id ? next : item) : [...current.messages, next] })
+        const updated = { ...current, messages: previous ? current.messages.map(item => item.id === id ? next : item) : [...current.messages, next] }
+        // 空闲直发会在下面立即广播 submitting 状态；不要先把同一条消息短暂显示成普通排队项。
+        if (request.action === 'add' && request.sendIfIdle) this.deps.store.setQueue(s.stored.id, updated)
+        else this.saveQueue(s, updated)
         saved = true
         await discardQueuedAttachments(s.stored.cwd, (previous?.attachments ?? []).filter(file => !kept.includes(file))).catch(error => this.deps.log(String(error)))
       } finally {
@@ -1244,6 +1440,23 @@ export class SessionManager {
       if (!file.uri.startsWith('file:')) throw new RequestError(-32000, 'attachment_not_local: ' + file.name)
       try { return { name: file.name, path: fileURLToPath(file.uri) } }
       catch { throw new RequestError(-32000, 'attachment_not_local: ' + file.name) }
+    })
+  }
+
+  private async canvasNodeReferences(s: LiveSession, nodes: CanvasNodeReference[] | undefined): Promise<CanvasNodeReference[]> {
+    if (!nodes) return []
+    if (!s.stored.design || !Array.isArray(nodes) || nodes.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+    const unique = new Set<string>()
+    for (const node of nodes) {
+      if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || typeof node.title !== 'string' || !node.title.trim() || node.title.length > 256 || (node.nodeType !== 'image' && node.nodeType !== 'html') || unique.has(node.id)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+      unique.add(node.id)
+    }
+    const selected = await this.deps.designCanvas.getSelection(s.stored.id)
+    const actual = new Map(selected.nodes.map(node => [node.id, node]))
+    return nodes.map(reference => {
+      const node = actual.get(reference.id)
+      if (!node || node.type !== reference.nodeType) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+      return { id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }
     })
   }
 
@@ -1279,14 +1492,14 @@ export class SessionManager {
           submission.steer = true
           this.unarchive(s)
           this.markDispatching(s, submission)
-          await this.deps.engine.steer(s.stored.id, attachmentMessage(message.text, message.attachments))
+          await this.deps.engine.steer(s.stored.id, attachmentMessage(message.text, message.attachments, message.canvasNodes))
         } else {
-          const turn = await this.startPrompt(s, message.text, [], submission, message.attachments)
+          const turn = await this.startPrompt(s, message.text, [], submission, message.attachments, message.canvasNodes)
           void turn.completion.catch(() => {})
         }
       } else {
         if (!immediate && queue.paused) return
-        const turn = await this.startPrompt(s, message.text, [], submission, message.attachments)
+        const turn = await this.startPrompt(s, message.text, [], submission, message.attachments, message.canvasNodes)
         void turn.completion.catch(() => {})
       }
       const current = this.deps.store.queue(s.stored.id)
@@ -1356,7 +1569,7 @@ export class SessionManager {
     if (error) throw new Error(error)
   }
 
-  private async startPrompt(s: LiveSession, text: string, files: QueueInputAttachment[], submission: MessageSubmission, savedFiles?: QueuedAttachment[]): Promise<{ completion: Promise<PromptResponse> }> {
+  private async startPrompt(s: LiveSession, text: string, files: QueueInputAttachment[], submission: MessageSubmission, savedFiles?: QueuedAttachment[], canvasNodes: CanvasNodeReference[] = []): Promise<{ completion: Promise<PromptResponse> }> {
     let staged: Awaited<ReturnType<typeof stageAttachments>> | undefined
     let turn: ActiveTurn | undefined
     try {
@@ -1378,7 +1591,7 @@ export class SessionManager {
       this.setStatus(s, 'running')
       this.unarchive(s)
       this.markDispatching(s, submission)
-      await this.deps.engine.sendMessage(s.stored.id, attachmentMessage(text, attachments))
+      await this.deps.engine.sendMessage(s.stored.id, attachmentMessage(text, attachments, canvasNodes))
       this.notifyUser(s, submission.id)
       return { completion }
     } catch (error) {
