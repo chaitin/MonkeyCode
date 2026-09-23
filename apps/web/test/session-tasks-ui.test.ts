@@ -83,7 +83,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     'react-router': { useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
-    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/spinner': { Spinner: () => createElement('span', { className: 'spinner' }) },
     '@/shared/layout/PageHeader': { PageHeader: () => null },
     '@/features/sessions/store': { useSessions: (select: (state: typeof sessions) => unknown) => select(sessions) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, load: async () => {} }) },
@@ -112,6 +112,8 @@ test('a resumed background agent is visible in the composer even when an old pla
   const background = container.querySelector<HTMLButtonElement>('.composer-background')
   assert.ok(background)
   assert.match(background.textContent!, /composer.activity.background count=1/)
+  // 后台那些任务还在跑，这一行得动起来：静止的图标看着像一句说明
+  assert.ok(background.querySelector('.spinner'), 'the background line spins while those tasks run')
   assert.doesNotMatch(container.textContent!, /Previous plan/)
   await act(async () => { background.click() })
   assert.deepEqual(shown, ['true'], 'the status line opens the header sub-agent list')
