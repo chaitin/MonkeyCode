@@ -102,6 +102,14 @@ test('user search preserves literal query text, enforces limits and excludes the
   assert.equal(f.requests.at(-1)?.limit, '20')
 })
 
+test('users without an email can still be found and shared with', async (t) => {
+  const f = fixture(t)
+  f.users.set(BOB, { id: BOB, name: 'Bob' })
+  const users = await f.sync.searchUsers('Bob')
+  assert.deepEqual(users.find(user => user.id === BOB), { id: BOB, name: 'Bob' })
+  assert.equal(users.length, 2, 'one user without an email does not fail the whole search')
+})
+
 test('recipient details include removable grants omitted from the public model directory', async (t) => {
   const f = fixture(t)
   await f.sync.refresh()

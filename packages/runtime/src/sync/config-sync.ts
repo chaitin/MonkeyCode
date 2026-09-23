@@ -61,7 +61,8 @@ function validImageConfig(value: AgentModel['image_config']): boolean {
   if (typeof value !== 'object' || value === null) return false
   if (value.qualities !== undefined && (!Array.isArray(value.qualities) || value.qualities.some(item => typeof item !== 'string'))) return false
   if (value.aspect_ratios !== undefined && !Array.isArray(value.aspect_ratios)) return false
-  if (value.operations !== undefined && (!Array.isArray(value.operations) || value.operations.some(item => item !== 'generate' && item !== 'edit'))) return false
+  // 服务端新增的操作原样保留；客户端只按需使用认识的那几种
+  if (value.operations !== undefined && (!Array.isArray(value.operations) || value.operations.some(item => typeof item !== 'string'))) return false
   return true
 }
 
@@ -84,33 +85,39 @@ export function validateDirectory(value: unknown, currentUserId?: string, onSkip
   for (const [index, raw] of d.models.entries()) {
     if (!raw) throw new Error(`Invalid model directory entry #${index + 1}: expected a model object`)
     const m = raw
+    // 身份不对无法可靠引用，整份目录不提交；其余字段有问题只跳过这一个模型
+    if (typeof m.id !== 'string' || !m.id || ids.has(m.id)) throw new Error(`Invalid model directory entry #${index + 1}: id (missing or duplicate)`)
+    ids.add(m.id)
     const invalid = [
-      (typeof m.id !== 'string' || !m.id || ids.has(m.id)) && 'id (missing or duplicate)',
       (typeof m.model !== 'string' || !m.model) && 'model',
       typeof m.display_name !== 'string' && 'display_name',
-      !['system', 'user'].includes(m.ownership_type) && 'ownership_type',
-      typeof m.user?.id !== 'string' && 'user.id',
+      // 归属只影响分组展示：不认识的取值由 models.ts 与 resourceCategory 兜底，编辑权限另由服务端详情校验
+      (typeof m.ownership_type !== 'string' || !m.ownership_type) && 'ownership_type',
+      m.user != null && typeof m.user.id !== 'string' && 'user.id',
     ].filter(Boolean)
-    if (invalid.length) throw new Error(`Invalid model directory entry #${index + 1}: ${invalid.join(', ')}`)
-    ids.add(m.id)
+    if (invalid.length) {
+      onSkip?.(m.id, invalid.join(', '))
+      continue
+    }
     const unsupported = unsupportedModel(m)
     if (unsupported) {
       onSkip?.(m.id, unsupported)
       continue
     }
-    // 对话模型的能力不对是真的契约破了，整份目录不提交；非对话模型只影响自己，坏了就不展示
+    // 能力不对的模型用不了，只跳过自身，不连累目录里的其他模型；免费模型的倍率可以是 0
+    const multiplier = Number.isFinite(m.credit_multiplier) && m.credit_multiplier >= 0
     if (isChatModel(m)) {
-      if (
-        !Number.isSafeInteger(m.context_window_tokens) ||
-        m.context_window_tokens <= 0 ||
-        !Number.isSafeInteger(m.max_output_tokens) ||
-        m.max_output_tokens <= 0 ||
-        typeof m.supports_vision !== 'boolean' ||
-        !Number.isFinite(m.credit_multiplier) ||
-        m.credit_multiplier <= 0
-      )
-        throw new Error('Invalid model capabilities')
-    } else if (m.context_window_tokens !== 0 || m.max_output_tokens !== 0 || !validImageConfig(m.image_config) || !Number.isFinite(m.credit_multiplier) || m.credit_multiplier <= 0) {
+      const broken = [
+        (!Number.isSafeInteger(m.context_window_tokens) || m.context_window_tokens <= 0) && 'context_window_tokens',
+        (!Number.isSafeInteger(m.max_output_tokens) || m.max_output_tokens <= 0) && 'max_output_tokens',
+        typeof m.supports_vision !== 'boolean' && 'supports_vision',
+        !multiplier && 'credit_multiplier',
+      ].filter(Boolean)
+      if (broken.length) {
+        onSkip?.(m.id, 'capabilities ' + broken.join(', '))
+        continue
+      }
+    } else if (m.context_window_tokens !== 0 || m.max_output_tokens !== 0 || !validImageConfig(m.image_config) || !multiplier) {
       onSkip?.(m.id, 'capabilities')
       continue
     }
@@ -260,9 +267,10 @@ export class ConfigSync extends EventEmitter {
     if (!response || !Array.isArray(response.users)) throw new Error('Invalid user search response')
     const users = new Map<string, UserSummary>()
     for (const user of response.users) {
-      if (!user || typeof user.name !== 'string' || typeof user.email !== 'string') throw new Error('Invalid user search response')
+      if (!user || typeof user.name !== 'string') throw new Error('Invalid user search response')
       const id = resourceId(user.id)
-      if (id !== this.userId.toLowerCase() && !users.has(id)) users.set(id, { id, name: user.name, email: user.email })
+      // email 在契约里是可选的，没有邮箱的用户照样可以被共享
+      if (id !== this.userId.toLowerCase() && !users.has(id)) users.set(id, { id, name: user.name, ...(typeof user.email === 'string' ? { email: user.email } : {}) })
     }
     return [...users.values()].slice(0, limit)
   }

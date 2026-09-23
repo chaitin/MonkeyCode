@@ -253,7 +253,7 @@ test('a malformed replacement does not commit its ETag or partial models', async
   f.setDirectory({
     version: 'v2',
     model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' },
-    models: [model('first', 'anthropic', 'system', other), { ...model('broken', 'anthropic', 'system', other), context_window_tokens: 0 }],
+    models: [model('first', 'anthropic', 'system', other), model('first', 'anthropic', 'system', other)],
   })
   await f.sync.refresh()
   assert.equal(f.sync.status().state, 'error')
@@ -352,7 +352,11 @@ test('model responses use user identity and reject broken identities', () => {
   const before = JSON.stringify(directory)
   assert.equal(validateDirectory(directory).models[0].user?.id, other)
   assert.equal(JSON.stringify(directory), before)
-  assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, user: null }] }), /entry #1: user.id/)
+  assert.equal(validateDirectory({ ...directory, models: [{ ...item, user: null }] }).models.length, 1, '系统模型可以不带所有者')
+  const skipped: string[] = []
+  const tolerant = validateDirectory({ ...directory, models: [{ ...item, id: 'team', ownership_type: 'team' }, { ...item, id: 'bad-user', user: { id: 7 } }, { ...item, id: 'no-owner', ownership_type: undefined }, item] }, owner, (id, reason) => skipped.push(`${id}:${reason}`))
+  assert.deepEqual(tolerant.models.map(m => m.id), ['team', 'example'], '服务端新增的归属类型不会让整份目录失效')
+  assert.deepEqual(skipped, ['bad-user:user.id', 'no-owner:ownership_type'])
   assert.throws(() => validateDirectory({ ...directory, models: [{ ...item, id: '' }] }), /entry #1: id/)
   assert.throws(() => validateDirectory({ ...directory, models: [item, { ...item, model: 'gateway-duplicate' }] }), /entry #2: id/)
 })
@@ -364,13 +368,17 @@ test('image models stay in the directory while unknown kinds and protocols are d
   // 旧服务端可能不带 kind，只能靠协议认出来
   const legacyImage: any = { ...model('legacy-image', 'image_generation' as any, 'system', owner), kind: undefined, context_window_tokens: 0, max_output_tokens: 0 }
   const future: any = { ...model('future', 'openai_chat_completions', 'system', owner), kind: 'audio' }
-  const brokenImage: any = { ...image, id: 'broken-image', credit_multiplier: 0 }
+  const brokenImage: any = { ...image, id: 'broken-image', credit_multiplier: -1 }
+  const freeImage: any = { ...image, id: 'free-image', credit_multiplier: 0, image_config: { operations: ['generate', 'inpaint'] } }
   const skipped: string[] = []
-  const directory = { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [image, text, legacyImage, future, brokenImage] }
+  const directory = { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [image, text, legacyImage, future, brokenImage, freeImage] }
   const result = validateDirectory(directory, owner, (id, reason) => skipped.push(`${id}:${reason}`))
-  assert.deepEqual(result.models.map(m => m.id), ['image', 'text', 'legacy-image'], '生图模型留在目录里，供生图等模式使用')
+  assert.deepEqual(result.models.map(m => m.id), ['image', 'text', 'legacy-image', 'free-image'], '生图模型留在目录里；免费模型和新增的生图操作不影响可用性')
   assert.deepEqual(skipped, ['future:kind audio', 'broken-image:capabilities'], '只有不认识的类型和用不了的非对话模型被丢掉')
-  assert.throws(() => validateDirectory({ ...directory, models: [{ ...text, max_output_tokens: 0 }] }), /Invalid model capabilities/, '对话模型的容量非法仍然是整份目录的错误')
+  skipped.length = 0
+  const chat = validateDirectory({ ...directory, models: [{ ...text, id: 'broken', max_output_tokens: 0 }, { ...text, id: 'free', credit_multiplier: 0 }, text] }, owner, (id, reason) => skipped.push(`${id}:${reason}`))
+  assert.deepEqual(chat.models.map(m => m.id), ['free', 'text'], '容量非法的对话模型只跳过自身，其余模型照常可用')
+  assert.deepEqual(skipped, ['broken:capabilities max_output_tokens'])
 })
 
 test('image models never become a conversation model', async (t) => {

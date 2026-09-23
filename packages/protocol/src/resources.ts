@@ -200,7 +200,8 @@ export interface ConnectorAuthorization {
 }
 export interface ConnectorAuthorizationStatus {
   id: string
-  status: 'pending' | 'processing' | 'succeeded' | 'failed' | 'expired'
+  /** 服务端以后可能新增状态，界面只对认识的终态收尾 */
+  status: 'pending' | 'processing' | 'succeeded' | 'failed' | 'expired' | (string & {})
   credential_id?: string | null
   expires_at?: string | null
 }

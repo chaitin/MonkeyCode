@@ -170,16 +170,17 @@ export class ResourceClient {
       || (manifest.name !== undefined && typeof manifest.name !== 'string')
       || (manifest.default_model_id !== undefined && manifest.default_model_id !== null && typeof manifest.default_model_id !== 'string')
       || !Array.isArray(manifest.rules) || manifest.rules.some(rule => !named(rule) || typeof rule.content !== 'string' || typeof rule.required !== 'boolean')
-      || !Array.isArray(manifest.skills) || manifest.skills.some(skill => !named(skill) || typeof skill.description !== 'string')
-      || !Array.isArray(manifest.connectors) || manifest.connectors.some(connector => !named(connector) || typeof connector.required !== 'boolean' || (connector.tool_allowlist != null && !names(connector.tool_allowlist)) || (connector.tool_denylist != null && !names(connector.tool_denylist)))
+      || !Array.isArray(manifest.skills) || manifest.skills.some(skill => !named(skill) || (skill.description != null && typeof skill.description !== 'string'))
+      || !Array.isArray(manifest.connectors) || manifest.connectors.some(connector => !named(connector) || (connector.required != null && typeof connector.required !== 'boolean') || (connector.tool_allowlist != null && !names(connector.tool_allowlist)) || (connector.tool_denylist != null && !names(connector.tool_denylist)))
       || !Array.isArray(manifest.issues) || manifest.issues.some(issue => !issue || typeof issue.code !== 'string' || typeof issue.blocking !== 'boolean' || (issue.connector_id !== undefined && typeof issue.connector_id !== 'string')))
       throw new Error('Invalid expert manifest')
     return {
       expert_id: id, name: manifest.name, prompt: manifest.prompt, version: manifest.version, available: manifest.available,
       ...(manifest.default_model_id !== undefined ? { default_model_id: manifest.default_model_id } : {}),
       rules: manifest.rules.map(({ id, name, content, required }) => ({ id, name, content, required })),
-      skills: manifest.skills.map(({ id, name, description }) => ({ id, name, description })),
-      connectors: manifest.connectors.map(({ id, name, required, tool_allowlist, tool_denylist }) => ({ id, name, required, tool_allowlist: tool_allowlist ?? [], tool_denylist: tool_denylist ?? [] })),
+      // description 与 required 在契约里是可选的，缺省按空说明、非必需处理
+      skills: manifest.skills.map(({ id, name, description }) => ({ id, name, description: description ?? '' })),
+      connectors: manifest.connectors.map(({ id, name, required, tool_allowlist, tool_denylist }) => ({ id, name, required: required === true, tool_allowlist: tool_allowlist ?? [], tool_denylist: tool_denylist ?? [] })),
       issues: manifest.issues.map(({ code, blocking, connector_id }) => ({ code, blocking, ...(connector_id !== undefined ? { connector_id } : {}) })),
     }
   }
@@ -296,7 +297,8 @@ export class ResourceClient {
   }
   async authorization(id: string) {
     const result = await this.api.request<ConnectorAuthorizationStatus>('/api/v1/connector-authorizations/' + resourceId(id))
-    if (result?.id !== id || !['pending', 'processing', 'succeeded', 'failed', 'expired'].includes(result.status)) throw new Error('Invalid authorization status')
+    // 服务端新增的状态原样透传：界面只对认识的终态收尾，其余继续轮询
+    if (result?.id !== id || typeof result.status !== 'string' || !result.status) throw new Error('Invalid authorization status')
     return result
   }
 }

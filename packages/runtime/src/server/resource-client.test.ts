@@ -50,6 +50,16 @@ test('expert previews reject mismatched or malformed manifests and do not mask a
   await assert.rejects(client().expertDetails(id), /HTTP 403/)
   status = 200
   assert.equal((await client().expertDetails(id)).prompt, '', 'an empty but valid prompt remains distinguishable from a load failure')
+  response = { ...base, skills: [{ id: 'skill', name: 'Reviewer' }], connectors: [{ id: 'connector', name: 'Repository' }] }
+  const optional = await client().expertDetails(id)
+  assert.deepEqual([optional.skills, optional.connectors], [[{ id: 'skill', name: 'Reviewer', description: '' }], [{ id: 'connector', name: 'Repository', required: false, tool_allowlist: [], tool_denylist: [] }]], 'optional fields left out by the server fall back to defaults')
+})
+
+test('OAuth authorization statuses added by the server later are passed through instead of failing the flow', async t => {
+  let status: unknown = 'awaiting_consent'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ id, status, credential_id: null, expires_at: null }))
+  assert.equal((await client().authorization(id)).status, 'awaiting_consent')
+  for (status of [null, '', 7]) await assert.rejects(client().authorization(id), /Invalid authorization status/)
 })
 
 test('resource and credential details retain usable revisions behind a gzip proxy', async (t) => {

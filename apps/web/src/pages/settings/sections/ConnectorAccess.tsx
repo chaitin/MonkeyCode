@@ -16,6 +16,12 @@ import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
 import { errorMessage } from '@/shared/errors'
 
+/** 服务端新增的状态还没有文案时显示原文 */
+function credentialStatus(t: ReturnType<typeof useTranslation>['t'], credential: ConnectorCredential) {
+  const status = credential.authorization_status === 'authorized' ? credential.connection_status : credential.authorization_status
+  return t('settings.credentials.status.' + status, { defaultValue: status })
+}
+
 function useCredential(id: string, credentialId?: string) {
   const get = useSettings(s => s.getCredential)
   const [detail, setDetail] = useState<CredentialDetail | null>(null), [error, setError] = useState<unknown>(null), [retry, setRetry] = useState(0)
@@ -72,7 +78,7 @@ export function ConnectorToolsDialog({ connector, onClose }: { connector: Server
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="max-h-48 space-y-1 overflow-auto">
             {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary bg-accent' : 'border-transparent hover:bg-accent/50')}>
-              <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{t('settings.credentials.status.' + (credential.authorization_status === 'authorized' ? credential.connection_status : credential.authorization_status))}</span>
+              <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
             </button>)}
           </div>
           {chosen && <div className="flex flex-wrap gap-2">
