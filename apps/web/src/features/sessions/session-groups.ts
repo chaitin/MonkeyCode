@@ -1,3 +1,4 @@
+import { DEFAULT_PROJECT_SORT, type ProjectSort } from '@monkeyai/protocol'
 import type { SessionSummary } from './types'
 
 // 侧栏会话分组的纯函数：置顶跨项目排最前，归档收在最后，其余按最近活动分桶；项目下只显示既不置顶也不归档的任务。
@@ -20,9 +21,15 @@ export const isPinned = (s: SessionSummary) => Boolean(s.pinned) && !isArchived(
 const time = (value?: string) => Date.parse(value ?? '') || 0
 const byRecent = (a: SessionSummary, b: SessionSummary) => time(b.updatedAt) - time(a.updatedAt)
 
-/** 项目下显示的任务：置顶和归档的各归各的分组 */
-export function projectTasks(sessions: SessionSummary[], projectId: string): SessionSummary[] {
-  return sessions.filter((s) => s.projectId === projectId && !s.parent && !isPinned(s) && !isArchived(s)).sort(byRecent)
+/** 项目下显示的任务：置顶和归档的各归各的分组；排序按项目自己记的方式，没记过就是最近活动在前 */
+export function projectTasks(sessions: SessionSummary[], projectId: string, sort: ProjectSort = DEFAULT_PROJECT_SORT): SessionSummary[] {
+  const [field, direction] = sort.split('-')
+  const at = (s: SessionSummary) => time(field === 'created' ? s.createdAt : s.updatedAt)
+  const sign = direction === 'asc' ? -1 : 1
+  return sessions
+    .filter((s) => s.projectId === projectId && !s.parent && !isPinned(s) && !isArchived(s))
+    // 时间相同（同一秒建的两个任务）时按 id 定序，否则每次渲染的顺序都可能不一样
+    .sort((a, b) => sign * (at(b) - at(a)) || a.id.localeCompare(b.id))
 }
 
 export function groupSessions(sessions: SessionSummary[], inProject: (s: SessionSummary) => boolean, now = Date.now()): SessionGroups {

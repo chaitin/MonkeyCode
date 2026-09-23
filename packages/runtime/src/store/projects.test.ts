@@ -55,6 +55,19 @@ test('a project remembers whether its sidebar tasks are expanded', (t) => {
   assert.deepEqual(f.store.list(), [expanded])
 })
 
+test('a project remembers how its tasks are sorted and keeps the last usable choice', (t) => {
+  const f = fixture(t)
+  const project = f.store.create({ name: 'Project', cwd: f.cwd })
+  assert.equal(project.sort, undefined, 'new projects leave the default to the client')
+  assert.equal(f.store.update({ id: project.id, sort: 'created-asc' }).sort, 'created-asc')
+  assert.equal(new ProjectStore(join(f.root, 'account-a')).get(project.id)?.sort, 'created-asc', 'the choice survives a reload')
+  // 排序只是显示偏好：认不出来的值被忽略，同一次调用里的改名照常生效
+  const renamed = f.store.update({ id: project.id, name: 'Renamed', sort: 'by-vibes' as never })
+  assert.equal(renamed.sort, 'created-asc')
+  assert.equal(renamed.name, 'Renamed')
+  assert.equal(f.store.update({ id: project.id, expanded: true }).sort, 'created-asc', 'other updates do not reset it')
+})
+
 test('moving a project reorders the stored list; null means the end and unknown ids are rejected', (t) => {
   const f = fixture(t)
   const [a, b, c] = ['a', 'b', 'c'].map((name) => {

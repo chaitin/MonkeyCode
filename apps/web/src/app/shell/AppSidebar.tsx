@@ -61,6 +61,7 @@ import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFo
 import type { Project } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { BillingEntry } from '@/features/billing/BillingEntry'
@@ -95,6 +96,7 @@ export function AppSidebar() {
   const loadProjects = useProjects((s) => s.load)
   const setExpanded = useProjects((s) => s.setExpanded)
   const moveProject = useProjects((s) => s.move)
+  const setSort = useProjects((s) => s.setSort)
   const renameProject = useProjects((s) => s.rename)
   const removeProject = useProjects((s) => s.remove)
   const [creatingProject, setCreatingProject] = useState(false)
@@ -136,7 +138,7 @@ export function AppSidebar() {
         // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
         const expanded = project.expanded ?? active
         const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(q)
-        const tasks = projectTasks(nameMatches ? sessions : filtered, project.id)
+        const tasks = projectTasks(nameMatches ? sessions : filtered, project.id, project.sort)
         return { project, active, expanded, open: expanded || Boolean(q), tasks }
       })
   }, [projects, query, filtered, sessions, pathname])
@@ -393,6 +395,7 @@ export function AppSidebar() {
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
                     </SidebarMenuButton>
+                    <ProjectSortMenu project={project} onChange={(sort) => void setSort(project.id, sort).catch((err: unknown) => notifyError(err, t('projects.sort.failed')))} />
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
                         <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />

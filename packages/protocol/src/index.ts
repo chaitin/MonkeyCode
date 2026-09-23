@@ -125,4 +125,5 @@ export type {
   GatewayKey,
   ConfigStatus,
 } from './models'
-export type { Project, ProjectInput, ProjectUpdate, ProjectMove } from './projects'
+export type { Project, ProjectInput, ProjectUpdate, ProjectMove, ProjectSort } from './projects'
+export { PROJECT_SORTS, DEFAULT_PROJECT_SORT, isProjectSort } from './projects.ts'

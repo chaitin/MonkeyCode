@@ -1,0 +1,55 @@
+import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon, ArrowUp01Icon, ArrowUpDownIcon } from '@hugeicons/core-free-icons'
+import { DEFAULT_PROJECT_SORT, isProjectSort, type Project, type ProjectSort } from '@monkeyai/protocol'
+import { SidebarMenuAction } from '@monkeyai/ui/components/sidebar'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+
+/** 项目名右边的任务排序入口：和同一行的 ⋯ 一样，鼠标浮上来才露出，选完就收回去。
+ *  菜单只有两条——按哪个时间排；选中的那条再点一次翻方向，箭头就是当前方向。 */
+export function ProjectSortMenu({ project, onChange }: { project: Project; onChange(sort: ProjectSort): void }) {
+  const { t } = useTranslation()
+  const current = project.sort ?? DEFAULT_PROJECT_SORT
+  const [field, direction] = current.split('-')
+  const mode = t(`projects.sort.${current}`)
+  // 换一个时间就从最新在前开始看；点已经选中的那条才是翻方向
+  const pick = (next: string) => {
+    const sort = next === field ? `${field}-${direction === 'desc' ? 'asc' : 'desc'}` : `${next}-desc`
+    if (isProjectSort(sort) && sort !== current) onChange(sort)
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <SidebarMenuAction
+            showOnHover
+            className="sidebar-project-sort"
+            aria-label={t('projects.sort.for', { name: project.name, mode })}
+            title={t('projects.sort.current', { mode })}
+          />
+        }
+      >
+        <HugeiconsIcon icon={ArrowUpDownIcon} size={14} strokeWidth={1.6} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="start" className="sidebar-popup sidebar-sort-popup">
+        {/* 标题是这组的组标签，得待在 Group 里：Base UI 的 GroupLabel 靠组的 context 才知道自己在标注谁 */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('projects.sort.title')}</DropdownMenuLabel>
+          {['updated', 'created'].map((name) => (
+            <DropdownMenuItem
+              key={name}
+              closeOnClick
+              data-sort-field={name}
+              data-current={name === field ? direction : undefined}
+              title={name === field ? t('projects.sort.toggle') : undefined}
+              onClick={() => pick(name)}
+            >
+              <span>{t(`projects.sort.${name}`)}</span>
+              {name === field && <HugeiconsIcon className="ml-auto text-muted-foreground" icon={direction === 'desc' ? ArrowDown01Icon : ArrowUp01Icon} size={14} strokeWidth={2} />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

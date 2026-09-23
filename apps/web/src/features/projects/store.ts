@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Project, ProjectInput } from '@monkeyai/protocol'
+import type { Project, ProjectInput, ProjectSort } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 
 interface ProjectsState {
@@ -12,6 +12,8 @@ interface ProjectsState {
   create(input: ProjectInput): Promise<Project>
   /** 记住项目在侧栏是否展开；先改界面再写回本机 */
   setExpanded(id: string, expanded: boolean): Promise<void>
+  /** 记住这个项目的任务怎么排；同样先改界面再写回本机 */
+  setSort(id: string, sort: ProjectSort): Promise<void>
   /** 调整顺序：插到 beforeId 前面，null 表示末尾；先改界面，运行时返回的完整顺序为准 */
   move(id: string, beforeId: string | null): Promise<void>
   rename(id: string, name: string): Promise<void>
@@ -61,6 +63,14 @@ export const useProjects = create<ProjectsState>((set, get) => {
       const agent = await connect()
       if (current !== generation) return
       const project = await agent.request<Project>('_monkeyai/projects/update', { id, expanded })
+      if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
+    },
+    setSort: async (id, sort) => {
+      const current = generation
+      set((state) => ({ projects: state.projects.map((project) => (project.id === id ? { ...project, sort } : project)) }))
+      const agent = await connect()
+      if (current !== generation) return
+      const project = await agent.request<Project>('_monkeyai/projects/update', { id, sort })
       if (current === generation) set((state) => ({ projects: state.projects.map((item) => (item.id === project.id ? project : item)) }))
     },
     move: async (id, beforeId) => {

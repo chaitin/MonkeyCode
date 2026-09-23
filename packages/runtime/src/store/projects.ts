@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import type { Project, ProjectInput, ProjectMove, ProjectUpdate } from '@monkeyai/protocol'
+import { isProjectSort, type Project, type ProjectInput, type ProjectMove, type ProjectUpdate } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 
 /** 存储抛出的原因码。界面按它显示具体提示，所以运行时边界必须把它放进错误的结构化字段，
@@ -93,7 +93,9 @@ export class ProjectStore {
     // 换文件夹：项目的身份是 id，路径只是它当前指向哪里。文件夹被改名或移走之后，这是把书签接回去的办法。
     const cwd = input.cwd === undefined ? undefined : this.folder(input.cwd)
     if (cwd !== undefined && projects.some((project) => project.id !== input.id && project.cwd === cwd)) throw new Error('project_folder_exists')
-    const project: Project = { ...projects[index], ...(name ? { name } : {}), ...(cwd ? { cwd } : {}), ...(typeof input.expanded === 'boolean' ? { expanded: input.expanded } : {}) }
+    // 排序只是本机的显示偏好，认不出来的值保持原样，不因为一个坏字段让改名或换文件夹一起失败
+    const sort = isProjectSort(input.sort) ? input.sort : undefined
+    const project: Project = { ...projects[index], ...(name ? { name } : {}), ...(cwd ? { cwd } : {}), ...(typeof input.expanded === 'boolean' ? { expanded: input.expanded } : {}), ...(sort ? { sort } : {}) }
     projects[index] = project
     writeJson(this.file, projects)
     return this.mark(project)

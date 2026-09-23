@@ -201,6 +201,21 @@
 .app-sidebar .sidebar-project-action {
   color: var(--muted-foreground);
 }
+/* 排序入口紧挨着 ⋯ 排在它左边：两个都是浮在行上的行尾按钮，各让出一格，都是悬停才露面 */
+.app-sidebar .sidebar-project-sort {
+  right: 26px;
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-project-sort > svg {
+  width: 14px;
+  height: 14px;
+}
+/* 行尾现在最多浮着两个按钮（排序、⋯），标题要在够到靠左那个之前就淡完，不能从图标底下穿过去 */
+.app-sidebar .sidebar-project > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
+.app-sidebar .sidebar-project > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
+  --sidebar-title-fade: 58px;
+  --sidebar-title-clear: 44px;
+}
 /* 和会话行的 ⋯ 一样大：同一个列表里同一个入口，不该有两种尺寸 */
 .app-sidebar .sidebar-project-action > svg {
   width: 16px;
@@ -263,6 +278,10 @@
 
 .sidebar-popup {
   min-width: 156px;
+}
+/* 排序菜单浮在侧栏外面，可用宽度是按锚点算的：选项短，但别让它在窄一点的窗口里把“更新时间”折成两行 */
+.sidebar-sort-popup [data-slot='dropdown-menu-radio-item'] {
+  white-space: nowrap;
 }
 /* 多选：⌘/Ctrl 点击或 Shift 点击选中的行，左侧一道主色竖条加浅底；底部操作条只在有选中时出现 */
 .app-sidebar [data-sidebar='menu-button'][data-selected] {

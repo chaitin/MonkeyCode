@@ -37,6 +37,24 @@ test('project task lists exclude pinned and archived sessions and sort by recent
   assert.deepEqual(projectTasks(sessions, 'other'), [])
 })
 
+test('a project orders its tasks by the time and direction it remembers', () => {
+  // 建立顺序和活动顺序相反：两种时间各排出各的结果，不会互相冒充
+  const tasks = [
+    session('old-busy', 5 * hour, { projectId: 'p', createdAt: at(-5 * day) }),
+    session('new-quiet', -2 * hour, { projectId: 'p', createdAt: at(-1 * hour) }),
+    session('middle', 1 * hour, { projectId: 'p', createdAt: at(-2 * day) }),
+  ]
+  assert.deepEqual(ids(projectTasks(tasks, 'p')), ['old-busy', 'middle', 'new-quiet'], '不传排序方式时还是最近活动在前')
+  assert.deepEqual(ids(projectTasks(tasks, 'p', 'updated-desc')), ['old-busy', 'middle', 'new-quiet'])
+  assert.deepEqual(ids(projectTasks(tasks, 'p', 'updated-asc')), ['new-quiet', 'middle', 'old-busy'])
+  assert.deepEqual(ids(projectTasks(tasks, 'p', 'created-desc')), ['new-quiet', 'middle', 'old-busy'])
+  assert.deepEqual(ids(projectTasks(tasks, 'p', 'created-asc')), ['old-busy', 'middle', 'new-quiet'])
+  // 旧运行时不带创建时间，按创建时间排也不能乱序抖动：没有的排在最后，彼此按 id 定序
+  const mixed = [session('z', 0, { projectId: 'p' }), session('a', 0, { projectId: 'p' }), session('dated', 0, { projectId: 'p', createdAt: at(-1 * day) })]
+  assert.deepEqual(ids(projectTasks(mixed, 'p', 'created-desc')), ['dated', 'a', 'z'])
+  assert.deepEqual(ids(projectTasks(mixed, 'p', 'created-asc')), ['a', 'z', 'dated'])
+})
+
 test('time buckets follow the local day boundary and unparsable timestamps fall to the end', () => {
   const groups = groupSessions([session('late', -1), session('early', 0), session('bad', 0, { updatedAt: 'nonsense' })], () => false, now)
   assert.deepEqual(groups.time.map((g) => [g.key, ids(g.items)]), [['today', ['early']], ['yesterday', ['late']], ['older', ['bad']]])

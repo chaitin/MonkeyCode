@@ -27,7 +27,7 @@ import type { SessionQueue } from '@monkeyai/protocol'
 
 export type { StoredMessage, StoredToolCall, SessionStatus, ToolStatus }
 export type StoredSession = SessionInfo
-export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'updatedAt' | 'pinned' | 'archivedAt' | 'parent' | 'agent'>
+export type SessionSummary = Pick<SessionInfo, 'id' | 'projectId' | 'cwd' | 'isDefaultWorkspace' | 'title' | 'status' | 'createdAt' | 'updatedAt' | 'pinned' | 'archivedAt' | 'parent' | 'agent'>
 export type EventInput = Omit<SessionEvent, 'version' | 'seq' | 'at'> & { at?: string }
 export interface RecordedEvent {
   eventSeq: number
@@ -732,6 +732,7 @@ export class SessionStore {
       projectId: info.projectId,
       title: info.title,
       status: !cached && info.status === 'running' ? ('interrupted' as const) : info.status,
+      createdAt: info.createdAt,
       updatedAt: info.updatedAt,
       ...(info.pinned ? { pinned: true } : {}),
       ...(info.archivedAt ? { archivedAt: info.archivedAt } : {}),

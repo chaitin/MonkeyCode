@@ -475,6 +475,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           isDefaultWorkspace: s._meta?.isDefaultWorkspace === true,
           title: s.title ?? '',
           status: ((s._meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
+          ...(typeof s._meta?.createdAt === 'string' ? { createdAt: s._meta.createdAt } : {}),
           updatedAt: s.updatedAt ?? '',
           ...(s._meta?.pinned === true ? { pinned: true } : {}),
           ...(typeof s._meta?.archivedAt === 'string' ? { archivedAt: s._meta.archivedAt } : {}),
@@ -548,6 +549,8 @@ export const useSessions = create<SessionsState>((set, get) => {
             projectId: meta.projectId,
             title: (text || attachments[0]?.name || '').slice(0, 60),
             status: 'created',
+            // 运行时刚刚按同一时刻建好它；这里先填上，按创建时间排的项目才不会把新任务甩到最后
+            createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           },
           ...st.sessions,

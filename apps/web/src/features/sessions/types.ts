@@ -26,6 +26,8 @@ export interface SessionSummary {
   isDefaultWorkspace?: boolean
   title: string
   status: SessionStatus
+  /** 建立时间；项目可以按它排任务。旧运行时不带这个字段，排序时按 0 处理 */
+  createdAt?: string
   updatedAt: string
   /** 置顶：侧栏排在最前 */
   pinned?: boolean

@@ -276,7 +276,7 @@ export class Runtime {
             cwd: s.cwd,
             title: s.title ?? null,
             updatedAt: s.updatedAt,
-            _meta: { status: s.status, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
+            _meta: { status: s.status, createdAt: s.createdAt, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
