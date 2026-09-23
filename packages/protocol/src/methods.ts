@@ -1,5 +1,5 @@
 import type { ModelThinking, UserModelInput } from './models'
-import { isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
+import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
@@ -122,7 +122,7 @@ function billingEntriesParams(value: unknown): CreditEntriesQuery {
     if (new TextEncoder().encode(input.content).length > 200) throw new InvalidParams('invalid_content')
     out.content = input.content
   }
-  for (const [key, values] of [['category', ['model', 'tool', 'other']], ['mode', ['local', 'remote']], ['entry_type', ['charge', 'refund']]] as const) {
+  for (const [key, values] of [['category', BILLING_CATEGORIES], ['mode', BILLING_MODES], ['entry_type', CREDIT_ENTRY_TYPES]] as const) {
     const v = input[key]
     if (v !== undefined) {
       if (!(values as readonly string[]).includes(v)) throw new InvalidParams(`invalid_${key}`)

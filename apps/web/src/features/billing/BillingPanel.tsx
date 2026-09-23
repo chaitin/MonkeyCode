@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon, Copy01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
-import type { CreditEntry } from '@monkeyai/protocol'
+import { BILLING_CATEGORIES, type CreditEntry } from '@monkeyai/protocol'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@monkeyai/ui/components/card'
@@ -77,7 +77,7 @@ function BillingFiltersForm() {
           <FieldLabel htmlFor={searchId} className="text-xs font-normal text-muted-foreground">{t('billing.item')}</FieldLabel>
           <Input id={searchId} type="search" className="h-8" value={search} placeholder={t('billing.search')} onChange={e => setSearch(e.target.value)} />
         </Field>
-        <FilterSelect label={t('billing.category')} value={filters.category} options={items(['all', 'model', 'tool', 'other'] as const, 'billing.categories.')} onChange={category => setFilters({ category })} />
+        <FilterSelect label={t('billing.category')} value={filters.category} options={items(['all', ...BILLING_CATEGORIES] as const, 'billing.categories.')} onChange={category => setFilters({ category })} />
         <FilterSelect label={t('billing.entryType')} value={filters.entryType} options={items(['all', 'charge', 'refund'] as const, 'billing.entryTypes.')} onChange={entryType => setFilters({ entryType })} />
       </div>
       {filters.period === 'custom' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -108,7 +108,7 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
           {entry.entry_type === 'refund' && <Badge variant="outline" className="ml-2">{t('billing.entryTypes.refund')}</Badge>}
           <time className="mt-1 block text-xs text-muted-foreground @lg:hidden" dateTime={entry.occurred_at}>{formatBillingDate(entry.occurred_at, i18n.language)}</time>
         </TableCell>
-        <TableCell className="w-16 @max-sm:hidden"><Badge variant="secondary">{t(`billing.categories.${entry.category}`)}</Badge></TableCell>
+        <TableCell className="w-16 @max-sm:hidden"><Badge variant="secondary">{t(`billing.categories.${entry.category}`, { defaultValue: entry.category })}</Badge></TableCell>
         <TableCell className="text-right tabular-nums">{delta}</TableCell>
         <TableCell className="w-10 pr-3">
           <Button type="button" variant="ghost" size="icon-xs" aria-label={t('billing.entryLabel', { name: entry.item_name, delta })} aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={event => { event.stopPropagation(); setOpen(!open) }}>
@@ -120,11 +120,11 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
         <TableCell colSpan={5} className="whitespace-normal p-4">
           <dl id={detailId} className="space-y-2 text-xs">
             <Detail label={t('billing.occurredAt')}>{formatBillingDate(entry.occurred_at, i18n.language, true)}</Detail>
-            <Detail label={t('billing.category')}>{t(`billing.categories.${entry.category}`)}</Detail>
-            <Detail label={t('billing.entryType')}>{t(`billing.entryTypes.${entry.entry_type}`)}</Detail>
+            <Detail label={t('billing.category')}>{t(`billing.categories.${entry.category}`, { defaultValue: entry.category })}</Detail>
+            <Detail label={t('billing.entryType')}>{t(`billing.entryTypes.${entry.entry_type}`, { defaultValue: entry.entry_type })}</Detail>
             <Detail label={t('billing.delta')}>{delta}</Detail>
             <Detail label={<HintLabel label={t('billing.balanceAfter')} hint={t('billing.balanceAfterHint')} />}>{formatCredits(entry.balance_after, i18n.language)}</Detail>
-            <Detail label={t('billing.mode')}>{t(`billing.modes.${entry.mode}`)}</Detail>
+            {entry.mode && <Detail label={t('billing.mode')}>{t(`billing.modes.${entry.mode}`, { defaultValue: entry.mode })}</Detail>}
             {entry.transaction_id && <Detail label={t('billing.transaction')}>
               <span className="font-mono">{entry.transaction_id}</span>
               <Button variant="ghost" size="icon-xs" className="ml-1" aria-label={t('billing.copyTransaction')} title={t('billing.copyTransaction')} onClick={() => {

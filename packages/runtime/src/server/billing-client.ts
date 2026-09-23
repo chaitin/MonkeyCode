@@ -1,4 +1,4 @@
-import { creditUnits, isBillingTimestamp, isCreditAmount, MONKEYAI_METHODS as M, type BillingIssue, type BillingOverview, type BillingPolicy, type BillingResult, type CreditAccount, type CreditEntriesPage, type CreditEntriesQuery, type CreditEntry } from '@monkeyai/protocol'
+import { BILLING_MODES, creditUnits, isBillingTimestamp, isCreditAmount, MONKEYAI_METHODS as M, type BillingIssue, type BillingOverview, type BillingPolicy, type BillingResult, type CreditAccount, type CreditEntriesPage, type CreditEntriesQuery, type CreditEntry } from '@monkeyai/protocol'
 import { AgentApi, ApiError } from './api.ts'
 
 const ACCOUNT_TTL = 3_000
@@ -18,26 +18,49 @@ function account(value: unknown, userId: string): CreditAccount {
   return { id: v.id, user_id: userId, ...(v.version === undefined ? {} : { version: v.version }), balance: v.balance, frozen: v.frozen, available: v.available, quota: v.quota, period_start_at: v.period_start_at, period_end_at: v.period_end_at }
 }
 
+/** 展示用的枚举：服务端新增的取值原样保留，不当作格式错误。 */
+const label = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 64
+
+/** 单条记录格式不对只丢这一条；影响整页可信度的问题（分页、重复记录）才整页失败。 */
+function entry(raw: unknown): CreditEntry {
+  const e = object(raw)
+  if (!id(e.id)) throw new Error('Invalid credit entry id')
+  if (!isCreditAmount(e.credit_delta) || !isCreditAmount(e.balance_after)) throw new Error(`Invalid credit entry ${e.id}: amount`)
+  if (!isBillingTimestamp(e.occurred_at)) throw new Error(`Invalid credit entry ${e.id}: occurred_at`)
+  if (!label(e.entry_type)) throw new Error(`Invalid credit entry ${e.id}: entry_type`)
+  if ((e.entry_type === 'charge' && creditUnits(e.credit_delta) > 0n) || (e.entry_type === 'refund' && creditUnits(e.credit_delta) < 0n)) throw new Error(`Invalid credit entry ${e.id}: credit_delta sign`)
+  return {
+    id: e.id, transaction_id: id(e.transaction_id) ? e.transaction_id : null, entry_type: e.entry_type,
+    category: label(e.category) ? e.category : 'other', item_name: typeof e.item_name === 'string' ? e.item_name : '',
+    credit_delta: e.credit_delta, balance_after: e.balance_after, mode: label(e.mode) ? e.mode : '', occurred_at: e.occurred_at,
+  }
+}
+
 function entries(value: unknown, query: CreditEntriesQuery): CreditEntriesPage {
   const v = object(value)
   if (!Number.isSafeInteger(v.total) || (v.total as number) < 0 || v.page !== (query.page ?? 1) || v.page_size !== (query.page_size ?? 20) ||
-      !Array.isArray(v.items) || v.items.length > (v.page_size as number) || v.items.length > (v.total as number)) throw new Error('Invalid credit entries')
+      !Array.isArray(v.items) || v.items.length > (v.page_size as number) || v.items.length > (v.total as number)) throw new Error('Invalid credit entries page')
   const seen = new Set<string>()
-  const items = v.items.map((raw): CreditEntry => {
-    const e = object(raw)
-    if (!id(e.id) || seen.has(e.id) || (e.transaction_id !== null && !id(e.transaction_id)) ||
-        (e.entry_type !== 'charge' && e.entry_type !== 'refund') || (e.category !== 'model' && e.category !== 'tool' && e.category !== 'other') ||
-        typeof e.item_name !== 'string' || !isCreditAmount(e.credit_delta) || !isCreditAmount(e.balance_after) ||
-        (e.mode !== 'local' && e.mode !== 'remote') || !isBillingTimestamp(e.occurred_at)) throw new Error('Invalid credit entry')
-    if ((e.entry_type === 'charge' && creditUnits(e.credit_delta) > 0n) || (e.entry_type === 'refund' && creditUnits(e.credit_delta) < 0n)) throw new Error('Invalid credit change')
-    seen.add(e.id)
-    return { id: e.id, transaction_id: e.transaction_id, entry_type: e.entry_type, category: e.category, item_name: e.item_name, credit_delta: e.credit_delta, balance_after: e.balance_after, mode: e.mode, occurred_at: e.occurred_at }
-  })
+  const items: CreditEntry[] = []
+  for (const raw of v.items) {
+    let item: CreditEntry
+    try { item = entry(raw) } catch (error) {
+      console.warn(`[billing] skipped credit entry: ${(error as Error).message}`)
+      continue
+    }
+    if (seen.has(item.id)) throw new Error(`Invalid credit entries page: duplicate entry ${item.id}`)
+    seen.add(item.id)
+    items.push(item)
+  }
   return { items, total: v.total as number, page: v.page as number, page_size: v.page_size as number }
 }
 
-function issue(error: unknown): BillingIssue {
-  if (!(error instanceof ApiError)) return 'invalid_response'
+function issue(error: unknown, path: string): BillingIssue {
+  if (!(error instanceof ApiError)) {
+    // 原因只进 runtime 日志，不带到前端；服务端返回的正文可能含内部字段。
+    console.warn(`[billing] invalid response from ${path}: ${error instanceof Error ? error.message : String(error)}`)
+    return 'invalid_response'
+  }
   if (error.status === 401) return 'unauthorized'
   if (error.status === 403) return 'forbidden'
   if (error.status === 404 || error.status === 501) return 'unsupported'
@@ -80,9 +103,10 @@ export class BillingClient {
         if (settings.billing === undefined) this.policy = null
         else {
           const billing = object(settings.billing)
-          if ((billing.enabled !== undefined && typeof billing.enabled !== 'boolean') ||
-              (billing.charging_mode !== undefined && billing.charging_mode !== 'local' && billing.charging_mode !== 'remote')) throw new Error('Invalid billing policy')
-          this.policy = { ...(billing.enabled === undefined ? {} : { enabled: billing.enabled }), ...(billing.charging_mode === undefined ? {} : { charging_mode: billing.charging_mode }) }
+          if (billing.enabled !== undefined && typeof billing.enabled !== 'boolean') throw new Error('Invalid billing policy')
+          // 不认识的计费方式当作未知，不连累 enabled。
+          const mode = BILLING_MODES.find(value => value === billing.charging_mode)
+          this.policy = { ...(billing.enabled === undefined ? {} : { enabled: billing.enabled }), ...(mode ? { charging_mode: mode } : {}) }
         }
         this.policyEtag = response.headers.get('etag')
       }
@@ -115,7 +139,7 @@ export class BillingClient {
       return { data, error: null }
     } catch (error) {
       this.cache = null
-      return { data: null, error: issue(error) }
+      return { data: null, error: issue(error, '/api/v1/billing/account') }
     }
   }
 
@@ -128,7 +152,7 @@ export class BillingClient {
       const data = entries(await this.json('/api/v1/billing/entries?' + params.toString()), query)
       return this.abort.signal.aborted ? { data: null, error: 'unavailable' } : { data, error: null }
     } catch (error) {
-      return { data: null, error: issue(error) }
+      return { data: null, error: issue(error, '/api/v1/billing/entries') }
     }
   }
 }

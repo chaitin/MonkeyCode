@@ -1,8 +1,14 @@
 /** 服务端积分是十进制字符串，跨进程不转成浮点数。 */
 export type CreditAmount = string
-export type BillingCategory = 'model' | 'tool' | 'other'
-export type BillingMode = 'local' | 'remote'
-export type CreditEntryType = 'charge' | 'refund'
+/** 已知取值，用于筛选和文案；记录里的取值见 CreditEntry。 */
+export const BILLING_CATEGORIES = ['model', 'tool', 'image', 'other'] as const
+export const BILLING_MODES = ['local', 'remote'] as const
+export const CREDIT_ENTRY_TYPES = ['charge', 'refund'] as const
+export type BillingCategory = typeof BILLING_CATEGORIES[number]
+export type BillingMode = typeof BILLING_MODES[number]
+export type CreditEntryType = typeof CREDIT_ENTRY_TYPES[number]
+/** 服务端以后新增的取值原样透传，旧客户端照常展示原文，不能因此整页不可用。 */
+export type OpenEnum<T extends string> = T | (string & {})
 
 export interface CreditAccount {
   id: string
@@ -31,12 +37,12 @@ export interface BillingOverview {
 export interface CreditEntry {
   id: string
   transaction_id: string | null
-  entry_type: CreditEntryType
-  category: BillingCategory
+  entry_type: OpenEnum<CreditEntryType>
+  category: OpenEnum<BillingCategory>
   item_name: string
   credit_delta: CreditAmount
   balance_after: CreditAmount
-  mode: BillingMode
+  mode: OpenEnum<BillingMode>
   occurred_at: string
 }
 

@@ -1,7 +1,7 @@
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export const PROTOCOL_VERSION = '0.1.0'
-export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
-export { creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
+export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, OpenEnum, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
+export { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { DESIGN_TYPES, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_PHASE_TRANSITIONS, canTransitionDesign } from './design.ts'

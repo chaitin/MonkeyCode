@@ -106,6 +106,47 @@ test('consumption filters are allowlisted and encoded; amounts, refunds, and his
   assert.deepEqual(result.data?.items, [entry])
 })
 
+test('new enum values from the server are passed through, and one malformed entry does not hide the rest', async t => {
+  const base = { transaction_id: null, entry_type: 'charge', category: 'model', item_name: 'Model', credit_delta: '-1', balance_after: '10', mode: 'local', occurred_at: '2026-09-20T09:00:00Z' }
+  const warnings: string[] = []
+  t.mock.method(console, 'warn', (line: string) => { warnings.push(line) })
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ page: 1, page_size: 20, total: 5, items: [
+    { ...base, id: 'image', category: 'image', item_name: 'Grok Image 2.0', credit_delta: '-10.000000' },
+    { ...base, id: 'future', category: 'video', mode: 'prepaid', entry_type: 'grant', credit_delta: '5' },
+    { ...base, id: 'bare', category: null, mode: undefined, item_name: 42, transaction_id: 7 },
+    { ...base, id: 'broken', credit_delta: -1 },
+    { ...base, id: 'wrong-sign', credit_delta: '1' },
+  ] }))
+  const result = await client().entries({})
+  assert.equal(result.error, null)
+  assert.deepEqual(result.data?.items.map(e => [e.id, e.category, e.mode, e.entry_type, e.item_name, e.transaction_id]), [
+    ['image', 'image', 'local', 'charge', 'Grok Image 2.0', null],
+    ['future', 'video', 'prepaid', 'grant', 'Model', null],
+    ['bare', 'other', '', 'charge', '', null],
+  ])
+  assert.equal(result.data?.total, 5)
+  assert.equal(warnings.length, 2)
+  assert.match(warnings.join('\n'), /broken: amount[\s\S]*wrong-sign: credit_delta sign/)
+})
+
+test('page-level problems still reject the page and the reason is logged', async t => {
+  const item = { id: 'same', transaction_id: null, entry_type: 'charge', category: 'model', item_name: 'Model', credit_delta: '-1', balance_after: '10', mode: 'local', occurred_at: '2026-09-20T09:00:00Z' }
+  const warnings: string[] = []
+  t.mock.method(console, 'warn', (line: string) => { warnings.push(line) })
+  for (const body of [{ page: 2, page_size: 20, total: 1, items: [item] }, { page: 1, page_size: 20, total: 2, items: [item, item] }, '<html>']) {
+    const mock = t.mock.method(globalThis, 'fetch', async () => typeof body === 'string' ? new Response(body) : Response.json(body))
+    assert.deepEqual(await client().entries({}), { data: null, error: 'invalid_response' })
+    mock.mock.restore()
+  }
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[1]!, /\/api\/v1\/billing\/entries: .*duplicate entry same/)
+})
+
+test('an unknown charging mode is ignored without discarding whether billing is enabled', async t => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(url.endsWith('/settings') ? { settings: { billing: { enabled: true, charging_mode: 'prepaid' } } } : account()))
+  assert.deepEqual((await client().overview()).data?.policy, { enabled: true })
+})
+
 test('bad query ranges and unsupported filters fail before any HTTP request', () => {
   for (const input of [123, { page: 0 }, { page_size: 101 }, { page: 1.5 }, { category: 'anything' }, { mode: 'cloud' }, { entry_type: 'grant' }, { from: '2026-09-20' }, { from: '2026-09-21T00:00:00Z', until: '2026-09-20T00:00:00Z' }, { content: '中'.repeat(67) }]) assert.throws(() => M.billingEntries.params(input))
   assert.deepEqual(M.billingEntries.params({ page: 1, page_size: 20, from: '2026-09-20T00:00:00+08:00', unrelated: true }), { page: 1, page_size: 20, from: '2026-09-20T00:00:00+08:00' })
