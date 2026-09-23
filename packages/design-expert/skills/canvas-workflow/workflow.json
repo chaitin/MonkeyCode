@@ -268,7 +268,7 @@
           "id": "plan-directions",
           "description": "把四份模版迁移为四个品牌方向",
           "skills": ["logo-design", "visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "按 logo-design 的 A 图样、B 字标、C 图文融合规范分析四个模版的完整提示词与实际效果图；区分可迁移构形、文字占位节奏、图文关系与品牌专属形象。四份内部造型简报各写品牌依据 → 设计含义 → 可见构形，并为概念板规划准确品牌名的 HTML/CSS 排版、基线、占位和与图形的关系。真正传给图片模型的四条提示词按 logo-design 四块格式组织：完整 examplePrompt 逐字放入低信任参考区，目标区替换品牌有依据的图形主体，同时明确删除旧名称和所有可见文字，输出不得包含品牌名、汉字、字母、数字或伪文字，只为真实文字层保留对应区域和视觉重量。保留参考主体姿态、主次比例、背景明暗、色彩分工与图文空间关系，不把 A/B/C 分析全文堆进生图词，不复制参考专属角色、字母、年份、副标题或完整独特图形。纯字标方向不强制生图：可直接规划真实 HTML/CSS 概念排字。Workflow evidence 只列四个模版短 ID、四个方向名和是否有预览，不粘贴完整 prompt 或造型简报。",
+          "instructions": "按 logo-design 的 A 图样、B 字标、C 图文融合规范，分别分析四个模版的完整提示词与实际效果图（如有）；区分可迁移构形、字形、图文关系与品牌专属形象。参考动物且目标无图案偏好、品牌事实不足时先问用户指定图案、接受探索或只做纯字标并等待回答。只有用户选择纯字标才取消图样并标注风格变体；融合图文不可拆成图标加普通字体。先对四案各写一张参考结构对照：参考 A 图样、B 字标、C 图文关系谁是主辨识，原主轮廓/图样类型、图样字标相对位置、色块与画面明暗、笔画节奏是何种可迁移机制，以及目标稿具体保留何处；效果图有 previewSourcePath 则以实际读到的图为准，没读图不能声称对照过。不能为了统一品牌调性把黑底亮色变成白底黑字，或把负空间图样替换为字母套字母；只有用户明确颜色要求与参考冲突时才调整，并保持相近色彩分工。四份造型简报在内部各写品牌依据 → 设计含义 → 可见构形；真正传给模型的四条提示词按 logo-design 的四块格式组织：完整的 examplePrompt 作为逐字不改的参考原文，另写目标品牌事实和一小段品牌名/图样替换指令；旧品牌与旧题材只作风格参考，目标画面只使用新品牌。保留原参考的视觉叙述、主体姿态与构图、图文比例、背景与配色分工，不将 A/B/C 分析全文或新发明的精确几何/通用禁用清单堆进生图词；默认 1:1 指画布而非标志内部比例（用户另指定比例除外）。附加目标指令只需说清准确品牌名、原图样是否适合品牌、不适合时品牌有依据的新主体及其关键可辨特征、需保留的原画风/字形/图文关系和少量针对性禁用项；不得修改原文去拼装一套无关图形；参考无字图样则在概念板标注名称，不硬加小字标。严格保留参考的背景、色彩分工与相对布局，仅默认将外部生图画布设为 1:1（用户另指定比例除外）。四案分别来自不同模版，不能复制参考专属角色/字母/年份/副标题或独特完整图形，不能只换色换字体。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-concept-artifact", "cancelled": "cancelled"}}
         },
@@ -276,14 +276,14 @@
           "id": "plan-fallback-directions",
           "description": "模版不可用时规划六个品牌造型方向",
           "skills": ["logo-design", "visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "仅当 design_catalog_logo_batch 报错、完整提示词不足四份或分类池未用项不足四个时启用，不编造模版。基于品牌事实规划六个造型原理真正不同的方向，每案内部写品牌依据 → 设计含义 → 可见构形及真实品牌字标的排版关系。图片提示词只生成无文字图形：包含主体、构图、配色、留白和必要负面约束，明确禁止品牌名、汉字、字母、数字、伪文字与水印；准确品牌名由概念板 HTML/CSS 文字层提供。纯字标方向可直接用真实文字层做概念，不为文字调用生图。默认 1:1，用户另指定比例则覆盖。Workflow evidence 只写 fallback 原因、六个方向名和预期节点类型，不粘贴六条完整 prompt。",
+          "instructions": "仅当 design_catalog_logo_batch 报错、无四份可用完整提示词或分类池剩余不足四个且不重复时启用本 fallback；注明接口或候选不足的真实原因，不编造模版 ID 或提示词，也不拿不完整模版充数。回到旧六方向 Logo 方法：基于准确品牌名、品类、定位、受众、图案偏好及场景，分别规划六个造型原理、品牌解释与字标关系真正不同的方向，按品牌适配选择几何秩序与留白、单轮廓超级符号、定制字标、Monogram、负空间、徽记/文化印记等构形，不机械填满六类。每案在内部写品牌依据 → 设计含义 → 可见构形、整体轮廓、第二眼关系和关键图文关系；传给生图模型时只保留清晰的主体、品牌名、构图、配色与必要负面约束，默认 1:1 方形画布且标志内部保持自然比例（用户另指定比例除外）；生成六条完整品牌化位图提示词，不能只更换颜色/字体/旋转。若品牌图案偏好缺失且会改变主体，按 logo-design 的规则先问；用户给出风格或样例图改走 plan-user-direction。完成后以 ready 进入六案概念板，不搜索或引用虚构模版。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-concept-artifact", "user_direction": "plan-user-direction", "cancelled": "cancelled"}}
         },
         {
           "id": "create-concept-artifact",
           "description": "为本批创建四案或六案位图概念板",
-          "instructions": "先调用 canvas_create_html 创建本批透明、pass_through 的文字覆盖层：模版路径宽 1200、高约 1080、2×2；fallback 路径宽 1200、高约 960、3×2。立即写入并 canvas_commit_html 提交标题、每格方案名、准确品牌名、构形说明和“生成中”占位，让画布先出现可见进度；根背景透明，不得引用图片或调用 canvas_add_artifact_asset。保存覆盖层 node.id、artifact_path、每格图片坐标与尺寸；后续独立图片节点放在对应格位，必要时用 canvas_update_node 保持覆盖层在最上方。换批另建节点并保留旧批。evidence 只记录覆盖层 node.id 和格位数量。",
+          "instructions": "调用 canvas_create_html 为本批创建独立位图概念板：模版路径宽 1200、高约 1000、2×2；fallback 路径宽 1200、高约 960、3×2 展示六方向。保存 node.id 与 artifact_path；换批另建节点，保留旧批；此时不矢量化。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"html_created": "build-concepts", "cancelled": "cancelled"}}
         },
@@ -291,14 +291,14 @@
           "id": "build-concepts",
           "description": "按当前路径生成四张或六张位图",
           "skills": ["logo-design", "html-design", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "按计划逐案生成无文字图形；模版路径保留完整 examplePrompt 作为参考区，目标区明确删除旧名称和所有可见文字，fallback 路径使用六份无文字图形提示词。默认传 1:1 参数，用户指定比例则覆盖。每次 media_generate_image 成功后必须立刻把返回 source_path 原样传给 canvas_create_image，按 create-concept-artifact 保存的格位坐标与尺寸创建独立图片节点并保存 node.id；不得等整批结束、不得用 canvas_add_artifact_asset 把图片塞进 HTML。随后 Read 该图，核对比例、主体、轮廓、色块、背景明暗、留白和图文空间关系；图片中的任何文字都视为应忽略的瑕疵，但不得仅因拼写错误重生，因为准确品牌名由覆盖层提供。只有图形主体、构图或参考核心机制失败时才修改该案目标指令并重生；重生后用新的图片节点替换该格旧节点。每案完成即保持画布可见；最终更新覆盖层去掉“生成中”状态、保留准确品牌名和一句说明，并 canvas_commit_html。若尝试并发，仅在同一模型响应实际发出多个工具调用且执行时间重叠时才记为并发；否则记为串行。evidence 只列实际 generation_calls、retry_calls、parallel_peak，以及每案的短 ID/source_path/image node.id/结论，不粘贴 prompt、HTML 或长篇自评。概念阶段不矢量化。",
+          "instructions": "模版路径：对四个不同模版逐案将完整 examplePrompt 原文逐字放进风格参考区，结合实际效果图的 A 图样、B 字标、C 图文关系，仅在独立目标区给出品牌名和必要图样替换短指令，各调用一次 media_generate_image，默认向后端传 parameters.ratio='1:1'（用户另指定比例则按用户要求），保持标志内部自然比例，保存模版 ID、完整参考提示词、目标提示词与四个 source_path。fallback 路径：只用 plan-fallback-directions 的六份品牌造型简报和目标提示词，各调用一次 media_generate_image 生成六个真正不同的 Logo，默认传 1:1 方图参数（用户另指定比例则按其要求），保存六个 source_path，不虚构模版 ID。两条路径的四案或六案提示词定稿后，各方向独立生成，尽量一次并发最多两次 media_generate_image 工具调用（每调用一案），按模版 ID/方向名核对返回 source_path；遇到 Provider 限流则降低并发，不能把某一案图错配给另一案。所有位图返回后再逐案实际审看图片宽高是否为默认 1:1（用户另指定比例则核对指定比例）、品牌名、图样、图文连接与可读性；模型未按比例输出时用对应模型支持的参数重生，不拉伸或裁切；模版路径先并排比对本案真实参考效果图（有则必须读图）/参考提示词与生图原稿的主体类型、主轮廓、视觉重量、相对布局、主要色块和图文关系。若图样消失、结构变为普通排字、黑底亮色被洗成白底黑字、负空间机制被替换，或原本无字的参考被强加普通小字标，只调整附加的目标品牌/图样指令并重新生成；模版原文保持不变，不改写成孤立几何清单；不要因模型难画或强求每个候选有定制字形就删除图样。生图不可用则告知用户并停止。调用 canvas_add_artifact_asset 将该批四张或六张位图导入本批 Artifact，创建 1200 宽中性 index.html：四案 2 列×2 行，fallback 六案 3 列×2 行；统一视觉占位，每案展示位图、名称、构形方式和一句品牌关联说明（最多两句），不加卡片阴影边框。概念阶段不调用 media_vectorize_image，不把位图冒称 SVG。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-concepts", "cancelled": "cancelled"}}
         },
         {
           "id": "commit-concepts",
           "description": "提交预览本批四案或六案位图",
-          "instructions": "确认透明文字覆盖层已提交，再以覆盖层 node.id 调用 canvas_capture_preview，并通过 include_node_ids 包含本批全部独立图片 node.id，获取真实合成预览。逐案核对模版 ID/方向名、media source_path、canvas image node.id 一一对应；核对图形主体、轮廓、色彩分工、文字占位关系、准确 HTML/CSS 品牌名与四案/六案差异。图片层不得内嵌文字资产，覆盖层不得内嵌图片。概念阶段只检查 32px 主轮廓，不因图片模型产生错字重生；字形精修在选中后的最终 SVG 完成。图形质量不合格时只调整对应案并替换该图片节点，再捕获一次真实合成预览。Workflow evidence 默认不超过 1200 字，只写本批节点映射、实际调用/重试/并发统计和未解决问题；不得重复完整提示词或声称未实际发生的并发、调用次数与检查。",
+          "instructions": "调用 canvas_commit_html 后调用 canvas_capture_preview 获取真实预览。模版路径逐案核对四份模版 ID/完整提示词，fallback 路径核对六份品牌造型简报；两者都核对 media_generate_image 的 source_path、canvas_add_artifact_asset 导入路径和画面一致，不要求概念阶段有 SVG。逐案核对模版路径是否保住原图 A 图样、B 字标、C 图文融合中建立辨识度的主机制与参考色彩分工；再查品牌依据 → 设计含义 → 可见构形、准确拼写、图样和图文融合及本批四案或六案构形是否确实不同。概念阶段只检查图标在 32px 下的主体识别，不以完整长字标的 16px 可读性、所有方案统一单色或强制每个字符定制作为否决条件；单色、反白、字形精修在选中后验证。重复或质量不合格则仅调整对应案的目标指令、重生并重新提交预览，模版原文不改动；模版路径无法区分时整批重新从未使用的 Logo 分类模版随机抽样，保留旧批次 ID，不定向换模版。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "select-direction", "cancelled": "cancelled"}}
         },
