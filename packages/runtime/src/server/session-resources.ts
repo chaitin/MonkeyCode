@@ -252,9 +252,13 @@ export class SessionResources {
       else { changed = !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
     }
     await Promise.all([...selected].map(async id => {
-      const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
       try { await source.ensureSkill(id, signal) }
-      catch (error) { signal?.throwIfAborted(); throw new SkillPreparationError('skill/server/' + id, name, error) }
+      catch (error) {
+        signal?.throwIfAborted()
+        // 历史选择可能不在内存目录里；ensureSkill 失败前会刷新目录，名字要在这之后才查得到
+        const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
+        throw new SkillPreparationError('skill/server/' + id, name, error)
+      }
     }))
     signal?.throwIfAborted()
     for (const skill of source.serverSkills()) if (selected.has(skill.id)) {

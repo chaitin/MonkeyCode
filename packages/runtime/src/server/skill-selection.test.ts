@@ -127,6 +127,20 @@ test('a removed historical skill is identified without silently dropping the sav
   assert.ok(f.logs.some(line => line.includes('skill/server/skill200') && line.includes('404')), 'the failing identity and underlying reason remain diagnosable')
 })
 
+test('a historical skill absent from the loaded directory is reported by its display name', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  f.data[200].row.name = 'Release notes'
+  f.removed.add('skill200')
+  await f.resources.refresh(['skills'])
+  f.removed.delete('skill200')
+  assert.ok(!f.resources.serverSkills().some(skill => skill.id === 'skill200'), 'the saved choice is not in the loaded directory')
+  f.failed.add('skill200')
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /技能「Release notes」暂时无法使用/.test(JSON.stringify(error.data)))
+  assert.deepEqual(f.sent, [])
+  assert.match(f.states.at(-1)!.error!, /Release notes/)
+  assert.doesNotMatch(f.states.at(-1)!.error!, /skill200/)
+})
+
 test('cancelling a historical message during recovery never retries its package or sends the message', { timeout: 10000 }, async t => {
   const f = await fixture(t, { 'skill/server/skill200': true }), refreshing = deferred(), resume = deferred()
   const refresh = f.resources.refresh.bind(f.resources)
