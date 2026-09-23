@@ -1267,7 +1267,7 @@ export class SessionManager {
   }
 
   private queueSnapshot(s: LiveSession): SessionQueueSnapshot {
-    return { ...this.deps.store.queue(s.stored.id), ...(s.submission?.id ? { submittingId: s.submission.id, ...(s.submission.messageId ? { submittingMessageId: s.submission.messageId } : {}) } : {}), editingIds: [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner).map(([id]) => id) }
+    return { ...this.deps.store.queue(s.stored.id), ...(s.submission?.id ? { submittingId: s.submission.id, ...(s.submission.preparing ? { preparing: true } : {}), ...(s.submission.messageId ? { submittingMessageId: s.submission.messageId } : {}) } : {}), editingIds: [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner).map(([id]) => id) }
   }
 
   private notifyQueue(s: LiveSession): SessionQueueResponse {
@@ -1478,7 +1478,7 @@ export class SessionManager {
     const message = queue.messages.find(item => item.id === id)
     if (!message || s.queueEdits?.has(id)) throw new RequestError(-32000, '消息已变化，请刷新列表')
     if (queue.dispatchingId && queue.dispatchingId !== id) throw new RequestError(-32000, '有消息的发送结果待确认')
-    const submission: MessageSubmission = { id, abort: new AbortController(), submitted: false, automatic: !immediate }
+    const submission: MessageSubmission = { id, abort: new AbortController(), submitted: false, automatic: !immediate, preparing: !isActive(s) || this.resources.needsPreparation(s) }
     const steering = immediate && this.busy(s)
     s.submission = submission
     let continueQueue = false
@@ -1532,6 +1532,7 @@ export class SessionManager {
 
   private markDispatching(s: LiveSession, submission: MessageSubmission): void {
     this.currentSubmission(s, submission)
+    submission.preparing = false
     if (submission.id) {
       const queue = this.deps.store.queue(s.stored.id)
       this.saveQueue(s, { ...queue, dispatchingId: submission.id, messages: queue.messages.map(message => message.id === submission.id ? { ...message, steer: submission.steer ? { state: 'pending', order: this.deps.store.sequence(s.stored.id) } : undefined } : message) })

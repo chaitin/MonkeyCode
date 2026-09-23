@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
-import type { ModelThinking, ResourceIssue, ResourcePreferences, ResourceSnapshot, SessionResourceState } from '@monkeyai/protocol'
+import type { ModelThinking, ResourceIssue, ResourcePreferences, ResourceSnapshot, SessionResourceState, SkillPackagesChanged } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineModelConfig, EngineResourceConfig, EngineSession, PermissionMode } from '../engines/types.ts'
 import { selectedPreloadTools } from '../engines/ohmyagent/preload.ts'
@@ -68,6 +68,7 @@ export interface SessionResourcesDeps {
 export class SessionResources {
   private readonly deps: SessionResourcesDeps
   private instanceSeq = 0
+  private readonly appliedStamps = new WeakMap<LiveSession, string>()
   private readonly skillTasks = new Map<string, { controller: AbortController; version: number; task: Promise<void> }>()
 
   constructor(deps: SessionResourcesDeps) {
@@ -220,8 +221,7 @@ export class SessionResources {
     const needsSkills = Object.entries(this.deps.local.resourcePreferences().enabled).some(([id, enabled]) => enabled && hasRemoteSkill(id)) ||
       Array.isArray(changes) && changes.some(change => change?.kind === 'resource' && change.enabled && typeof change.id === 'string' && hasRemoteSkill(change.id) || change?.kind === 'skill_selection' && Array.isArray(change.ids) && change.ids.some((id: unknown) => typeof id === 'string' && hasRemoteSkill(id)))
     if (needsSkills && this.deps.resources && !this.deps.resources.ready('skills')) await this.deps.resources.refresh(['skills'])
-    await this.prepareSelected({ ...this.library.capturePreferences(), enabled: {} }, expertId)
-    this.refreshCatalogs()
+    if (await this.prepareSelected({ ...this.library.capturePreferences(), enabled: {} }, expertId)) this.refreshCatalogs()
     this.deps.log(`[session/new] resources.refreshCatalogs ${Date.now() - startedAt}ms`)
     const expert = this.library.expert(expertId)
     let preferences = this.library.capturePreferences(expert)
@@ -232,45 +232,95 @@ export class SessionResources {
         this.library.validateChange(change, expert)
       }
     }
-    await this.prepareSelected(preferences, expertId)
-    this.refreshCatalogs()
+    if (await this.prepareSelected(preferences, expertId)) this.refreshCatalogs()
     const preparationId = 'create-' + randomUUID()
     this.library.retain(preparationId, this.library.configuration(1, this.apiKey(), expert, preferences), expert)
     return { expert, preferences, preparationId }
   }
 
-  private async prepareSelected(preferences: ResourcePreferences, expertId?: string, signal?: AbortSignal): Promise<boolean> {
+  private async prepareSelected(preferences: ResourcePreferences, expertId?: string, signal?: AbortSignal, onProgress?: () => void): Promise<boolean> {
     const source = this.deps.resources
     if (!source) return false
     let changed = false
     const previous = new Map(this.library.skills.map(s => [s.id, { path: s.path, enabled: s.enabled, version: s.version }]))
     signal?.throwIfAborted()
     const selected = new Set(Object.entries(preferences.enabled).filter(([id, enabled]) => enabled && id.startsWith('skill/server/')).map(([id]) => id.slice('skill/server/'.length)))
-    if (selected.size && !source.ready('skills')) {
-      await source.refresh(['skills'])
-      signal?.throwIfAborted()
-      if (!source.ready('skills')) throw new Error('skills_directory_unavailable')
-    }
-    if (expertId) {
-      const local = getExperts(this.deps.profileDir).find(e => e.id === expertId)
-      if (local) for (const id of local.skill_ids) { if (id.startsWith('skill/server/')) selected.add(id.slice('skill/server/'.length)) }
-      else if (expertId !== BUILTIN_DESIGN_EXPERT_ID) { changed = !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
-    }
-    await Promise.all([...selected].map(async id => {
-      try { await source.ensureSkill(id, signal) }
-      catch (error) {
-        signal?.throwIfAborted()
-        // 历史选择可能不在内存目录里；ensureSkill 失败前会刷新目录，名字要在这之后才查得到
-        const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
-        throw new SkillPreparationError('skill/server/' + id, name, error)
+    const progress = new Map<string, { bytes: number; phase: number }>()
+    const report = ({ items }: SkillPackagesChanged) => {
+      const dependencies = expertId ? source.serverExperts().find(e => e.id === expertId)?.manifest?.skills : undefined
+      for (const item of items) {
+        const id = item.resourceId.slice('skill/server/'.length)
+        const relevant = item.resourceId.startsWith('skill/server/') && (selected.has(id) || dependencies?.some(skill => skill.id === id)) || expertId && item.resourceId.startsWith('expert/' + expertId + '/')
+        if (!relevant) continue
+        const key = item.resourceId + '/' + item.packageVersion
+        const old = progress.get(key) ?? { bytes: 0, phase: 0 }
+        const bytes = Math.max(old.bytes, item.downloadedBytes ?? 0)
+        const phase = Math.max(old.phase, item.status === 'ready' ? 2 : item.status === 'verifying' ? 1 : 0)
+        progress.set(key, { bytes, phase })
+        if (bytes > old.bytes || phase > old.phase) onProgress?.()
       }
-    }))
-    signal?.throwIfAborted()
-    for (const skill of source.serverSkills()) if (selected.has(skill.id)) {
-      const old = previous.get('skill/server/' + skill.id)
-      if (!old?.enabled || old.path !== skill.package_dir || old.version !== skill.version) changed = true
     }
-    return changed
+    const unsubscribe = () => { source.packages.off('changed', report) }
+    if (onProgress) source.packages.on('changed', report)
+    signal?.addEventListener('abort', unsubscribe, { once: true })
+    try {
+      if (selected.size && !source.ready('skills')) {
+        await source.refresh(['skills'])
+        signal?.throwIfAborted()
+        if (!source.ready('skills')) throw new Error('skills_directory_unavailable')
+        onProgress?.()
+      }
+      if (expertId) {
+        const local = getExperts(this.deps.profileDir).find(e => e.id === expertId)
+        if (local) for (const id of local.skill_ids) { if (id.startsWith('skill/server/')) selected.add(id.slice('skill/server/'.length)) }
+        else if (expertId !== BUILTIN_DESIGN_EXPERT_ID) { changed = !source.expertPrepared(expertId) || !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
+      }
+      await Promise.all([...selected].map(async id => {
+        try { await source.ensureSkill(id, signal) }
+        catch (error) {
+          signal?.throwIfAborted()
+          // 历史选择可能不在内存目录里；ensureSkill 失败前会刷新目录，名字要在这之后才查得到
+          const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
+          throw new SkillPreparationError('skill/server/' + id, name, error)
+        }
+      }))
+      signal?.throwIfAborted()
+      for (const skill of source.serverSkills()) if (selected.has(skill.id)) {
+        const old = previous.get('skill/server/' + skill.id)
+        if (!old?.enabled || old.path !== skill.package_dir || old.version !== skill.version) changed = true
+      }
+      return changed
+    } finally {
+      unsubscribe()
+      signal?.removeEventListener('abort', unsubscribe)
+    }
+  }
+
+  /** 活动会话保留专家快照；恢复时按当前目录版本匹配专家及依赖索引。 */
+  private preparationExpert(s: LiveSession): string | undefined {
+    return isActive(s) && s.resourceExpert ? undefined : s.stored.expertId
+  }
+
+  /** 已准备且已发布到资源目录的同一版本，不必为下一条消息重新排队。 */
+  needsPreparation(s: LiveSession): boolean {
+    if (this.skillTasks.has(s.stored.id)) return true
+    const source = this.deps.resources
+    if (!source) return false
+    const selected = new Set(Object.entries(this.preferences(s).enabled).filter(([, enabled]) => enabled).map(([id]) => id))
+    const expertId = this.preparationExpert(s)
+    if (expertId) {
+      const expert = this.library.experts.find(item => item.id === expertId)
+      if (!expert?.enabled || expert.error) return true
+      if (expert.server) {
+        if (!source.expertPrepared(expertId)) return true
+      } else for (const id of expert.definition.skill_ids) selected.add(id)
+    }
+    const prepared = new Map(this.library.skills.map(skill => [skill.id, skill]))
+    return [...selected].some(id => {
+      if (!id.startsWith('skill/server/')) return false
+      const skill = prepared.get(id)
+      return !skill?.enabled || Boolean(skill.error) || !source.skillPrepared(id.slice('skill/server/'.length), skill)
+    })
   }
 
   /** A message waits only for its own explicit choices; browsing never calls this. */
@@ -278,22 +328,31 @@ export class SessionResources {
     signal?.throwIfAborted()
     this.preferences(s)
     if (s.stored.skillSelectionNeedsReview) throw new Error('旧会话未记录技能选择，请在技能菜单确认本次使用的技能')
+    if (!this.needsPreparation(s)) { s.skillPreparationError = undefined; return }
     const version = s.stored.resourcePreferencesRevision ?? 1
     let pending = this.skillTasks.get(s.stored.id)
     if (!pending || pending.version !== version || pending.controller.signal.aborted) {
       pending?.controller.abort()
       const controller = new AbortController()
-      const timeout = new Error('会话资源准备超时，请检查网络连接后重试')
-      const timer = setTimeout(() => controller.abort(timeout), 30_000).unref()
+      const timeout = new Error('会话资源准备超时，请重试或在技能菜单检查本次选择')
+      const expire = () => controller.abort(timeout)
+      let timer = setTimeout(expire, 30_000).unref()
+      const deadline = setTimeout(expire, 5 * 60_000).unref()
+      const progress = () => {
+        if (controller.signal.aborted) return
+        clearTimeout(timer)
+        timer = setTimeout(expire, 30_000).unref()
+      }
       let onAbort: () => void
       const aborted = new Promise<never>((_, reject) => {
         onAbort = () => reject(controller.signal.reason)
         controller.signal.addEventListener('abort', onAbort, { once: true })
       })
       s.skillPreparationError = undefined
-      // One budget covers catalog loading, queued packages and retries together.
+      // Old sessions can retain many skills. Their own download/preparation progress
+      // renews the idle budget, while a total deadline still bounds the whole attempt.
       // Cancelling this waiter leaves packages needed by other sessions alone.
-      const task = Promise.race([this.prepareSelected(this.preferences(s), s.resourceExpert ? undefined : s.stored.expertId, controller.signal), aborted]).then(changed => {
+      const task = Promise.race([this.prepareSelected(this.preferences(s), this.preparationExpert(s), controller.signal, progress), aborted]).then(changed => {
         controller.signal.throwIfAborted()
         if (!this.deps.current(s) || this.deps.closing()) return
         if (changed) { this.refreshCatalogs(); this.deps.broadcast(M.configChanged.name, {}) }
@@ -309,6 +368,7 @@ export class SessionResources {
         throw error
       }).finally(() => {
         clearTimeout(timer)
+        clearTimeout(deadline)
         controller.signal.removeEventListener('abort', onAbort)
       })
       pending = { controller, version, task }
@@ -382,7 +442,6 @@ export class SessionResources {
   private async activateInEngine(s: LiveSession, configuration: Configuration): Promise<EngineSession> {
     const { engine } = this.deps
     await this.prepareSkills(s)
-    this.refreshCatalogs()
     let preferences = this.preferences(s)
     let expert = this.library.expert(s.stored.expertId)
     s.resourceExpert = expert
@@ -449,6 +508,8 @@ export class SessionResources {
   /** 把当前选择同步给引擎；同一会话串行，请求期间的改动会再跑一轮 */
   queue(s: LiveSession): Promise<void> {
     if (!isActive(s) || this.deps.closing()) return Promise.resolve()
+    const stamp = this.configurationStamp(s)
+    if (!s.resourceTask && !s.resourcePending && !s.resourceError && !s.connectorError && !this.ruleProblem(s) && this.appliedStamps.get(s) === stamp) return Promise.resolve()
     s.resourceWanted = true
     if (s.resourceTask) return s.resourceTask
     const { engine } = this.deps
@@ -521,6 +582,7 @@ export class SessionResources {
       }
     }).finally(() => {
       if (s.resourceTask === task) s.resourceTask = undefined
+      if (current() && !s.resourceError && !s.connectorError && stamp === this.configurationStamp(s)) this.appliedStamps.set(s, stamp)
       this.notify(s)
     })
     s.resourceTask = task
@@ -532,6 +594,7 @@ export class SessionResources {
 
   /** 引擎退出：实例作废，引用释放，等重新激活 */
   onEngineExit(s: LiveSession): void {
+    this.appliedStamps.delete(s)
     s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
     s.resourceSignature = undefined
@@ -543,6 +606,7 @@ export class SessionResources {
 
   /** 会话开始关闭：让在途的激活与热更新作废 */
   onClosing(s: LiveSession): void {
+    this.appliedStamps.delete(s)
     this.skillTasks.get(s.stored.id)?.controller.abort()
     this.skillTasks.delete(s.stored.id)
     s.resourceInstance = ++this.instanceSeq
@@ -564,6 +628,10 @@ export class SessionResources {
 
   private fingerprint(config: EngineResourceConfig): string {
     return createHash('sha256').update(JSON.stringify({ ...config, revision: 0 })).digest('hex')
+  }
+
+  private configurationStamp(s: LiveSession): string {
+    return createHash('sha256').update(JSON.stringify([this.pendingStamp(s), this.apiKey(), this.deps.hostResources?.available])).digest('hex')
   }
 
   /** 保留的请求是按哪一版选择与目录算出来的 */

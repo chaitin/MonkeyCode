@@ -224,6 +224,7 @@ export default {
     actions: '更多操作', backToActions: '返回操作菜单',
     activity: {
       preparing: '正在准备会话…',
+      submitting: '正在发送…',
       running: '任务执行中',
       awaitingApproval: '等待你的授权',
       awaitingInput: '等待你的回答',

@@ -41,6 +41,8 @@ export interface SessionQueue {
 export interface SessionQueueSnapshot extends SessionQueue {
   /** 仅用于展示当前正在准备或提交的条目，不落盘。 */
   submittingId?: string
+  /** 本次提交确实需要恢复会话或准备资源；普通续聊不显示准备状态，不落盘。 */
+  preparing?: boolean
   /** 本次普通发送已记录的用户消息 ID；准备阶段为空，重试不复用上次的消息。 */
   submittingMessageId?: string
   /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */

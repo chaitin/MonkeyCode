@@ -793,7 +793,7 @@ export class Runtime {
         })
         .onRequest(...spec(M.resourcesSkillRetry), ({ params }) => {
           if (!this.resources) throw new Error('skill_unavailable')
-          void this.resources.ensureSkill(params.id).then(() => {
+          void this.resources.retrySkill(params.id).then(() => {
             this.sessions.resources.refreshCatalogs()
             this.broadcast(M.configChanged.name, {})
           }).catch(error => this.log(String(error)))
@@ -965,7 +965,7 @@ export class Runtime {
       ],
       server: {
         rules: this.resources?.serverRules() ?? [],
-        skills: this.resources?.serverSkills().map(({ package_dir, ...r }) => ({ ...r, resourceId: serverSkillId(r.id), ready: Boolean(package_dir) })) ?? [],
+        skills: this.resources?.serverSkills().map(({ package_dir: _packageDir, ...r }) => ({ ...r, resourceId: serverSkillId(r.id), ready: this.resources!.skillPrepared(r.id) })) ?? [],
         experts: (this.resources?.serverExperts() ?? []).map(({ manifest, ...r }) => {
           const compiled = this.library.experts.find(e => e.id === r.id)
             return { ...r, available: r.available, issues: r.prepared && compiled?.error ? [...r.issues, compiled.error] : r.issues,

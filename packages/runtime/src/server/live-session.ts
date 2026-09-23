@@ -34,6 +34,7 @@ export interface MessageSubmission {
   messageId?: string
   abort: AbortController
   submitted: boolean
+  preparing?: boolean
   automatic?: boolean
   steer?: boolean
 }

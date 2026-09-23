@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionResourceState } from '@monkeyai/protocol'
+import type { SessionQueueResponse, SessionQueueSnapshot, SessionResourceState, SessionStateNotification } from '@monkeyai/protocol'
 import type { Engine, EngineCreateSessionParams, EngineResourceConfig } from '../engines/types.ts'
 import { Runtime } from '../runtime.ts'
 import { LocalConfig } from '../store/local-config.ts'
@@ -15,10 +15,13 @@ import { createSkillPackage } from '../store/skill-package.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { ResourceSync } from '../sync/resources.ts'
 import { AgentApi } from './api.ts'
+import { resourceReads } from '../test-helpers/resource-reads.ts'
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r }); return { promise, resolve } }
+// Poll real I/O even when a test advances the preparation deadlines with mock timers.
+const poll = setTimeout
 async function until(check: () => boolean) {
-  for (let i = 0; i < 300; i++) { if (check()) return; await new Promise(r => setTimeout(r, 10)) }
+  for (let i = 0; i < 300; i++) { if (check()) return; await new Promise(r => poll(r, 10)) }
   assert.fail('Expected skill preparation to complete')
 }
 
@@ -31,6 +34,8 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
   const downloads: string[] = [], failed = new Set<string>(), failOnce = new Set<string>(), removed = new Set<string>(), stale = new Set<string>()
   const catalogs: string[] = [], logs: string[] = [], sent: string[] = []
   const gates = new Map<string, ReturnType<typeof deferred>>()
+  const sends = new Map<string, ReturnType<typeof deferred>>()
+  const streams = new Map<string, ReadableStream<Uint8Array>>()
   t.mock.method(globalThis, 'fetch', async (value: string) => {
     const url = new URL(value), path = url.pathname
     if (path.startsWith('/packages/')) {
@@ -39,6 +44,7 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
       await gates.get(id)?.promise
       if (failOnce.delete(id)) throw new TypeError('fetch failed')
       if (stale.has(id) && !url.searchParams.has('version')) return new Response(null, { status: 404 })
+      if (streams.has(id)) return new Response(streams.get(id))
       return failed.has(id) ? new Response(null, { status: 503 }) : new Response(new Uint8Array(data.find(entry => entry.row.id === id)!.body))
     }
     const kind = path.split('/').at(-1)!
@@ -71,17 +77,100 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
     },
     updateResources: async (id: string, value: EngineResourceConfig) => { configured.set(id, value) },
     listResources: async (id: string) => snapshot(id),
-    sendMessage: async (sessionId: string) => { sent.push(sessionId); queueMicrotask(() => events.emit('turnStopped', { sessionId, stopReason: 'complete' })) },
+    sendMessage: async (sessionId: string) => { sent.push(sessionId); await sends.get(sessionId)?.promise; queueMicrotask(() => events.emit('turnStopped', { sessionId, stopReason: 'complete' })) },
   }) as unknown as Engine
   const runtime = new Runtime({ profileDir, local, resourceSync: resources, configSync: config, engine, log: line => logs.push(line) })
   const states: SessionResourceState[] = []
-  const connection = acp.client({ name: 'skill-selection' }).onNotification('_monkeyai/session/resources/changed', p => p as SessionResourceState, ({ params }) => { states.push(params) }).connect(runtime.app)
-  t.after(async () => { for (const gate of gates.values()) gate.resolve(); connection.close(); await runtime.shutdown(); rmSync(profileDir, { recursive: true, force: true }) })
+  const queues: SessionQueueSnapshot[] = []
+  const connection = acp.client({ name: 'skill-selection' })
+    .onNotification('_monkeyai/session/resources/changed', p => p as SessionResourceState, ({ params }) => { states.push(params) })
+    .onNotification('_monkeyai/session/state', p => p as SessionStateNotification, ({ params }) => { if (params.queue) queues.push(params.queue) })
+    .connect(runtime.app)
+  t.after(async () => { for (const gate of [...gates.values(), ...sends.values()]) gate.resolve(); connection.close(); await runtime.shutdown(); rmSync(profileDir, { recursive: true, force: true }) })
   const create = (id?: string) => connection.agent.request(acp.methods.agent.session.new, { cwd: profileDir, mcpServers: [], _meta: { model: 'model', ...(id ? { resourceChanges: [{ kind: 'resource', id: 'skill/server/' + id, enabled: true }] } : {}) } })
   const choose = (sessionId: string, id: string, enabled = true) => connection.agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change: { kind: 'resource', id: 'skill/server/' + id, enabled } })
   const prompt = (sessionId: string) => connection.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'Continue' }] })
-  return { connection, create, choose, prompt, local, configured, downloads, gates, states, failed, failOnce, removed, stale, data, catalogs, logs, sent, resources }
+  return { connection, create, choose, prompt, local, profileDir, configured, downloads, gates, sends, streams, states, queues, failed, failOnce, removed, stale, data, catalogs, logs, sent, resources }
 }
+
+test('later messages reuse ready skills even when unrelated downloads occupy every worker', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  await f.prompt('legacy-session')
+  // Finish the first download's deferred index write before measuring the next message.
+  await until(() => existsSync(join(f.profileDir, 'runtime', 'ohmyagent', 'skills', '.packages.json')))
+  const state = f.resources.skillStates(['skill/server/skill200'])[0]
+  const prepare = t.mock.method(f.resources.packages, 'ensure')
+  const blocked = Array.from({ length: 4 }, (_, i) => {
+    f.gates.set('skill' + i, deferred())
+    return f.resources.ensureSkill('skill' + i)
+  })
+  const settled = Promise.allSettled(blocked)
+  await until(() => f.downloads.length === 5)
+  const reads = resourceReads(t, [join(f.profileDir, 'runtime', 'ohmyagent', 'skills'), join(f.profileDir, 'runtime', 'ohmyagent', 'experts')])
+  const prompt = f.prompt('legacy-session')
+  void prompt.catch(() => {})
+  await until(() => f.sent.length === 2)
+  await prompt
+  assert.equal(prepare.mock.callCount(), 4, 'continuing a ready session does not enter the package queue')
+  assert.deepEqual(reads, [], 'continuing a ready session does not inspect package files')
+  assert.deepEqual(f.resources.skillStates(['skill/server/skill200'])[0], state)
+  for (const gate of f.gates.values()) gate.resolve()
+  await settled
+})
+
+test('changed versions and explicit cache retries prepare only the selected skill', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  await f.prompt('legacy-session')
+  f.data[200].body = createSkillPackage({ name: 'skill200', description: 'Updated', content: 'New instructions' })
+  f.data[200].row.package_sha256 = createHash('sha256').update(f.data[200].body).digest('hex')
+  await f.resources.refresh(['skills'])
+  await f.prompt('legacy-session')
+  const skill = f.configured.get('legacy-session')!.skills[0]
+  assert.equal(skill.version, f.data[200].row.package_sha256)
+  assert.equal(f.downloads.length, 2)
+  rmSync(skill.path, { recursive: true, force: true })
+  await f.resources.retrySkill('skill200')
+  await f.prompt('legacy-session')
+  assert.ok(existsSync(join(skill.path, 'SKILL.md')))
+  assert.equal(f.downloads.length, 3)
+  f.removed.add('skill200')
+  await f.resources.refresh(['skills'])
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /已不可用/.test(JSON.stringify(error.data)))
+  assert.equal(f.sent.length, 3, 'a cached package cannot bypass removal from the directory')
+})
+
+test('the queue distinguishes restoring a conversation from sending its next message', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true }), download = deferred(), send = deferred()
+  f.gates.set('skill200', download)
+  const read = async () => (await f.connection.agent.request<SessionQueueResponse>('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'get' })).queue
+  await f.connection.agent.request('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'add', id: 'first', text: 'First', sendIfIdle: true })
+  await until(() => f.downloads.length === 1)
+  assert.equal((await read()).preparing, true)
+  download.resolve()
+  await until(() => f.sent.length === 1)
+  assert.equal((await read()).submittingId, undefined)
+  f.sends.set('legacy-session', send)
+  const before = f.queues.length
+  await f.connection.agent.request('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'add', id: 'next', text: 'Next', sendIfIdle: true })
+  await until(() => f.sent.length === 2)
+  const sending = await read()
+  assert.equal(sending.submittingId, 'next')
+  assert.equal(sending.preparing, undefined)
+  const submissions = f.queues.slice(before).filter(queue => queue.submittingId === 'next')
+  assert.ok(submissions.length)
+  assert.ok(submissions.every(queue => !queue.preparing), 'a warm send must never briefly announce preparation')
+  assert.deepEqual(f.downloads, ['skill200'])
+  send.resolve()
+  assert.equal((await read()).submittingId, undefined)
+  const nextSkill = deferred()
+  f.gates.set('skill199', nextSkill)
+  await f.choose('legacy-session', 'skill199')
+  await until(() => f.downloads.length === 2)
+  await f.connection.agent.request('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'add', id: 'changed', text: 'Changed skills', sendIfIdle: true })
+  assert.equal((await read()).preparing, true, 'new resource choices still announce real preparation')
+  nextSkill.resolve()
+  await until(() => f.sent.length === 3)
+})
 
 test('a historical conversation recovers a temporary preparation failure without changing its saved skill choices', { timeout: 10000 }, async t => {
   const enabled = { 'skill/server/skill199': true, 'skill/server/skill200': true, 'skill/server/skill0': false }
@@ -190,6 +279,85 @@ test('one preparation deadline releases a queued historical message even when ma
   await until(() => f.resources.skillStates().every(state => !['queued', 'downloading'].includes(state.status)))
   assert.equal(f.downloads.length, 4, 'the abandoned selection must not keep downloading queued packages')
   assert.deepEqual(f.sent, [], 'late responses cannot send the timed-out message')
+})
+
+test('a historical conversation keeps preparing while its selected package batches make progress', { timeout: 10000 }, async t => {
+  const enabled = Object.fromEntries(Array.from({ length: 26 }, (_, i) => ['skill/server/skill' + i, true]))
+  const f = await fixture(t, enabled)
+  for (let i = 0; i < 26; i++) f.gates.set('skill' + i, deferred())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const prompt = f.prompt('legacy-session')
+  void prompt.catch(() => {})
+  for (let start = 0; start < 26; start += 4) {
+    await until(() => f.downloads.length === Math.min(start + 4, 26))
+    t.mock.timers.tick(20_000)
+    assert.deepEqual(f.logs, [], 'ongoing preparation must not expire after 30 seconds in total')
+    for (let i = start; i < Math.min(start + 4, 26); i++) f.gates.get('skill' + i)!.resolve()
+  }
+  await prompt
+  assert.deepEqual(f.sent, ['legacy-session'])
+  assert.equal(f.configured.get('legacy-session')!.skills.length, 26)
+  assert.deepEqual(f.states.at(-1)!.preferences.enabled, enabled)
+})
+
+test('download bytes keep a historical selection alive until the package completes', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  f.streams.set('skill200', new ReadableStream({ start(controller) { stream = controller } }))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const prompt = f.prompt('legacy-session')
+  void prompt.catch(() => {})
+  await until(() => f.downloads.length === 1)
+  const body = f.data[200].body
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(20_000)
+    stream.enqueue(new Uint8Array(body.subarray(i, i + 1)))
+    await until(() => f.resources.skillStates(['skill/server/skill200'])[0].downloadedBytes === i + 1)
+    t.mock.timers.tick(100)
+  }
+  stream.enqueue(new Uint8Array(body.subarray(2)))
+  stream.close()
+  await prompt
+  assert.deepEqual(f.sent, ['legacy-session'])
+  assert.deepEqual(f.downloads, ['skill200'])
+})
+
+test('unrelated skill preparation cannot extend a stalled historical message deadline', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true }), gate = deferred()
+  f.gates.set('skill200', gate)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const rejected = assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /资源准备超时/.test(JSON.stringify(error.data)))
+  await until(() => f.downloads.length === 1)
+  t.mock.timers.tick(20_000)
+  await f.resources.ensureSkill('skill0')
+  t.mock.timers.tick(10_000)
+  await rejected
+  assert.deepEqual(f.sent, [])
+  gate.resolve()
+  await until(() => f.resources.skillStates().every(state => !['queued', 'downloading'].includes(state.status)))
+})
+
+test('continuous download progress remains bounded by a total deadline and releases its observer', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  f.streams.set('skill200', new ReadableStream({ start(controller) { stream = controller } }))
+  const listeners = f.resources.packages.listenerCount('changed')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const rejected = assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /资源准备超时/.test(JSON.stringify(error.data)))
+  await until(() => f.downloads.length === 1)
+  for (let i = 0; i < 14; i++) {
+    t.mock.timers.tick(20_000)
+    stream.enqueue(new Uint8Array(f.data[200].body.subarray(i, i + 1)))
+    await until(() => f.resources.skillStates(['skill/server/skill200'])[0].downloadedBytes === i + 1)
+    t.mock.timers.tick(100)
+    assert.deepEqual(f.logs, [], 'download progress should renew the idle deadline')
+  }
+  t.mock.timers.tick(20_000)
+  await rejected
+  assert.deepEqual(f.sent, [])
+  assert.equal(f.resources.packages.listenerCount('changed'), listeners)
+  stream.close()
+  await until(() => f.resources.skillStates().every(state => !['queued', 'downloading'].includes(state.status)))
 })
 
 test('composer preparation and new-session selection share a single download for a skill beyond page one', { timeout: 10000 }, async t => {
