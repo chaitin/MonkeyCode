@@ -119,6 +119,7 @@ export class SessionManager {
       activeSessions: () => [...this.sessions.values()].filter(isActive),
       writeState: (s, state) => this.writeState(s, state),
       broadcast: (method, params) => clients.broadcast(method, params),
+      log: line => deps.log(line),
     })
     this.bindEngine()
   }

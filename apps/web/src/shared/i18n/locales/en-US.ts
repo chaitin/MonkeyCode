@@ -230,6 +230,7 @@ export default {
   composer: {
     actions: 'More actions', backToActions: 'Back to actions',
     activity: {
+      preparing: 'Preparing conversation…',
       running: 'Task running',
       awaitingApproval: 'Waiting for your approval',
       awaitingInput: 'Waiting for your answer',

@@ -48,6 +48,8 @@ test('a submitting message appears as a user bubble until the authoritative echo
   assert.equal(pending()?.getAttribute('data-role'), 'user')
   assert.match(pending()!.textContent!, /First question/)
   assert.match(pending()!.textContent!, /image.png/)
+  assert.match(pending()!.textContent!, /composer.activity.preparing/)
+  await render({ queue: { ...queue, dispatchingId: 'q1' } })
   assert.match(pending()!.textContent!, /session.queue.submitting/)
   assert.doesNotMatch(container.textContent!, /session.empty/)
   assert.deepEqual(view.messages, [], 'displaying a submission must not create a history record')

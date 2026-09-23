@@ -10,6 +10,7 @@ import type { SessionResourceState } from '@monkeyai/protocol'
 import type { Engine, EngineCreateSessionParams, EngineResourceConfig } from '../engines/types.ts'
 import { Runtime } from '../runtime.ts'
 import { LocalConfig } from '../store/local-config.ts'
+import { SessionStore } from '../store/sessions.ts'
 import { createSkillPackage } from '../store/skill-package.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { ResourceSync } from '../sync/resources.ts'
@@ -21,13 +22,14 @@ async function until(check: () => boolean) {
   assert.fail('Expected skill preparation to complete')
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) {
   const profileDir = mkdtempSync(join(tmpdir(), 'monkeyai-skill-selection-'))
   const data = Array.from({ length: 201 }, (_, i) => {
     const id = 'skill' + i, body = createSkillPackage({ name: id, description: 'Selected skill', content: 'Instructions for ' + id })
     return { body, row: { id, name: id, description: 'Selected skill', ownership_type: 'system', package_sha256: createHash('sha256').update(body).digest('hex'), download_path: '/packages/' + id } }
   })
-  const downloads: string[] = [], failed = new Set<string>()
+  const downloads: string[] = [], failed = new Set<string>(), failOnce = new Set<string>(), removed = new Set<string>(), stale = new Set<string>()
+  const catalogs: string[] = [], logs: string[] = [], sent: string[] = []
   const gates = new Map<string, ReturnType<typeof deferred>>()
   t.mock.method(globalThis, 'fetch', async (value: string) => {
     const url = new URL(value), path = url.pathname
@@ -35,13 +37,16 @@ async function fixture(t: TestContext) {
       const id = path.slice('/packages/'.length)
       downloads.push(id)
       await gates.get(id)?.promise
+      if (failOnce.delete(id)) throw new TypeError('fetch failed')
+      if (stale.has(id) && !url.searchParams.has('version')) return new Response(null, { status: 404 })
       return failed.has(id) ? new Response(null, { status: 503 }) : new Response(new Uint8Array(data.find(entry => entry.row.id === id)!.body))
     }
     const kind = path.split('/').at(-1)!
+    catalogs.push(kind)
     const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('page_size'))
     assert.equal(size, 100)
     const model = { id: 'model', model: 'model', display_name: 'Model', protocol: 'openai_responses', ownership_type: 'system', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 2000, supports_vision: false, credit_multiplier: 1 }
-    const rows = kind === 'skills' ? data.map(entry => entry.row) : kind === 'models' ? [model] : []
+    const rows = kind === 'skills' ? data.map(entry => entry.row).filter(row => !removed.has(row.id)) : kind === 'models' ? [model] : []
     return Response.json({ version: kind + page, [kind]: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size,
       ...(kind === 'models' ? { model_gateway: { base_url: 'https://gateway.invalid', authentication: 'api_key' } } : {}) })
   })
@@ -52,10 +57,12 @@ async function fixture(t: TestContext) {
   } })
   await config.refresh()
   const local = new LocalConfig(profileDir, Buffer.alloc(32)), configured = new Map<string, EngineResourceConfig>()
+  if (legacyEnabled) new SessionStore(profileDir).create({ id: 'legacy-session', cwd: profileDir, model: 'model', mode: 'auto', status: 'idle', createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z', resourcePreferences: { enabled: legacyEnabled, tool_states: {}, builtin_tools: {}, connector_bindings: {} } })
   let stateVersion = 0
   const snapshot = (id: string) => ({ revision: configured.get(id)!.revision, state_version: ++stateVersion, items: configured.get(id)!.skills.map(skill => ({ id: skill.id, kind: 'skill' as const, name: skill.id, version: skill.version, enabled: skill.enabled, available: true, status: 'ready' })) })
   const info = { name: 'fixture', version: 'latest', protocolVersion: '1', capabilities: ['sessionResources'] }
-  const engine = Object.assign(new EventEmitter(), {
+  const events = new EventEmitter()
+  const engine = Object.assign(events, {
     info, start: async () => info, stop: async () => {}, destroySession: async () => {},
     createSession: async (params: EngineCreateSessionParams) => {
       const id = params.resume ?? randomUUID()
@@ -64,15 +71,112 @@ async function fixture(t: TestContext) {
     },
     updateResources: async (id: string, value: EngineResourceConfig) => { configured.set(id, value) },
     listResources: async (id: string) => snapshot(id),
+    sendMessage: async (sessionId: string) => { sent.push(sessionId); queueMicrotask(() => events.emit('turnStopped', { sessionId, stopReason: 'complete' })) },
   }) as unknown as Engine
-  const runtime = new Runtime({ profileDir, local, resourceSync: resources, configSync: config, engine })
+  const runtime = new Runtime({ profileDir, local, resourceSync: resources, configSync: config, engine, log: line => logs.push(line) })
   const states: SessionResourceState[] = []
   const connection = acp.client({ name: 'skill-selection' }).onNotification('_monkeyai/session/resources/changed', p => p as SessionResourceState, ({ params }) => { states.push(params) }).connect(runtime.app)
   t.after(async () => { for (const gate of gates.values()) gate.resolve(); connection.close(); await runtime.shutdown(); rmSync(profileDir, { recursive: true, force: true }) })
   const create = (id?: string) => connection.agent.request(acp.methods.agent.session.new, { cwd: profileDir, mcpServers: [], _meta: { model: 'model', ...(id ? { resourceChanges: [{ kind: 'resource', id: 'skill/server/' + id, enabled: true }] } : {}) } })
   const choose = (sessionId: string, id: string, enabled = true) => connection.agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change: { kind: 'resource', id: 'skill/server/' + id, enabled } })
-  return { connection, create, choose, local, configured, downloads, gates, states, failed, resources }
+  const prompt = (sessionId: string) => connection.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'Continue' }] })
+  return { connection, create, choose, prompt, local, configured, downloads, gates, states, failed, failOnce, removed, stale, data, catalogs, logs, sent, resources }
 }
+
+test('a historical conversation recovers a temporary preparation failure without changing its saved skill choices', { timeout: 10000 }, async t => {
+  const enabled = { 'skill/server/skill199': true, 'skill/server/skill200': true, 'skill/server/skill0': false }
+  const f = await fixture(t, enabled)
+  f.local.setResourcePreferences({ ...f.local.resourcePreferences(), enabled: { 'skill/server/skill1': true } })
+  f.failOnce.add('skill200')
+  const state = await f.connection.agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId: 'legacy-session' })
+  assert.deepEqual(state.preferences.enabled, enabled)
+  assert.deepEqual(f.downloads, [], 'browsing a historical conversation must not prepare skills')
+  await f.prompt('legacy-session')
+  assert.deepEqual(f.sent, ['legacy-session'])
+  assert.deepEqual([...f.downloads].sort(), ['skill199', 'skill200', 'skill200'], 'successful sibling packages are reused during recovery')
+  assert.deepEqual(f.configured.get('legacy-session')!.skills.map(skill => skill.id), ['skill/server/skill199', 'skill/server/skill200'])
+  const after = await f.connection.agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId: 'legacy-session' })
+  assert.deepEqual(after.preferences.enabled, enabled)
+  assert.equal(after.error, null)
+  await f.prompt('legacy-session')
+  assert.equal(f.downloads.length, 3, 'later messages reuse both prepared packages')
+})
+
+test('a historical conversation refreshes a stale package descriptor before resuming', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  f.stale.add('skill200')
+  f.data[200].body = createSkillPackage({ name: 'skill200', description: 'Updated skill', content: 'Updated instructions' })
+  f.data[200].row.package_sha256 = createHash('sha256').update(f.data[200].body).digest('hex')
+  f.data[200].row.download_path += '?version=2'
+  const reads = f.catalogs.length
+  await f.prompt('legacy-session')
+  assert.deepEqual(f.sent, ['legacy-session'])
+  assert.deepEqual(f.downloads, ['skill200', 'skill200'])
+  assert.equal(f.configured.get('legacy-session')!.skills[0].version, f.data[200].row.package_sha256)
+  assert.deepEqual(f.catalogs.slice(reads), ['skills', 'skills', 'skills'], 'only the skill directory needs refreshing')
+})
+
+test('a removed historical skill is identified without silently dropping the saved selection', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  f.removed.add('skill200')
+  f.stale.add('skill200')
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /skill200.*已不可用/.test(JSON.stringify(error.data)))
+  assert.deepEqual(f.sent, [])
+  assert.deepEqual(f.downloads, ['skill200'], 'a missing resource is not downloaded repeatedly')
+  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], true)
+  assert.ok(f.logs.some(line => line.includes('skill/server/skill200') && line.includes('404')), 'the failing identity and underlying reason remain diagnosable')
+})
+
+test('cancelling a historical message during recovery never retries its package or sends the message', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true }), refreshing = deferred(), resume = deferred()
+  const refresh = f.resources.refresh.bind(f.resources)
+  t.mock.method(f.resources, 'refresh', async (...args: Parameters<typeof refresh>) => { refreshing.resolve(); await resume.promise; return refresh(...args) })
+  f.failOnce.add('skill200')
+  const prompt = f.prompt('legacy-session')
+  await refreshing.promise
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'legacy-session' })
+  assert.equal((await prompt).stopReason, 'cancelled')
+  resume.resolve()
+  await until(() => f.states.some(state => !state.updating))
+  assert.deepEqual(f.downloads, ['skill200'])
+  assert.deepEqual(f.sent, [])
+  assert.equal(f.states.at(-1)!.error, null)
+  assert.equal(f.states.at(-1)!.preferences.enabled['skill/server/skill200'], true)
+})
+
+test('one preparation deadline releases a queued historical message even when many packages are waiting', { timeout: 10000 }, async t => {
+  const enabled = Object.fromEntries(Array.from({ length: 26 }, (_, i) => ['skill/server/skill' + i, true]))
+  const f = await fixture(t, enabled), gate = deferred()
+  for (let i = 0; i < 26; i++) f.gates.set('skill' + i, gate)
+  const schedule = setTimeout
+  let expire!: () => void
+  t.mock.method(globalThis, 'setTimeout', (...args: Parameters<typeof setTimeout>) => {
+    const [callback, delay, ...values] = args
+    if (delay === 30_000) expire = () => callback(...values)
+    return schedule(...args)
+  })
+  await f.connection.agent.request('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'add', id: 'waiting', text: 'Continue', sendIfIdle: true })
+  await until(() => f.downloads.length === 4)
+  assert.equal(f.downloads.length, 4)
+  expire()
+  // A slow fetch implementation must not hold the queue's submitting state.
+  let queue: { submittingId?: string; paused: boolean; messages: { id: string }[] } | undefined
+  for (let i = 0; i < 100; i++) {
+    queue = (await f.connection.agent.request<{ queue: NonNullable<typeof queue> }>('_monkeyai/session/queue', { sessionId: 'legacy-session', action: 'get' })).queue
+    if (!queue.submittingId) break
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(queue?.submittingId, undefined)
+  assert.equal(queue?.paused, true)
+  assert.deepEqual(queue?.messages.map(message => message.id), ['waiting'])
+  assert.deepEqual(f.sent, [])
+  assert.match(f.states.at(-1)!.error!, /资源准备超时/)
+  assert.deepEqual(f.states.at(-1)!.preferences.enabled, enabled)
+  gate.resolve()
+  await until(() => f.resources.skillStates().every(state => !['queued', 'downloading'].includes(state.status)))
+  assert.equal(f.downloads.length, 4, 'the abandoned selection must not keep downloading queued packages')
+  assert.deepEqual(f.sent, [], 'late responses cannot send the timed-out message')
+})
 
 test('composer preparation and new-session selection share a single download for a skill beyond page one', { timeout: 10000 }, async t => {
   const f = await fixture(t), gate = deferred()
@@ -116,11 +220,11 @@ test('existing-conversation preparation failures are reported and the retry acti
   await f.choose(first.sessionId, 'skill200')
   await until(() => f.states.some(state => Boolean(state.error)))
   const failed = [...f.states].reverse().find(state => state.error)!
-  assert.match(failed.error!, /所选技能暂时无法使用/)
+  assert.match(failed.error!, /skill200.*暂时无法使用/)
   assert.equal(failed.updating, false)
   f.failed.clear()
   await f.connection.agent.request('_monkeyai/session/resources', { sessionId: first.sessionId })
   await until(() => f.configured.get(first.sessionId)!.skills.length === 1)
-  assert.equal(f.downloads.length, 2)
+  assert.equal(f.downloads.length, 3)
   assert.equal(f.states.at(-1)!.error, null)
 })

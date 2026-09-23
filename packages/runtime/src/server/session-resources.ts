@@ -30,6 +30,19 @@ type PreparedSession = Prepared & { resolved: Resolved; config: EngineResourceCo
 /** 服务端对解析请求回 404：本地目录里某个 id 已在服务端删除或重建。目录只在启动时和每 5 分钟刷新，这期间就是过期的 */
 const staleCatalog = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 404
 
+class SkillPreparationError extends Error {
+  readonly resourceId: string
+  constructor(resourceId: string, name: string, cause: unknown) {
+    const missing = cause instanceof ApiError && [404, 410].includes(cause.status) || cause instanceof Error && cause.message.startsWith('skill_not_found')
+    const reason = missing ? '已不可用，请刷新技能列表后重新选择'
+      : cause instanceof ApiError && cause.status === 401 ? '需要重新登录后使用'
+      : cause instanceof ApiError && cause.status === 403 ? '暂无访问权限，请刷新技能列表后重新选择'
+      : '暂时无法使用，请重试或取消选择'
+    super(`技能「${name}」${reason}`, { cause })
+    this.resourceId = resourceId
+  }
+}
+
 export interface SessionResourcesDeps {
   hostResources?: HostResources
   engine: Engine
@@ -46,6 +59,7 @@ export interface SessionResourcesDeps {
   activeSessions(): LiveSession[]
   writeState(s: LiveSession, state: Partial<StoredSession>): void
   broadcast(method: string, params: unknown): void
+  log(line: string): void
 }
 
 export class SessionResources {
@@ -227,12 +241,21 @@ export class SessionResources {
     const previous = new Map(this.library.skills.map(s => [s.id, { path: s.path, enabled: s.enabled, version: s.version }]))
     signal?.throwIfAborted()
     const selected = new Set(Object.entries(preferences.enabled).filter(([id, enabled]) => enabled && id.startsWith('skill/server/')).map(([id]) => id.slice('skill/server/'.length)))
+    if (selected.size && !source.ready('skills')) {
+      await source.refresh(['skills'])
+      signal?.throwIfAborted()
+      if (!source.ready('skills')) throw new Error('skills_directory_unavailable')
+    }
     if (expertId) {
       const local = getExperts(this.deps.profileDir).find(e => e.id === expertId)
       if (local) for (const id of local.skill_ids) { if (id.startsWith('skill/server/')) selected.add(id.slice('skill/server/'.length)) }
       else { changed = !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
     }
-    await Promise.all([...selected].map(id => source.ensureSkill(id, signal)))
+    await Promise.all([...selected].map(async id => {
+      const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
+      try { await source.ensureSkill(id, signal) }
+      catch (error) { signal?.throwIfAborted(); throw new SkillPreparationError('skill/server/' + id, name, error) }
+    }))
     signal?.throwIfAborted()
     for (const skill of source.serverSkills()) if (selected.has(skill.id)) {
       const old = previous.get('skill/server/' + skill.id)
@@ -243,7 +266,7 @@ export class SessionResources {
 
   /** A message waits only for its own explicit choices; browsing never calls this. */
   async prepareSkills(s: LiveSession, signal?: AbortSignal): Promise<void> {
-    if (this.deps.resources && !this.deps.resources.ready('skills') && Object.entries(s.stored.resourcePreferences?.enabled ?? {}).some(([id, enabled]) => enabled && id.startsWith('skill/server/'))) await this.deps.resources.refresh(['skills'])
+    signal?.throwIfAborted()
     this.preferences(s)
     if (s.stored.skillSelectionNeedsReview) throw new Error('旧会话未记录技能选择，请在技能菜单确认本次使用的技能')
     const version = s.stored.resourcePreferencesRevision ?? 1
@@ -251,17 +274,33 @@ export class SessionResources {
     if (!pending || pending.version !== version || pending.controller.signal.aborted) {
       pending?.controller.abort()
       const controller = new AbortController()
+      const timeout = new Error('会话资源准备超时，请检查网络连接后重试')
+      const timer = setTimeout(() => controller.abort(timeout), 30_000).unref()
+      let onAbort: () => void
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(controller.signal.reason)
+        controller.signal.addEventListener('abort', onAbort, { once: true })
+      })
       s.skillPreparationError = undefined
-      const task = this.prepareSelected(this.preferences(s), s.resourceExpert ? undefined : s.stored.expertId, controller.signal).then(changed => {
+      // One budget covers catalog loading, queued packages and retries together.
+      // Cancelling this waiter leaves packages needed by other sessions alone.
+      const task = Promise.race([this.prepareSelected(this.preferences(s), s.resourceExpert ? undefined : s.stored.expertId, controller.signal), aborted]).then(changed => {
         controller.signal.throwIfAborted()
         if (!this.deps.current(s) || this.deps.closing()) return
         if (changed) { this.refreshCatalogs(); this.deps.broadcast(M.configChanged.name, {}) }
       }).catch(error => {
-        if (!controller.signal.aborted && this.deps.current(s) && version === (s.stored.resourcePreferencesRevision ?? 1)) {
-          s.skillPreparationError = '所选技能暂时无法使用，请重试或取消选择'
-          throw new Error(s.skillPreparationError)
+        if ((!controller.signal.aborted || error === timeout) && this.deps.current(s) && version === (s.stored.resourcePreferencesRevision ?? 1)) {
+          const skill = error instanceof SkillPreparationError
+          this.deps.log(`session ${s.stored.id}: resource preparation failed${skill ? ' (' + error.resourceId + ')' : ''}: ${String(skill ? error.cause : error)}`)
+          s.skillPreparationError = error === timeout ? timeout.message : skill ? error.message : error instanceof Error && error.message === 'skills_directory_unavailable' ? '技能列表暂时无法加载，请检查网络连接后重试' : '对话资源暂时无法加载，请重试'
+          controller.abort(error)
+          throw new Error(s.skillPreparationError, { cause: error })
         }
+        controller.abort(error)
         throw error
+      }).finally(() => {
+        clearTimeout(timer)
+        controller.signal.removeEventListener('abort', onAbort)
       })
       pending = { controller, version, task }
       this.skillTasks.set(s.stored.id, pending)

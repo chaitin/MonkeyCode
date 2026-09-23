@@ -15,7 +15,7 @@ import {
 } from 'node:fs'
 import { join, relative } from 'node:path'
 import type { AgentConnector, MCPGateway, ResourceCategory, ResourceOwnership, ResourceIssue, ResolveResourcesInput, SkillContent, SkillTags } from '@monkeyai/protocol'
-import { AgentApi, Catalog } from '../server/api.ts'
+import { AgentApi, ApiError, Catalog } from '../server/api.ts'
 import { readJson, writeJson } from '../store/files.ts'
 
 /** UUID 保持完整身份，压缩为短名称，给引擎的 MCP 工具名称留出空间。 */
@@ -305,17 +305,40 @@ export class ResourceSync extends EventEmitter {
   }
 
   async ensureSkill(id: string, signal?: AbortSignal, priority = 1): Promise<void> {
-    if (!this.ready('skills')) await this.refresh(['skills'])
+    signal?.throwIfAborted()
+    if (!this.ready('skills') || !this.skillSources.has(id)) await this.refresh(['skills'])
+    signal?.throwIfAborted()
     const skill = this.skillSources.get(id)
     if (!skill) throw new Error('skill_not_found: ' + id)
+    try {
+      await this.prepareSkill(skill, signal, priority)
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (this.stopped) throw error
+      const temporary = error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500 && error.status < 600)
+      const stale = error instanceof ApiError && [404, 409, 410].includes(error.status) || error instanceof Error && ['skill_unavailable', 'skill_version_changed', 'skill_checksum_mismatch'].includes(error.message)
+      if (!temporary && !stale) throw error
+      // Historical choices can outlive the in-memory catalog. Revalidate once;
+      // only retry this selected package, without changing any saved choices.
+      await this.refresh(['skills'])
+      signal?.throwIfAborted()
+      const current = this.skillSources.get(id)
+      if (!current || this.stopped) throw error
+      const changed = current.package_sha256 !== skill.package_sha256 || current.download_path !== skill.download_path || resourcePresentation(current, this.o.userId).scope !== resourcePresentation(skill, this.o.userId).scope
+      if (!temporary && !changed) throw error
+      await this.prepareSkill(current, signal, priority)
+    }
+  }
+
+  private async prepareSkill(skill: AgentSkill, signal?: AbortSignal, priority = 1): Promise<void> {
     const source = this.source(skill)
     const prepared = await this.packages.ensure(source, signal, priority)
-    const row = this.skills.find(s => s.id === id && s.version === prepared.version)
+    const row = this.skills.find(s => s.id === skill.id && s.version === prepared.version)
     if (!row) throw new Error('skill_version_changed')
     row.package_dir = prepared.path
     row.command_name = prepared.commandName
     row.invokable = prepared.invokable
-    this.preparedSkills.set(id, prepared.version)
+    this.preparedSkills.set(skill.id, prepared.version)
   }
 
   skillPrepared(id: string): boolean { return this.preparedSkills.get(id) === this.skillSources.get(id)?.package_sha256 && this.preparedSkills.has(id) }

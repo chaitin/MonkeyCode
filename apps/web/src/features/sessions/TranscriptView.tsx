@@ -214,7 +214,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
           ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
         ]}
       >
-        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div>
+        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.dispatchingId === submitting.id ? 'session.queue.submitting' : 'composer.activity.preparing')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}

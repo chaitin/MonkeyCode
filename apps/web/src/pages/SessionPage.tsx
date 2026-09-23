@@ -92,7 +92,9 @@ export function SessionPage() {
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
   const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
-    view.status === 'error'
+    view.queue?.submittingId && view.queue.dispatchingId !== view.queue.submittingId
+      ? 'preparing'
+      : view.status === 'error'
       ? 'error'
       : view.ask
         ? 'awaitingApproval'
