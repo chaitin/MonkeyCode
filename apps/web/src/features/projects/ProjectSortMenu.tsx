@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowUp01Icon, ArrowUpDownIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown02Icon, ArrowUp02Icon, Sorting03Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_SORT, isProjectSort, type Project, type ProjectSort } from '@monkeyai/protocol'
 import { SidebarMenuAction } from '@monkeyai/ui/components/sidebar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
@@ -29,7 +29,8 @@ export function ProjectSortMenu({ project, onChange }: { project: Project; onCha
           />
         }
       >
-        <HugeiconsIcon icon={ArrowUpDownIcon} size={14} strokeWidth={1.6} />
+        {/* 带列表线的排序箭头：侧栏里 ArrowDown01/ArrowRight01 那种细尖角是“展开/折叠”，不能拿来当排序 */}
+        <HugeiconsIcon icon={Sorting03Icon} size={15} strokeWidth={1.6} />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" className="sidebar-popup sidebar-sort-popup">
         {/* 标题是这组的组标签，得待在 Group 里：Base UI 的 GroupLabel 靠组的 context 才知道自己在标注谁 */}
@@ -45,7 +46,7 @@ export function ProjectSortMenu({ project, onChange }: { project: Project; onCha
               onClick={() => pick(name)}
             >
               <span>{t(`projects.sort.${name}`)}</span>
-              {name === field && <HugeiconsIcon className="ml-auto text-muted-foreground" icon={direction === 'desc' ? ArrowDown01Icon : ArrowUp01Icon} size={14} strokeWidth={2} />}
+              {name === field && <HugeiconsIcon className="ml-auto text-muted-foreground" icon={direction === 'desc' ? ArrowDown02Icon : ArrowUp02Icon} size={13} strokeWidth={2} />}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>

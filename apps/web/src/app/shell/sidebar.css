@@ -207,8 +207,8 @@
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-project-sort > svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 /* 行尾现在最多浮着两个按钮（排序、⋯），标题要在够到靠左那个之前就淡完，不能从图标底下穿过去 */
 .app-sidebar .sidebar-project > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
