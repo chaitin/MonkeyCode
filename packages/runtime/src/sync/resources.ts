@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { SkillPackages, type PackageSource } from './skill-packages.ts'
+import { SkillPackages, type PackageSource, type PreparedPackage } from './skill-packages.ts'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
 import { createHash } from 'node:crypto'
@@ -150,8 +150,7 @@ function readExpertPackages(profileDir: string): ExpertPackage[] {
   try {
     const value = readJson<ExpertPackage[]>(expertPackagesFile(profileDir))
     if (!Array.isArray(value)) return []
-    // 上一轮就已经被回收掉的目录不再登记，免得把不存在的路径一直带进账本
-    return value.filter(item => item && typeof item.expert_id === 'string' && typeof item.package_dir === 'string' && existsSync(item.package_dir))
+    return value.filter(item => item && typeof item.expert_id === 'string' && typeof item.package_dir === 'string')
   } catch {
     return []
   }
@@ -171,7 +170,7 @@ export class ResourceSync extends EventEmitter {
   private readonly skillSources = new Map<string, AgentSkill>()
   private readonly tagCatalog = new Catalog<SkillTags>()
   private tagRequest?: Promise<SkillTags>
-  private readonly preparedSkills = new Map<string, string>()
+  private readonly preparedSkills = new Map<string, PreparedPackage>()
   private readonly allowedPackages = new Map<string, PackageSource>()
   private readonly refreshing = new Map<ResourceKind, Promise<boolean>>()
   private readonly published = new Set<ResourceKind>()
@@ -272,9 +271,11 @@ export class ResourceSync extends EventEmitter {
         const source = this.source(s)
         this.allowedPackages.set(source.resourceId, source)
         const cached = this.packages.cached(source)
+        if (cached) this.preparedSkills.set(s.id, cached)
+        else this.preparedSkills.delete(s.id)
         return { ...this.row(s, 'skill', s.package_sha256, s.description), package_dir: cached?.path ?? null, command_name: s.command_name ?? cached?.commandName, invokable: s.invokable ?? cached?.invokable, tags: s.tags ?? [] }
       })
-      for (const [id, version] of this.preparedSkills) if (this.skillSources.get(id)?.package_sha256 !== version) this.preparedSkills.delete(id)
+      for (const [id, prepared] of this.preparedSkills) if (this.skillSources.get(id)?.package_sha256 !== prepared.version) this.preparedSkills.delete(id)
     }
     if (kind === 'experts') {
       const previous = new Map(this.experts.map(e => [e.id, e]))
@@ -304,8 +305,14 @@ export class ResourceSync extends EventEmitter {
     return { ...skill, category, storageId: expertId ? 'expert-' + createHash('sha256').update(expertId + '/' + skill.id).digest('hex') : skill.id, expertId, resourceId: expertId ? 'expert/' + expertId + '/' + skill.id : 'skill/server/' + skill.id }
   }
 
+  private expertSkillSource(skill: AgentSkill, expertId: string): PackageSource {
+    const visible = this.skillSources.get(skill.id)
+    return visible?.package_sha256 === skill.package_sha256 ? this.source(visible) : this.source(skill, expertId)
+  }
+
   async ensureSkill(id: string, signal?: AbortSignal, priority = 1): Promise<void> {
     signal?.throwIfAborted()
+    if (this.skillPrepared(id)) return
     if (!this.ready('skills') || !this.skillSources.has(id)) await this.refresh(['skills'])
     signal?.throwIfAborted()
     const skill = this.skillSources.get(id)
@@ -330,6 +337,12 @@ export class ResourceSync extends EventEmitter {
     }
   }
 
+  async retrySkill(id: string): Promise<void> {
+    const skill = this.skillSources.get(id)
+    if (skill) { this.packages.forget(this.source(skill)); this.preparedSkills.delete(id) }
+    await this.ensureSkill(id)
+  }
+
   private async prepareSkill(skill: AgentSkill, signal?: AbortSignal, priority = 1): Promise<void> {
     const source = this.source(skill)
     const prepared = await this.packages.ensure(source, signal, priority)
@@ -338,10 +351,27 @@ export class ResourceSync extends EventEmitter {
     row.package_dir = prepared.path
     row.command_name = prepared.commandName
     row.invokable = prepared.invokable
-    this.preparedSkills.set(skill.id, prepared.version)
+    this.preparedSkills.set(skill.id, prepared)
   }
 
-  skillPrepared(id: string): boolean { return this.preparedSkills.get(id) === this.skillSources.get(id)?.package_sha256 && this.preparedSkills.has(id) }
+  skillPrepared(id: string, expected?: Pick<PreparedPackage, 'path' | 'version'>): boolean {
+    const skill = this.skillSources.get(id)
+    const prepared = this.preparedSkills.get(id)
+    if (!skill || !prepared || prepared.version !== skill.package_sha256 || expected && (expected.version !== prepared.version || expected.path !== prepared.path)) return false
+    const source = this.source(skill)
+    return prepared.path === this.packages.cached(source)?.path && this.packages.ready(source)
+  }
+
+  /** Match the current expert descriptor to its published dependency indexes without disk probes. */
+  expertPrepared(id: string): boolean {
+    const expert = this.experts.find(item => item.id === id)
+    if (this.stopped || !expert?.available || !expert.prepared || !expert.manifest) return false
+    const prepared = new Map(this.expertSkills.filter(skill => skill.expert_id === id).map(skill => [skill.id, skill]))
+    return expert.manifest.skills.every(skill => {
+      const source = this.expertSkillSource(skill, id), dependency = prepared.get(skill.id)
+      return dependency?.package_sha256 === skill.package_sha256 && dependency.package_dir === this.packages.cached(source)?.path && this.packages.ready(source)
+    })
+  }
 
   async ensureExpert(id: string, signal?: AbortSignal): Promise<void> {
     if (!this.ready('experts')) await this.refresh(['experts'])
@@ -374,8 +404,7 @@ export class ResourceSync extends EventEmitter {
     const group = new AbortController()
     const preparationSignal = signal ? AbortSignal.any([signal, group.signal]) : group.signal
     const results = await Promise.allSettled(manifest.skills.map(async skill => {
-      const visible = this.skillSources.get(skill.id)
-      const source = visible?.package_sha256 === skill.package_sha256 ? this.source(visible) : this.source(skill, id)
+      const source = this.expertSkillSource(skill, id)
       this.allowedPackages.set(source.resourceId, source)
       try {
         const prepared = await this.packages.ensure(source, preparationSignal, 2)
@@ -447,6 +476,7 @@ export class ResourceSync extends EventEmitter {
     if (!skill.package_dir || !existsSync(join(skill.package_dir, 'SKILL.md'))) {
       const version = skill.version
       try {
+        if (skill.package_dir) this.packages.forget(this.source(this.skillSources.get(id)!))
         await this.ensureSkill(id, this.abort.signal, 2)
       } catch (error) {
         this.o.log?.(String(error))

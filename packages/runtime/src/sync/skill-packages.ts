@@ -35,7 +35,7 @@ interface Entry {
   started: boolean
   priority: number
 }
-type Cache = Record<string, Omit<PreparedPackage, 'path'> & { relativePath: string; legacyRelativePath?: string }>
+type Cache = Record<string, Omit<PreparedPackage, 'path'> & { relativePath: string; legacyRelativePath?: string; invalid?: boolean }>
 
 /** Only explicit demand creates work. Catalog refresh never enqueues packages. */
 export class SkillPackages extends EventEmitter {
@@ -83,6 +83,23 @@ export class SkillPackages extends EventEmitter {
     if (cached.relativePath !== relative(resourceRoot(this.profileDir), path)) return
     return { path, version: cached.version, commandName: cached.commandName, invokable: cached.invokable }
   }
+  /** Reuse the published version index; normal sends and restores never probe package files. */
+  ready(source: PackageSource): boolean {
+    const entry = this.entries.get(this.key(source))
+    const cached = (source.expertId ? this.expertCache : this.cache)[this.key(source)]
+    return !this.stopped && this.valid(source) && (!entry || entry.state.status === 'ready' && !entry.controller.signal.aborted) && !cached?.invalid && Boolean(this.cached(source))
+  }
+  /** An explicit retry or a failed read invalidates only this package's index entry. */
+  forget(source: PackageSource): void {
+    const key = this.key(source)
+    this.entries.get(key)?.controller.abort(new Error('skill_cache_invalidated'))
+    this.entries.delete(key)
+    const cached = (source.expertId ? this.expertCache : this.cache)[key]
+    if (cached) cached.invalid = true
+    if (source.expertId) this.expertIndexDirty = true
+    else this.indexDirty = true
+    this.flushIndex()
+  }
   /** Register old locations with the lease-aware collector; they are never deleted by migration. */
   retiredPaths(): string[] {
     const root = resourceRoot(this.profileDir)
@@ -94,7 +111,7 @@ export class SkillPackages extends EventEmitter {
     })
   }
   state(source: PackageSource): SkillPackageState {
-    return this.entries.get(this.key(source))?.state ?? { resourceId: source.resourceId, packageVersion: source.package_sha256, stateVersion: this.sequence, status: this.cached(source) ? 'ready' : 'absent' }
+    return this.entries.get(this.key(source))?.state ?? { resourceId: source.resourceId, packageVersion: source.package_sha256, stateVersion: this.sequence, status: this.ready(source) ? 'ready' : 'absent' }
   }
   states(): SkillPackageState[] { return [...this.entries.values()].filter(e => this.valid(e.source)).map(e => e.state) }
   private update(entry: Entry, status: SkillPackageState['status'], extra: Partial<SkillPackageState> = {}) {
@@ -118,9 +135,10 @@ export class SkillPackages extends EventEmitter {
     if (this.stopped || !this.valid(source)) return Promise.reject(new Error('skill_unavailable'))
     if (signal?.aborted) return Promise.reject(signal.reason)
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(source.storageId) || !/^[a-f0-9]{64}$/.test(source.package_sha256)) return Promise.reject(new Error('Invalid skill package identity'))
+    if (this.ready(source)) return Promise.resolve(this.cached(source)!)
     const key = this.key(source)
     let entry = this.entries.get(key)
-    if (!entry || entry.state.status === 'failed' || entry.controller.signal.aborted || entry.state.status === 'ready') {
+    if (!entry || entry.state.status === 'failed' || entry.controller.signal.aborted || entry.state.status === 'ready' && !this.ready(source)) {
       let resolve!: Entry['resolve'], reject!: Entry['reject']
       const promise = new Promise<PreparedPackage>((yes, no) => { resolve = yes; reject = no })
       void promise.catch(() => {})

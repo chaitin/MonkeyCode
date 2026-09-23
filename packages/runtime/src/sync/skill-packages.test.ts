@@ -16,6 +16,7 @@ import { ModelRegistry } from '../models.ts'
 import { SkillPackages, type PackageSource } from './skill-packages.ts'
 import { ResourceSync } from './resources.ts'
 import { ConfigSync } from './config-sync.ts'
+import { resourceReads } from '../test-helpers/resource-reads.ts'
 
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
 const body = createSkillPackage({ name: 'review', description: 'Review code', content: 'Review carefully.' })
@@ -50,11 +51,13 @@ test('expert private packages and their index live under experts and stay isolat
   assert.deepEqual(Object.keys(publicIndex), ['team/review/' + hash])
   assert.equal(Object.keys(privateIndex).length, 2)
   assert.equal(downloads, 3)
+  const reads = resourceReads(t, [first.path, second.path])
   const restarted = new SkillPackages(root, new AgentApi('https://server.invalid', async () => 'token'), () => true)
   t.after(() => restarted.stop())
   assert.deepEqual(restarted.cached(expertSource('first')), first)
   assert.deepEqual(await restarted.ensure(expertSource('first')), first)
   assert.equal(downloads, 3, 'restarting reuses the expert-owned cache')
+  assert.deepEqual(reads, [], 'a persisted version index avoids reading or checking package files after restart')
 })
 
 test('legacy private caches migrate without downloading and old files survive persisted session references', async t => {
@@ -163,7 +166,9 @@ test('shared demand downloads once, cancellation releases one waiter, and cached
   assert.equal(requests, 1)
   assert.equal(result.commandName, 'review')
   assert.equal(manager.state(source('review')).status, 'ready')
+  const state = manager.state(source('review'))
   assert.deepEqual(await manager.ensure(source('review')), result)
+  assert.equal(manager.state(source('review')), state, 'ready packages must not transition back through the preparation queue')
   assert.equal(requests, 1)
 })
 

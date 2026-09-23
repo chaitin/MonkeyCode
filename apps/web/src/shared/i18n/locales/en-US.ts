@@ -246,6 +246,7 @@ export default {
     actions: 'More actions', backToActions: 'Back to actions',
     activity: {
       preparing: 'Preparing conversation…',
+      submitting: 'Sending…',
       running: 'Task running',
       awaitingApproval: 'Waiting for your approval',
       awaitingInput: 'Waiting for your answer',

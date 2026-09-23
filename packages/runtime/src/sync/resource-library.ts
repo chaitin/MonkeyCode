@@ -2,7 +2,7 @@ import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
 import { packageVersion, publishPackage } from '../store/resource-package.ts'
 import { createHash } from 'node:crypto'
-import { rmSync, rmdirSync } from 'node:fs'
+import { existsSync, rmSync, rmdirSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import type { AgentConnector, ResourceCategory, ResourceOrigin, ResourceOwnership, ResourceIssue, ConversationRule, ExpertSummary, LocalExpertDefinition, ResourcePreferenceChange, ResourcePreferences, ResourceSnapshot } from '@monkeyai/protocol'
 import type { EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
@@ -35,6 +35,7 @@ const ruleDefault = (rule: ConversationRule, expert?: CompiledExpert): boolean =
   rule.source === 'team' || Boolean(expert?.definition.rule_ids.includes(rule.referenceId))
 
 interface CachedPackage { fingerprint: string; entries: ZipEntry[]; version: string; bytes: number }
+interface CachedExpert { key: string; version: string; skills: ExpertSummary['skills'] }
 /** 缓存总量上限；超过后按最久未用淘汰 */
 const PACKAGE_CACHE_BYTES = 64 * 1024 * 1024
 
@@ -49,8 +50,9 @@ export class ResourceLibrary {
   /** 已读取过的包：路径 → 文件指纹、内容与版本。刷新时只比对指纹，没变化不重读不重哈希 */
   private readonly packages = new Map<string, CachedPackage>()
   private cachedBytes = 0
-  /** 专家包上次的编包输入与得出的版本：输入没变就不重新哈希整包内容 */
-  private readonly expertVersions = new Map<string, { key: string; version: string }>()
+  /** 持久化专家编译索引：定义和依赖版本没变时，跨重启复用已发布的包。 */
+  private readonly expertVersions = new Map<string, CachedExpert>()
+  private expertIndex = ''
   readonly stats = { packageReads: 0, packageHits: 0, expertPacks: 0 }
   private leases = new Map<string, { paths: Set<string>; config?: EngineResourceConfig }>()
   private readonly sessionSources = new Map<string, Set<string>>()
@@ -66,6 +68,11 @@ export class ResourceLibrary {
     this.source = source
     this.root = resourceRoot(profileDir)
     this.ledger = join(this.root, '.resource-versions.json')
+    const experts = readJson<Record<string, CachedExpert>>(join(this.root, 'experts', '.compiled.json')) ?? {}
+    for (const [id, value] of Object.entries(experts)) {
+      if (value && typeof value.key === 'string' && /^[a-f0-9]{64}$/.test(value.version) && Array.isArray(value.skills) && value.skills.every(skill => skill && typeof skill.id === 'string' && typeof skill.name === 'string' && typeof skill.description === 'string')) this.expertVersions.set(id, value)
+    }
+    this.expertIndex = JSON.stringify(Object.fromEntries(this.expertVersions))
     for (const [id, paths] of Object.entries(readJson<Record<string, string[]>>(join(this.root, '.session-resource-versions.json')) ?? {})) {
       if (Array.isArray(paths)) this.sessionSources.set(id, new Set(paths.filter(path => typeof path === 'string' && this.owned(join(this.root, path))).map(path => join(this.root, path))))
     }
@@ -80,9 +87,9 @@ export class ResourceLibrary {
       /^experts\/(?:team|user|shared)\/[a-zA-Z0-9_-]{1,128}\/skills\/[a-zA-Z0-9_-]{1,128}\/[a-f0-9]{64}$/.test(rel)
   }
 
-  /** 读取技能包内容与版本；文件名、大小、修改时间都没变时直接用上次的结果 */
-  private packageFiles(path: string): { entries: ZipEntry[]; version: string } {
-    const fingerprint = skillFingerprint(path)
+  /** 远端不可变包按版本复用；本机源在显式刷新时检查文件指纹。 */
+  private packageFiles(path: string, immutableVersion?: string): { entries: ZipEntry[]; version: string } {
+    const fingerprint = immutableVersion ? 'server:' + immutableVersion : skillFingerprint(path)
     const cached = this.packages.get(path)
     if (cached && cached.fingerprint === fingerprint) {
       this.stats.packageHits++
@@ -142,7 +149,7 @@ export class ResourceLibrary {
         this.skills.push({ ...skill, path: join(this.root, '.unavailable', hash(skill.id)), version: 'unavailable', enabled: true, error: 'skill_package_unavailable' })
       }
     }
-    const skillPackages = new Map(this.skills.filter(s => !s.error).map(s => [s.id, s.path]))
+    const skillPackages = new Map(this.skills.filter(s => !s.error).map(s => [s.id, s]))
     const rules = new Map<string, Pick<AgentRule, 'id' | 'content'>>((this.source?.serverRules() ?? []).map(r => [r.id, r]))
     if (this.local.myRules().trim()) rules.set('local/my-rules', { id: 'local/my-rules', content: this.local.myRules() })
 
@@ -179,14 +186,29 @@ export class ResourceLibrary {
           inputs.push(hash(rule.content))
           return { name: 'rule/' + id, path }
         })
-        const skillRefs = d.skill_ids.map((id, index) => {
-          const source = server ? this.source?.expertSkillPackages().find(s => s.expert_id === d.id && serverSkillId(s.id) === id)?.package_dir : skillPackages.get(id)
-          if (!source) throw new Error('expert_skill_unavailable')
+        const dependencies = d.skill_ids.map(id => {
+          const remote = server ? this.source?.expertSkillPackages().find(s => s.expert_id === d.id && serverSkillId(s.id) === id) : undefined
+          const skill = server ? undefined : skillPackages.get(id)
+          const path = remote?.package_dir ?? skill?.path
+          const version = remote?.package_sha256 ?? skill?.version
+          if (!path || !version) throw new Error('expert_skill_unavailable')
+          return { path, version, immutable: Boolean(remote || skill?.origin === 'server') }
+        })
+        const key = JSON.stringify([d, inputs, ownership.scope, ownership.origin, dependencies])
+        const remembered = this.expertVersions.get(d.id)
+        const path = remembered && join(resourceFolder(this.profileDir, 'experts', ownership.scope!, d.id, ownership.origin!), remembered.version)
+        // Directory changes compare identities/versions. Unchanged experts reuse the
+        // published package, including after a runtime restart, without walking dependencies.
+        if (remembered?.key === key && path && existsSync(path)) {
+          this.known.add(path)
+          this.current.add(path)
+          return { id: d.id, path, version: remembered.version, ...ownership, definition: d, skills: remembered.skills, server, enabled }
+        }
+        const skillRefs = dependencies.map((dependency, index) => {
           const path = 'skills/' + index
-          const { entries: contents, version } = this.packageFiles(source)
-          inputs.push(version)
+          const { entries: contents } = this.packageFiles(dependency.path, dependency.immutable ? dependency.version : undefined)
           const meta = skillMeta(contents.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
-          skills.push({ id, name: meta.name, description: meta.description, invokable: meta.invokable })
+          skills.push({ id: d.skill_ids[index], name: meta.name, description: meta.description, invokable: meta.invokable })
           files.push(...contents.map(f => ({ ...f, name: path + '/' + f.name })))
           return { path }
         })
@@ -195,11 +217,9 @@ export class ResourceLibrary {
           rules: ruleRefs, skills: skillRefs, connector_providers: d.connectors.map(c => ({ identifier: c.connector_id, required: c.required ?? false, tool_filter: { whitelist: c.tool_allowlist ?? [], blacklist: c.tool_denylist ?? [] } })) }
         files.push({ name: 'expert.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') })
         // 输入指纹没变就沿用上次的版本号，跳过对整包字节的重新哈希；版本目录被回收过也能按同一版本重建
-        const key = JSON.stringify([d, inputs])
-        const remembered = this.expertVersions.get(d.id)
         if (remembered?.key !== key) this.stats.expertPacks++
         const published = this.publish('experts', d.id, files, ownership.scope!, ownership.origin!, remembered?.key === key ? remembered.version : undefined)
-        this.expertVersions.set(d.id, { key, version: published.version })
+        this.expertVersions.set(d.id, { key, version: published.version, skills })
         return { id: d.id, ...published, ...ownership, definition: d, skills, server, enabled }
       } catch (error) {
         return { id: d.id, ...ownership, path: join(this.root, '.unavailable', hash(d.id)), version: 'unavailable', definition: d, skills, server, enabled: false, error: (error as Error).message }
@@ -217,6 +237,15 @@ export class ResourceLibrary {
       server: false,
       enabled: true,
     })
+    if (!this.source || this.source.ready('experts')) {
+      const currentIds = new Set(definitions.map(item => item.definition.id))
+      for (const id of this.expertVersions.keys()) if (!currentIds.has(id)) this.expertVersions.delete(id)
+    }
+    const index = JSON.stringify(Object.fromEntries(this.expertVersions))
+    if (index !== this.expertIndex) {
+      writeJson(join(this.root, 'experts', '.compiled.json'), Object.fromEntries(this.expertVersions))
+      this.expertIndex = index
+    }
     this.collect()
   }
 
