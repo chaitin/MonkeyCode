@@ -100,6 +100,30 @@ export class SkillPackages extends EventEmitter {
     else this.indexDirty = true
     this.flushIndex()
   }
+  /** Persist collection in the indexes before the collector removes any files. */
+  forgetPaths(paths: readonly string[]): void {
+    if (!paths.length) return
+    const root = resourceRoot(this.profileDir)
+    const retired = new Set(paths.map(path => relative(root, path)))
+    for (const [key, entry] of this.entries) if (retired.has(relative(root, this.path(entry.source)))) {
+      const error = new Error('skill_cache_collected')
+      entry.controller.abort(error)
+      entry.reject(error)
+      this.entries.delete(key)
+      if (this.changed.get(entry.source.resourceId) === entry.state) this.changed.delete(entry.source.resourceId)
+    }
+    for (const [cache, expert] of [[this.cache, false], [this.expertCache, true]] as const) {
+      for (const [key, entry] of Object.entries(cache)) {
+        if (!entry) continue
+        if (retired.has(entry.relativePath)) delete cache[key]
+        else if (entry.legacyRelativePath && retired.has(entry.legacyRelativePath)) delete entry.legacyRelativePath
+        else continue
+        if (expert) this.expertIndexDirty = true
+        else this.indexDirty = true
+      }
+    }
+    this.flushIndex(true)
+  }
   /** Register old locations with the lease-aware collector; they are never deleted by migration. */
   retiredPaths(): string[] {
     const root = resourceRoot(this.profileDir)
@@ -301,7 +325,7 @@ export class SkillPackages extends EventEmitter {
     }
     if (!this.indexTimer) this.indexTimer = setTimeout(() => this.flushIndex(), 200).unref()
   }
-  private flushIndex() {
+  private flushIndex(required = false) {
     if (this.indexTimer) clearTimeout(this.indexTimer)
     this.indexTimer = undefined
     if (existsSync(resourceRoot(this.profileDir))) {
@@ -309,7 +333,10 @@ export class SkillPackages extends EventEmitter {
         // Persist the new location before removing its legacy index entry.
         if (this.expertIndexDirty) { writeJson(this.expertIndexFile, this.expertCache); this.expertIndexDirty = false }
         if (this.indexDirty) { writeJson(this.indexFile, this.cache); this.indexDirty = false }
-      } catch { /* A cache index can be rebuilt on demand. */ }
+      } catch (error) {
+        // Collection must leave the files in place when its index update fails.
+        if (required) throw error
+      }
     }
   }
   stop() {

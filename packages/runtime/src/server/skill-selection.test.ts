@@ -96,6 +96,8 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
 test('later messages reuse ready skills even when unrelated downloads occupy every worker', { timeout: 10000 }, async t => {
   const f = await fixture(t, { 'skill/server/skill200': true })
   await f.prompt('legacy-session')
+  // Finish the first download's deferred index write before measuring the next message.
+  await until(() => existsSync(join(f.profileDir, 'runtime', 'ohmyagent', 'skills', '.packages.json')))
   const state = f.resources.skillStates(['skill/server/skill200'])[0]
   const prepare = t.mock.method(f.resources.packages, 'ensure')
   const blocked = Array.from({ length: 4 }, (_, i) => {

@@ -93,9 +93,12 @@ test('legacy private caches migrate without downloading and old files survive pe
   assert.equal(existsSync(legacy.path), false)
   assert.equal(existsSync(dirname(legacy.path)), false, 'the empty legacy expert folder is removed')
   assert.ok(existsSync(current))
+  assert.equal(resources.expertPrepared('expert'), true, 'collecting a retired location must preserve the migrated package')
   resources.stop()
   assert.deepEqual(JSON.parse(readFileSync(join(resourceRoot(root), 'skills', '.packages.json'), 'utf8')), {})
-  assert.ok(JSON.parse(readFileSync(join(resourceRoot(root), 'experts', '.skill-packages.json'), 'utf8'))[legacy.key])
+  const retained = JSON.parse(readFileSync(join(resourceRoot(root), 'experts', '.skill-packages.json'), 'utf8'))[legacy.key]
+  assert.ok(retained)
+  assert.equal(retained.legacyRelativePath, undefined, 'a collected retired path is removed from the index')
   assert.deepEqual(resources.serverSkills(), [])
 })
 
@@ -170,6 +173,37 @@ test('shared demand downloads once, cancellation releases one waiter, and cached
   assert.deepEqual(await manager.ensure(source('review')), result)
   assert.equal(manager.state(source('review')), state, 'ready packages must not transition back through the preparation queue')
   assert.equal(requests, 1)
+})
+
+test('collecting one version clears its in-memory and persisted state while preserving a newer version', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-collected-version-'))
+  const updated = createSkillPackage({ name: 'review', description: 'Review code', content: 'Updated instructions.' })
+  const oldSource = source('review')
+  const newSource = { ...oldSource, package_sha256: createHash('sha256').update(updated).digest('hex'), download_path: '/package/updated' }
+  let downloads = 0
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    downloads++
+    return new Response(new Uint8Array(new URL(url).pathname.endsWith('/updated') ? updated : body))
+  })
+  const api = new AgentApi('https://server.invalid', async () => 'token')
+  const manager = new SkillPackages(root, api, () => true)
+  t.after(() => { manager.stop(); rmSync(root, { recursive: true, force: true }) })
+  const previous = await manager.ensure(oldSource), current = await manager.ensure(newSource)
+  manager.forgetPaths([previous.path])
+  assert.equal(manager.cached(oldSource), undefined)
+  assert.equal(manager.state(oldSource).status, 'absent')
+  assert.deepEqual(manager.states().map(state => state.packageVersion), [newSource.package_sha256])
+  assert.equal(manager.ready(newSource), true)
+  rmSync(previous.path, { recursive: true, force: true })
+  manager.stop()
+  const restarted = new SkillPackages(root, api, () => true)
+  t.after(() => restarted.stop())
+  assert.equal(restarted.cached(oldSource), undefined)
+  assert.deepEqual(await restarted.ensure(newSource), current)
+  assert.equal(downloads, 2, 'the retained version remains a cache hit')
+  assert.deepEqual(await restarted.ensure(oldSource), previous)
+  assert.ok(existsSync(join(previous.path, 'SKILL.md')))
+  assert.equal(downloads, 3, 'rolling back to the collected version downloads it again')
 })
 
 test('package concurrency is bounded and late revoked results never publish a ready package', { timeout: 5000 }, async t => {

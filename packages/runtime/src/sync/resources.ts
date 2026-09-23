@@ -531,6 +531,12 @@ export class ResourceSync extends EventEmitter {
     return [...this.skillSources.values()].map(s => join(resourceFolder(this.o.profileDir, 'skills', resourcePresentation(s, this.o.userId).scope, s.id), s.package_sha256)).concat(this.expertSkills.map(s => s.package_dir))
   }
   retiredPackagePaths(): string[] { return this.packages.retiredPaths() }
+  forgetPackages(paths: readonly string[]): void {
+    if (!paths.length) return
+    this.packages.forgetPaths(paths)
+    const retired = new Set(paths)
+    for (const [id, prepared] of this.preparedSkills) if (retired.has(prepared.path)) this.preparedSkills.delete(id)
+  }
   /**
    * 两个目录都拉到了就可以回收：此时 packagePaths() 已经涵盖当前在用的全部包。
    * 清单缺失的专家不再让整体回收停摆——它上一轮的包由 packagePaths() 继续保护，

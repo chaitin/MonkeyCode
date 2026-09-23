@@ -434,8 +434,10 @@ export class ResourceLibrary {
   private collect(): void {
     const keep = new Set([...this.current, ...[...this.leases.values()].flatMap(l => [...l.paths]), ...[...this.sessionSources.values()].flatMap(paths => [...paths])])
     if (!this.source || this.source.canPrunePackages()) {
-      for (const path of this.known) {
-        if (keep.has(path)) continue
+      // A local-only runtime has no remote directory with which to revoke server caches.
+      const retired = [...this.known].filter(path => !keep.has(path) && (this.source || /^(?:skills|experts)\/(?:team|user|shared)\/local\/[^/]+\/[a-f0-9]{64}$/.test(relative(this.root, path).split('\\').join('/'))))
+      this.source?.forgetPackages(retired.filter(path => this.owned(path)))
+      for (const path of retired) {
         if (this.owned(path)) {
           rmSync(path, { recursive: true, force: true })
           if (/^skills\/(?:team|user|shared)\/expert-[a-f0-9]{64}\/[a-f0-9]{64}$/.test(relative(this.root, path).split('\\').join('/'))) {

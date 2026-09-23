@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Engine } from '../engines/types.ts'
@@ -12,6 +12,7 @@ import { LocalConfig } from '../store/local-config.ts'
 import { createSkillPackage } from '../store/skill-package.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { ResourceSync } from '../sync/resources.ts'
+import { ResourceLibrary } from '../sync/resource-library.ts'
 import { AgentApi } from './api.ts'
 
 function fixture(t: TestContext) {
@@ -66,17 +67,18 @@ function fixture(t: TestContext) {
       await resources.ensureExpert('expert')
       ;(runtime as any).library.refresh()
     }
-    return { runtime, catalog, resources, logs, prepare }
+    return { runtime, catalog, resources, logs, prepare, refresh: () => (runtime as any).library.refresh() }
   }
   t.after(async () => {
     for (const runtime of runtimes) await runtime.shutdown()
     rmSync(profile, { recursive: true, force: true })
   })
   return {
-    boot, packages, rule, downloads: () => downloads,
+    boot, packages, rule, profile, downloads: () => downloads,
     setFailedCatalog: (value: string) => { failedCatalog = value },
     setFailedManifest: (value: boolean) => { failManifest = value },
     removeResources: () => { removed = true },
+    restoreResources: () => { removed = false },
     removeSkills: () => { skillsRemoved = true },
   }
 }
@@ -94,6 +96,67 @@ test('restarting the runtime keeps existing skill caches and does not download i
   assert.equal(f.downloads(), 2)
   assert.ok(second.logs.every((line) => !line.endsWith('downloaded')))
   assert.equal(second.resources.serverSkills()[0].package_dir, join(f.packages[0].path, '..'))
+})
+
+for (const restartBeforeRestoring of [false, true]) {
+  test(`collected public and expert skill versions prepare again when shared again${restartBeforeRestoring ? ' after another restart' : ''}`, async t => {
+    const f = fixture(t), first = f.boot()
+    await first.catalog.refresh()
+    await first.prepare()
+    await first.runtime.shutdown()
+    const second = f.boot()
+    await second.catalog.refresh()
+    assert.equal(second.resources.packages.states().length, 0, 'the restarted runtime uses persisted indexes without download tasks')
+    f.removeResources()
+    await second.catalog.refresh()
+    assert.ok(f.packages.every(item => !existsSync(item.path)))
+    const skills = JSON.parse(readFileSync(join(f.profile, 'runtime/ohmyagent/skills/.packages.json'), 'utf8'))
+    const experts = JSON.parse(readFileSync(join(f.profile, 'runtime/ohmyagent/experts/.skill-packages.json'), 'utf8'))
+    assert.deepEqual(skills, {}, 'collection also removes the public package index')
+    assert.deepEqual(experts, {}, 'collection also removes the expert dependency index')
+    let restored = second
+    if (restartBeforeRestoring) { await second.runtime.shutdown(); restored = f.boot() }
+    f.restoreResources()
+    await restored.catalog.refresh()
+    assert.equal(restored.resources.skillPrepared('normal'), false)
+    await restored.prepare()
+    assert.ok(f.packages.every(item => existsSync(item.path)))
+    assert.equal(f.downloads(), 4, 'each collected package is downloaded again exactly once')
+  })
+}
+
+test('collection leaves package files in place when their index cannot be updated', async t => {
+  const f = fixture(t), first = f.boot()
+  await first.catalog.refresh()
+  await first.prepare()
+  await first.runtime.shutdown()
+  const second = f.boot()
+  await second.catalog.refresh()
+  const index = join(f.profile, 'runtime/ohmyagent/skills/.packages.json')
+  rmSync(index)
+  mkdirSync(index)
+  f.removeResources()
+  await second.catalog.refresh()
+  assert.throws(() => second.refresh(), /EISDIR|ENOTEMPTY|EEXIST|EPERM/)
+  assert.ok(f.packages.every(item => existsSync(item.path)), 'a failed index write must not precede deleting usable files')
+  rmSync(index, { recursive: true })
+  second.refresh()
+  assert.ok(f.packages.every(item => !existsSync(item.path)))
+  assert.deepEqual(JSON.parse(readFileSync(index, 'utf8')), {})
+})
+
+test('a local-only runtime preserves server caches until an authoritative directory can collect them', async t => {
+  const f = fixture(t), first = f.boot()
+  await first.catalog.refresh()
+  await first.prepare()
+  await first.runtime.shutdown()
+  const library = new ResourceLibrary(f.profile, new LocalConfig(f.profile, Buffer.alloc(32, 1)), null)
+  library.refresh()
+  assert.ok(f.packages.every(item => existsSync(item.path)))
+  const second = f.boot()
+  await second.catalog.refresh()
+  await second.prepare()
+  assert.equal(f.downloads(), 2)
 })
 
 for (const kind of ['skills', 'experts']) {
