@@ -11,7 +11,7 @@
 }
 .subagent-dialog-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); }
 .subagent-dialog-heading { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.subagent-dialog-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+.subagent-dialog-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-demibold); }
 .subagent-dialog-meta { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
 .subagent-dialog-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .subagent-dialog-body > .relative { flex: 1; }

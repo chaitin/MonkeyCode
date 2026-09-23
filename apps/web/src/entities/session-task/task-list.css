@@ -1,7 +1,7 @@
 /* 子代理与后台命令列表：会话页头的弹层里 */
 .task-list { display: flex; flex-direction: column; gap: 12px; }
 .task-list-empty { padding: 12px 8px; font-size: var(--text-xs); color: var(--muted-foreground); text-align: center; }
-.task-list-heading { margin: 0 6px 4px; font-size: var(--text-xs); font-weight: 500; letter-spacing: 0.02em; color: var(--muted-foreground); }
+.task-list-heading { margin: 0 6px 4px; font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: 0.02em; color: var(--muted-foreground); }
 .task-list-items { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .task-list-item { border-radius: 8px; }
 .task-list-item:hover { background: color-mix(in oklab, currentColor 5%, transparent); }

@@ -29,7 +29,7 @@
   min-width: 0;
   padding: 6px 0;
   font-size: var(--text-sm);
-  font-weight: 350;
+  font-weight: var(--weight-normal);
   line-height: 1.5;
   color: var(--muted-foreground);
 }

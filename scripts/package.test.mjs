@@ -108,7 +108,7 @@ test('a frontend left incomplete by a concurrent build fails packaging instead o
   const web = webPayloadDir(join(root, 'apps/desktop/dist'), target)
   // 并行打包翻车时的实际产物：vite build 刚清空 dist 并拷完 public/，index.html 和 assets/ 都还没写出来
   mkdirSync(join(web, 'licenses'), { recursive: true })
-  writeFileSync(join(web, 'licenses/source-han-sans-OFL.txt'), 'license')
+  writeFileSync(join(web, 'licenses/misans-font-license.pdf'), 'license')
   assert.deepEqual(webPayloadProblems(web), [`缺少 ${join(web, 'index.html')}`])
   assert.throws(() => verifyWebPayload(root, target), /白屏/)
 

@@ -132,15 +132,15 @@
 /* 字体与主题共用；文档保留库的阅读间距，会话单独收紧排版。 */
 .markdown {
   font-family: var(--font-sans);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--mk-fg);
 }
 .markdown-chat {
-  font-weight: 350;
+  font-weight: var(--weight-normal);
   color: var(--chat-prose-color);
 }
 .markdown-chat .strong-node {
-  font-weight: 550;
+  font-weight: var(--weight-strong);
   color: var(--chat-emphasis-color);
 }
 
@@ -186,7 +186,7 @@
   font-size: 1em;
 }
 .markstream-react .heading-node {
-  font-weight: 600;
+  font-weight: var(--weight-demibold);
   color: var(--mk-fg);
 }
 .markstream-react .heading-node .strong-node {
@@ -225,6 +225,7 @@
   border-radius: 4px;
   background: var(--chat-inline-code-bg);
   font-size: min(1em, var(--text-sm));
+  /* 等宽字体是通用字重刻度，不跟 --weight-* 那套 MiSans 内部刻度走。 */
   font-weight: 400;
 }
 .markstream-react .heading-node .inline-code {

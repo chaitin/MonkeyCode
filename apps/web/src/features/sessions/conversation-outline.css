@@ -146,10 +146,10 @@
 }
 .conversation-outline-entry[aria-current='true'] {
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .conversation-outline-entry[aria-current='true'] > .conversation-outline-time {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .conversation-outline-entry:focus-visible {
   outline: 2px solid color-mix(in oklab, var(--ring) 50%, transparent);

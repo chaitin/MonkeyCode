@@ -10,7 +10,7 @@
   border: 0;
   font-size: var(--text-sm);
   line-height: 1.6;
-  font-weight: 600;
+  font-weight: var(--weight-demibold);
 }
 .update-dialog .update-release-notes .heading-node:first-child {
   margin-top: 0;

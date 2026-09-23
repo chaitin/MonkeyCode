@@ -22,7 +22,7 @@
 }
 .app-sidebar .sidebar-brand > span {
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-demibold);
   letter-spacing: -0.2px;
 }
 .app-sidebar .sidebar-content {
@@ -53,7 +53,7 @@
   height: 24px;
   padding-inline: 9px 4px;
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
 .app-sidebar [data-slot='sidebar-menu'] {
@@ -63,7 +63,7 @@
   height: 28px;
   border-radius: 7px;
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 /* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
 .app-sidebar [data-sidebar='menu-action'] {
@@ -112,7 +112,7 @@
   }
 }
 .app-sidebar [data-sidebar='menu-button'][data-active] {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 /* 会话与项目的标题：⋯ 是绝对定位浮在行上的，不占位置，所以标题平时就用满整行，末尾做渐变淡出而不是
@@ -334,7 +334,7 @@
   gap: 6px;
   padding-inline: 8px 6px;
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-folder-toggle > svg {

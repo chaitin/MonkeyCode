@@ -27,7 +27,7 @@ test('only the document and the build output count as a broken frontend payload'
   for (const url of ['app://monkeyai/', 'app://monkeyai/index.html', 'app://monkeyai/sessions/s', 'app://monkeyai/sessions/s?view=files#latest', 'app://monkeyai/assets/index-1s6xy5CH.js', 'app://monkeyai/assets/index-B1Yps9ve.css']) {
     assert.equal(isWebPayloadMissing(url), true, url)
   }
-  for (const url of ['app://monkeyai/favicon.ico', 'app://monkeyai/apple-touch-icon.png', 'app://monkeyai/licenses/source-han-sans-OFL.txt', 'app://attacker/assets/index.js', 'https://example.com/assets/index.js', 'file:///assets/index.js', 'app://monkeyai/%ZZ.js', 'invalid']) {
+  for (const url of ['app://monkeyai/favicon.ico', 'app://monkeyai/apple-touch-icon.png', 'app://monkeyai/licenses/misans-font-license.pdf', 'app://attacker/assets/index.js', 'https://example.com/assets/index.js', 'file:///assets/index.js', 'app://monkeyai/%ZZ.js', 'invalid']) {
     assert.equal(isWebPayloadMissing(url), false, url)
   }
 })
@@ -38,13 +38,13 @@ test('every SPA route that cannot reach index.html is reported as a broken paylo
   const root = join(await realpath(temp), 'web')
   // 这次线上事故的产物形态：只有 public/ 下的 licenses，index.html 和 assets/ 都没拷进去
   await mkdir(join(root, 'licenses'), { recursive: true })
-  await writeFile(join(root, 'licenses/source-han-sans-OFL.txt'), 'license')
+  await writeFile(join(root, 'licenses/misans-font-license.pdf'), 'license')
   for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s', 'app://monkeyai/assets/index-1s6xy5CH.js']) {
     assert.deepEqual(await resolveWebResource(root, url), { status: 404 }, url)
     assert.equal(isWebPayloadMissing(url), true, url)
   }
   // 同一份产物里存在的文件照常返回，不会被当成损坏
-  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/licenses/source-han-sans-OFL.txt'), { path: join(root, 'licenses/source-han-sans-OFL.txt') })
+  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/licenses/misans-font-license.pdf'), { path: join(root, 'licenses/misans-font-license.pdf') })
   assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/favicon.ico'), { status: 404 })
   assert.equal(isWebPayloadMissing('app://monkeyai/favicon.ico'), false)
 })

@@ -173,7 +173,8 @@ shadcn 按 monorepo 方式接入：组件、主题、`cn` 工具都在 `packages
 # 在 apps/web 下执行，组件会落到 packages/ui/src/components/
 pnpm dlx shadcn@latest add button -c apps/web
 
-# 重新应用或换 preset
+# 重新应用或换 preset。globals.css 会被整份覆盖，
+# 完事后确认开头那行 @import "./theme-fonts.css" 还在，不在就补回去。
 pnpm dlx shadcn@latest apply --preset <code> -y -c apps/web
 ```
 

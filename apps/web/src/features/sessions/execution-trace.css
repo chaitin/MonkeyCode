@@ -3,7 +3,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   /* 与 .markdown 正文同字重，避免次要信息比主回答更重 */
-  font-weight: 350;
+  font-weight: var(--weight-normal);
   color: var(--muted-foreground);
   letter-spacing: normal;
 }
@@ -167,6 +167,8 @@
 }
 .execution-tool-summary[data-code] {
   font-family: var(--font-mono);
+  /* 不是 code / pre 标签，拿不到那条等宽字重兜底，这里自己钉住通用刻度的 400。 */
+  font-weight: 400;
 }
 .execution-tool-trigger > .execution-chevron {
   margin-left: auto;
@@ -402,7 +404,7 @@
   min-width: 0;
   padding: 6px 0;
   font-size: var(--text-sm);
-  font-weight: 350;
+  font-weight: var(--weight-normal);
   line-height: 1.5;
   color: var(--muted-foreground);
 }
@@ -425,7 +427,7 @@
   min-width: 0;
   padding: 6px 0;
   font-size: var(--text-sm);
-  font-weight: 350;
+  font-weight: var(--weight-normal);
   line-height: 1.5;
   color: var(--destructive);
 }

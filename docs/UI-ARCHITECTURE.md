@@ -185,6 +185,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | 布局 | react-resizable-panels、shadcn Sidebar | |
 | 组件 | shadcn（Base UI 底座）+ `@monkeyai/ui` | |
 | 图标 | hugeicons | preset 决定 |
+| 字体 | MiSans Global（12 套文种的 VF）+ JetBrains Mono | 全部随包分发，无外部字体请求；字族、字重刻度集中在 `packages/ui/src/styles/theme-fonts.css`，不写进 preset 产物 `globals.css` |
 | 请求状态 | Zustand | 【目标】团队只读数据用 TanStack Query |
 | 流式与偏好 | Zustand | |
 | 表单 | shadcn Field 加手写状态 | 设置页；【目标】react-hook-form + zod |

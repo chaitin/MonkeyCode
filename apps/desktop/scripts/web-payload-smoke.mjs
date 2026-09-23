@@ -22,7 +22,7 @@ for (const name of ['locale', 'web-security', 'web-payload']) {
 // 并拷完 public/，于是包里只剩下 licenses/，index.html 和 assets/ 都不在。
 const web = join(directory, 'web')
 mkdirSync(join(web, 'licenses'), { recursive: true })
-writeFileSync(join(web, 'licenses/source-han-sans-OFL.txt'), 'license')
+writeFileSync(join(web, 'licenses/misans-font-license.pdf'), 'license')
 
 writeFileSync(join(directory, 'main.cjs'), String.raw`
 const assert = require('node:assert/strict');
@@ -55,7 +55,7 @@ app.whenReady().then(async () => {
   const body = await win.webContents.executeJavaScript('document.body ? document.body.innerHTML.trim() : "no body"');
   // 产物里还在的文件照常可以取到，不会被误判成损坏
   const license = await win.webContents.executeJavaScript(
-    'fetch("' + WEB_URL + 'licenses/source-han-sans-OFL.txt").then(r => r.status).catch(() => "error")'
+    'fetch("' + WEB_URL + 'licenses/misans-font-license.pdf").then(r => r.status).catch(() => "error")'
   );
   // favicon 这类顺带请求的 404 不能算产物损坏，否则正常的应用也会弹出对话框
   const favicon = await win.webContents.executeJavaScript(

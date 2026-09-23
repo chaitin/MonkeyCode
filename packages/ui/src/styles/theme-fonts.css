@@ -1,0 +1,83 @@
+/* 字体层：字族、字重刻度、全局默认字体全在这里。
+
+   globals.css 是 shadcn preset 的产物（pnpm dlx shadcn@latest apply --preset ... -c apps/web），
+   重新 apply 会整份覆盖它，字体设定写在那里必然被冲掉。所以字体相关的东西一律放本文件，
+   globals.css 只留一行 @import；preset 重新 apply 后把那一行补回去即可。
+   本文件的规则刻意不放进 @layer base：preset 的 base 层里有自己的 html 字体规则，
+   无层级的规则优先级高于任何 @layer，无论谁先谁后都覆盖得住。 */
+
+@import "@fontsource-variable/jetbrains-mono";
+
+/* MiSans Global：12 套文种各取可变字体（VF）。
+   简中、繁中按小米官方切片范围做了 unicode-range 分片，首屏只下载最常用字那一片；
+   其余文种是单文件，正文里不出现该文种就不会下载。 */
+@import "misans/lib/Normal/MiSansVF.min.css";
+@import "misans/lib/Latin/MiSansLatinVF.min.css";
+@import "misans/lib/TC/MiSansTCVF.min.css";
+@import "misans/lib/ArabicUI/MiSansArabicUIVF.min.css";
+@import "misans/lib/Arabic/MiSansArabicVF.min.css";
+@import "misans/lib/Devanagari/MiSansDevanagariVF.min.css";
+@import "misans/lib/Gurmukhi/MiSansGurmukhiVF.min.css";
+@import "misans/lib/Khmer/MiSansKhmerVF.min.css";
+@import "misans/lib/Lao/MiSansLaoVF.min.css";
+@import "misans/lib/Myanmar/MiSansMyanmarVF.min.css";
+@import "misans/lib/Thai/MiSansThaiVF.min.css";
+@import "misans/lib/Tibetan/MiSansTibetanVF.min.css";
+
+:root {
+  /* 换字体只改这两行。MiSans VF 自带拉丁字形，排在最前；
+     其后按文种兜底，浏览器只在正文出现该文种时才去取对应文件。 */
+  --app-font-sans:
+    'MiSans VF', 'MiSansLatin VF', 'MiSansTC VF', 'MiSansArabicUI VF', 'MiSansArabic VF', 'MiSansDevanagari VF',
+    'MiSansGurmukhi VF', 'MiSansKhmer VF', 'MiSansLao VF', 'MiSansMyanmar VF', 'MiSansThai VF', 'MiSansTibetan VF',
+    ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  --app-font-mono: 'JetBrains Mono Variable', 'MiSans VF', monospace;
+
+  /* MiSans 的 wght 轴用的是字体自带的内部刻度（150–700，Regular=330、Bold=630），
+     不是 web 通用的 100–900。直接写通用数值会整体粗一档，所以字重统一走这组变量，
+     注释里的数字是它在通用刻度上的对应值。换成通用刻度的字体时，只改这里的值。 */
+  --weight-normal: 305; /* 350 */
+  --weight-regular: 330; /* 400 */
+  --weight-medium: 380; /* 500 */
+  --weight-strong: 415; /* 550，Medium 与 Demibold 之间 */
+  --weight-demibold: 450; /* 600 */
+  --weight-bold: 630; /* 700 */
+}
+
+/* @theme inline 会把 var() 原样带进工具类，所以运行时改 :root 上的值，
+   Tailwind 工具类和手写 CSS 会一起跟着变；直接写字面量则会被烘进产物。 */
+@theme inline {
+  --font-sans: var(--app-font-sans);
+  --font-heading: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
+
+  --font-weight-thin: 150;
+  --font-weight-extralight: 200;
+  --font-weight-light: 250;
+  --font-weight-normal: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-demibold);
+  --font-weight-bold: var(--weight-bold);
+  --font-weight-extrabold: 665;
+  --font-weight-black: 700;
+}
+
+html {
+  font-family: var(--app-font-sans);
+  font-weight: var(--weight-regular);
+}
+
+/* preflight 给 b/strong 的是 bolder，那是相对刻度，算在 MiSans 的内部刻度上会错档，直接钉死。 */
+b,
+strong {
+  font-weight: var(--weight-bold);
+}
+
+/* JetBrains Mono 是通用刻度，不能跟着 MiSans 的内部刻度变细。 */
+code,
+kbd,
+samp,
+pre,
+.font-mono {
+  font-weight: 400;
+}

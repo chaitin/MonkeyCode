@@ -30,7 +30,7 @@
   margin: 0;
   font-size: clamp(24px, 2.6vw, 30px);
   line-height: 1.35;
-  font-weight: 550;
+  font-weight: var(--weight-strong);
   letter-spacing: -0.03em;
 }
 .new-session-intro p {

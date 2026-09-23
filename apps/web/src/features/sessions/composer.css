@@ -98,7 +98,7 @@
   border-radius: 6px;
   flex-shrink: 0;
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted-foreground);
   background: var(--muted);
 }
@@ -115,7 +115,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   line-height: 20px;
 }
 .capability-description {
@@ -125,7 +125,7 @@
   text-overflow: ellipsis;
   margin-top: 2px;
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   line-height: 16px;
   color: var(--muted-foreground);
 }
@@ -133,7 +133,7 @@
   flex-shrink: 0;
   white-space: nowrap;
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted-foreground);
 }
 .capability-section-label,
@@ -143,7 +143,7 @@
   padding: 3px 8px;
   font-size: var(--text-xs);
   line-height: 17px;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted-foreground);
 }
 .capability-issue {
@@ -174,7 +174,7 @@
   padding: 7px 8px;
   text-align: left;
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .capability-connection {
   display: flex;
@@ -202,7 +202,7 @@
   padding: 4px 8px 8px;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .capability-panel-footer {
   display: flex;
@@ -217,7 +217,7 @@
 .capability-panel-footer [role='menuitem'] {
   padding: 6px 8px;
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .capability-use-skill {
   display: flex;
@@ -295,7 +295,7 @@
   gap: 4px;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .composer-stop:hover {
   color: var(--foreground);
@@ -318,7 +318,7 @@
 }
 .composer-activity-label {
   flex-shrink: 0;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--foreground);
 }
 .composer-activity-dot {
@@ -440,7 +440,7 @@
 /* 工具栏是次级控件：Button 基类的 500 + 前景色在 12px 上显得又黑又实。统一 400 + 次级灰，
    hover / 展开时回到前景色，发送按钮保持唯一重点。颜色走变量，完全信任的警示色和上下文用量的告警色照常覆盖。 */
 .composer-toolbar .composer-tool {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--composer-tool-fg, var(--muted-foreground));
 }
 .composer-toolbar .composer-tool:hover,
@@ -508,7 +508,7 @@
   padding: 7px 9px 5px;
   font-size: var(--text-xs);
   line-height: 1.4;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--muted-foreground);
 }
 .composer-menu [data-slot='dropdown-menu-sub-trigger'],
@@ -521,7 +521,7 @@
   border-radius: 6px;
   font-size: var(--text-sm);
   line-height: 1.4;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .composer-menu [data-slot='dropdown-menu-radio-item'],
 .composer-menu [data-slot='dropdown-menu-checkbox-item'] {
@@ -590,7 +590,7 @@
 .composer-tooltip {
   font-size: var(--text-xs);
   line-height: 1.6;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .composer-context-detail {
   display: block;
@@ -602,7 +602,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 9px;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .composer-context-heading > span:last-child {
   opacity: 0.65;
@@ -752,7 +752,7 @@
   }
 }
 
-.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 400; }
+.composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 
 /* 图片附件：文件名可点，打开放大查看器；图标与其它附件一致 */
 .composer-file > .attachment-image[data-variant='chip'] {
