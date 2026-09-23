@@ -477,6 +477,7 @@ export default {
       shortcuts: '快捷键',
       updates: '更新',
       diagnostics: '诊断',
+      about: '关于',
     },
     account: {
       hint: '查看当前账号及服务器信息，管理此设备上的登录账号。',
@@ -869,6 +870,14 @@ export default {
       teamConfig: '团队配置',
       noTeam: '暂无团队配置',
       logsDir: '日志文件夹',
+    },
+    about: {
+      legal: '协议',
+      credits: '第三方素材',
+      viewLicense: '许可原文',
+      misansHolder: '小米科技有限责任公司',
+      misansLicense: 'MiSans 字体知识产权许可协议',
+      oflLicense: 'SIL 开放字体许可证 1.1',
     },
   },
   login: {

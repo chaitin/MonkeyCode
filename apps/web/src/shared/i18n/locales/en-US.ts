@@ -495,6 +495,7 @@ export default {
       shortcuts: 'Shortcuts',
       updates: 'Updates',
       diagnostics: 'Diagnostics',
+      about: 'About',
     },
     account: {
       hint: 'View account and server details, and manage signed-in accounts on this device.',
@@ -887,6 +888,14 @@ export default {
       teamConfig: 'Team configuration',
       noTeam: 'No team configuration available',
       logsDir: 'Log folder',
+    },
+    about: {
+      legal: 'Legal',
+      credits: 'Third-party assets',
+      viewLicense: 'Full license',
+      misansHolder: 'Xiaomi Inc.',
+      misansLicense: 'MiSans Font Intellectual Property License Agreement',
+      oflLicense: 'SIL Open Font License 1.1',
     },
   },
   login: {

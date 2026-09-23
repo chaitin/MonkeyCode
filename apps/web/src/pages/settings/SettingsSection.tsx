@@ -9,6 +9,7 @@ import { useSettings } from '@/features/settings/store'
 import { LOCALES, setLocale } from '@/shared/i18n'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
+import { AboutSection } from './sections/AboutSection'
 import { AccountSection } from './sections/AccountSection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
@@ -102,6 +103,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     shortcuts: ShortcutsSection,
     updates: UpdatesSection,
     diagnostics: DiagnosticsSection,
+    about: AboutSection,
   }
   const Section = SECTIONS[section]
 
