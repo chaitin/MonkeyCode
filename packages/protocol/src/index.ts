@@ -13,7 +13,6 @@ export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isIm
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export type { LocalMcpServer, MaskedMcpKeys } from './mcp'
-export type { MediaModelProtocol, MediaOperation, MediaModelInput, MediaModel, MediaModelDirectory } from './media'
 export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
 export type {
   SessionStatus,

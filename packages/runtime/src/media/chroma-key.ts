@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import type { GeneratedImage } from './agnes.ts'
+import type { GeneratedImage } from './types.ts'
 import type { LayerSpec } from './layer-plan.ts'
 import type { MediaSource } from './types.ts'
 

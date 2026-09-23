@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { chromaBackgroundAlpha, type ChromaKey } from './chroma-key.ts'
-import type { GeneratedImage } from './agnes.ts'
+import type { GeneratedImage } from './types.ts'
 import type { LayerSpec } from './layer-plan.ts'
 import type { MediaSource } from './types.ts'
 

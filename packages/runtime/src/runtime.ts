@@ -152,7 +152,6 @@ export class Runtime {
             baseUrl: gateway.base_url,
             apiKey: key.api_key,
             model: model.model,
-            operations: model.image_config?.operations?.map(operation => operation === 'generate' ? 'generate_image' : 'edit_image'),
           }
         }
         const current = resolve()

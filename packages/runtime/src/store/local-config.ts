@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { open, seal } from '../crypto.ts'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { readJson, writeJson } from './files.ts'
-import type { ComposerDraft, DraftBook, DraftTarget, LocalMcpServer, MediaModel, MediaModelInput, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { ComposerDraft, DraftBook, DraftTarget, LocalMcpServer, ModelThinking, ResourcePreferences, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
 import { toolFilter } from '../engines/ohmyagent/config.ts'
 import { resourceId } from '../server/resource-client.ts'
@@ -23,7 +22,6 @@ export interface ProfilePreferences {
   resources?: ResourcePreferences
   skillSelectionVersion?: 2
   display?: DisplayPreferences
-  default_media_model_id?: string | null
 }
 
 /** 纯展示偏好：不下发给引擎，只决定运行时给客户端送什么 */
@@ -117,7 +115,6 @@ export class LocalConfig {
   private readonly prefsFile: string
   private readonly draftsFile: string
   private readonly mcpFile: string
-  private readonly mediaModelsFile: string
   private readonly key: Buffer
   /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：能解密什么都不会有，也不允许写加密文件 */
   private readonly ephemeralKey: boolean
@@ -128,7 +125,6 @@ export class LocalConfig {
     this.prefsFile = join(profileDir, 'prefs.json')
     this.draftsFile = join(profileDir, 'drafts.json')
     this.mcpFile = localMcpFile(profileDir)
-    this.mediaModelsFile = join(profileDir, 'media-models.json')
     this.key = dataKey
     this.ephemeralKey = Boolean(options.ephemeralKey)
   }
@@ -184,49 +180,6 @@ export class LocalConfig {
     if (patch.tool_summaries !== undefined && typeof patch.tool_summaries !== 'boolean') throw new Error('Invalid display preference')
     this.patchPreferences({ display: { ...this.displayPreferences(), ...patch } })
     return this.displayPreferences()
-  }
-  defaultMediaModel(): string | null {
-    return this.preferences().default_media_model_id ?? null
-  }
-  setDefaultMediaModel(id: string | null): void {
-    if (id !== null && !this.mediaModels().some(model => model.id === id)) throw new Error('Unknown media model')
-    this.patchPreferences({ default_media_model_id: id })
-  }
-  mediaModels(): Array<MediaModelInput & { id: string; api_key: string }> {
-    const value = readJson<{ ciphertext: string; nonce: string }>(this.mediaModelsFile)
-    if (!value) return []
-    const models = JSON.parse(open(this.key, { ciphertext: Buffer.from(value.ciphertext, 'base64'), nonce: Buffer.from(value.nonce, 'base64') })) as Array<MediaModelInput & { id: string; api_key: string }>
-    return models.map(validateMediaModel)
-  }
-  mediaModelView(): MediaModel[] {
-    return this.mediaModels().map(({ api_key, ...model }) => ({ ...model, api_key_configured: Boolean(api_key) }))
-  }
-  saveMediaModel(input: MediaModelInput, id?: string): MediaModel {
-    if (this.ephemeralKey) throw new Error('MONKEYAI_DATA_KEY is required to save media model configuration')
-    const models = this.mediaModels()
-    const index = id ? models.findIndex(model => model.id === id) : -1
-    if (id && index < 0) throw new Error('Unknown media model')
-    const previous = index >= 0 ? models[index] : undefined
-    const value = validateMediaModel({ ...input, id: id ?? randomUUID(), api_key: input.api_key?.trim() || previous?.api_key || '' })
-    if (!value.api_key) throw new Error('Media model API key is required')
-    if (index >= 0) models[index] = value
-    else models.push(value)
-    const sealed = seal(this.key, JSON.stringify(models))
-    writeJson(this.mediaModelsFile, { ciphertext: sealed.ciphertext.toString('base64'), nonce: sealed.nonce.toString('base64') })
-    if (!this.defaultMediaModel()) this.patchPreferences({ default_media_model_id: value.id })
-    const { api_key, ...view } = value
-    return { ...view, api_key_configured: Boolean(api_key) }
-  }
-  deleteMediaModel(id: string): void {
-    if (this.ephemeralKey) throw new Error('MONKEYAI_DATA_KEY is required to save media model configuration')
-    const models = this.mediaModels()
-    const next = models.filter(model => model.id !== id)
-    if (next.length === models.length) throw new Error('Unknown media model')
-    if (next.length) {
-      const sealed = seal(this.key, JSON.stringify(next))
-      writeJson(this.mediaModelsFile, { ciphertext: sealed.ciphertext.toString('base64'), nonce: sealed.nonce.toString('base64') })
-    } else rmSync(this.mediaModelsFile, { force: true })
-    if (this.defaultMediaModel() === id) this.patchPreferences({ default_media_model_id: next[0]?.id ?? null })
   }
   lastWorkspace(): string {
     return this.preferences().last_workspace ?? ''
@@ -335,15 +288,6 @@ function mergeSecrets(incoming: Record<string, string>, previous: Record<string,
   const merged: Record<string, string> = {}
   for (const [key, value] of Object.entries(incoming)) merged[key] = value === '' && previous?.[key] ? previous[key] : value
   return merged
-}
-
-function validateMediaModel(value: MediaModelInput & { id: string; api_key: string }): MediaModelInput & { id: string; api_key: string } {
-  if (!value || typeof value !== 'object' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value.id) || typeof value.display_name !== 'string' || !value.display_name.trim() || !['agnes', 'grok'].includes(value.protocol) || typeof value.model !== 'string' || !value.model.trim() || typeof value.base_url !== 'string' || typeof value.api_key !== 'string') throw new Error('Invalid media model')
-  const url = new URL(value.base_url)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Invalid media model URL')
-  if (!Array.isArray(value.operations) || !value.operations.includes('generate_image') || value.operations.some(operation => !['generate_image', 'edit_image', 'remove_background', 'extract_layers', 'upscale_image'].includes(operation))) throw new Error('Invalid media model operations')
-  if (value.default_parameters !== undefined && (!value.default_parameters || typeof value.default_parameters !== 'object' || Array.isArray(value.default_parameters))) throw new Error('Invalid media model parameters')
-  return { ...value, display_name: value.display_name.trim(), model: value.model.trim(), base_url: value.base_url.replace(/\/+$/, ''), api_key: value.api_key.trim(), operations: [...new Set(value.operations)], ...(value.default_parameters ? { default_parameters: { ...value.default_parameters } } : {}) }
 }
 
 export function maskMcpServer(server: McpServer): LocalMcpServer {

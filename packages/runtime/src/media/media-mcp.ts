@@ -118,5 +118,4 @@ export class MediaMcpServer {
 }
 
 export type { ResolvedMediaModel, GeneratedMediaArtifact, GenerateImageInput, MediaMcpDeps, MediaServiceDeps, SaveMediaArtifactInput } from './types.ts'
-export { MediaProviderError, generateAgnesImage } from './agnes.ts'
-export { generateGrokImage } from './grok.ts'
+export { MediaProviderError } from './errors.ts'

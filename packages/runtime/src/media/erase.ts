@@ -1,7 +1,6 @@
 import sharp from 'sharp'
 import type { CanvasPoint } from '@monkeyai/protocol'
-import type { GeneratedImage } from './agnes.ts'
-import type { MediaSource } from './types.ts'
+import type { GeneratedImage, MediaSource } from './types.ts'
 import { CanvasError } from '../store/design-canvas.ts'
 
 const MAX_PIXELS = 20_000_000

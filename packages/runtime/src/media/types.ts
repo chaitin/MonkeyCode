@@ -1,12 +1,16 @@
 export interface ResolvedMediaModel {
   id: string
-  protocol: string
+  protocol: 'monkeyai_image'
   baseUrl: string
   apiKey: string
   model: string
-  defaultParameters?: Record<string, unknown>
   timeoutMs?: number
-  operations?: Array<'generate_image' | 'edit_image' | 'remove_background' | 'extract_layers' | 'upscale_image'>
+}
+
+export interface GeneratedImage {
+  data: Buffer
+  mimeType: string
+  revisedPrompt?: string
 }
 
 export interface GenerateImageInput {
@@ -36,7 +40,7 @@ export interface SaveMediaArtifactInput {
 }
 
 export interface MediaServiceDeps {
-  resolveModel(sessionId: string, modelId?: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
+  resolveModel(sessionId: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
   readSource(sessionId: string, sourcePath: string): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch

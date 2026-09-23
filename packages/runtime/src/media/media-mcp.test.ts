@@ -4,7 +4,7 @@ import sharp from 'sharp'
 import { MediaService } from './media-service.ts'
 import { MediaMcpServer } from './media-mcp.ts'
 
-async function fixture(operations: Array<'generate_image' | 'edit_image'> = ['generate_image', 'edit_image'], providerStatus = 200) {
+async function fixture(providerStatus = 200) {
   const width = 12, height = 12, pixels = Buffer.alloc(width * height * 3)
   for (let pixel = 0; pixel < width * height; pixel++) pixels.set([0, 255, 0], pixel * 3)
   for (let y = 3; y < 9; y++) for (let x = 4; x < 8; x++) pixels.set([220, 40, 30], (y * width + x) * 3)
@@ -19,26 +19,52 @@ async function fixture(operations: Array<'generate_image' | 'edit_image'> = ['ge
   const whitePixels = Buffer.alloc(width * height * 3, 255)
   for (let y = 3; y < 9; y++) for (let x = 4; x < 8; x++) whitePixels.set([220, 40, 30], (y * width + x) * 3)
   const whiteIsolation = await sharp(whitePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
-  const calls: string[] = [], requestBodies: Record<string, any>[] = []
+  const calls: string[] = [], requestBodies: Record<string, any>[] = [], uploads: Buffer[] = []
   const plan = [{ name: '向日葵', description: '完整向日葵，包含花盘、花瓣、茎和叶，不包含瓢虫', kind: 'object' }, { name: '瓢虫', description: '右侧小瓢虫，不包含向日葵', kind: 'object' }]
   const source = await sharp({ create: { width, height, channels: 3, background: { r: 100, g: 120, b: 140 } } }).png().toBuffer()
   const saved: Buffer[] = []
   let requestBody: Record<string, unknown> = {}
   const server = new MediaService({
-    resolveModel: () => ({ id: 'media-1', protocol: 'agnes', baseUrl: 'https://agnes.test/v1', apiKey: 'secret', model: 'agnes-image-2.5-flash', operations }),
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'grok-imagine-image-2.0' }),
     readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
     saveArtifact: (_sessionId, input) => { saved.push(input.data); return { sourcePath: `.monkeyai/media/generated/${saved.length}.png`, mimeType: input.mimeType, size: input.data.length } },
     fetch: async (input, init) => {
-      calls.push(String(input))
-      requestBody = JSON.parse(String(init?.body))
-      requestBodies.push(requestBody)
+      const url = String(input)
+      if (url.endsWith('/images/inputs')) {
+        const file = (init?.body as FormData).get('file')
+        assert.ok(file instanceof Blob)
+        uploads.push(Buffer.from(await file.arrayBuffer()))
+        return Response.json({ file_id: `file-${uploads.length}` }, { status: 201 })
+      }
+      if (url.endsWith('/images/edits') || url.endsWith('/images/generations')) {
+        calls.push(url)
+        requestBody = JSON.parse(String(init?.body))
+        requestBodies.push(requestBody)
+        if (providerStatus !== 200) return Response.json({ error: { message: 'reference image unsupported by provider' } }, { status: providerStatus })
+        return Response.json({ id: `task-${calls.length}`, status: 'succeeded', outputs: [{ url: `/v1/images/outputs/${calls.length}.png`, mime_type: 'image/png' }] }, { status: 202 })
+      }
       const prompt = String(requestBody.prompt)
       const key = prompt.match(/#[0-9A-F]{6}/i)?.[0]
       const image = prompt.includes('pure white') ? whiteIsolation : key ? await keyedIsolation(key) : generated
-      return providerStatus === 200 ? Response.json({ data: [{ b64_json: image.toString('base64') }] }) : Response.json({ error: { message: 'reference image unsupported by provider' } }, { status: providerStatus })
+      return new Response(image, { headers: { 'content-type': 'image/png' } })
     },
   })
-  return { server, saved, requestBody: () => requestBody, requestBodies, width, calls, plan }
+  return { server, saved, requestBody: () => requestBody, requestBodies, width, calls, plan, uploads }
+}
+
+function backendFetch(output: (body: Record<string, any>) => Buffer | Promise<Buffer>, onBody?: (body: Record<string, any>) => void): typeof fetch {
+  let generated: Buffer = Buffer.alloc(0)
+  return async (input, init) => {
+    const url = String(input)
+    if (url.endsWith('/images/inputs')) return Response.json({ file_id: 'file-1' }, { status: 201 })
+    if (url.endsWith('/images/edits') || url.endsWith('/images/generations')) {
+      const body = JSON.parse(String(init?.body)) as Record<string, any>
+      onBody?.(body)
+      generated = await output(body)
+      return Response.json({ id: 'task-1', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/result.png', mime_type: 'image/png' }] }, { status: 202 })
+    }
+    return new Response(generated, { headers: { 'content-type': 'image/png' } })
+  }
 }
 
 test('verbatim user-prompt tool sends session-owned text to the image provider', async t => {
@@ -55,7 +81,7 @@ test('verbatim user-prompt tool sends session-owned text to the image provider',
   const generated = await call({ parameters: { ratio: '1:1' } })
   assert.equal(generated.result.isError, undefined)
   assert.equal(f.requestBody().prompt, original)
-  assert.equal(f.requestBody().ratio, '1:1')
+  assert.equal(f.requestBody().aspect_ratio, '1:1')
   const rejected = await call({ prompt: 'Agent 擅自改写的猴头' })
   assert.equal(rejected.result.isError, true)
   assert.equal(f.calls.length, 1)
@@ -110,11 +136,11 @@ test('layer extraction requires an agent-provided layer plan', async () => {
   assert.equal(f.calls.length, 0)
 })
 
-test('remove background uses edit capability without a provider remove_background operation', async () => {
+test('remove background uses the backend image edit capability', async () => {
   const f = await fixture()
   const result = await f.server.removeBackground('session-1', { source_path: 'source.png' })
-  const body = f.requestBody() as { extra_body?: { image?: string[] } }
-  assert.match(body.extra_body?.image?.[0] ?? '', /^data:image\/png;base64,/)
+  const body = f.requestBody() as { images?: Array<{ file_id?: string }> }
+  assert.equal(body.images?.[0]?.file_id, 'file-1')
   assert.equal(result.mime_type, 'image/png')
   const rgba = await sharp(f.saved[0]!).ensureAlpha().raw().toBuffer()
   assert.equal(rgba[(1 * f.width + 1) * 4 + 3], 0)
@@ -142,21 +168,8 @@ test('effect layers use footprint semantics instead of object-category assumptio
   assert.doesNotMatch(String(f.requestBody().prompt), /semantic entity/)
 })
 
-test('legacy generation-only configuration does not gate built-in media tools', async () => {
-  const f = await fixture(['generate_image'])
-  await f.server.removeBackground('session-1', { source_path: 'source.png' })
-  await f.server.extractLayers('session-1', { source_path: 'source.png', layers: [
-    { name: '主体', description: '红色主体', kind: 'object' },
-  ] })
-  await f.server.edit('session-1', { source_path: 'source.png', prompt: 'Make the subject red' })
-  await f.server.upscale('session-1', { source_path: 'source.png' })
-  assert.equal(f.saved.length, 4)
-  const body = f.requestBody() as { extra_body?: { image?: string[] } }
-  assert.match(body.extra_body?.image?.[0] ?? '', /^data:image\/png;base64,/)
-})
-
 test('provider rejection is preserved rather than replaced by a local capability error', async () => {
-  const f = await fixture(['generate_image'], 400)
+  const f = await fixture(400)
   await assert.rejects(f.server.removeBackground('session-1', { source_path: 'source.png' }), /reference image unsupported by provider/)
   assert.notDeepEqual(f.requestBody(), {})
   assert.equal(f.saved.length, 0)
@@ -166,9 +179,10 @@ test('erase uses the model to reconstruct only the brushed region', async () => 
   const f = await fixture()
   await f.server.eraseRegion('session-1', { source_path: 'source.png', points: [{ x: 0.5, y: 0.5 }], radius: 0.12 })
   assert.equal(f.calls.length, 1)
-  const body = f.requestBody() as { prompt?: string; extra_body?: { image?: string[] } }
+  const body = f.requestBody() as { prompt?: string; images?: Array<{ file_id?: string }> }
   assert.match(body.prompt ?? '', /associated cast shadow/)
-  const marked = await sharp(Buffer.from(String(body.extra_body?.image?.[0]).split(',')[1]!, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.equal(body.images?.[0]?.file_id, 'file-1')
+  const marked = await sharp(f.uploads[0]!).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const markedCenter = (6 * marked.info.width + 6) * marked.info.channels
   assert.deepEqual([...marked.data.subarray(markedCenter, markedCenter + 3)], [255, 0, 255])
   const output = await sharp(f.saved[0]!).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
@@ -178,14 +192,13 @@ test('erase uses the model to reconstruct only the brushed region', async () => 
   assert.equal(output.data[center + 3], 255, 'erase reconstructs pixels instead of making a transparent hole')
 })
 
-test('upscale edits the source with structural constraints and high-resolution Agnes parameters', async () => {
+test('upscale edits the source with backend image parameters', async () => {
   const f = await fixture()
   await f.server.upscale('session-1', { source_path: 'source.png', prompt: 'Refine the leaf veins' })
-  const body = f.requestBody() as { size?: string; ratio?: string; prompt?: string; extra_body?: { image?: string[]; input_fidelity?: string } }
-  assert.equal(body.size, '2K')
-  assert.equal(body.ratio, '1:1')
-  assert.equal(body.extra_body?.input_fidelity, 'high')
-  assert.match(body.extra_body?.image?.[0] ?? '', /^data:image\/png;base64,/)
+  const body = f.requestBody() as { quality?: string; aspect_ratio?: string; prompt?: string; images?: Array<{ file_id?: string }> }
+  assert.equal(body.quality, '2K')
+  assert.equal(body.aspect_ratio, '1:1')
+  assert.equal(body.images?.[0]?.file_id, 'file-1')
   assert.match(body.prompt ?? '', /Preserve every original object/)
   assert.match(body.prompt ?? '', /Refine the leaf veins/)
 })
@@ -193,10 +206,9 @@ test('upscale edits the source with structural constraints and high-resolution A
 test('repair restores the full image while preserving content and canvas dimensions', async () => {
   const f = await fixture()
   const result = await f.server.repair('session-1', { source_path: 'source.png' })
-  const body = f.requestBody() as { size?: string; prompt?: string; extra_body?: { image?: string[]; input_fidelity?: string } }
-  assert.equal(body.size, '1K')
-  assert.equal(body.extra_body?.input_fidelity, 'high')
-  assert.match(body.extra_body?.image?.[0] ?? '', /^data:image\/png;base64,/)
+  const body = f.requestBody() as { quality?: string; prompt?: string; images?: Array<{ file_id?: string }> }
+  assert.equal(body.quality, '1K')
+  assert.equal(body.images?.[0]?.file_id, 'file-1')
   assert.match(body.prompt ?? '', /enhanced restoration/)
   assert.match(body.prompt ?? '', /compression artifacts, noise, banding, scratches/)
   assert.match(body.prompt ?? '', /exact readable text and spelling/)
@@ -213,21 +225,19 @@ test('repair fills accidental transparent holes while retaining the true transpa
   const source = await sharp(sourcePixels, { raw: { width: 5, height: 5, channels: 4 } }).png().toBuffer()
   let saved: Buffer | undefined, prompt = ''
   const server = new MediaService({
-    resolveModel: () => ({ id: 'media-1', protocol: 'agnes', baseUrl: 'https://agnes.test/v1', apiKey: 'secret', model: 'agnes-image-2.5-flash' }),
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'grok-imagine-image-2.0' }),
     readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
     saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/repaired.png', mimeType: input.mimeType, size: input.data.length } },
-    fetch: async (_input, init) => {
-      const body = JSON.parse(String(init?.body)) as { prompt: string }
-      prompt = body.prompt
-      const hex = body.prompt.match(/uniform RGB #(\w{6})/)?.[1]
+    fetch: backendFetch(async body => {
+      prompt = String(body.prompt)
+      const hex = prompt.match(/uniform RGB #(\w{6})/)?.[1]
       assert.ok(hex)
       const key = [0, 2, 4].map(index => Number.parseInt(hex.slice(index, index + 2), 16))
       const generatedPixels = Buffer.alloc(5 * 5 * 3)
       for (let pixel = 0; pixel < 25; pixel++) generatedPixels.set(key, pixel * 3)
       for (let y = 1; y <= 3; y++) for (let x = 1; x <= 3; x++) generatedPixels.set([80, 170, 70], (y * 5 + x) * 3)
-      const generated = await sharp(generatedPixels, { raw: { width: 5, height: 5, channels: 3 } }).png().toBuffer()
-      return Response.json({ data: [{ b64_json: generated.toString('base64') }] })
-    },
+      return sharp(generatedPixels, { raw: { width: 5, height: 5, channels: 3 } }).png().toBuffer()
+    }),
   })
 
   await server.repair('session-1', { source_path: 'source.png' })
@@ -249,10 +259,10 @@ test('upscale preserves the source alpha exactly and cannot punch holes or add r
   const generated = await sharp(generatedPixels, { raw: { width: 4, height: 4, channels: 4 } }).png().toBuffer()
   let saved: Buffer | undefined, requestBody: Record<string, any> = {}
   const server = new MediaService({
-    resolveModel: () => ({ id: 'media-1', protocol: 'agnes', baseUrl: 'https://agnes.test/v1', apiKey: 'secret', model: 'agnes-image-2.5-flash' }),
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'grok-imagine-image-2.0' }),
     readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
     saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/upscaled.png', mimeType: input.mimeType, size: input.data.length } },
-    fetch: async (_input, init) => { requestBody = JSON.parse(String(init?.body)); return Response.json({ data: [{ b64_json: generated.toString('base64') }] }) },
+    fetch: backendFetch(() => generated, body => { requestBody = body }),
   })
   await server.upscale('session-1', { source_path: 'source.png' })
   assert.match(String(requestBody.prompt), /do not move, shrink, expand, erase, or cut holes/)
@@ -261,25 +271,4 @@ test('upscale preserves the source alpha exactly and cannot punch holes or add r
   assert.equal(data[(0 * 4 + 0) * 4 + 3], 255)
   assert.equal(data[(1 * 4 + 1) * 4 + 3], 255)
   assert.equal(data[(3 * 4 + 3) * 4 + 3], 0)
-})
-
-test('upscale uses the Grok image-edit endpoint with its 2K parameter dialect', async () => {
-  const grokSource = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#ffffff' } }).png().toBuffer()
-  const calls: string[] = []
-  let body: { resolution?: string; aspect_ratio?: string; image?: { url?: string }; prompt?: string } = {}
-  const server = new MediaService({
-    resolveModel: () => ({ id: 'grok-1', protocol: 'grok', baseUrl: 'https://gateway.test/api/open/openai', apiKey: 'secret', model: 'grok-imagine-image-2.0' }),
-    readSource: () => ({ data: grokSource, mimeType: 'image/png', sourcePath: 'source.png' }),
-    saveArtifact: (_sessionId, input) => ({ sourcePath: '.monkeyai/media/generated/grok.png', mimeType: input.mimeType, size: input.data.length }),
-    fetch: async (input, init) => {
-      calls.push(String(input))
-      body = JSON.parse(String(init?.body))
-      return Response.json({ data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII=' }] })
-    },
-  })
-  await server.upscale('session-1', { source_path: 'source.png' })
-  assert.equal(calls[0], 'https://gateway.test/api/open/openai/images/edits')
-  assert.equal(body.resolution, '2k')
-  assert.equal(body.aspect_ratio, '1:1')
-  assert.match(body.image?.url ?? '', /^data:image\/png;base64,/)
 })

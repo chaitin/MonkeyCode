@@ -1,27 +1,17 @@
 # Media MCP 本地调试
 
-当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。媒体模型通过独立 `MediaModelDirectory` 管理；需要模型的 Tool Call 传媒体模型配置 ID，Runtime 每次调用动态解析 Provider、上游模型、地址、凭证和默认参数，不暴露给 OMA。本地处理工具不读取媒体模型配置。当前 Provider Adapter 支持 Agnes 与 Grok Imagine。
+当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。Runtime 从服务端模型目录读取第一个图片模型，并统一通过 MonkeyAI 图片网关调用；上游具体模型、网关地址和短期调用凭证不会暴露给 OMA。VTracer 等本地处理工具不读取图片模型配置。
 
 ## 配置与启动
 
-在客户端“设置 → 模型 → 媒体模型”中选择 Agnes 或 Grok Imagine，填写名称、上游模型 ID、API 根地址和密钥，并设为默认；凭证保存在本机加密配置中，Renderer 只读取遮蔽视图。Grok 可使用 `grok-imagine-image-2.0` 和 `https://api.x.ai/v1`。新建设计任务时可选择媒体模型。
-
-环境变量仅保留为开发降级路径（根地址应是调用 `/images/generations` 前的部分）：
-
-```bash
-MONKEYAI_MEDIA_BASE_URL='<agnes-api-base>' \
-MONKEYAI_MEDIA_API_KEY='<agnes-api-key>' \
-pnpm dev
-```
-
-两个变量必须同时存在。Runtime 会删除传给 OMA 子进程的这两个变量。
+图片模型目录、网关地址和调用凭证由 ConfigSync 从服务端同步。客户端不保存 Agnes、Grok 等上游 Provider 的直连地址或密钥，也不提供本地媒体模型选择入口。
 
 ## 端到端验证
 
 新建设计任务后输入：
 
 ```text
-请使用 agnes-image-2.5-flash、1K、16:9 生成一张产品发布会主视觉，并把生成结果作为图片节点放到画布上。
+请使用当前图片模型以 1K、16:9 生成一张产品发布会主视觉，并把生成结果作为图片节点放到画布上。
 ```
 
 期望调用顺序：
@@ -34,16 +24,14 @@ media_generate_image
 → 画布图片节点
 ```
 
-生成记录保存在 `.monkeyai/media/records/<id>.json`，不包含凭证。Agnes 2.0 只接受 `1024x768`、`1024x1024`、`768x1024` 且不接受 ratio；2.1/2.5 支持 `1K`–`4K` 与比例参数。
-
-Grok Imagine 支持生成与最多 5 张参考图编辑。参数可使用通用别名 `ratio`、`size`，Adapter 会分别转换为 xAI 的 `aspect_ratio`、`resolution`；也可直接传原生参数。分辨率支持 `1K`、`1.5K`、`2K`，质量支持 `low`、`medium`、`auto`。
+生成记录保存在 `.monkeyai/media/records/<id>.json`，不包含凭证。Runtime 将通用的 `size`、`ratio` 参数转换为后端接口的 `quality`、`aspect_ratio`，实际支持范围由服务端图片模型校验。
 
 ## 图片处理工具
 
 - `media_generate_image`：使用 Agent 提交的 `prompt` 文生图。
 - `media_generate_user_prompt`：仅用于当前用户消息本身就是完整目标 Logo 提示词的情况；媒体服务直接从会话存储读取该轮唯一的用户文本并原样生成，不接收 Agent 改写的 `prompt`。消息带请求前缀、旧品牌参考或解释时不使用。
 - `media_edit_image`：以工作区图片为参考执行非破坏式图生图。
-- `media_remove_background`：让 Agnes 生成纯绿背景，再由 Runtime 进行边缘采样、色键转 Alpha、去绿和原图 RGB 回填。
+- `media_remove_background`：让后端图片模型生成纯色背景隔离图，再由 Runtime 进行边缘采样、色键转 Alpha 和原图 RGB 回填。
 - `media_extract_layers`：按 1–10 个语义层逐层生成；背景补全遮挡区域，对象、文字和特效输出透明 PNG。每层独立计费，单层失败不会丢弃其他成功层。
 - `media_upscale_image`：以 2K 或 4K 重新生成忠实高清版本。
 - `media_vectorize_image`：使用本地 VTracer 将 PNG、JPEG 或 WebP 描摹成由真实 `<path>` 组成的 SVG。该工具不调用媒体模型，也不会把原位图嵌入 SVG。
@@ -65,7 +53,6 @@ Runtime 将长边限制到 2048 像素，拒绝超过 10,000 条路径、超过 
 
 ## 当前边界
 
-- 当前 Provider Adapter 支持 Agnes 与 Grok Imagine。
-- Media MCP 不保存固定 Provider 配置；Runtime 从独立媒体模型目录按 Tool Call 的模型 ID 动态解析。
-- 尺寸与比例由对应 Provider Adapter 校验。
-- 环境变量仅是开发降级配置；未来 Agent Runtime 可替换目录和凭证解析来源而不改变 Tool Schema。
+- Media MCP 只调用 MonkeyAI 图片网关，不直连 Agnes、Grok 等上游 Provider。
+- Runtime 当前使用服务端模型目录中的第一个图片模型。
+- 尺寸、比例及上游模型能力由后端接口校验。

@@ -1,5 +1,5 @@
-import { MediaProviderError, type GeneratedImage } from './agnes.ts'
-import type { GenerateImageInput, ResolvedMediaModel } from './types.ts'
+import { MediaProviderError } from './errors.ts'
+import type { GenerateImageInput, GeneratedImage, ResolvedMediaModel } from './types.ts'
 
 interface ImageTask {
   id: string
@@ -9,6 +9,14 @@ interface ImageTask {
 
 const POLL_MS = 500
 const DEFAULT_TIMEOUT_MS = 360_000
+
+export function backendUpscaleParameters(scale: 2 | 4, ratio: string, parameters: Record<string, unknown>): Record<string, unknown> {
+  return { ...parameters, quality: `${scale}K`, aspect_ratio: ratio }
+}
+
+export function backendEditParameters(ratio: string, parameters: Record<string, unknown>): Record<string, unknown> {
+  return { ...parameters, aspect_ratio: ratio }
+}
 
 export async function generateBackendImage(config: ResolvedMediaModel, input: GenerateImageInput, fetchImpl: typeof globalThis.fetch = globalThis.fetch, log: (line: string) => void = () => {}): Promise<GeneratedImage> {
   if (config.protocol !== 'monkeyai_image') throw new MediaProviderError('unsupported_media_protocol')

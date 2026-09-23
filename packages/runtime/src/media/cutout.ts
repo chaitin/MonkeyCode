@@ -1,6 +1,6 @@
 import sharp from 'sharp'
-import type { GeneratedImage } from './agnes.ts'
-import { MediaProviderError } from './agnes.ts'
+import { MediaProviderError } from './errors.ts'
+import type { GeneratedImage } from './types.ts'
 import { chromaBackgroundAlpha, type ChromaKey } from './chroma-key.ts'
 import type { MediaSource } from './types.ts'
 

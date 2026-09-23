@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import type { GeneratedImage } from './agnes.ts'
+import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
 import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
 import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha } from './cutout.ts'
 import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
 import { extractBoundedSubject, extractMaskedLayer, prepareBackgroundLayer } from './layer-mask.ts'
-import { mediaProvider } from './provider-adapters.ts'
-import type { GenerateImageInput, MediaServiceDeps, MediaSource, ResolvedMediaModel } from './types.ts'
+import type { GenerateImageInput, GeneratedImage, MediaServiceDeps, MediaSource, ResolvedMediaModel } from './types.ts'
 import { vectorizeImage, type VectorizeDetail, type VectorizeMode } from './vectorize.ts'
 
 export type LayerProgress = { stage: 'generating'; current?: number; total?: number }
@@ -39,7 +38,7 @@ export class MediaService {
     const prepared = await prepareEraseEdit(source, { points: points as Array<{ x: number; y: number }>, radius })
     const config = await this.model(sessionId, args)
     const aspect = prepared.width / prepared.height
-    const parameters = mediaProvider(config).editParameters(config, { parameters: mediaParameters(args), aspect, ratio: nearestRatio(aspect) })
+    const parameters = backendEditParameters(nearestRatio(aspect), mediaParameters(args))
     const prompt = 'The image contains a bright RGB #FF00FF brush mark identifying an unwanted foreground object. Remove the complete selected object and its associated cast shadow, then reconstruct the scene that naturally continues behind it from the surrounding texture, pattern, geometry, color, and lighting. For example, if it covers part of a flower disk, continue the flower disk naturally through the marked area. Change only the marked region and its immediate seam. Preserve every unmarked object, edge, position, color, and detail exactly. Uniform RGB #00FF00 outside the subject represents pre-existing transparency and must remain untouched. Do not leave magenta, a hole, transparency, blur, a duplicate object, or a removal shadow.'
     const generated = await this.run(config, { prompt, parameters, images: [prepared.marked] })
     const image = await compositeEraseResult(prepared, generated)
@@ -129,7 +128,7 @@ export class MediaService {
     const config = await this.model(sessionId, args)
     const dimensions = await imageDimensions(source.data)
     const aspect = dimensions.width / dimensions.height
-    const parameters = mediaProvider(config).upscaleParameters(config, { scale, aspect, ratio: nearestRatio(aspect), parameters: mediaParameters(args) })
+    const parameters = backendUpscaleParameters(scale, nearestRatio(aspect), mediaParameters(args))
     const prepared = await prepareUpscaleSource(source)
     const prompt = upscalePrompt(detail, prepared.isCutout)
     const generated = await this.run(config, { prompt, parameters, images: [prepared.source] })
@@ -158,7 +157,7 @@ export class MediaService {
     const prepared = await prepareUpscaleSource(source, key)
     const dimensions = await imageDimensions(prepared.source.data)
     const aspect = dimensions.width / dimensions.height
-    const parameters = mediaProvider(config).editParameters(config, { parameters: processedParameters(args), aspect, ratio: nearestRatio(aspect) })
+    const parameters = backendEditParameters(nearestRatio(aspect), processedParameters(args))
     const prompt = repairPrompt(detail, prepared.isCutout, key)
     const generated = await this.run(config, { prompt, parameters, images: [prepared.source] })
     const resizedData = await sharp(generated.data).rotate().resize(dimensions.width, dimensions.height, { fit: 'fill' }).png().toBuffer()
@@ -181,12 +180,11 @@ export class MediaService {
     const config = await this.deps.resolveModel(sessionId)
     if (!config) throw new Error('media_model_not_configured')
     validateConfig(config)
-    // 工具由客户端实现；旧配置的 operations 不是 Provider 能力声明，不能据此拦截调用。
     return config
   }
 
   private async run(config: ResolvedMediaModel, input: GenerateImageInput): Promise<GeneratedImage> {
-    return mediaProvider(config).generate(config, { ...input, parameters: { ...(config.defaultParameters ?? {}), ...input.parameters } }, this.deps.fetch, this.deps.log)
+    return generateBackendImage(config, input, this.deps.fetch, this.deps.log)
   }
 
   private async save(sessionId: string, config: ResolvedMediaModel, prompt: string, image: GeneratedImage) {
@@ -196,7 +194,7 @@ export class MediaService {
 
 }
 
-function validateConfig(config: ResolvedMediaModel): void { if (!config.protocol || !config.apiKey || !config.model) throw new Error('invalid_media_model_config'); let url: URL; try { url = new URL(config.baseUrl) } catch { throw new Error('invalid_media_model_config') } if (!url.hostname || !['https:', 'http:'].includes(url.protocol)) throw new Error('invalid_media_model_config') }
+function validateConfig(config: ResolvedMediaModel): void { if (config.protocol !== 'monkeyai_image' || !config.apiKey || !config.model) throw new Error('invalid_media_model_config'); let url: URL; try { url = new URL(config.baseUrl) } catch { throw new Error('invalid_media_model_config') } if (!url.hostname || !['https:', 'http:'].includes(url.protocol)) throw new Error('invalid_media_model_config') }
 function requiredString(value: unknown, max: number, error: string): string { if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(error); return value.trim() }
 function optionalString(value: unknown, max: number, error: string): string | undefined { if (value === undefined) return undefined; return requiredString(value, max, error) }
 function mediaParameters(args: Record<string, unknown>): Record<string, unknown> { if (args.parameters === undefined) return {}; if (!record(args.parameters)) throw new Error('invalid_media_parameters'); return args.parameters }
@@ -220,7 +218,7 @@ function layerPrompt(layer: LayerSpec, layers: LayerSpec[], retry: boolean, key?
 async function layerParameters(args: Record<string, unknown>, source: MediaSource, config: ResolvedMediaModel): Promise<Record<string, unknown>> {
   const parameters = processedParameters(args), dimensions = await imageDimensions(source.data)
   const aspect = dimensions.width / dimensions.height
-  return mediaProvider(config).editParameters(config, { parameters, aspect, ratio: nearestRatio(aspect) })
+  return backendEditParameters(nearestRatio(aspect), parameters)
 }
 
 function nearestRatio(target: number): string {
