@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReleaseNote } from '@monkeyai/host-bridge'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
@@ -15,7 +16,9 @@ import { errorMessage } from '@/shared/errors'
 export function UpdateDialog() {
   const { t } = useTranslation()
   const { status, check } = useUpdateStatus()
-  const { open, notesOnly, show, close } = useUpdateDialog()
+  const { open, mode, show, close } = useUpdateDialog()
+  const notesOnly = mode !== 'update'
+  const [history, setHistory] = useState<ReleaseNote[] | null>(null)
   const [currentVersion, setCurrentVersion] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,14 +38,24 @@ export function UpdateDialog() {
     }
   }, [status.prompt, status.promptId, show])
   useEffect(() => { setError('') }, [open, status.version])
+  useEffect(() => {
+    if (!open || mode !== 'history') return
+    let active = true
+    setHistory(null)
+    void host.getReleaseHistory().then(notes => { if (active) setHistory(notes) })
+      .catch(error => { if (active) { setHistory([]); setError(errorMessage(error)) } })
+    return () => { active = false }
+  }, [open, mode])
 
   const canDownload = !notesOnly && status.canDownload && Boolean(status.version)
   const ready = !notesOnly && status.state === 'downloaded'
   const downloading = !notesOnly && status.state === 'downloading'
   const checking = !notesOnly && ['idle', 'checking'].includes(status.state)
   const installing = !notesOnly && status.state === 'installing'
-  const hasRelease = Boolean(status.version) && (notesOnly || canDownload || ready || downloading)
-  const title = notesOnly ? t('settings.updates.releaseNotes', { version: status.version })
+  const hasRelease = mode === 'history' || (Boolean(status.version) && (notesOnly || canDownload || ready || downloading))
+  const notes = mode === 'history' ? history && formatReleaseNotes(history) : status.releaseNotes
+  const title = mode === 'history' ? t('settings.updates.historyTitle')
+    : notesOnly ? t('settings.updates.recentNotes')
     : checking ? t('settings.updates.checking')
     : installing ? t('settings.updates.installing')
     : downloading ? t('settings.updates.downloadTitle')
@@ -93,12 +106,14 @@ export function UpdateDialog() {
         </div>
 
         {hasRelease && (
-          <section className="mx-6 mb-5 flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/20" aria-label={t('settings.updates.whatsNew')}>
-            <div className="shrink-0 border-b px-4 py-2.5 text-xs font-medium text-muted-foreground">{t('settings.updates.whatsNew')}</div>
+          <section className="mx-6 mb-5 flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/20" aria-label={t(notesOnly ? 'settings.updates.changelog' : 'settings.updates.whatsNew')}>
+            <div className="shrink-0 border-b px-4 py-2.5 text-xs font-medium text-muted-foreground">{t(notesOnly ? 'settings.updates.changelog' : 'settings.updates.whatsNew')}</div>
             <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-gutter:stable] sm:max-h-[280px]">
-              {status.releaseNotes
-                ? <Markdown text={status.releaseNotes} className="update-release-notes" />
-                : <p className="py-2 text-sm text-muted-foreground">{t('settings.updates.noReleaseNotes')}</p>}
+              {mode === 'history' && !history
+                ? <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground" role="status"><Spinner />{t('settings.updates.loadingHistory')}</div>
+                : notes
+                  ? <Markdown text={notes} className="update-release-notes" />
+                  : <p className="py-2 text-sm text-muted-foreground">{t(mode === 'history' ? 'settings.updates.noHistory' : 'settings.updates.noReleaseNotes')}</p>}
             </div>
           </section>
         )}
@@ -148,4 +163,8 @@ export function UpdateDialog() {
       </DialogContent>
     </Dialog>
   )
+}
+
+function formatReleaseNotes(notes: ReleaseNote[]) {
+  return notes.map(({ version, note }) => `## ${version}\n\n${note}`).join('\n\n---\n\n')
 }

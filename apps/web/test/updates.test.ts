@@ -69,6 +69,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const host = {
     getAppInfo: async () => ({ version: '26.904.2', packaged: true }),
     getUpdateStatus: async () => status,
+    getReleaseHistory: async () => [{ version: '26.904.2', note: 'Current version notes' }, { version: '26.901.1', note: 'Older history notes' }],
     onUpdateStatus: (listener: (status: any) => void) => { subscribers.add(listener); return () => subscribers.delete(listener) },
     checkForUpdates: async () => { publish({ state: 'checking' }); return checkReply ? checkReply.promise : publish(release) },
     downloadUpdate: async (version: string) => { calls.push(['download', version]); return publish({ ...release, canDownload: false, state: 'downloading', progress: { percent: 42, total: 1000, transferred: 420 } }) },
@@ -188,6 +189,13 @@ test('real update dialogs handle download, background progress, skip, reminders,
   assert.equal(document.body.textContent!.includes('Current version notes'), false, 'Settings does not inline the changelog')
   await click('View release notes')
   assert.match(popup()!.textContent!, /Current version notes/)
+  assert.equal(popup()!.textContent!.includes('Download update'), false)
+  assert.match(popup()!.textContent!, /Recent updates/)
+  await click('Done', popup()!)
+  assert.equal(useUpdateDialog.getState().open, false)
+  await click('Release history')
+  assert.match(popup()!.textContent!, /Older history notes/)
+  assert.match(popup()!.textContent!, /## 26\.904\.2[\s\S]*## 26\.901\.1/)
   assert.equal(popup()!.textContent!.includes('Download update'), false)
   await click('Done', popup()!)
   assert.equal(useUpdateDialog.getState().open, false)

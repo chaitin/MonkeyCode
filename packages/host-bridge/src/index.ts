@@ -54,6 +54,8 @@ export interface Diagnostics extends AppInfo {
   logFileSize: number
 }
 
+export interface ReleaseNote { version: string; note: string }
+
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'none' | 'error' | 'unsupported' | 'unconfigured'
   version?: string
@@ -174,6 +176,8 @@ export interface HostApi {
   checkForUpdates(): Promise<UpdateStatus>
   /** 当前更新状态 */
   getUpdateStatus(): Promise<UpdateStatus>
+  /** 最近一次检查拿到的全部历史更新日志，按版本倒序；还没检查过或不支持更新时为空 */
+  getReleaseHistory(): Promise<ReleaseNote[]>
   /** 检查、下载进度和安装就绪状态的实时通知。 */
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Show only while the desktop window is in the background. Browser uses in-app toasts. */
@@ -336,6 +340,7 @@ export function createBrowserHost(): HostApi {
     revealInFolder: async () => {},
     checkForUpdates: async () => ({ state: 'unsupported' }),
     getUpdateStatus: async () => ({ state: 'unsupported' }),
+    getReleaseHistory: async () => [],
     onUpdateStatus: () => () => {},
     showSessionNotification: async () => false,
     dismissSessionNotification: async () => {},

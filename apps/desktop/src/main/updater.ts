@@ -37,6 +37,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     let status: UpdateStatus = { state, message, revision: 0, autoDownload: preferences.autoDownload }
     handle('update:status', none, () => status)
     handle('update:check', none, () => status)
+    handle('update:history', none, () => [])
     handle('update:install', none, () => { throw new Error(ErrorCode.updateNotReady) })
     for (const action of ['download', 'skip', 'remind']) handle(`update:${action}`, version, (_event, _target: string) => { throw new Error(ErrorCode.updateNotAvailable) })
     handle('update:auto-download', autoDownload, (_event, enabled) => {
@@ -106,6 +107,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   }, requiresElevation, { preferences, savePreferences: updates => { writePrefsPatch({ updates }) } })
   handle('update:status', none, () => controller.getStatus())
   handle('update:check', none, () => controller.check('manual'))
+  handle('update:history', none, () => controller.getReleaseHistory())
   handle('update:download', version, (_event, target) => controller.download(target))
   handle('update:skip', version, (_event, target) => controller.skip(target))
   handle('update:remind', version, (_event, target) => controller.remindLater(target))

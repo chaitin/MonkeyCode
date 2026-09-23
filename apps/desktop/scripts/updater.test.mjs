@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { createUpdateController, normalizeReleaseNotes, readUpdatePreferences, REMIND_LATER_MS } from '../src/main/update-controller.ts'
+import { createUpdateController, normalizeReleaseNotes, readUpdatePreferences, releaseHistory, REMIND_LATER_MS } from '../src/main/update-controller.ts'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
@@ -239,16 +239,37 @@ test('cross-version upgrades show every intervening release in version order and
   assert.equal(f.controller.getStatus().state, 'downloaded')
 })
 
-test('an up-to-date client shows the target release only, and legacy single-release feeds remain readable', async t => {
+test('an up-to-date client shows the most recent releases, and legacy single-release feeds remain readable', async t => {
   const f = fixture(t)
   f.updater.currentVersion = { version: f.release.version }
-  const history = [{ version: f.release.version, note: 'Current release' }, { version: '26.904.2', note: 'Old release' }]
+  const history = [
+    { version: '26.904.2', note: 'Old release' }, { version: f.release.version, note: 'Current release' },
+    { version: '26.905.1', note: 'Fifth' }, { version: '26.906.1', note: 'Fourth' }, { version: '26.907.1', note: 'Third' }, { version: '26.908.1', note: 'Second' },
+  ]
   f.updater.emit('update-not-available', { version: f.release.version, releaseNotes: history })
   assert.equal(f.controller.getStatus().state, 'none')
-  assert.equal(f.controller.getStatus().releaseNotes, `## ${f.release.version}\n\nCurrent release`)
+  assert.deepEqual(f.controller.getStatus().releaseNotes.match(/^## .+$/gm), ['## 26.909.1', '## 26.908.1', '## 26.907.1', '## 26.906.1', '## 26.905.1'])
+  assert.match(f.controller.getStatus().releaseNotes, /^## 26\.909\.1\n\nCurrent release\n\n---\n\n## 26\.908\.1/)
   assert.equal(normalizeReleaseNotes(' Legacy notes ', { currentVersion: '26.904.2', targetVersion: '26.909.1' }), 'Legacy notes')
-  assert.equal(normalizeReleaseNotes(history, { currentVersion: '26.912.1', targetVersion: f.release.version }), `## ${f.release.version}\n\nCurrent release`)
+  assert.equal(normalizeReleaseNotes(history.slice(0, 2), { currentVersion: '26.912.1', targetVersion: f.release.version }), `## ${f.release.version}\n\nCurrent release\n\n---\n\n## 26.904.2\n\nOld release`)
   assert.equal(normalizeReleaseNotes([{ version: '26.904.2', note: 'Old release' }], { currentVersion: '26.904.2', targetVersion: '26.909.1' }), undefined)
+})
+
+test('release history lists every archived release up to the target and survives downloads without notes', async t => {
+  const f = fixture(t)
+  f.updater.currentVersion = { version: '26.904.2' }
+  assert.deepEqual(f.controller.getReleaseHistory(), [])
+  f.release.releaseNotes = [
+    { version: '26.904.2', note: 'Installed' }, { version: '26.913.1', note: 'Future' }, { version: '26.909.1', note: 'Latest' },
+    { version: '26.901.1', note: 'Oldest' }, { version: '26.905.1', note: ' ' }, { version: 'nope', note: 'Invalid' },
+  ]
+  await f.controller.check('manual')
+  const expected = [{ version: '26.909.1', note: 'Latest' }, { version: '26.904.2', note: 'Installed' }, { version: '26.901.1', note: 'Oldest' }]
+  assert.deepEqual(f.controller.getReleaseHistory(), expected)
+  assert.equal(f.controller.getStatus().releaseNotes, '## 26.909.1\n\nLatest')
+  f.updater.emit('update-downloaded', { version: f.release.version })
+  assert.deepEqual(f.controller.getReleaseHistory(), expected)
+  assert.deepEqual(releaseHistory(' Legacy ', '26.909.1'), [{ version: '26.909.1', note: 'Legacy' }])
 })
 
 const require = createRequire(import.meta.url)

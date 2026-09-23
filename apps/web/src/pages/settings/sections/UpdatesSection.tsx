@@ -44,7 +44,8 @@ export function UpdatesSection() {
       {status.version && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
           <span>{t(status.skipped ? 'settings.updates.skipped' : status.state === 'none' ? 'settings.updates.latest' : 'settings.updates.available', { version: status.version })}</span>
-          <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => show(status.state === 'none')}>{t('settings.updates.viewNotes')}</Button>
+          <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => show(status.state === 'none' ? 'notes' : 'update')}>{t('settings.updates.viewNotes')}</Button>
+          <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => show('history')}>{t('settings.updates.viewHistory')}</Button>
         </div>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

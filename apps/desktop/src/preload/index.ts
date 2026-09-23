@@ -29,6 +29,7 @@ const host: HostApi = {
   revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  getReleaseHistory: () => ipcRenderer.invoke('update:history'),
   onUpdateStatus: listener => subscribe('update:state', listener),
   showSessionNotification: notification => ipcRenderer.invoke('session-notification:show', notification),
   dismissSessionNotification: target => ipcRenderer.invoke('session-notification:dismiss', target),

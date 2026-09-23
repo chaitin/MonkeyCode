@@ -1,6 +1,6 @@
 import type { AppUpdater, UpdaterEvents } from 'electron-updater'
-import type { UpdateStatus } from '@monkeyai/host-bridge'
-import { valid, gt, lte, eq, rcompare } from 'semver'
+import type { ReleaseNote, UpdateStatus } from '@monkeyai/host-bridge'
+import { valid, gt, lte, rcompare } from 'semver'
 import { ErrorCode } from '@monkeyai/protocol'
 
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
@@ -30,22 +30,38 @@ export function readUpdatePreferences(value: unknown): UpdatePreferences {
   }
 }
 
-export function normalizeReleaseNotes(value: unknown, range: { currentVersion?: string; targetVersion?: string } = {}): string | undefined {
-  if (typeof value === 'string') return value.trim() || undefined
-  if (!Array.isArray(value)) return undefined
-  const current = range.currentVersion && valid(range.currentVersion)
-  const target = range.targetVersion && valid(range.targetVersion)
+/** 已是最新版本时，更新日志展示最近几个版本；完整历史另走 getReleaseHistory。 */
+export const RECENT_RELEASE_NOTES = 5
+
+/** 更新索引里不高于目标版本的全部日志，按版本倒序；旧索引的单版本字符串正文记在目标版本名下。 */
+export function releaseHistory(value: unknown, targetVersion?: string): ReleaseNote[] {
+  const target = targetVersion && valid(targetVersion)
+  if (typeof value === 'string') return target && value.trim() ? [{ version: target, note: value.trim() }] : []
+  if (!Array.isArray(value)) return []
   const notes = new Map<string, string>()
   for (const entry of value) {
     if (!entry || typeof entry.version !== 'string' || typeof entry.note !== 'string' || !entry.note.trim()) continue
     const version = valid(entry.version)
     if (!version || notes.has(version)) continue
     if (target && !lte(version, target)) continue
-    if (current && target && (gt(target, current) ? !gt(version, current) : !eq(version, target))) continue
     notes.set(version, entry.note.trim())
   }
-  return [...notes].sort(([a], [b]) => rcompare(a, b))
-    .map(([version, note]) => `## ${version}\n\n${note}`).join('\n\n---\n\n') || undefined
+  return [...notes].sort(([a], [b]) => rcompare(a, b)).map(([version, note]) => ({ version, note }))
+}
+
+export function formatReleaseNotes(notes: ReleaseNote[]): string | undefined {
+  return notes.map(({ version, note }) => `## ${version}\n\n${note}`).join('\n\n---\n\n') || undefined
+}
+
+/** 升级时展示当前版本之后、目标版本以内的全部日志；已是最新时展示最近几个版本。 */
+export function normalizeReleaseNotes(value: unknown, range: { currentVersion?: string; targetVersion?: string } = {}): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined
+  const current = range.currentVersion && valid(range.currentVersion)
+  const target = range.targetVersion && valid(range.targetVersion)
+  const notes = releaseHistory(value, range.targetVersion)
+  return formatReleaseNotes(current && target && gt(target, current)
+    ? notes.filter(({ version }) => gt(version, current))
+    : notes.slice(0, RECENT_RELEASE_NOTES))
 }
 
 // 用户选择在主进程持久化，关闭窗口、重新登录和重启应用都不会丢失。
@@ -68,14 +84,18 @@ export function createUpdateController(
   let promptId = 0
   let lastOffer = ''
   let release: Pick<UpdateStatus, 'version' | 'releaseNotes'> = {}
+  let history: ReleaseNote[] = []
 
   const save = (next: UpdatePreferences) => {
     options.savePreferences?.(next)
     prefs = next
   }
   const captureRelease = (info: { version: string; releaseNotes?: unknown }, keepMissing = false) => {
+    const keep = keepMissing && release.version === info.version
     const notes = normalizeReleaseNotes(info.releaseNotes, { currentVersion: updater.currentVersion?.version, targetVersion: info.version })
-    release = { version: info.version, releaseNotes: keepMissing && notes === undefined && release.version === info.version ? release.releaseNotes : notes }
+    const all = releaseHistory(info.releaseNotes, info.version)
+    release = { version: info.version, releaseNotes: keep && notes === undefined ? release.releaseNotes : notes }
+    if (!(keep && !all.length)) history = all
   }
   const publish = (next: Omit<UpdateStatus, 'revision'>) => {
     if (disposed) return
@@ -143,6 +163,7 @@ export function createUpdateController(
 
   return {
     getStatus: () => status,
+    getReleaseHistory: () => history,
     check(mode: UpdateCheckMode = 'auto'): Promise<UpdateStatus> {
       // 托盘点完“检查更新”时界面不在用户眼前：提醒从“正在检查”就立起来，弹窗跟着这一次检查走到结果
       //（已是最新、出错也一样要有回执）。提醒记在状态里而不是发一次性事件，窗口刚建出来的渲染进程也能读到。
