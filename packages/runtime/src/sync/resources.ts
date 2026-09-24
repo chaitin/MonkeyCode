@@ -71,6 +71,23 @@ export function isCallableConnector(connector: AgentConnector): connector is Age
     return false
   }
 }
+/** 技能包的完整性与下载路径必须严格；不合格的技能只跳过自身 */
+function skillProblem(skill: AgentSkill): string | null {
+  if (!/^[a-f0-9]{64}$/.test(skill.package_sha256)) return 'package_sha256'
+  if (typeof skill.download_path !== 'string' || !skill.download_path.startsWith('/') || skill.download_path.startsWith('//')) return 'download_path'
+  return null
+}
+
+/** 网关契约里不认识的取值让连接器按不可调用处理（安全侧），这里给出原因便于诊断 */
+function unsupportedGateway(connector: AgentConnector): string | null {
+  const gateway = connector.mcp_gateway
+  if (!gateway) return null
+  if (gateway.transport !== 'streamable_http') return `transport ${String(gateway.transport)}`
+  if (gateway.authentication !== 'api_key') return `authentication ${String(gateway.authentication)}`
+  if (gateway.required_scope !== 'mcp:invoke') return `required_scope ${String(gateway.required_scope)}`
+  return null
+}
+
 export interface ExpertManifest {
   expert_id: string
   name?: string
@@ -196,6 +213,8 @@ export class ResourceSync extends EventEmitter {
   private readonly refreshing = new Map<ResourceKind, Promise<boolean>>()
   private readonly published = new Set<ResourceKind>()
   private readonly errors = new Map<ResourceKind, string>()
+  /** 目录每次轮询都会重新校验，同一条问题只记一次日志 */
+  private readonly reported = new Set<string>()
   private readonly expertPreparations = new Map<string, Promise<ExpertManifest>>()
   private stopped = false
   private readonly abort = new AbortController()
@@ -259,12 +278,16 @@ export class ResourceSync extends EventEmitter {
       await catalog.refreshList(this.o.api, `/api/v1/${kind}`, kind, value => {
         const doc = value as Document
         if (!doc || typeof doc.version !== 'string' || !Array.isArray(doc[kind])) throw new Error(`Invalid ${kind} directory`)
-        for (const row of doc[kind]!) if (!row || typeof row.id !== 'string' || !row.id || typeof row.name !== 'string') throw new Error(`Invalid ${kind} resource`)
-        if (kind === 'skills') for (const skill of doc.skills!) {
-          if (!/^[a-f0-9]{64}$/.test(skill.package_sha256) || typeof skill.description !== 'string' || typeof skill.download_path !== 'string' || !skill.download_path.startsWith('/') || skill.download_path.startsWith('//')) throw new Error('Invalid skill directory entry')
-          if (skill.tags !== undefined && (!Array.isArray(skill.tags) || skill.tags.some(tag => !tag || typeof tag.id !== 'string' || typeof tag.name !== 'string'))) throw new Error('Invalid skill tags')
+        // 身份不对无法可靠引用，整份目录不提交；其余问题只跳过这一行，不连累同类的其他资源
+        const rows: unknown[] = []
+        for (const [index, row] of (doc[kind] as unknown[]).entries()) {
+          if (!row || typeof (row as { id?: unknown }).id !== 'string' || !(row as { id: string }).id) throw new Error(`Invalid ${kind} resource #${index + 1}: id`)
+          const item = row as { id: string; name?: unknown }
+          const problem = typeof item.name !== 'string' ? 'name' : kind === 'skills' ? skillProblem(row as AgentSkill) : null
+          if (problem) { this.report(`${kind} ${item.id}`, `资源目录跳过 ${kind} ${item.id}：${problem}`); continue }
+          rows.push(kind === 'skills' ? this.normalizeSkill(row as AgentSkill) : row)
         }
-        return doc
+        return { ...doc, [kind]: rows }
       }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]))
       this.errors.delete(kind)
     } catch (error) {
@@ -282,6 +305,10 @@ export class ResourceSync extends EventEmitter {
     }
     if (kind === 'connectors') {
       const next = (bundle.connectors ?? []).map(c => ({ ...c, ...resourcePresentation(c, this.o.userId) }))
+      for (const c of next) {
+        const reason = unsupportedGateway(c)
+        if (reason) this.report(`connector ${c.id}`, `连接器 ${c.id} 不可调用：${reason}`)
+      }
       if (JSON.stringify(next) !== JSON.stringify(this.connections)) for (const expert of this.experts) { expert.manifest = null; expert.prepared = false }
       this.connections = next
     }
@@ -506,18 +533,32 @@ export class ResourceSync extends EventEmitter {
   serverSkills() {
     return this.skills
   }
+  private report(key: string, line: string): void {
+    if (this.reported.has(key + line)) return
+    this.reported.add(key + line)
+    this.o.log?.(line)
+  }
+  /** 说明缺省为空；格式不对的标签只丢自身 */
+  private normalizeSkill(skill: AgentSkill): AgentSkill {
+    const tags = Array.isArray(skill.tags) ? skill.tags.filter(tag => tag && typeof tag.id === 'string' && typeof tag.name === 'string') : []
+    if (skill.tags !== undefined && tags.length !== (Array.isArray(skill.tags) ? skill.tags.length : -1)) this.report(`skill tags ${skill.id}`, `技能 ${skill.id} 的部分标签格式无效，已忽略`)
+    return { ...skill, description: typeof skill.description === 'string' ? skill.description : '', ...(skill.tags === undefined ? {} : { tags }) }
+  }
   skillTags(): Promise<SkillTags> {
     if (this.stopped) return Promise.reject(new Error('skill_tags_unavailable'))
     if (this.tagRequest) return this.tagRequest
     const task = this.tagCatalog.refresh(this.o.api, '/api/v1/skills/tags', value => {
       const result = value as SkillTags
       if (!result || typeof result.version !== 'string' || !Array.isArray(result.tags)) throw new Error('Invalid skill tags')
+      // 单个标签有问题只丢这一个，筛选和编辑照常可用
       const ids = new Set<string>()
-      for (const tag of result.tags) {
-        if (!tag || typeof tag.id !== 'string' || !tag.id || typeof tag.name !== 'string' || !tag.name.trim() || ids.has(tag.id)) throw new Error('Invalid skill tag')
-        ids.add(tag.id)
-      }
-      return result
+      const tags = result.tags.filter(tag => {
+        const valid = tag && typeof tag.id === 'string' && tag.id && typeof tag.name === 'string' && tag.name.trim() && !ids.has(tag.id)
+        if (!valid) this.report(`tag ${JSON.stringify(tag?.id)}`, `技能标签跳过 ${JSON.stringify(tag?.id)}：id 或名称无效，或 id 重复`)
+        else ids.add(tag.id)
+        return valid
+      })
+      return { ...result, tags }
     }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]))
       .then(() => this.tagCatalog.value!)
       .finally(() => { if (this.tagRequest === task) this.tagRequest = undefined })

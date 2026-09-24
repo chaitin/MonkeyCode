@@ -25,13 +25,14 @@ test('skill tags use the dedicated endpoint, coalesce requests, and revalidate t
   let finish!: (response: Response) => void
   const pending = new Promise<Response>(resolve => { finish = resolve })
   const requests: (string | null)[] = []
-  let invalid = false
+  let invalid = false, partial = false
   t.mock.method(globalThis, 'fetch', async (value: string, options: RequestInit) => {
     assert.equal(new URL(value).pathname, '/api/v1/skills/tags')
     assert.equal(new Headers(options.headers).get('authorization'), 'Bearer token')
     requests.push(new Headers(options.headers).get('if-none-match'))
     if (requests.length === 1) return pending
-    if (invalid) return Response.json({ version: 'bad', tags: [{ id: 'tag', name: 'One' }, { id: 'tag', name: 'Duplicate' }] }, { headers: { etag: '"bad"' } })
+    if (invalid) return Response.json({ version: 'bad', tags: null }, { headers: { etag: '"bad"' } })
+    if (partial) return Response.json({ version: 'partial', tags: [{ id: 'tag', name: 'One' }, { id: 'tag', name: 'Duplicate' }, { id: 'blank', name: ' ' }, null, { id: 'two', name: 'Two' }] }, { headers: { etag: '"partial"' } })
     return new Response(null, { status: 304 })
   })
   const resource = new ResourceSync({ profileDir: root, userId: 'owner', api: new AgentApi('https://server.invalid', async () => 'token') })
@@ -44,10 +45,44 @@ test('skill tags use the dedicated endpoint, coalesce requests, and revalidate t
   assert.deepEqual(await resource.skillTags(), result)
   assert.deepEqual(requests, [null, '"tags-v1"'])
   invalid = true
-  await assert.rejects(resource.skillTags(), /Invalid skill tag/)
+  await assert.rejects(resource.skillTags(), /Invalid skill tags/)
   invalid = false
   assert.deepEqual(await resource.skillTags(), result)
   assert.equal(requests.at(-1), '"tags-v1"', 'invalid tag data must not replace the cache')
+  partial = true
+  assert.deepEqual(await resource.skillTags(), { version: 'partial', tags: [{ id: 'tag', name: 'One' }, { id: 'two', name: 'Two' }] }, 'one malformed or duplicate tag drops only itself')
+})
+
+test('one malformed catalog row drops only itself, is logged once, and never relaxes package integrity', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-resource-rows-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const hash = 'b'.repeat(64)
+  const skill = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, description: id, ownership_type: 'system', package_sha256: hash, download_path: '/package/' + id, ...extra })
+  const data: Record<string, unknown[]> = {
+    rules: [{ id: 'nameless', content: 'x', sha256: 'h', required: false }, { id: 'rule', name: 'Rule', content: 'x', sha256: 'h', required: true }],
+    skills: [skill('plain', { description: undefined }), skill('tagged', { tags: [{ id: 't', name: 'Tag' }, { id: 7 }] }), skill('tampered', { package_sha256: 'nope' }), skill('escape', { download_path: '//evil.invalid/x' })],
+    experts: [],
+    connectors: [{ id: 'future', name: 'Future', capabilities: ['invoke'], authorization_status: 'not_required', mcp_gateway: { url: 'https://mcp.invalid', transport: 'websocket', authentication: 'api_key', required_scope: 'mcp:invoke' } }],
+  }
+  t.mock.method(globalThis, 'fetch', async (value: string) => {
+    const kind = new URL(value).pathname.split('/').at(-1)!
+    return Response.json({ version: 'v1', [kind]: data[kind] })
+  })
+  const logs: string[] = []
+  const resource = new ResourceSync({ userId: 'self', profileDir: root, api: new AgentApi('https://server.invalid', async () => 'token'), log: line => logs.push(line) })
+  t.after(() => resource.stop())
+  await resource.refresh()
+  await resource.refresh()
+  assert.deepEqual(resource.serverRules().map(r => r.id), ['rule'])
+  assert.deepEqual(resource.serverSkills().map(s => [s.id, s.description, s.tags]), [['plain', '', []], ['tagged', 'tagged', [{ id: 't', name: 'Tag' }]]], 'optional fields default and malformed tags drop alone')
+  assert.deepEqual(Object.values(resource.status()).map(s => s.error), [null, null, null, null])
+  assert.deepEqual(logs.sort(), [
+    '技能 tagged 的部分标签格式无效，已忽略',
+    '资源目录跳过 rules nameless：name',
+    '资源目录跳过 skills escape：download_path',
+    '资源目录跳过 skills tampered：package_sha256',
+    '连接器 future 不可调用：transport websocket',
+  ], 'each problem is reported once across refreshes')
 })
 
 test('a legacy cache containing only page one cannot mark the rules catalog complete', async t => {
