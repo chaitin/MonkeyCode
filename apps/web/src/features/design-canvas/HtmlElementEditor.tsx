@@ -134,11 +134,23 @@ async function localFontFamilies(): Promise<string[]> {
 function FontPicker({ value, onChange }: { value: string; onChange(value: string): void }) {
   const [fonts, setFonts] = useState<string[]>([])
   const [open, setOpen] = useState(false)
+  const [loadingFonts, setLoadingFonts] = useState(false)
+  const loading = useRef(false)
   const picker = useRef<HTMLDivElement>(null)
   const current = value.split(',')[0]?.trim().replaceAll('"', '').replaceAll("'", '') || value
   const options = fonts.includes(current) || !current || !fontSupportsChinese(current) ? fonts : [current, ...fonts]
 
-  useEffect(() => { void localFontFamilies().then(setFonts) }, [])
+  const loadFonts = async () => {
+    if (loading.current || fonts.length) return
+    loading.current = true
+    setLoadingFonts(true)
+    try { setFonts(await localFontFamilies()) } finally {
+      loading.current = false
+      setLoadingFonts(false)
+    }
+  }
+
+  useEffect(() => { if (host.kind === 'electron') void loadFonts() }, [])
   useEffect(() => {
     if (!open) return
     const close = (event: MouseEvent) => { if (!picker.current?.contains(event.target as Node)) setOpen(false) }
@@ -147,11 +159,11 @@ function FontPicker({ value, onChange }: { value: string; onChange(value: string
   }, [open])
 
   return <div ref={picker} className="html-element-editor-font-picker">
-    <button type="button" className="html-element-editor-font-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(currentOpen => !currentOpen)}>
+    <button type="button" className="html-element-editor-font-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) void loadFonts() }}>
       <span style={fontPreviewStyle(current)}>{FONT_PREVIEW}</span><strong>{current || '选择字体'}</strong><span aria-hidden="true">⌄</span>
     </button>
     {open && <div className="html-element-editor-font-options" role="listbox" aria-label="字体">
-      {options.length ? options.map(font => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
+      {loadingFonts ? <small>正在读取本机字体…</small> : options.length ? options.map(font => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
         <span style={fontPreviewStyle(font)}>{FONT_PREVIEW}</span><span>{font}</span>
       </button>) : <small>无法读取本机字体，请检查浏览器权限</small>}
     </div>}
