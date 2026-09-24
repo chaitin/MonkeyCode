@@ -69,12 +69,45 @@
 
 .design-session-body {
   --design-panel-radius: 14px;
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   gap: 8px;
   padding: 8px;
   background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
+}
+
+.design-session-body.is-chat-left .design-session-chat {
+  order: -1;
+}
+
+.design-session-body.is-docking::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  bottom: 8px;
+  width: var(--design-chat-dock-preview-width, clamp(360px, 34vw, 520px));
+  border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
+  border-radius: var(--design-panel-radius);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  pointer-events: none;
+}
+
+.design-session-body.is-docking[data-dock-preview='left']::after { left: 8px; }
+.design-session-body.is-docking[data-dock-preview='right']::after { right: 8px; }
+
+/* Dragging previews the real conversation panel, not only its drop target. */
+.design-session-body.is-docking > .design-session-chat {
+  position: fixed;
+  z-index: 5;
+  top: var(--design-chat-dock-preview-top);
+  left: calc(var(--design-chat-dock-preview-x) - var(--design-chat-dock-preview-width) / 2);
+  width: var(--design-chat-dock-preview-width);
+  height: var(--design-chat-dock-preview-height);
+  max-height: var(--design-chat-dock-preview-height);
+  pointer-events: none;
 }
 
 .design-session-canvas,
@@ -87,11 +120,87 @@
 }
 
 .design-session-canvas {
+  position: relative;
+  isolation: isolate;
+  display: flex;
   flex: 1;
   min-width: 0;
+  flex-direction: column;
+}
+
+.design-surface-switch {
+  position: absolute;
+  z-index: 40;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 4px;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--background) 96%, white);
+  color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
+}
+
+.design-surface-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.design-surface-switch button.is-canvas {
+  width: 32px;
+  padding: 0;
+}
+
+.design-surface-switch button:hover,
+.design-surface-switch button[aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.design-surface-switch button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.design-surface-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.design-surface-pane[hidden] {
+  display: none;
+}
+
+.design-surface-pane.is-browser:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  padding-top: 62px;
+}
+
+.design-surface-pane.is-browser .workspace-browser {
+  flex: 1;
+  min-height: 0;
 }
 
 .design-session-chat {
+  position: relative;
+  isolation: isolate;
   display: flex;
   width: clamp(360px, 34vw, 520px);
   min-width: 320px;
@@ -102,6 +211,7 @@
   height: 52px;
   flex-shrink: 0;
   margin: 0;
+  padding-left: 52px;
   border: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
   border-radius: 0;
@@ -109,9 +219,123 @@
   box-shadow: none;
 }
 
+/* 必须相对对话栏定位。会话区也是定位包含块，抓手会跑到画布左上角，盖住视图切换。 */
+.design-chat-dock {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  left: 10px;
+}
+
+.design-chat-dock-button,
+.design-chat-dock-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  background: color-mix(in oklab, var(--background) 96%, white);
+  color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
+}
+
+.design-chat-dock-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.design-chat-dock-button:hover,
+.design-chat-dock-button[aria-expanded='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.design-chat-dock-button:focus-visible,
+.design-chat-dock-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.design-session-chat.is-dock-open > [data-slot='page-header'] {
+  padding-left: 84px;
+}
+
+.design-chat-dock-handle {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.design-chat-dock-handle.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.16);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .design-chat-dock-handle:not(.is-dragging) {
+    animation: design-chat-dock-in 140ms ease-out;
+  }
+}
+
+@keyframes design-chat-dock-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 .design-session-chat[hidden] {
   display: none;
 }
+
+.design-chat-reveal,
+.design-chat-hide {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  box-shadow: 0 3px 14px rgb(0 0 0 / 0.08);
+  cursor: pointer;
+}
+
+.design-chat-reveal:hover,
+.design-chat-hide:hover { color: var(--foreground); background: var(--muted); }
+
+.design-chat-reveal:focus-visible,
+.design-chat-hide:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.design-chat-reveal {
+  position: absolute;
+  z-index: 30;
+  top: 50%;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  transform: translateY(-50%);
+}
+
+.design-session-body.is-chat-left .design-chat-reveal { right: auto; left: 12px; }
+
+.design-chat-hide {
+  position: absolute;
+  z-index: 7;
+  top: 50%;
+  left: 8px;
+  width: 28px;
+  height: 28px;
+  transform: translateY(-50%);
+}
+
+.design-session-body.is-chat-left .design-chat-hide { left: auto; right: 8px; }
+.design-session-body.is-chat-left .design-chat-hide svg { transform: scaleX(-1); }
 
 .design-canvas {
   position: relative;
@@ -135,6 +359,7 @@
   gap: 8px;
   cursor: default;
 }
+.design-canvas-navigation.is-settings-open { z-index: 40; }
 .design-canvas-navigation-bar {
   display: flex;
   align-items: center;
@@ -167,6 +392,157 @@
 .design-canvas-minimap svg:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-navigation-divider { height: 16px; width: 1px; background: var(--border); }
 .design-navigation-zoom { min-width: 70px; color: var(--muted-foreground); }
+.design-canvas-navigation-bar button svg { display: block; }
+.design-canvas-navigation-bar button svg rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
+
+.design-canvas-settings {
+  width: 312px;
+  max-width: 100%;
+  padding: 14px 14px 12px;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.12);
+}
+.design-canvas-settings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.design-canvas-settings header strong { font-size: 15px; font-weight: 650; }
+.design-canvas-settings header > button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.design-canvas-settings header > button:hover { background: color-mix(in oklab, var(--muted) 70%, var(--foreground)); }
+.design-canvas-settings svg { width: 14px; height: 14px; }
+.design-canvas-settings path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.design-canvas-settings-section > span {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.design-canvas-settings-section + .design-canvas-settings-section { margin-top: 14px; }
+.design-canvas-settings-section [role='radiogroup'] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.design-canvas-settings-section [role='radio'] {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 7px 8px;
+  border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+  border-radius: 12px;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.design-canvas-settings-section [role='radio'].is-selected { border-color: var(--foreground); border-width: 1.5px; padding: 6.5px 6.5px 7.5px; }
+.design-canvas-settings-section [role='radio'] i {
+  display: block;
+  width: 100%;
+  height: 62px;
+  border-radius: 8px;
+  background: var(--canvas-default-bg, color-mix(in oklab, var(--muted) 34%, var(--background)));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 70%, transparent);
+}
+.design-canvas-settings-section [role='radio'] i[data-pattern='dots'] {
+  background-image: radial-gradient(circle, var(--canvas-mark, color-mix(in oklab, var(--foreground) 28%, transparent)) 1px, transparent 1.2px);
+  background-size: 8px 8px;
+}
+.design-canvas-settings-section [role='radio'] i[data-pattern='grid'] {
+  background-image:
+    linear-gradient(to right, var(--canvas-mark, color-mix(in oklab, var(--foreground) 18%, transparent)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--canvas-mark, color-mix(in oklab, var(--foreground) 18%, transparent)) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+.design-canvas-settings-section [role='radio'] em {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--foreground) 18%, var(--border));
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.design-canvas-settings-section [role='radio'] em svg { width: 12px; height: 12px; }
+.design-canvas-settings-section [role='radio'] small { color: var(--muted-foreground); font-size: 12px; line-height: 1; }
+.design-canvas-settings-more {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 13px;
+}
+.design-canvas-settings-more:hover { color: var(--foreground); }
+.design-canvas-settings-more svg { width: 12px; height: 12px; }
+.design-canvas-settings-colors {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+}
+.design-canvas-settings-colors button,
+.design-canvas-settings-colors label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+.design-canvas-settings-colors button:hover,
+.design-canvas-settings-colors label:hover { background: var(--muted); }
+.design-canvas-settings-colors i {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+.design-canvas-settings-colors input[type='color'] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.design-canvas-settings-colors svg { width: 14px; height: 14px; }
 
 .design-canvas-global-toolbar {
   position: absolute;
@@ -212,6 +588,313 @@
   cursor: not-allowed;
   opacity: 0.62;
 }
+
+.design-canvas-global-toolbar .design-global-icon-button {
+  width: 34px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.design-global-help-anchor {
+  position: relative;
+  display: flex;
+}
+
+.design-global-help-anchor::before {
+  content: '帮助指南';
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #111;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+}
+
+.design-global-help-anchor::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  border: 5px solid transparent;
+  border-top-color: #111;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.design-global-help-anchor:hover::before,
+.design-global-help-anchor:hover::after,
+.design-global-help-anchor:focus-within::before,
+.design-global-help-anchor:focus-within::after {
+  opacity: 1;
+}
+
+.design-global-help-anchor:has(.design-help-panel)::before,
+.design-global-help-anchor:has(.design-help-panel)::after {
+  opacity: 0;
+}
+
+.design-canvas-global-toolbar .design-global-help {
+  width: 34px;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 1;
+}
+
+.design-help-menu {
+  width: 212px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--background);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.06);
+}
+
+.design-help-menu-item {
+  min-height: 40px;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.design-help-menu-chevron {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+.design-help-panel {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: 248px;
+  padding: 12px 12px 14px;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 16px;
+  background: var(--background);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.design-help-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.design-help-panel header strong { font-size: 14px; }
+
+.design-help-panel header button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.design-help-panel header svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.design-help-panel ol,
+.design-help-panel ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design-help-panel ol { counter-reset: help; }
+
+.design-help-panel ol li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 6px;
+}
+
+.design-help-panel ol li::before {
+  counter-increment: help;
+  content: counter(help);
+  color: var(--muted-foreground);
+}
+
+.design-help-panel li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.design-help-panel kbd {
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+
+.design-help-panel p { margin: 0; color: var(--muted-foreground); }
+
+.design-help-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.design-help-panel-body > button {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  font-size: 12px;
+}
+
+.design-canvas-asset-sidebar {
+  position: absolute;
+  z-index: 32;
+  top: 68px;
+  left: 16px;
+  bottom: 78px;
+  display: flex;
+  width: 248px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 16px;
+  background: color-mix(in oklab, var(--background) 96%, white);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px rgb(0 0 0 / 0.08);
+}
+
+.design-canvas-asset-sidebar header,
+.design-canvas-asset-upload {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-canvas-asset-sidebar header {
+  height: 42px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+}
+
+.design-canvas-asset-sidebar header strong {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.design-canvas-asset-sidebar header button,
+.design-canvas-asset-list button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.design-canvas-asset-sidebar header button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.design-canvas-asset-sidebar header button:hover,
+.design-canvas-asset-list button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.design-canvas-asset-upload {
+  margin: 10px 10px 0;
+  height: 32px;
+  justify-content: center;
+  border: 1px dashed color-mix(in oklab, var(--border) 80%, transparent);
+  border-radius: 10px;
+  color: var(--foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.design-canvas-asset-upload:hover { background: var(--muted); }
+.design-canvas-asset-upload input { display: none; }
+
+.design-canvas-asset-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.design-canvas-asset-list p {
+  margin: 12px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.design-canvas-asset-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design-canvas-asset-list button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px;
+  border-radius: 10px;
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: left;
+}
+
+.design-canvas-asset-list button:disabled { opacity: 0.45; cursor: default; }
+.design-canvas-asset-list button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.design-canvas-asset-thumb {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--muted) 70%, transparent);
+}
+
+.design-canvas-asset-thumb img { width: 100%; height: 100%; object-fit: cover; }
 
 .design-canvas-global-toolbar kbd,
 .design-tool-menu kbd {
@@ -533,15 +1216,28 @@
 }
 
 .design-canvas-viewport {
+  --canvas-default-bg: color-mix(in oklab, var(--muted) 34%, var(--background));
+  --canvas-default-mark: color-mix(in oklab, var(--muted-foreground) 24%, transparent);
   position: relative;
   flex: 1;
   min-height: 0;
   overflow: hidden;
   touch-action: none;
   cursor: grab;
-  background-color: color-mix(in oklab, var(--muted) 34%, var(--background));
-  background-image: radial-gradient(circle, color-mix(in oklab, var(--muted-foreground) 24%, transparent) 1px, transparent 1px);
+  background-color: var(--canvas-bg, var(--canvas-default-bg));
+  background-image: radial-gradient(circle, var(--canvas-mark, var(--canvas-default-mark)) 1px, transparent 1px);
   background-size: 20px 20px;
+}
+
+.design-canvas-viewport[data-canvas-pattern='grid'] {
+  background-image:
+    linear-gradient(to right, var(--canvas-mark, var(--canvas-default-mark)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--canvas-mark, var(--canvas-default-mark)) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.design-canvas-viewport[data-canvas-pattern='solid'] {
+  background-image: none;
 }
 
 .design-canvas-viewport.is-space-panning {
@@ -572,6 +1268,19 @@
   width: 1px;
   height: 1px;
   transform-origin: 0 0;
+}
+
+.design-canvas-viewport.tool-hand:not(.is-panning) {
+  cursor: grab;
+}
+
+.design-canvas-viewport.tool-hand .design-canvas-node {
+  cursor: grab;
+}
+
+.design-canvas-viewport.tool-hand.is-panning .design-canvas-node,
+.design-canvas-viewport.tool-hand .design-canvas-node:active {
+  cursor: grabbing;
 }
 
 .design-canvas-node {
@@ -1052,6 +1761,14 @@
   .design-session-body {
     flex-direction: column;
     overflow: auto;
+  }
+
+  .design-session-body.is-chat-left .design-session-chat {
+    order: 0;
+  }
+
+  .design-chat-dock {
+    display: none;
   }
 
   .design-session-canvas {

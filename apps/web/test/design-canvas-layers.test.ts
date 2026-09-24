@@ -27,6 +27,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     'sonner': { toast: { success: () => {}, error: () => {} } },
     './CanvasNavigation': { CanvasNavigation: () => null },
     './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null },
     './download-image': { canDownloadSvg: (node: any) => node.type === 'image' && node.source.endsWith('.svg'), downloadCanvasImage: async (...args: any[]) => { downloads.push(args) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },

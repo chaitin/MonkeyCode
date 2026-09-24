@@ -13,6 +13,7 @@ import { ChangesPane } from './ChangesPane'
 import { FileViewer } from './FileViewer'
 import { WorkspaceViewModes } from './WorkspaceToolbar'
 import type { FileSelection, WorkspaceTab } from './store'
+import { useEmbeddedBrowserHolder } from './embedded-browser-lease'
 import './workspace.css'
 
 const TABS = [
@@ -34,6 +35,7 @@ export function WorkspacePanel({ cwd, files = NO_FILES, browserControl }: { cwd?
 function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode }) {
   const { t } = useTranslation()
   const { scope, view } = panel
+  const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
   const [changeCount, setChangeCount] = useState<number | null>(null)
   const [browserBackend, setBrowserBackend] = useState(browserControl ? 'personal' : 'embedded')
   useEffect(() => { if (view.navigation) setBrowserBackend('embedded') }, [view.navigation?.id])
@@ -65,7 +67,12 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
               options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
               onChange={setBrowserBackend} />}
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>{browserControl}</div>
-            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}><p className="browser-preview-hint">{t('browserControl.embeddedHint')}</p><BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} /></div>
+            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
+              <p className="browser-preview-hint">{canvasOwnsBrowser ? t('workspace.browser.shownOnCanvas') : t('browserControl.embeddedHint')}</p>
+              <div hidden={canvasOwnsBrowser}>
+                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded' && !canvasOwnsBrowser} navigation={view.navigation} />
+              </div>
+            </div>
           </div>
         </TabsContent>
         <TabsContent value="terminal" keepMounted className="workspace-tab-body">

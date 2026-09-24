@@ -17,6 +17,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   theme: value => value === 'light' || value === 'dark' || value === 'system',
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
+  designChatSide: value => value === 'left' || value === 'right',
   // 改过的全局快捷键：动作 ID → 组合键，写法由 host-bridge 统一判定
   shortcuts: value =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&

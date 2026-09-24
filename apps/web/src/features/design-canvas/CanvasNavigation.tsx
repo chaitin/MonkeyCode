@@ -2,17 +2,22 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type Re
 import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 
+import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
 import { bounds, fitView, nodeBounds, type Point, type Rect } from './navigation-geometry'
+import type { CanvasAppearance } from './canvas-appearance'
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, onView }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, appearance, onAppearance, onView }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
   scale: number
   fitMode: boolean
+  appearance: CanvasAppearance
+  onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
 }) {
   const [open, setOpen] = useState(false)
+  const [settings, setSettings] = useState(false)
   const [size, setSize] = useState({ width: 1, height: 1 })
   const [measured, setMeasured] = useState(false)
   const mapId = useId()
@@ -67,8 +72,10 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, onVi
     const view = fitView(rects, size)
     onView(view.offset, view.scale, 'fit')
   }
-  return <div className="design-canvas-navigation" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
+  return <div className={`design-canvas-navigation${settings ? ' is-settings-open' : ''}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
     <div className="design-canvas-navigation-bar" role="toolbar" aria-label="画布导航">
+      <CanvasSettingsButton open={settings} onToggle={() => setSettings(value => !value)} />
+      <span className="design-navigation-divider" />
       <button type="button" title="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
       </button>
@@ -86,6 +93,7 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, onVi
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+    {settings && <CanvasSettingsPanel appearance={appearance} onChange={onAppearance} onClose={() => setSettings(false)} />}
     {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '')}>
       <svg viewBox="0 0 248 168" tabIndex={0} role="group" aria-label="画布小地图，拖动定位或使用方向键平移" onKeyDown={event => {
         const delta = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[event.key]
