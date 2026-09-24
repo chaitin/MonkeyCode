@@ -872,6 +872,23 @@ test('standalone background notifications are persisted without leaving an unfin
   assert.equal(JSON.parse(readFileSync(join(f.directory, 'meta.json'), 'utf8')).message_count, 1)
 })
 
+test('a notification turn records which background tasks woke it, live and after replay', async (t) => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session' })
+  f.event('task_notification', { task_type: 'process', task_id: 'p1', description: '下载 installer', status: 'completed', exit_code: 0 })
+  f.event('task_notification', { task_type: 'agent', agent_id: 'a1', description: '分析符号', status: 'error' })
+  const tasks = [{ type: 'process', subject: '下载 installer', status: 'completed' }, { type: 'agent', subject: '分析符号', status: 'error' }]
+  const live = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(live.messages[0].origin, { type: 'notification', tasks })
+  assert.deepEqual(f.updates.at(-1)?._meta?.messageOrigin, { type: 'notification', tasks })
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  await f.connection.agent.request(acp.methods.agent.session.close, { sessionId: 'session' })
+  rmSync(join(f.directory, 'replay.jsonl'))
+  await f.connection.agent.request(acp.methods.agent.session.load, { sessionId: 'session', cwd: '/workspace', mcpServers: [] })
+  const page = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
+  assert.deepEqual(page.messages[0].origin, { type: 'notification', tasks })
+})
+
 test('engine exit interrupts a background turn and finalizes unfinished tools', async (t) => {
   const f = await fixture(t)
   f.emit('turnStarted', { sessionId: 'session' })
@@ -1447,8 +1464,9 @@ test('background continuation keeps a new question queued and identifies its own
   const background = await f.connection.agent.request<SessionHistoryPage>('_monkeyai/session/messages', { sessionId: 'session' })
   assert.deepEqual(submittedTexts(f), [])
   assert.deepEqual(background.messages.map(message => message.role), ['assistant'])
-  assert.deepEqual(background.messages[0].origin, { type: 'notification' })
-  assert.deepEqual(f.updates.at(-1)?._meta?.messageOrigin, { type: 'notification' })
+  const origin = { type: 'notification', tasks: [{ type: 'agent', subject: 'Development server', status: 'stopped' }] }
+  assert.deepEqual(background.messages[0].origin, origin)
+  assert.deepEqual(f.updates.at(-1)?._meta?.messageOrigin, origin)
   assert.deepEqual((await settledQueue(f)).messages.map(message => message.text), ['?'])
   f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
   await f.messageSent

@@ -31,6 +31,7 @@ export type {
   DraftBook,
   DraftTarget,
   SessionParent,
+  NotificationTask,
   SessionAgent,
   SessionTask,
   SessionTaskStatus,

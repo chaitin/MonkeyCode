@@ -220,6 +220,21 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     await new Promise(resolve => setTimeout(resolve, 40))
   })
   assert.equal(container.querySelector('[data-message-id="background"] .message-origin')?.textContent, 'session.backgroundContinuation')
+
+  // 带着唤醒它的任务：一条写明是哪个后台命令，多条只给数量；同一任务先就绪再结束只算一条
+  const origin = (tasks: unknown[]) => ({ sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '.' } }, _meta: { messageId: 'background', messageOrigin: { type: 'notification', tasks } } })
+  const download = { type: 'process', subject: '下载 installer', status: 'completed' }
+  await React.act(async () => {
+    handlers.onUpdate(origin([{ ...download, status: 'matched' }, download]))
+    await new Promise(resolve => setTimeout(resolve, 40))
+  })
+  const notice = () => container.querySelector('[data-message-id="background"] .message-origin')?.textContent
+  assert.equal(notice(), 'session.continuation.one task=session.continuation.task kind=session.continuation.kind.process subject=下载 installer status=session.continuation.status.completed')
+  await React.act(async () => {
+    handlers.onUpdate(origin([download, { type: 'agent', subject: '分析符号', status: 'error' }]))
+    await new Promise(resolve => setTimeout(resolve, 40))
+  })
+  assert.equal(notice(), 'session.continuation.many count=2 kinds=session.continuation.kinds.mixed')
 })
 
 // 大纲要求滚到某条消息：消息流先解除贴底锁，再把它滚到顶部留一点空隙，然后清掉目标；目标不在区间里就先按游标换区间

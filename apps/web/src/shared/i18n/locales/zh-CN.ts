@@ -146,6 +146,13 @@ export default {
     composer: '输入消息，Enter 发送，Shift+Enter 换行',
     send: '发送',
     backgroundContinuation: '后台任务更新，自动继续',
+    continuation: {
+      one: '{{task}}，自动继续', many: '{{count}} 个{{kinds}}有更新，自动继续',
+      task: '{{kind}}「{{subject}}」{{status}}', unnamed: '{{kind}}{{status}}',
+      kind: { process: '后台命令', agent: '子代理' },
+      kinds: { process: '后台命令', agent: '子代理', mixed: '后台任务' },
+      status: { completed: '已完成', error: '出错', stopped: '已停止', matched: '已就绪', other: '有更新' },
+    },
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
     compaction: {

@@ -1,6 +1,6 @@
 import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@monkeyai/protocol'
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
-import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
+import { taskNotificationSubject, taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
 import { engineErrorReason, errorPart } from '../engines/ohmyagent/errors.ts'
 import { toolUseSummary } from '../engines/ohmyagent/tool-summary.ts'
@@ -285,10 +285,15 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
     case 'send_user_message':
       if (data.message) appendText(pending(state, event), 'text', String(data.message))
       break
-    case 'task_notification':
+    case 'task_notification': {
       applyTaskNotification(state.info, data, Date.parse(event.at))
-      appendText(pending(state, event), 'thought', taskNotificationText(data))
+      const turn = pending(state, event)
+      appendText(turn, 'thought', taskNotificationText(data))
+      // 记下是哪些任务唤醒了这一轮，界面的续跑分隔线据此说明原因
+      const origin = turn.messages.find((m) => m.origin?.type === 'notification')?.origin
+      if (origin?.type === 'notification') origin.tasks = [...(origin.tasks ?? []), { type: data.task_type === 'process' ? 'process' : 'agent', subject: taskNotificationSubject(data), status: String(data.status ?? '') }]
       break
+    }
     // 批次小结在整批工具跑完后才到，此时后续正文可能已经追加：挂回工具记录本身，不做成新的消息片段。
     // 这样它跟着工具卡进同一条回放记录，steer 中途换消息也不会与自己的工具卡走散。
     // 展示开关只管下发，投影一律照记：关掉再打开，历史仍然完整。

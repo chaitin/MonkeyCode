@@ -167,6 +167,13 @@ export default {
     composer: 'Type a message. Enter to send, Shift+Enter for newline',
     send: 'Send',
     backgroundContinuation: 'Continued automatically after a background task update',
+    continuation: {
+      one: '{{task}}, continuing', many: '{{count}} {{kinds}} updated, continuing',
+      task: '{{kind}} “{{subject}}” {{status}}', unnamed: '{{kind}} {{status}}',
+      kind: { process: 'Background command', agent: 'Sub-agent' },
+      kinds: { process: 'background commands', agent: 'sub-agents', mixed: 'background tasks' },
+      status: { completed: 'finished', error: 'failed', stopped: 'was stopped', matched: 'is ready', other: 'updated' },
+    },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     compaction: {

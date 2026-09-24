@@ -183,9 +183,12 @@ export interface StoredMessage {
   parts: MessagePart[]
   files?: SessionFileChange[]
   origin?:
-    | { type: 'notification' }
+    | { type: 'notification'; tasks?: NotificationTask[] }
     | { type: 'steer'; state: 'received' | 'applied' | 'deferred'; appliedAt?: number }
 }
+
+/** 唤醒这一轮的后台任务回报；status 是引擎原值（completed / error / stopped / matched） */
+export interface NotificationTask { type: 'agent' | 'process'; subject: string; status: string }
 
 /** 子会话与父会话的关系：子代理由父会话的一次 Agent 工具调用发起 */
 export interface SessionParent { sessionId: string; toolCallId: string }

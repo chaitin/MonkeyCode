@@ -43,6 +43,13 @@
 .message-origin > svg {
   flex-shrink: 0;
 }
+/* 任务名可能很长：截断在中间这段，两侧的线至少留一截 */
+.message-origin > span {
+  max-width: 80%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .message-footer .message-copy {
   width: 22px;
