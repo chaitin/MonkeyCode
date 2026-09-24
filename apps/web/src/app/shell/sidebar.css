@@ -5,10 +5,48 @@
 }
 
 .app-sidebar[data-slot='sidebar-container'] {
+  overflow: hidden;
   border-right-width: 0;
-  /* 顶部让出页面标题条 */
+  border-radius: 0 14px 14px 0;
+  /* 上边缘对齐标题栏，下边缘对齐画布；左侧贴边，避免出现白色缝隙。 */
   top: var(--titlebar-height);
   height: calc(100svh - var(--titlebar-height));
+}
+.app-sidebar [data-slot='sidebar-inner'] {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--sidebar-border) 65%, transparent);
+  border-left: 0;
+  border-radius: 0;
+  background: color-mix(in oklab, var(--sidebar) 94%, var(--muted));
+  box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
+}
+
+/* 收起态是贴边的窄图标栏，不使用悬浮卡片的圆角和阴影。 */
+.group[data-collapsible='icon'] .app-sidebar[data-slot='sidebar-container'] {
+  overflow: visible;
+  border-radius: 0;
+}
+.group[data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner'] {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 窄窗口时 Sidebar 使用 Sheet，内容通过 Portal 挂到 body，不能依赖 .app-sidebar 的后代选择器。 */
+[data-slot='sidebar'][data-mobile='true'] {
+  top: var(--titlebar-height);
+  bottom: 0;
+  left: 0;
+  width: var(--sidebar-width);
+  height: calc(100svh - var(--titlebar-height));
+  overflow: hidden;
+  border: 0;
+  border-radius: 0 14px 14px 0;
+  box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
+}
+[data-slot='sidebar'][data-mobile='true'] > [data-slot='sidebar-inner'] {
+  border: 0;
+  border-radius: 0;
 }
 
 /* 收起态是一条独立的图标导航，不把完整侧栏硬塞进窄宽度。移入后组件会撤销 icon 模式，

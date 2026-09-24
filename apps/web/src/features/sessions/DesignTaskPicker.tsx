@@ -204,8 +204,10 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
             target="_blank"
             rel="noreferrer"
           >
-            <span className="design-example-preview" aria-hidden="true"><span className="design-example-more-mark">＋</span></span>
-            <span className="design-example-name">{t('design.moreTemplates')}</span>
+            <span className="design-example-preview">
+              <span className="design-example-more-mark">＋</span>
+              <span className="design-example-more-label">{t('design.moreTemplates')}</span>
+            </span>
           </a>
         </>}
     </div>
