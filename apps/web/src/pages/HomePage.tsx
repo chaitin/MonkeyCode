@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
+import logo from '@monkeyai/ui/assets/logo.png'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
@@ -122,7 +123,7 @@ export function HomePage() {
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
-          <h1>{t('home.title')}</h1>
+          <h1><img className="new-session-brand-logo" src={logo} alt="" draggable={false} />{design ? 'MonkeyAI Design' : 'MonkeyAI Work'}</h1>
           <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) setDesignPrimary(undefined) }} disabled={!ready || busy} />
         </div>
 

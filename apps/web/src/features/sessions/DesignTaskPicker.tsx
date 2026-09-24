@@ -183,20 +183,33 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
     <div ref={rail} className="design-example-rail">
       {loading
         ? Array.from({ length: 6 }, (_, index) => <div key={index} className="design-example-card is-loading" aria-hidden="true" />)
-        : items.map((item, index) => {
-          const selected = value.templateRef?.id === item.ref.id
-          return <button
-            key={item.ref.id}
-            type="button"
-            className="design-example-card"
-            aria-pressed={selected}
-            title={item.description || item.name}
-            onClick={() => openDetail(item)}
+        : <>
+          {items.map((item, index) => {
+            const selected = value.templateRef?.id === item.ref.id
+            return <button
+              key={item.ref.id}
+              type="button"
+              className="design-example-card"
+              aria-pressed={selected}
+              title={item.description || item.name}
+              onClick={() => openDetail(item)}
+            >
+              <TemplatePreview item={item} index={index} />
+              <span className="design-example-name">{item.name}</span>
+            </button>
+          })}
+          <a
+            className="design-example-card design-example-more"
+            href="https://design-prompt.app.baizhi.cloud/catalog/templates"
+            target="_blank"
+            rel="noreferrer"
           >
-            <TemplatePreview item={item} index={index} />
-            <span className="design-example-name">{item.name}</span>
-          </button>
-        })}
+            <span className="design-example-preview">
+              <span className="design-example-more-mark">＋</span>
+              <span className="design-example-more-label">{t('design.moreTemplates')}</span>
+            </span>
+          </a>
+        </>}
     </div>
   </section>
     <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>

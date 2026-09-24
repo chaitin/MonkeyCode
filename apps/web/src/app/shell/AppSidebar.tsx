@@ -307,7 +307,7 @@ export function AppSidebar() {
   const nothingMatches = Boolean(query.trim()) && groups.pinned.length === 0 && groups.time.length === 0 && groups.archived.length === 0 && projectRows.length === 0
 
   return (
-    <Sidebar collapsible="offcanvas" className="app-sidebar">
+    <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
       <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
         <img src={logo} alt="" className="size-5 rounded-[5px]" draggable={false} />
         <span className="text-sm font-semibold">{t('app.name')}</span>
@@ -319,7 +319,7 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
               <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
-              {t('nav.newSession')}
+              <span>{t('nav.newSession')}</span>
               <HotkeyHint id="newSession" className="ml-auto" />
             </Button>
           </SidebarGroupContent>
@@ -340,7 +340,7 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        <SidebarGroup className="sidebar-section">
+        <SidebarGroup className="sidebar-section sidebar-project-section">
           <SidebarGroupLabel className="flex items-center justify-between">
             {t('projects.title')}
             <DropdownMenu>

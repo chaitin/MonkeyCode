@@ -23,6 +23,7 @@
 @import "misans/lib/Myanmar/MiSansMyanmarVF.min.css";
 @import "misans/lib/Thai/MiSansThaiVF.min.css";
 @import "misans/lib/Tibetan/MiSansTibetanVF.min.css";
+@import "./poster-fonts.css";
 
 :root {
   /* 换字体只改这两行。MiSans VF 自带拉丁字形，排在最前；

@@ -201,7 +201,7 @@ export function SessionPage() {
   </>
 
   return (
-    <div className="chat-page flex h-full flex-col">
+    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
       <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} />
       {view.design ? <div className="design-session-body">
         <div className="design-session-canvas"><DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {

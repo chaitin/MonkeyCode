@@ -11,6 +11,7 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
   const cache = new Map<string, unknown>()
   const root = fileURLToPath(new URL('../../src/', import.meta.url))
   const ui = fileURLToPath(new URL('../../../../packages/ui/src/components/', import.meta.url))
+  const uiAssets = fileURLToPath(new URL('../../../../packages/ui/src/assets/', import.meta.url))
   function load(file: string): any {
     if (cache.has(file)) return cache.get(file)
     const module = { exports: {} as Record<string, unknown> }
@@ -25,7 +26,7 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
         if (name in dependencies) return dependencies[name]
         if (name.endsWith('.css')) return {}
         if (name.endsWith('.png')) return '/logo.png'
-        let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
+        let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('@monkeyai/ui/assets/') ? resolve(uiAssets, name.slice('@monkeyai/ui/assets/'.length)) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
         if (target) {
           // 目录导入落到 index 文件（如 @/services/acp）
           if (!extname(target)) target = [target + '.tsx', target + '.ts', resolve(target, 'index.tsx'), resolve(target, 'index.ts')].find(existsSync) ?? target + '.ts'

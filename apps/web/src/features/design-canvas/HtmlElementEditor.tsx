@@ -4,6 +4,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { host } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
+import { POSTER_FONTS } from '@monkeyai/ui/assets/fonts/poster/catalog'
 
 interface ElementDraft {
   key: string
@@ -41,16 +42,20 @@ interface ElementDraft {
 
 interface PanelPosition { left: number; top: number }
 const EDITABLE = '[data-monkeyai-element]'
-const PANEL_WIDTH = 320
-const PANEL_GAP = 12
-const PANEL_MARGIN = 8
-const FONT_PREVIEW = '永国风字体 123'
+const PANEL_WIDTH = 380
+const PANEL_GAP = 16
+const PANEL_MARGIN = 16
+const CJK_FONT_PREVIEW = '我爱 MonkeyAI 123'
+const LATIN_FONT_PREVIEW = 'MonkeyAI 123'
 const CHINESE_FONT_SAMPLE = '中文字体示例'
 const chineseFontSupport = new Map<string, boolean>()
 const renderedTextSignatures = new Map<string, number | undefined>()
 
 type FontPreviewStyle = CSSProperties & { '--font-preview-family': string }
 interface LocalFontData { family: string }
+const BUILT_IN_FONT_FAMILIES = POSTER_FONTS.map(font => font.family)
+const FONT_LABELS = new Map(POSTER_FONTS.map(font => [font.family, font.label]))
+const FONT_SCRIPTS = new Map(POSTER_FONTS.map(font => [font.family, font.script]))
 
 function quotedFontFamily(family: string): string {
   return `"${family.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
@@ -88,6 +93,8 @@ function renderedTextSignature(fontFamily: string): number | undefined {
 }
 
 function fontSupportsChinese(family: string): boolean {
+  const script = FONT_SCRIPTS.get(family)
+  if (script) return script !== 'latin'
   const cached = chineseFontSupport.get(family)
   if (cached !== undefined) return cached
   const quoted = quotedFontFamily(family)
@@ -95,50 +102,92 @@ function fontSupportsChinese(family: string): boolean {
   const serif = renderedTextSignature('serif')
   const withMonospace = renderedTextSignature(`${quoted}, monospace`)
   const withSerif = renderedTextSignature(`${quoted}, serif`)
-  if (monospace === undefined || serif === undefined || withMonospace === undefined || withSerif === undefined) return true
-  const supported = withMonospace !== monospace && withSerif !== serif
+  const supported = monospace === undefined || serif === undefined || withMonospace === undefined || withSerif === undefined
+    ? true
+    : withMonospace !== monospace && withSerif !== serif
   chineseFontSupport.set(family, supported)
   return supported
 }
 
-function distinctChineseFontFamilies(families: string[]): string[] {
-  const signatures = new Set<number>()
-  return families.filter(family => {
-    if (!fontSupportsChinese(family)) return false
-    const signature = renderedTextSignature(`${quotedFontFamily(family)}, monospace`)
-    if (signature === undefined) return true
-    if (signatures.has(signature)) return false
-    signatures.add(signature)
-    return true
-  })
+function fontPreviewText(family: string): string {
+  return fontSupportsChinese(family) ? CJK_FONT_PREVIEW : LATIN_FONT_PREVIEW
 }
 
-async function localFontFamilies(): Promise<string[]> {
-  let families: string[]
-  if (host.kind === 'electron') {
-    try { families = usableFontFamilies(await host.listFonts()) } catch { return [] }
-  } else {
-    const query = (navigator as Navigator & { queryLocalFonts?: () => Promise<LocalFontData[]> }).queryLocalFonts
-    if (!query) return []
-    try {
-      const fonts = await query()
-      families = usableFontFamilies(fonts.map(font => font.family))
-    } catch {
-      // queryLocalFonts requires a browser permission; the editor still works with the current value if it is denied.
-      return []
-    }
+function fontFaceRules(rules: CSSRuleList, output: string[]): void {
+  for (const rule of rules) {
+    if (rule.cssText.trimStart().startsWith('@font-face')) output.push(rule.cssText)
+    const nested = (rule as CSSRule & { cssRules?: CSSRuleList }).cssRules
+    if (nested) fontFaceRules(nested, output)
   }
-  return distinctChineseFontFamilies(families)
+}
+
+/** Makes app-bundled fonts available inside isolated canvas iframe documents. */
+export function installBundledFonts(target: Document): void {
+  if (target.head.querySelector('[data-monkeyai-bundled-fonts]')) return
+  const rules: string[] = []
+  for (const sheet of document.styleSheets) {
+    try { fontFaceRules(sheet.cssRules, rules) } catch { /* Ignore cross-origin stylesheets. */ }
+  }
+  if (!rules.length) return
+  const style = target.createElement('style')
+  style.dataset.monkeyaiBundledFonts = 'true'
+  style.textContent = rules.join('\n')
+  target.head.append(style)
+}
+
+let localFontFamiliesRequest: Promise<string[]> | undefined
+
+function localFontFamilies(): Promise<string[]> {
+  if (localFontFamiliesRequest) return localFontFamiliesRequest
+  localFontFamiliesRequest = (async () => {
+    let families: string[]
+    if (host.kind === 'electron') {
+      try { families = usableFontFamilies(await host.listFonts()) } catch { return [] }
+    } else {
+      const query = (navigator as Navigator & { queryLocalFonts?: () => Promise<LocalFontData[]> }).queryLocalFonts
+      if (!query) return []
+      try {
+        const fonts = await query()
+        families = usableFontFamilies(fonts.map(font => font.family))
+      } catch {
+        // queryLocalFonts requires a browser permission; the editor still works with bundled fonts if it is denied.
+        return []
+      }
+    }
+    return families
+  })()
+  return localFontFamiliesRequest
 }
 
 function FontPicker({ value, onChange }: { value: string; onChange(value: string): void }) {
-  const [fonts, setFonts] = useState<string[]>([])
+  const [fonts, setFonts] = useState<string[]>(BUILT_IN_FONT_FAMILIES)
   const [open, setOpen] = useState(false)
+  const [loadingFonts, setLoadingFonts] = useState(false)
+  const loading = useRef(false)
+  const loadedSystemFonts = useRef(false)
   const picker = useRef<HTMLDivElement>(null)
   const current = value.split(',')[0]?.trim().replaceAll('"', '').replaceAll("'", '') || value
-  const options = fonts.includes(current) || !current || !fontSupportsChinese(current) ? fonts : [current, ...fonts]
+  const options = fonts.includes(current) || !current ? fonts : [current, ...fonts]
+  const builtInOptions = options.filter(font => BUILT_IN_FONT_FAMILIES.includes(font))
+  const localOptions = options.filter(font => !BUILT_IN_FONT_FAMILIES.includes(font))
+  const renderOption = (font: string) => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
+    <span style={fontPreviewStyle(font)}>{fontPreviewText(font)}</span><span>{FONT_LABELS.get(font) ?? font}</span>
+  </button>
 
-  useEffect(() => { void localFontFamilies().then(setFonts) }, [])
+  const loadFonts = async () => {
+    if (loading.current || loadedSystemFonts.current) return
+    loading.current = true
+    setLoadingFonts(true)
+    try {
+      const local = await localFontFamilies()
+      setFonts(current => [...new Set([...current, ...local])])
+      loadedSystemFonts.current = true
+    } finally {
+      loading.current = false
+      setLoadingFonts(false)
+    }
+  }
+
   useEffect(() => {
     if (!open) return
     const close = (event: MouseEvent) => { if (!picker.current?.contains(event.target as Node)) setOpen(false) }
@@ -147,13 +196,15 @@ function FontPicker({ value, onChange }: { value: string; onChange(value: string
   }, [open])
 
   return <div ref={picker} className="html-element-editor-font-picker">
-    <button type="button" className="html-element-editor-font-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(currentOpen => !currentOpen)}>
-      <span style={fontPreviewStyle(current)}>{FONT_PREVIEW}</span><strong>{current || '选择字体'}</strong><span aria-hidden="true">⌄</span>
+    <button type="button" className="html-element-editor-font-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) void loadFonts() }}>
+      <span style={fontPreviewStyle(current)}>{fontPreviewText(current)}</span><strong>{current || '选择字体'}</strong><span aria-hidden="true">⌄</span>
     </button>
     {open && <div className="html-element-editor-font-options" role="listbox" aria-label="字体">
-      {options.length ? options.map(font => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
-        <span style={fontPreviewStyle(font)}>{FONT_PREVIEW}</span><span>{font}</span>
-      </button>) : <small>无法读取本机字体，请检查浏览器权限</small>}
+      {builtInOptions.length > 0 && <small className="html-element-editor-font-group">内置字体</small>}
+      {builtInOptions.map(renderOption)}
+      {loadingFonts
+        ? <small className="html-element-editor-font-group">本机字体 · 读取中…</small>
+        : localOptions.length > 0 && <><small className="html-element-editor-font-group">本机字体</small>{localOptions.map(renderOption)}</>}
     </div>}
   </div>
 }
@@ -248,9 +299,8 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     try { element.showPopover?.() } catch { /* Already in the top layer. */ }
     const bounds = element.getBoundingClientRect()
     const nextLeft = Math.max(PANEL_MARGIN, Math.min(position.left, window.innerWidth - bounds.width - PANEL_MARGIN))
-    const nextTop = bounds.bottom > window.innerHeight - PANEL_MARGIN
-      ? Math.max(PANEL_MARGIN, position.top - bounds.height - PANEL_GAP * 2)
-      : position.top
+    const maxTop = Math.max(PANEL_MARGIN, window.innerHeight - bounds.height - PANEL_MARGIN)
+    const nextTop = Math.min(Math.max(position.top, PANEL_MARGIN), maxTop)
     if (nextLeft !== position.left || nextTop !== position.top) setPosition({ left: nextLeft, top: nextTop })
   }, [position, draft])
 
@@ -298,6 +348,7 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   const install = () => {
     const document = frame.current?.contentDocument
     if (!document) return
+    installBundledFonts(document)
     const style = document.createElement('style')
     style.dataset.monkeyaiEditorStyle = 'true'
     style.textContent = `${EDITABLE}{cursor:pointer!important}${EDITABLE}:hover{outline:1px dashed #b86e46!important;outline-offset:-1px}[data-monkeyai-selected]{outline:2px solid #ff7a16!important;outline-offset:-2px}`

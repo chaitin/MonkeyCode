@@ -135,6 +135,7 @@ function Sidebar({
   side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
+  expandOnHover = false,
   className,
   children,
   dir,
@@ -143,8 +144,12 @@ function Sidebar({
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
+  expandOnHover?: boolean
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const [hovered, setHovered] = React.useState(false)
+  const collapsed = state === "collapsed"
+  const visuallyExpanded = expandOnHover && collapsed && hovered
 
   if (collapsible === "none") {
     return (
@@ -191,21 +196,24 @@ function Sidebar({
     <div
       className="group peer hidden text-sidebar-foreground md:block"
       data-state={state}
-      data-collapsible={state === "collapsed" ? collapsible : ""}
+      data-collapsible={collapsed && !visuallyExpanded ? collapsible : ""}
+      data-layout-collapsible={collapsed ? collapsible : ""}
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
+      onPointerEnter={expandOnHover ? () => setHovered(true) : undefined}
+      onPointerLeave={expandOnHover ? () => setHovered(false) : undefined}
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div
         data-slot="sidebar-gap"
         className={cn(
           "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
-          "group-data-[collapsible=offcanvas]:w-0",
+          "group-data-[layout-collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
+            ? "group-data-[layout-collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
+            : "group-data-[layout-collapsible=icon]:w-(--sidebar-width-icon)"
         )}
       />
       <div

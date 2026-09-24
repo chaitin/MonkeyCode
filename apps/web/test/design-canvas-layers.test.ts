@@ -99,6 +99,9 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const waitingCompose = [...container.querySelectorAll('button')].find(node => node.textContent === '请选择容器') as HTMLButtonElement
   assert.equal(waitingCompose.disabled, true)
   assert.match(container.querySelector('.design-canvas-compose-hint')?.textContent ?? '', /还需要选择一个文字容器.*Esc 取消/)
+  await React.act(async () => waitingCompose.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(container.querySelector('.design-canvas-compose-hint'), null, '合成模式聚焦在工具栏按钮时，Esc 也应取消')
+  await click('合成图片')
   await click('选择')
   assert.equal(container.querySelector('.design-canvas-compose-hint'), null)
   await click('翻转')
