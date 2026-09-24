@@ -205,15 +205,17 @@ export function SessionPage() {
     </div>
   </>
 
+  const sessionHeader = <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} />
+
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
-      <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} />
+      {(!view.design || designChatCollapsed) && sessionHeader}
       {view.design ? <div className="design-session-body">
         <div className="design-session-canvas"><DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {
           const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
           await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
         }} /></div>
-        <div id="design-session-chat" className="design-session-chat">{conversation}</div>
+        <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>{!designChatCollapsed && sessionHeader}{conversation}</div>
       </div> : conversation}
     </div>
   )

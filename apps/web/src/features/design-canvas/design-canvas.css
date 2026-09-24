@@ -98,6 +98,16 @@
   min-height: 0;
   flex-direction: column;
 }
+.design-session-chat > [data-slot='page-header'] {
+  height: 52px;
+  flex-shrink: 0;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 0;
+  background: var(--background);
+  box-shadow: none;
+}
 
 .design-session-chat[hidden] {
   display: none;
