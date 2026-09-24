@@ -41,7 +41,8 @@ const server = createServer(async (request, response) => {
     response.end('data: [DONE]\n\n')
     return
   }
-  const kind = request.url.split('/').at(-1)
+  // 列表请求带分页参数（?page=1&page_size=100），按路径最后一段分派
+  const kind = new URL(request.url, url).pathname.split('/').at(-1)
   if (kind === 'models') {
     response.end(JSON.stringify({ version: '1', model_gateway: { base_url: url + '/v1', authentication: 'api_key' }, models: [{ id: 'desktop-model', model: 'desktop-model', display_name: 'Desktop model', protocol: 'openai_chat_completions', ownership_type: 'system', user: { id: '', name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }] }))
   } else if (kind === 'rules') response.end(JSON.stringify({ version: '1', rules: [
@@ -53,7 +54,8 @@ const server = createServer(async (request, response) => {
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 url = 'http://127.0.0.1:' + server.address().port
-const options = { profile, worker, engine, serverUrl: url }
+// 与 src/main/runtime.ts 一样把内置设计专家目录交给 runtime；打包后的 worker 没法按自身位置找到 packages/design-expert
+const options = { profile, worker, engine, serverUrl: url, designExpert: join(root, 'packages/design-expert') }
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
@@ -63,7 +65,7 @@ app.setName('MonkeyAI Resource Test');
 app.setPath('userData', require('node:path').join(__dirname, 'data'));
 app.whenReady().then(async () => {
   app.dock?.hide();
-  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe' });
+  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe', env: { ...process.env, MONKEYAI_DESIGN_EXPERT_DIR: options.designExpert } });
   child.stderr.on('data', chunk => process.stderr.write(chunk));
   child.stdout.on('data', chunk => process.stderr.write(chunk));
   let code = 1, port;
@@ -100,11 +102,12 @@ app.whenReady().then(async () => {
       await call('_monkeyai/session/resources/set', { sessionId: created.sessionId, change: { kind: 'resource', id: 'skill/local/desktop-check', enabled: false } });
       const state = await call('_monkeyai/session/resources', { sessionId: created.sessionId });
       assert.equal(state.expert.id, 'desktop-check');
-      assert.ok(state.snapshot.items.some(i => i.id === 'skill/local/desktop-check' && !i.enabled));
+      // 技能按会话选择、默认不启用，选择记在 preferences 里，不出现在引擎快照中
+      assert.equal(state.preferences.enabled['skill/local/desktop-check'], false);
       const otherState = await call('_monkeyai/session/resources', { sessionId: other.sessionId });
-      assert.ok(otherState.snapshot.items.some(i => i.id === 'skill/local/desktop-check' && i.enabled));
+      assert.equal(otherState.preferences.enabled['skill/local/desktop-check'], undefined);
       await call('_monkeyai/resources/preferences/set', { connector_bindings: {}, enabled: { 'skill/local/desktop-check': false }, tool_states: {}, builtin_tools: {} });
-      assert.ok((await call('_monkeyai/session/resources', { sessionId: other.sessionId })).snapshot.items.some(i => i.id === 'skill/local/desktop-check' && i.enabled));
+      assert.equal((await call('_monkeyai/session/resources', { sessionId: other.sessionId })).preferences.enabled['skill/local/desktop-check'], undefined);
       await call('session/close', { sessionId: created.sessionId });
       await call('session/load', { sessionId: created.sessionId, cwd: options.profile, mcpServers: [] });
       const history = await call('_monkeyai/session/messages', { sessionId: created.sessionId });
