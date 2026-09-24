@@ -352,8 +352,8 @@ export default {
     },
   },
   tasks: {
-    title: 'Subtasks', empty: 'No sub-agents or background commands in this session yet', running: 'Running', finished: 'Finished', runningCount: '{{count}} running',
-    agent: 'Sub-agent', process: 'Background command', background: 'background',
+    title: 'Subtasks', empty: 'No sub-agents or background commands in this session yet', runningCount: '{{count}} running',
+    groups: { agent: 'Sub-agents', process: 'Background commands' }, background: 'Background',
     status: { running: 'Running', completed: 'Completed', error: 'Failed', stopped: 'Stopped', ready: 'Ready' },
     exitCode: 'exit code {{code}}', open: 'View sub-agent', stop: 'Stop', stopFailed: 'Could not stop', loadFailed: 'Could not load the sub-agent transcript',
     output: 'Output', hideOutput: 'Hide output', loadingOutput: 'Loading output…', noOutput: 'No output yet', outputFailed: 'Could not read the output',

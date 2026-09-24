@@ -8,7 +8,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { notifyError } from '@/shared/notify-error'
 import './task-list.css'
 
-// 会话发起的子代理和后台命令的列表，按运行中和已结束分组：会话页头的“子任务”入口用它。
+// 会话发起的子代理和后台命令的列表，按类型分节、节内运行中的在前：会话页头的“子任务”入口用它。
 // 纯展示，数据和动作由上层传进来；子代理行打开子会话记录，后台命令能看实时输出、能停止。
 
 /** 运行中的命令输出每隔这么久刷一次 */
@@ -31,12 +31,12 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-const byRecent = (a: SessionTask, b: SessionTask) => b.startedAt - a.startedAt
+const byRunningThenRecent = (a: SessionTask, b: SessionTask) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt
 
 export function TaskList({ tasks, active, onOpenAgent, onStop, loadOutput }: TaskListProps) {
   const { t } = useTranslation()
-  const running = tasks.filter((task) => task.status === 'running').sort(byRecent)
-  const finished = tasks.filter((task) => task.status !== 'running').sort(byRecent)
+  const running = tasks.filter((task) => task.status === 'running')
+  const groups = (['agent', 'process'] as const).map((type) => ({ type, items: tasks.filter((task) => task.type === type).sort(byRunningThenRecent) }))
   // 运行中的任务每秒重算耗时
   const [, tick] = useState(0)
   useEffect(() => {
@@ -47,10 +47,10 @@ export function TaskList({ tasks, active, onOpenAgent, onStop, loadOutput }: Tas
   if (!tasks.length) return <div className="task-list-empty">{t('tasks.empty')}</div>
   return (
     <div className="task-list">
-      {[{ key: 'running', items: running }, { key: 'finished', items: finished }].map(({ key, items }) =>
+      {groups.map(({ type, items }) =>
         items.length ? (
-          <section key={key} className="task-list-group" aria-label={t('tasks.' + key)}>
-            <h3 className="task-list-heading">{t('tasks.' + key)}</h3>
+          <section key={type} className="task-list-group" aria-label={t('tasks.groups.' + type)}>
+            <h3 className="task-list-heading">{t('tasks.groups.' + type)}</h3>
             <ul className="task-list-items">
               {items.map((task) => (
                 <TaskRow key={task.type + ':' + task.id} task={task} active={active} onOpenAgent={onOpenAgent} onStop={onStop} loadOutput={loadOutput} />
@@ -111,7 +111,7 @@ function TaskRow({ task, active, onOpenAgent, onStop, loadOutput }: { task: Sess
         <div className="task-list-main">
           <div className="task-list-subject" title={task.command ?? task.subject}>{task.subject}</div>
           <div className="task-list-meta">
-            <span>{t(task.type === 'agent' ? 'tasks.agent' : 'tasks.process')}{task.background && task.type === 'agent' ? ` · ${t('tasks.background')}` : ''}</span>
+            {task.background && task.type === 'agent' && <span>{t('tasks.background')}</span>}
             <span className="task-list-status" data-status={task.status}>{t('tasks.status.' + task.status)}{task.ready && running ? ` · ${t('tasks.status.ready')}` : ''}</span>
             <span>{duration}</span>
             {task.exitCode !== undefined && <span>{t('tasks.exitCode', { code: task.exitCode })}</span>}

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Robot01Icon } from '@hugeicons/core-free-icons'
+import { HierarchySquare02Icon } from '@hugeicons/core-free-icons'
 import type { SessionTask } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
@@ -10,7 +10,7 @@ import './subagent.css'
 
 // 会话页头的“子任务”入口：本会话发起的子代理和后台命令，运行中的数量显示在按钮上，点开是列表弹层。
 // 入口文案用中性的“子任务”而不是“子代理”——两类东西共用这一个入口，后台命令在转录里没有别的活状态入口，
-// 拆开反而会让运行中的命令彻底看不见。类型由行内的 tasks.agent / tasks.process 标签区分。
+// 拆开反而会让运行中的命令彻底看不见。图标用中性的“派生”而不是机器人；弹层里按类型分节。
 // 没有任何任务时不显示。展开状态在 store 里，输入框状态行也能打开它。
 
 export function SubagentMenu({ sessionId, tasks }: { sessionId: string; tasks: SessionTask[] }) {
@@ -26,7 +26,7 @@ export function SubagentMenu({ sessionId, tasks }: { sessionId: string; tasks: S
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="ghost" size="sm" className="subagent-menu-trigger gap-1.5 text-xs text-muted-foreground" aria-label={label} title={label} data-running={running || undefined} />}>
-        <HugeiconsIcon icon={Robot01Icon} size={14} />
+        <HugeiconsIcon icon={HierarchySquare02Icon} size={14} />
         {t('tasks.title')}
         {running > 0 && <span className="subagent-menu-count" aria-hidden="true">{running}</span>}
       </PopoverTrigger>
