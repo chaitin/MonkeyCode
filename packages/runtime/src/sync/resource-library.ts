@@ -41,7 +41,9 @@ const PACKAGE_CACHE_BYTES = 64 * 1024 * 1024
 
 /** Account resource packages, passed directly to the engine. Leases protect versions during preparation. */
 export class ResourceLibrary {
+  /** 执行内容版本：只有会影响会话 resource_config 或连接解析的输入变化时才前进 */
   revision = 0
+  private contentKey = ''
   skills: CompiledSkill[] = []
   rules: ConversationRule[] = []
   experts: CompiledExpert[] = []
@@ -124,7 +126,6 @@ export class ResourceLibrary {
   }
 
   refresh(): void {
-    this.revision++
     const nextPaths = new Set<string>(this.source?.packagePaths() ?? [])
     this.current = nextPaths
     for (const path of [...nextPaths, ...(this.source?.retiredPackagePaths() ?? [])]) if (this.owned(path)) this.known.add(path)
@@ -241,12 +242,20 @@ export class ResourceLibrary {
       const currentIds = new Set(definitions.map(item => item.definition.id))
       for (const id of this.expertVersions.keys()) if (!currentIds.has(id)) this.expertVersions.delete(id)
     }
+    // 目录内容没变时不前进版本，避免定时刷新让所有活动会话重新解析连接
+    const contentKey = hash(JSON.stringify([this.rules, this.skills, this.experts, this.source?.connectors() ?? [], this.source?.serverExperts().map(e => [e.id, e.version, e.available, e.issues]) ?? [], this.local.mcpConfig()]))
+    if (contentKey !== this.contentKey) { this.contentKey = contentKey; this.revision++ }
     const index = JSON.stringify(Object.fromEntries(this.expertVersions))
     if (index !== this.expertIndex) {
       writeJson(join(this.root, 'experts', '.compiled.json'), Object.fromEntries(this.expertVersions))
       this.expertIndex = index
     }
     this.collect()
+  }
+
+  /** 专家上次编译时记下的技能名称；依赖从目录消失后仍可用于展示 */
+  expertSkillName(expertId: string, skillId: string): string | undefined {
+    return this.expertVersions.get(expertId)?.skills.find(skill => skill.id === skillId)?.name ?? this.experts.find(expert => expert.id === expertId)?.skills.find(skill => skill.id === skillId)?.name
   }
 
   expert(id?: string): CompiledExpert | undefined {

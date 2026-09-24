@@ -27,20 +27,34 @@ import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 type Resolved = Awaited<ReturnType<ResourceLibrary['resolveConnectors']>>
 type Configuration = { model: string; modelConfig: EngineModelConfig & { thinking: ModelThinking } }
 type Prepared = { expert: CompiledExpert | undefined; preferences: ResourcePreferences; preparationId: string }
-type PreparedSession = Prepared & { resolved: Resolved; config: EngineResourceConfig }
+type PreparedSession = Prepared & { resolved: Resolved; config: EngineResourceConfig; resolution: string }
 /** 服务端对解析请求回 404：本地目录里某个 id 已在服务端删除或重建。目录只在启动时和每 5 分钟刷新，这期间就是过期的 */
 const staleCatalog = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 404
+/** 新建会话准备资源的总时限：加上引擎启动与 session/create，仍早于客户端 180 秒的请求超时 */
+export const NEW_SESSION_PREPARATION_MS = 120_000
+const PREPARATION_IDLE_MS = 30_000
 
 class SkillPreparationError extends Error {
   readonly resourceId: string
-  constructor(resourceId: string, name: string, cause: unknown) {
-    const missing = cause instanceof ApiError && [404, 410].includes(cause.status) || cause instanceof Error && cause.message.startsWith('skill_not_found')
-    const reason = missing ? '已不可用，请刷新技能列表后重新选择'
-      : cause instanceof ApiError && cause.status === 401 ? '需要重新登录后使用'
-      : cause instanceof ApiError && cause.status === 403 ? '暂无访问权限，请刷新技能列表后重新选择'
-      : '暂时无法使用，请重试或取消选择'
-    super(`技能「${name}」${reason}`, { cause })
+  readonly missing: boolean
+  /** removed：目录同步成功且确认不再列出；expert：这是本机专家的依赖，不在会话选择里，只能编辑专家移除 */
+  constructor(resourceId: string, name: string, cause: unknown, context: { removed?: boolean; expert?: string } = {}) {
+    const status = cause instanceof ApiError ? cause.status : undefined
+    const missing = status === 404 || status === 410 || cause instanceof Error && cause.message.startsWith('skill_not_found')
+    // 目录同步成功后确认删除的技能会被自动移出选择，走到这里的"找不到"说明目录没能同步
+    const reason = missing ? '暂时无法使用：技能列表未能同步，无法确认它是否仍然存在，请检查网络后重试'
+      : status === 0 ? '暂时无法使用：网络连接失败，请检查网络后重试'
+      : status === 408 || status === 429 || status !== undefined && status >= 500 ? '暂时无法使用：服务暂时不可用，请稍后重试'
+      : status === 401 ? '需要重新登录后使用'
+      : status === 403 ? '暂无访问权限，请联系技能所有者或管理员'
+      : cause instanceof Error && ['skill_checksum_mismatch', 'skill_version_changed'].includes(cause.message) ? '刚刚更新过，请重试'
+      : '暂时无法使用，请重试'
+    const message = context.removed && context.expert ? `专家「${context.expert}」依赖的技能「${name}」已被删除或不再对你可见，请在“设置 → 专家”中编辑该专家，移除这个技能后重试`
+      : context.removed ? `技能「${name}」已被删除或不再对你可见`
+      : `技能「${name}」${reason}`
+    super(message, { cause })
     this.resourceId = resourceId
+    this.missing = missing
   }
 }
 
@@ -70,6 +84,8 @@ export class SessionResources {
   private instanceSeq = 0
   private readonly appliedStamps = new WeakMap<LiveSession, string>()
   private readonly skillTasks = new Map<string, { controller: AbortController; version: number; task: Promise<void> }>()
+  /** 最近一次成功解析的连接及其输入；新建/激活后的首轮热更新与更新后的复查在输入未变时直接复用，不再请求 resolve */
+  private readonly resolvedFor = new WeakMap<LiveSession, { key: string; resolved: Resolved }>()
 
   constructor(deps: SessionResourcesDeps) {
     this.deps = deps
@@ -135,6 +151,7 @@ export class SessionResources {
       ...(expert ? { expert: { id: expert.id, name: expert.definition.name, description: expert.definition.description, skills: expert.skills, ruleIds: expert.definition.rule_ids, connectors: expert.definition.connectors, scope: expert.scope, origin: expert.origin, user: expert.user, ownership_type: expert.ownership_type } } : {}),
       skillPreparations: this.deps.resources?.skillStates(Object.keys(preferences.enabled).filter(id => preferences.enabled[id] && id.startsWith('skill/'))),
       skillSelectionNeedsReview: s.stored.skillSelectionNeedsReview,
+      ...(s.removedSkills ? { removedSkills: s.removedSkills } : {}),
       preferences, preferencesRevision: s.stored.resourcePreferencesRevision ?? 1 }
   }
 
@@ -196,15 +213,15 @@ export class SessionResources {
 
   /** 新建会话前：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
    * 解析被服务端 404 拒绝说明目录过期：立即同步一次、按新目录重新准备再试一次；仍失败给可读提示。失败时这里自己释放引用 */
-  async prepareNew(expertId: string | undefined, changes: unknown): Promise<PreparedSession> {
-    let prepared = await this.prepare(expertId, changes)
+  async prepareNew(expertId: string | undefined, changes: unknown, deadline = Date.now() + NEW_SESSION_PREPARATION_MS): Promise<PreparedSession> {
+    let prepared = await this.bounded(deadline, signal => this.prepare(expertId, changes, signal))
     try {
       return await this.resolvePrepared(prepared)
     } catch (error) {
       this.library.release(prepared.preparationId)
       if (!staleCatalog(error)) throw error
       await this.syncCatalogs()
-      prepared = await this.prepare(expertId, changes)
+      prepared = await this.bounded(deadline, signal => this.prepare(expertId, changes, signal))
       try {
         return await this.resolvePrepared(prepared)
       } catch (retryError) {
@@ -215,16 +232,61 @@ export class SessionResources {
     }
   }
 
-  private async prepare(expertId: string | undefined, changes: unknown): Promise<Prepared> {
+  /** 新建前确认服务端专家（选模型需要它的清单），与 prepareNew 共用同一个截止时间 */
+  prepareExpert(expertId: string, deadline: number): Promise<void> {
+    const source = this.deps.resources
+    if (!source) return Promise.resolve()
+    return this.bounded(deadline, signal => source.ensureExpert(expertId, signal))
+  }
+
+  /** 新建会话的准备没有调用方可取消：下载进度续期空闲计时，另有总截止时间，超时即中止下载等待 */
+  private async bounded<T>(deadline: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController()
+    const timeout = new Error('资源准备超时，请检查网络后重试')
+    const expire = () => controller.abort(timeout)
+    let idle = setTimeout(expire, PREPARATION_IDLE_MS).unref()
+    const total = setTimeout(expire, Math.max(0, deadline - Date.now())).unref()
+    const progress = () => {
+      clearTimeout(idle)
+      idle = setTimeout(expire, PREPARATION_IDLE_MS).unref()
+    }
+    const packages = this.deps.resources?.packages
+    packages?.on('changed', progress)
+    let onAbort!: () => void
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(controller.signal.reason)
+      controller.signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      return await Promise.race([run(controller.signal), aborted])
+    } finally {
+      clearTimeout(idle)
+      clearTimeout(total)
+      packages?.off('changed', progress)
+      controller.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  private async prepare(expertId: string | undefined, changes: unknown, signal?: AbortSignal): Promise<Prepared> {
     const startedAt = Date.now()
     const hasRemoteSkill = (id: string) => id.startsWith('skill/server/')
     const needsSkills = Object.entries(this.deps.local.resourcePreferences().enabled).some(([id, enabled]) => enabled && hasRemoteSkill(id)) ||
       Array.isArray(changes) && changes.some(change => change?.kind === 'resource' && change.enabled && typeof change.id === 'string' && hasRemoteSkill(change.id) || change?.kind === 'skill_selection' && Array.isArray(change.ids) && change.ids.some((id: unknown) => typeof id === 'string' && hasRemoteSkill(id)))
     if (needsSkills && this.deps.resources && !this.deps.resources.ready('skills')) await this.deps.resources.refresh(['skills'])
-    if (await this.prepareSelected({ ...this.library.capturePreferences(), enabled: {} }, expertId)) this.refreshCatalogs()
+    signal?.throwIfAborted()
+    if (await this.prepareSelected({ ...this.library.capturePreferences(), enabled: {} }, expertId, signal)) this.refreshCatalogs()
     this.deps.log(`[session/new] resources.refreshCatalogs ${Date.now() - startedAt}ms`)
     const expert = this.library.expert(expertId)
     let preferences = this.library.capturePreferences(expert)
+    // 新对话默认启用的技能可能已被删除或取消分享；设置页已看不到它，无法再关掉，这里跳过而不是让新建失败
+    const source = this.deps.resources
+    if (source?.ready('skills')) {
+      const visible = new Set(source.serverSkills().map(skill => 'skill/server/' + skill.id))
+      for (const id of Object.keys(preferences.enabled)) if (id.startsWith('skill/server/') && !visible.has(id)) {
+        delete preferences.enabled[id]
+        this.deps.log(`[session/new] skip unavailable default skill ${id}`)
+      }
+    }
     if (changes !== undefined) {
       if (!Array.isArray(changes) || changes.length > 1000) throw RequestError.invalidParams({ reason: 'invalid_resource_choices' })
       for (const change of changes) {
@@ -232,7 +294,7 @@ export class SessionResources {
         this.library.validateChange(change, expert)
       }
     }
-    if (await this.prepareSelected(preferences, expertId)) this.refreshCatalogs()
+    if (await this.prepareSelected(preferences, expertId, signal)) this.refreshCatalogs()
     const preparationId = 'create-' + randomUUID()
     this.library.retain(preparationId, this.library.configuration(1, this.apiKey(), expert, preferences), expert)
     return { expert, preferences, preparationId }
@@ -270,9 +332,15 @@ export class SessionResources {
         if (!source.ready('skills')) throw new Error('skills_directory_unavailable')
         onProgress?.()
       }
+      const expertDependencies = new Map<string, string>()
       if (expertId) {
         const local = getExperts(this.deps.profileDir).find(e => e.id === expertId)
-        if (local) for (const id of local.skill_ids) { if (id.startsWith('skill/server/')) selected.add(id.slice('skill/server/'.length)) }
+        if (local) for (const id of local.skill_ids) {
+          if (!id.startsWith('skill/server/')) continue
+          const skillId = id.slice('skill/server/'.length)
+          if (!selected.has(skillId)) expertDependencies.set(skillId, local.name)
+          selected.add(skillId)
+        }
         else if (expertId !== BUILTIN_DESIGN_EXPERT_ID) { changed = !source.expertPrepared(expertId) || !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
       }
       await Promise.all([...selected].map(async id => {
@@ -280,8 +348,8 @@ export class SessionResources {
         catch (error) {
           signal?.throwIfAborted()
           // 历史选择可能不在内存目录里；ensureSkill 失败前会刷新目录，名字要在这之后才查得到
-          const name = source.serverSkills().find(skill => skill.id === id)?.name ?? id
-          throw new SkillPreparationError('skill/server/' + id, name, error)
+          const name = source.skillName(id) ?? (expertId ? this.library.expertSkillName(expertId, 'skill/server/' + id) : undefined) ?? id
+          throw new SkillPreparationError('skill/server/' + id, name, error, { removed: source.skillsConfirmed() && !source.skillListed(id), expert: expertDependencies.get(id) })
         }
       }))
       signal?.throwIfAborted()
@@ -349,15 +417,33 @@ export class SessionResources {
         controller.signal.addEventListener('abort', onAbort, { once: true })
       })
       s.skillPreparationError = undefined
+      const entry = { controller, version, task: undefined as unknown as Promise<void> }
+      // 选择里有目录已确认删除的技能时先移出，版本随之前进；目录没同步成功则保留选择
+      const prune = async (verify: boolean) => {
+        if (await this.removeMissingSkills(s, verify, controller.signal)) entry.version = s.stored.resourcePreferencesRevision ?? 1
+      }
+      const run = async () => {
+        await prune(true)
+        try { return await this.prepareSelected(this.preferences(s), this.preparationExpert(s), controller.signal, progress) }
+        catch (error) {
+          // 下载时才发现被删（目录已在 ensureSkill 里重新同步）：移出后再准备一次
+          if (!(error instanceof SkillPreparationError && error.missing)) throw error
+          this.deps.log(`session ${s.stored.id}: skill preparation failed (${error.resourceId}): ${String(error.cause)}`)
+          const before = entry.version
+          await prune(false)
+          if (entry.version === before) throw error
+          return await this.prepareSelected(this.preferences(s), this.preparationExpert(s), controller.signal, progress)
+        }
+      }
       // Old sessions can retain many skills. Their own download/preparation progress
       // renews the idle budget, while a total deadline still bounds the whole attempt.
       // Cancelling this waiter leaves packages needed by other sessions alone.
-      const task = Promise.race([this.prepareSelected(this.preferences(s), this.preparationExpert(s), controller.signal, progress), aborted]).then(changed => {
+      const task = Promise.race([run(), aborted]).then(changed => {
         controller.signal.throwIfAborted()
         if (!this.deps.current(s) || this.deps.closing()) return
         if (changed) { this.refreshCatalogs(); this.deps.broadcast(M.configChanged.name, {}) }
       }).catch(error => {
-        if ((!controller.signal.aborted || error === timeout) && this.deps.current(s) && version === (s.stored.resourcePreferencesRevision ?? 1)) {
+        if ((!controller.signal.aborted || error === timeout) && this.deps.current(s) && entry.version === (s.stored.resourcePreferencesRevision ?? 1)) {
           const skill = error instanceof SkillPreparationError
           this.deps.log(`session ${s.stored.id}: resource preparation failed${skill ? ' (' + error.resourceId + ')' : ''}: ${String(skill ? error.cause : error)}`)
           s.skillPreparationError = error === timeout ? timeout.message : skill ? error.message : error instanceof Error && error.message === 'skills_directory_unavailable' ? '技能列表暂时无法加载，请检查网络连接后重试' : '对话资源暂时无法加载，请重试'
@@ -371,7 +457,8 @@ export class SessionResources {
         clearTimeout(deadline)
         controller.signal.removeEventListener('abort', onAbort)
       })
-      pending = { controller, version, task }
+      entry.task = task
+      pending = entry
       this.skillTasks.set(s.stored.id, pending)
       void task.finally(() => {
         if (this.skillTasks.get(s.stored.id)?.task === task) { this.skillTasks.delete(s.stored.id); this.notify(s) }
@@ -384,24 +471,52 @@ export class SessionResources {
     try { await pending.task } finally { signal.removeEventListener('abort', abort) }
   }
 
+  /**
+   * 把目录已确认不再列出的服务端技能移出会话选择。只剩一个 ID 的选择无法让用户自己识别和取消，
+   * 所以自动清除；但只认同步成功的目录：verify 时先重新拉一次，拉取失败（网络或服务端问题）就保留选择。
+   */
+  private async removeMissingSkills(s: LiveSession, verify: boolean, signal?: AbortSignal): Promise<boolean> {
+    const source = this.deps.resources
+    const missing = () => Object.keys(s.stored.resourcePreferences?.enabled ?? {}).filter(id => id.startsWith('skill/server/') && !source!.skillListed(id.slice('skill/server/'.length)))
+    if (!source || !missing().length) return false
+    if (verify) {
+      await source.refresh(['skills'])
+      signal?.throwIfAborted()
+    }
+    const removed = missing()
+    if (!source.skillsConfirmed() || !removed.length || !this.deps.current(s) || this.deps.closing()) return false
+    const preferences = this.preferences(s)
+    const enabled = { ...preferences.enabled }
+    for (const id of removed) delete enabled[id]
+    this.deps.writeState(s, { resourcePreferences: { ...preferences, enabled }, resourcePreferencesRevision: (s.stored.resourcePreferencesRevision ?? 1) + 1 })
+    this.deps.log(`session ${s.stored.id}: removed skills no longer in the directory: ${removed.join(', ')}`)
+    // 只有启用中的选择会影响对话，值得告诉用户；关着的残留静默清理
+    const noticed = removed.filter(id => preferences.enabled[id])
+    if (noticed.length) s.removedSkills = { notice: randomUUID(), at: Date.now(), skills: noticed.map(id => ({ id, name: source.skillName(id.slice('skill/server/'.length)) })) }
+    return true
+  }
+
   /** 解析连接器并生成首个 resource_config；阻塞性问题直接抛错 */
   private async resolvePrepared(prepared: Prepared): Promise<PreparedSession> {
     const { preparationId, expert, preferences } = prepared
     const startedAt = Date.now()
+    const catalog = this.library.revision
     const resolved = await this.library.resolveConnectors(preferences, expert)
     this.deps.log(`[session/new] resources.resolveConnectors ${Date.now() - startedAt}ms`)
     const connectionError = this.connectorProblem(resolved.issues)
     if (connectionError) throw new Error(connectionError)
     const bound = { ...preferences, connector_bindings: resolved.bindings }
+    const resolution = this.resolutionKey(bound, expert, catalog)
     await this.deps.hostResources?.ready()
     const base = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
     const config = this.deps.hostResources?.decorate(base, bound) ?? base
     this.library.retain(preparationId, config, expert)
-    return { ...prepared, preferences: bound, resolved, config }
+    return { ...prepared, preferences: bound, resolved, config, resolution }
   }
 
   /** 新建成功：登记会话的资源字段并接收引擎返回的首个快照 */
-  adopt(s: LiveSession, expert: CompiledExpert | undefined, resolved: Resolved, config: EngineResourceConfig, snapshot: ResourceSnapshot | undefined): void {
+  adopt(s: LiveSession, expert: CompiledExpert | undefined, resolved: Resolved, config: EngineResourceConfig, snapshot: ResourceSnapshot | undefined, resolution?: string): void {
+    if (resolution && !resolved.issues.some(issue => issue.blocking)) this.resolvedFor.set(s, { key: resolution, resolved })
     s.resourceExpert = expert
     s.connectors = resolved.connectors
     s.connectorIssues = resolved.issues
@@ -447,6 +562,7 @@ export class SessionResources {
     s.resourceExpert = expert
     this.library.retain(s.stored.id, this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences), expert)
     let resolved: Resolved
+    let catalog = this.library.revision
     try {
       try { resolved = await this.library.resolveConnectors(preferences, expert) }
       catch (error) {
@@ -457,6 +573,7 @@ export class SessionResources {
         expert = this.library.expert(s.stored.expertId)
         s.resourceExpert = expert
         this.library.retain(s.stored.id, this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences), expert)
+        catalog = this.library.revision
         resolved = await this.library.resolveConnectors(preferences, expert)
       }
     } catch {
@@ -494,6 +611,7 @@ export class SessionResources {
       this.deps.writeState(s, { expertId: r.expertId, resourceRevision: resourceConfig.revision, resourceIds: this.ids(resourceConfig) })
       if (r.resources) this.accept(s, r.resources)
       await this.deps.hostResources?.commit(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
+      if (!resolved.issues.some(issue => issue.blocking)) this.resolvedFor.set(s, { key: this.resolutionKey({ ...preferences, connector_bindings: resolved.bindings }, expert, catalog), resolved })
       await this.queue(s)
       if (this.deps.closing() || !this.deps.current(s) || s.resourceInstance !== instance) throw new Error('Session closed during activation')
       return r
@@ -531,8 +649,14 @@ export class SessionResources {
           if (!config) {
             const preferences = structuredClone(this.preferences(s)), version = s.stored.resourcePreferencesRevision, catalogVersion = this.library.revision
             let resolved: Resolved
-            try { resolved = await this.library.resolveConnectors(preferences, s.resourceExpert) }
-            catch {
+            const key = this.resolutionKey(preferences, s.resourceExpert, catalogVersion), reusable = this.resolvedFor.get(s)
+            try {
+              resolved = reusable?.key === key ? reusable.resolved : await this.library.resolveConnectors(preferences, s.resourceExpert)
+              // 有阻塞问题的结果不复用：重新授权等服务端变化要靠下一次解析发现
+              if (resolved.issues.some(issue => issue.blocking)) this.resolvedFor.delete(s)
+              else this.resolvedFor.set(s, { key, resolved })
+            } catch {
+              this.resolvedFor.delete(s)
               resolved = { connectors: [], issues: [{ code: 'resolution_failed', blocking: true }], bindings: preferences.connector_bindings }
             }
             if (!current()) return
@@ -595,6 +719,7 @@ export class SessionResources {
   /** 引擎退出：实例作废，引用释放，等重新激活 */
   onEngineExit(s: LiveSession): void {
     this.appliedStamps.delete(s)
+    this.resolvedFor.delete(s)
     s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
     s.resourceSignature = undefined
@@ -607,6 +732,7 @@ export class SessionResources {
   /** 会话开始关闭：让在途的激活与热更新作废 */
   onClosing(s: LiveSession): void {
     this.appliedStamps.delete(s)
+    this.resolvedFor.delete(s)
     this.skillTasks.get(s.stored.id)?.controller.abort()
     this.skillTasks.delete(s.stored.id)
     s.resourceInstance = ++this.instanceSeq
@@ -624,6 +750,11 @@ export class SessionResources {
 
   private apiKey(): string | undefined {
     return this.deps.configSync?.key()?.api_key
+  }
+
+  /** 连接解析的全部输入：会话选择（含凭证绑定）、专家版本与目录执行版本 */
+  private resolutionKey(preferences: ResourcePreferences, expert: CompiledExpert | undefined, catalog: number): string {
+    return createHash('sha256').update(JSON.stringify([preferences, expert?.id, expert?.version, catalog])).digest('hex')
   }
 
   private fingerprint(config: EngineResourceConfig): string {

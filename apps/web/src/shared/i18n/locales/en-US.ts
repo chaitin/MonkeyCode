@@ -410,6 +410,7 @@ export default {
     draftScope: 'These choices apply to the conversation you are about to start.',
     sessionScope: 'Applies to future calls in this conversation. Operations already in progress will finish.',
     skills: {
+      removedNamed: 'Removed unavailable skills from this conversation: {{names}}', removedCount: 'Removed {{count}} unavailable skills from this conversation', removedHint: 'These skills were deleted or are no longer shared with you. The conversation continues without them.',
       use: 'Use a skill…', pickHint: '↑↓ Select · Enter Insert', noCommands: 'No matching available skills. Enable skills under More actions → Skills.',
       label: 'Skills', title: 'Choose skills for this task', hint: 'The assistant can use selected skills when the task calls for them.', search: 'Search skills or what they do',
       selected: 'Selected skills', additional: 'Add more skills', empty: 'No skills yet. Add some in the skill library.', manage: 'Manage skills',
@@ -745,6 +746,7 @@ export default {
       noInstructions: 'No instructions provided', noLinkedRules: 'No linked rules', noLinkedSkills: 'No linked skills', noLinkedTools: 'No linked connectors', requiredConnection: 'Required',
       detailIssues: { rule_missing: 'Some linked rules are unavailable or require access.', skill_disabled: 'Some linked skills are disabled or unavailable.', missing_connector: 'Some connectors are unavailable or require access.', authorization_required: 'Authenticate “{{name}}” to connect.', credential_selection_required: 'Choose a credential for “{{name}}”.' },
       dependenciesUnavailable: 'Some dependencies are unavailable or need access or authentication. Check the linked resources.',
+      missingSkills: 'Linked skills were deleted or are no longer shared with you: {{names}}. Edit the expert to remove them.', missingSkillsCount: '{{count}} linked skills were deleted or are no longer shared with you. Edit the expert to remove them.', missingSkill: 'Unavailable', unknownSkill: 'Unknown skill',
       hint: 'Create dedicated assistants for different tasks.',
       empty: 'No experts available',
       builtin: 'Built-in',

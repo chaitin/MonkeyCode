@@ -73,9 +73,11 @@ async function start(account: Account): Promise<void> {
   activeServerUrl = account.server.url
   const bin = engineBin()
   const execArgv = runtimeDebugArguments(app.isPackaged, process.env.MONKEYAI_RUNTIME_INSPECT_PORT)
+  // 先读密钥：钥匙串锁定时直接把原因抛给 acp:connect，不留下已激活却无人使用的浏览器运行时
+  const dataKey = getDataKey(account.id), gatewayKey = getGatewayKey(account.id)
   const browser = await activateBrowserRuntime(account.id)
   if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey: getDataKey(account.id), gatewayKey: getGatewayKey(account.id), ...(browser ? { browser } : {}) }
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, gatewayKey, ...(browser ? { browser } : {}) }
   const args = ['--profile-dir', profile, ...(bin ? ['--engine-bin', bin] : [])]
   const proc = utilityProcess.fork(runtimeEntry, args, {
     serviceName: 'monkeyai-runtime',

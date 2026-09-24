@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +16,7 @@ import { ResourceSync } from '../sync/resources.ts'
 // 服务端删掉或重建资源后，客户端目录最多要 5 分钟才刷新；这期间新建会话拿旧 id 去 resolve 会被 404。
 // 运行时应当先同步一次目录再重试，而不是把 HTTP 404 原样抛给界面。
 
-test('a 404 from resource resolution syncs the catalog and retries once; a persistent 404 becomes a readable error', async (t) => {
+async function setup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-resolve-retry-'))
   const workspace = join(root, 'workspace')
   mkdirSync(workspace)
@@ -78,13 +78,21 @@ test('a 404 from resource resolution syncs the catalog and retries once; a persi
   const create = () => connection.agent.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [], _meta: { model: 'model', profile: expertId } }) as Promise<{ sessionId: string }>
   const ruleFetches = () => requests.filter((r) => r === 'GET /api/v1/rules').length
   const detail = (error: unknown) => String((error as { data?: { details?: string } }).data?.details ?? (error as Error).message)
+  return {
+    create, ruleFetches, detail, requests, resolutions, created, ruleId,
+    setGeneration: (value: number) => { generation = value },
+    setAlwaysMissing: (value: boolean) => { alwaysMissing = value },
+  }
+}
 
+test('a 404 from resource resolution syncs the catalog and retries once; a persistent 404 becomes a readable error', async (t) => {
+  const { create, ruleFetches, detail, resolutions, created, ruleId, setGeneration, setAlwaysMissing } = await setup(t)
   // 服务端把团队规则重建成了新 id，客户端还没到下一次轮询
-  generation = 2
+  setGeneration(2)
   const fetchesBefore = ruleFetches()
   const session = await create()
   assert.ok(session.sessionId)
-  // 建成之后的资源热更新还会再解析几次，只看新建时的前两次
+  assert.equal(resolutions.length, 2, 'the first resource update reuses the resolution made for session/new')
   assert.deepEqual(resolutions.slice(0, 2).map((r) => r.rule_ids), [[ruleId(1)], [ruleId(2)]], 'the retry sends the freshly synced rule id')
   assert.equal(ruleFetches(), fetchesBefore + 1, 'exactly one catalog sync happens between the two attempts')
   assert.equal(created.length, 1)
@@ -92,9 +100,20 @@ test('a 404 from resource resolution syncs the catalog and retries once; a persi
   assert.ok(rules.includes(ruleId(2)) && !rules.includes(ruleId(1)), 'the engine receives the current rule, not the stale one')
 
   // 同步之后仍然 404：只重试一次，并给出可读的提示而不是 HTTP 原文
-  alwaysMissing = true
+  setAlwaysMissing(true)
   const attempts = resolutions.length
   await assert.rejects(create(), (error: unknown) => /HTTP 404/.test(detail(error)) && /重新选择/.test(detail(error)))
   assert.equal(resolutions.length, attempts + 2, 'one retry, then give up')
   assert.equal(created.length, 1, 'no engine session is created for the failed attempt')
+})
+
+test('creating a session with a server expert resolves connections once and confirms the expert without refetching', async (t) => {
+  const { create, requests, resolutions } = await setup(t)
+  const manifests = () => requests.filter((r) => r.endsWith('/manifest')).length
+  await create()
+  assert.equal(resolutions.length, 1, 'session/new and its first resource update share one resolution')
+  assert.equal(manifests(), 1)
+  await create()
+  assert.equal(resolutions.length, 2)
+  assert.equal(manifests(), 1, 'a prepared expert version is not fetched again')
 })

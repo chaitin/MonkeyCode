@@ -116,7 +116,12 @@ export interface ConversationRule extends ResourceOwnership {
   required?: boolean
 }
 
+/** 服务端已确认删除或不再可见、被自动移出会话选择的技能；name 取不到时为 null */
+export interface RemovedSkill { id: string; name: string | null }
+
 export interface SessionResourceState {
+  /** 最近一次自动移除的通知；notice 唯一标识一次移除，at 为移除时间（毫秒） */
+  removedSkills?: { notice: string; at: number; skills: RemovedSkill[] }
   skillSelectionNeedsReview?: boolean
   skillPreparations?: SkillPackageState[]
   sessionId: string

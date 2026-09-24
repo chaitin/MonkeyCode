@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 
-import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -88,6 +88,8 @@ export interface ConfigView {
   resourceRules: ConversationRule[]
   rulesReady: boolean
   expertIssues: Record<string, string>
+  /** 本机专家引用、但目录同步后确认已不存在的技能 */
+  expertMissingSkills?: Record<string, RemovedSkill[]>
   expertSummaries: ExpertSummary[]
   models: { default_model_id: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; status: ConfigStatus | null }
   mcp: McpServer[]

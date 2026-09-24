@@ -146,6 +146,24 @@ const expertPackagesFile = (profileDir: string) => join(resourceRoot(profileDir)
 
 type ExpertPackage = AgentSkill & { package_dir: string; expert_id: string }
 
+/**
+ * 专家清单的跨重启缓存。清单按专家版本不可变，但其中的可用性与连接器问题依赖账号的连接器目录，
+ * 所以只在连接器目录与写入时一致时复用；连接器只保留身份与过滤条件，不落任何凭证或网关地址。
+ */
+const expertManifestsFile = (profileDir: string) => join(resourceRoot(profileDir), 'experts', '.manifests.json')
+type ManifestCache = { connectors: string; manifests: Record<string, ExpertManifest> }
+
+function readManifestCache(profileDir: string): ManifestCache {
+  try {
+    const value = readJson<ManifestCache>(expertManifestsFile(profileDir))
+    if (!value || typeof value.connectors !== 'string' || !value.manifests || typeof value.manifests !== 'object') return { connectors: '', manifests: {} }
+    const manifests = Object.fromEntries(Object.entries(value.manifests).filter(([id, m]) => m && m.expert_id === id && typeof m.version === 'string' && typeof m.prompt === 'string' && typeof m.available === 'boolean' && Array.isArray(m.skills) && Array.isArray(m.rules) && Array.isArray(m.connectors) && Array.isArray(m.issues)))
+    return { connectors: value.connectors, manifests }
+  } catch {
+    return { connectors: '', manifests: {} }
+  }
+}
+
 function readExpertPackages(profileDir: string): ExpertPackage[] {
   try {
     const value = readJson<ExpertPackage[]>(expertPackagesFile(profileDir))
@@ -166,8 +184,11 @@ export class ResourceSync extends EventEmitter {
   private connections: AgentConnector[] = []
   private rulesCache: string | null = null
   private expertPackagesCache: string | null = null
+  private manifestCache: ManifestCache
   readonly packages: SkillPackages
   private readonly skillSources = new Map<string, AgentSkill>()
+  /** 从目录消失的技能名称，供移除提示和报错展示；只在内存保留 */
+  private readonly retiredSkillNames = new Map<string, string>()
   private readonly tagCatalog = new Catalog<SkillTags>()
   private tagRequest?: Promise<SkillTags>
   private readonly preparedSkills = new Map<string, PreparedPackage>()
@@ -190,6 +211,7 @@ export class ResourceSync extends EventEmitter {
     })
     this.expertSkills = readExpertPackages(o.profileDir)
     this.expertPackagesCache = JSON.stringify(this.expertSkills)
+    this.manifestCache = readManifestCache(o.profileDir)
     const cached = readRulesCache(o.profileDir)
     if (cached) {
       const catalog = new Catalog<Document>()
@@ -264,7 +286,7 @@ export class ResourceSync extends EventEmitter {
       this.connections = next
     }
     if (kind === 'skills') {
-      for (const id of this.skillSources.keys()) this.allowedPackages.delete('skill/server/' + id)
+      for (const [id, skill] of this.skillSources) { this.allowedPackages.delete('skill/server/' + id); this.retiredSkillNames.set(id, skill.name) }
       this.skillSources.clear()
       this.skills = (bundle.skills ?? []).map(s => {
         this.skillSources.set(s.id, s)
@@ -293,6 +315,7 @@ export class ResourceSync extends EventEmitter {
     }
     this.packages.invalidate()
     this.published.add(kind)
+    if (kind === 'experts' || kind === 'connectors') this.restoreManifests()
     const changed = !wasReady || before !== JSON.stringify([this.rules, this.skills, this.experts, this.connections])
     // Each directory publishes immediately; a slow unrelated directory never gates rules.
     if (changed) this.emit('changed', kind)
@@ -373,9 +396,35 @@ export class ResourceSync extends EventEmitter {
     })
   }
 
+  private connectorsKey(): string {
+    return createHash('sha256').update(JSON.stringify(this.connections)).digest('hex')
+  }
+
+  /** 重启后按版本复用已缓存的清单；连接器目录变过就重新拉取。 */
+  private restoreManifests() {
+    if (!this.ready('experts') || !this.ready('connectors') || this.manifestCache.connectors !== this.connectorsKey()) return
+    for (const expert of this.experts) {
+      const manifest = this.manifestCache.manifests[expert.id]
+      if (!expert.manifest && expert.available && manifest?.version === expert.version) expert.manifest = manifest
+    }
+  }
+
+  private rememberManifest(manifest: ExpertManifest) {
+    if (!this.ready('connectors') || !this.ready('experts')) return
+    const connectors = this.connectorsKey()
+    const ids = new Set(this.experts.map(expert => expert.id))
+    const manifests = this.manifestCache.connectors === connectors ? Object.fromEntries(Object.entries(this.manifestCache.manifests).filter(([id]) => ids.has(id))) : {}
+    manifests[manifest.expert_id] = { ...manifest, connectors: manifest.connectors.map(({ id, name, required, tool_allowlist, tool_denylist }) => ({ id, name, required, tool_allowlist, tool_denylist }) as AgentConnector) }
+    this.manifestCache = { connectors, manifests }
+    try { writeJson(expertManifestsFile(this.o.profileDir), this.manifestCache) }
+    catch (error) { this.o.log?.('expert manifest cache write failed: ' + String(error)) }
+  }
+
   async ensureExpert(id: string, signal?: AbortSignal): Promise<void> {
     if (!this.ready('experts')) await this.refresh(['experts'])
     signal?.throwIfAborted()
+    // 同一次新建会多次确认专家；清单与依赖都已就绪时不再逐个排队包任务。
+    if (this.expertPrepared(id)) return
     const row = this.experts.find(e => e.id === id)
     if (!row || !row.available) throw new Error('expert_unavailable: ' + id)
     const version = row.version!, key = id + '/' + version
@@ -388,6 +437,7 @@ export class ResourceSync extends EventEmitter {
         if (!descriptor) throw new Error('expert_unavailable')
         loading = this.o.api.fetch(descriptor.manifest_path, { signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(20_000)]) }).then(response => response.json() as Promise<ExpertManifest>).then(value => {
           if (!value || value.expert_id !== id || value.version !== version || typeof value.prompt !== 'string' || !Array.isArray(value.skills)) throw new Error('Invalid expert manifest')
+          if (typeof value.available === 'boolean' && Array.isArray(value.rules) && Array.isArray(value.connectors) && Array.isArray(value.issues)) this.rememberManifest(value)
           return value
         }).finally(() => this.expertPreparations.delete(key))
         this.expertPreparations.set(key, loading)
@@ -448,6 +498,11 @@ export class ResourceSync extends EventEmitter {
     return this.ready('rules')
   }
   ready(kind: ResourceKind): boolean { return this.published.has(kind) }
+  /** 最近一次技能目录同步成功：此时目录里没有的技能可以确认已被删除或不再可见 */
+  skillsConfirmed(): boolean { return this.published.has('skills') && !this.errors.has('skills') }
+  skillListed(id: string): boolean { return this.skillSources.has(id) }
+  /** 当前目录名称，其次是消失前的目录名称，最后是本机包索引里的命令名 */
+  skillName(id: string): string | null { return this.skillSources.get(id)?.name ?? this.retiredSkillNames.get(id) ?? this.packages.commandNameOf(id) ?? null }
   serverSkills() {
     return this.skills
   }

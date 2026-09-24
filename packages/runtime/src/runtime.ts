@@ -940,6 +940,16 @@ export class Runtime {
     return { result, config: await this.configView() }
   }
 
+  private missingExpertSkills(): Record<string, { id: string; name: string | null }[]> {
+    const resources = this.resources
+    if (!resources?.skillsConfirmed()) return {}
+    return Object.fromEntries(config.getExperts(this.profileDir).flatMap(expert => {
+      const missing = expert.skill_ids.filter(id => id.startsWith('skill/server/') && !resources.skillListed(id.slice('skill/server/'.length)))
+        .map(id => ({ id, name: resources.skillName(id.slice('skill/server/'.length)) ?? this.library.expertSkillName(expert.id, id) ?? null }))
+      return missing.length ? [[expert.id, missing]] : []
+    }))
+  }
+
   private async configView() {
     const prefs = this.local.resourcePreferences()
     const serverExpertIds = new Set((this.resources?.serverExperts() ?? []).map(e => e.id))
@@ -987,6 +997,8 @@ export class Runtime {
         ...config.getExperts(this.profileDir).filter(e => !serverExpertIds.has(e.id) && e.id !== BUILTIN_DESIGN_EXPERT_ID),
       ],
       expertIssues: Object.fromEntries(this.library.experts.filter(e => e.error).map(e => [e.id, e.error])),
+      // 本机专家引用的技能已被确认删除（目录同步成功且不再列出）；目录没同步成功时不下结论
+      expertMissingSkills: this.missingExpertSkills(),
       skills: config.getMySkills(this.profileDir),
       skillsDir: config.skillsDirOf(this.profileDir),
       engineDir: config.engineDirOf(this.profileDir),

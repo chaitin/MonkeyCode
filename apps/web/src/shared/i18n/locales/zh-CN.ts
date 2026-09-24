@@ -388,6 +388,7 @@ export default {
     draftScope: '仅用于即将创建的对话。',
     sessionScope: '仅影响当前对话的后续调用；已经开始的操作会继续完成。',
     skills: {
+      removedNamed: '已从本对话移除不再可用的技能：{{names}}', removedCount: '已从本对话移除 {{count}} 个不再可用的技能', removedHint: '这些技能已被删除或不再对你可见，对话会在没有它们的情况下继续。',
       use: '使用技能…', pickHint: '↑↓ 选择 · Enter 插入', noCommands: '没有匹配的可用技能，可在“更多操作 → 技能”中启用。',
       label: '技能', title: '选择这次任务需要的技能', hint: '选择后，助手会根据任务需要使用这些技能。', search: '搜索技能名称或用途',
       selected: '已选技能', additional: '添加其他技能', empty: '还没有可选技能，可前往技能库添加。', manage: '管理技能',
@@ -723,6 +724,7 @@ export default {
       noInstructions: '暂无角色设定', noLinkedRules: '未关联规则', noLinkedSkills: '未关联技能', noLinkedTools: '未关联连接器', requiredConnection: '必需',
       detailIssues: { rule_missing: '部分关联规则已不可用或未获授权。', skill_disabled: '部分关联技能已停用或不可用。', missing_connector: '部分连接器已不可用或未获授权。', authorization_required: '“{{name}}”需要完成认证。', credential_selection_required: '请为“{{name}}”选择连接凭证。' },
       dependenciesUnavailable: '部分依赖资源未授权、未认证或已不可用，请检查关联资源。',
+      missingSkills: '依赖的技能已被删除或不再对你可见：{{names}}。请编辑专家移除它们。', missingSkillsCount: '有 {{count}} 个依赖的技能已被删除或不再对你可见，请编辑专家移除它们。', missingSkill: '已不可用', unknownSkill: '未知技能',
       hint: '为不同任务创建专用助手。',
       empty: '暂无可用专家',
       builtin: '内置',

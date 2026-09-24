@@ -79,6 +79,8 @@ export interface LiveSession {
   resourceSnapshot?: ResourceSnapshot
   resourceError?: string
   skillPreparationError?: string
+  /** 最近一次因目录确认删除而自动移出选择的技能，随会话资源状态通知给界面 */
+  removedSkills?: { notice: string; at: number; skills: { id: string; name: string | null }[] }
   resourceTask?: Promise<void>
   resourcePending?: EngineResourceConfig
   /** resourcePending 是按哪一版会话选择与资源目录算出来的；对不上就不能再原样重试 */

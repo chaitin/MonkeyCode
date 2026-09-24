@@ -134,6 +134,10 @@ export class SkillPackages extends EventEmitter {
       return entry.legacyRelativePath === relative(root, path) && existsSync(path) ? [path] : []
     })
   }
+  /** 已从目录消失的技能只剩包索引里的命令名可用于展示 */
+  commandNameOf(storageId: string): string | undefined {
+    for (const [key, entry] of Object.entries(this.cache)) if (key.split('/')[1] === storageId && entry && !entry.invalid) return entry.commandName
+  }
   state(source: PackageSource): SkillPackageState {
     return this.entries.get(this.key(source))?.state ?? { resourceId: source.resourceId, packageVersion: source.package_sha256, stateVersion: this.sequence, status: this.ready(source) ? 'ready' : 'absent' }
   }

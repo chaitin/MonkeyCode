@@ -60,7 +60,7 @@ import { ApprovalQueue, type PendingInteraction } from './approvals.ts'
 import type { ClientRegistry } from './client-registry.ts'
 import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
-import { SessionResources } from './session-resources.ts'
+import { NEW_SESSION_PREPARATION_MS, SessionResources } from './session-resources.ts'
 import type { HostResources } from './host-resources.ts'
 import { designSelection, initializeDesignTask, validateProviderResult, type DesignProvider } from './design-task.ts'
 
@@ -1028,7 +1028,8 @@ export class SessionManager {
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const requestedExpertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
     const expertId = selectedDesign ? BUILTIN_DESIGN_EXPERT_ID : requestedExpertId
-    if (expertId && this.deps.resources?.serverExperts().some(e => e.id === expertId)) await this.deps.resources.ensureExpert(expertId)
+    const preparationDeadline = Date.now() + NEW_SESSION_PREPARATION_MS
+    if (expertId && this.deps.resources?.serverExperts().some(e => e.id === expertId)) await this.resources.prepareExpert(expertId, preparationDeadline)
     // 模型优先级：显式指定 > 专家的默认模型 > 最近成功使用的模型（不可用时由目录兜底）。
     const modelId = (typeof meta?.model === 'string' && meta.model) || (expertId ? this.expertModel(expertId) : undefined) || models.defaultId() || undefined
     const selectedThinking = meta && Object.hasOwn(meta, 'thinking') ? meta.thinking : modelId ? local.modelThinking()[modelId] : null
@@ -1040,7 +1041,7 @@ export class SessionManager {
     await this.deps.ensureEngine()
     mark('ensureEngine', engineStartedAt)
     const prepareStartedAt = Date.now()
-    const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges)
+    const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges, preparationDeadline)
     mark('prepareNew', prepareStartedAt)
     const { resolved, config: resourceConfig, preferences: resourcePreferences } = prepared
     let activatedId: string | undefined
@@ -1112,7 +1113,7 @@ export class SessionManager {
       live.modelConfigStale = this.stale(live, configuration, thinking)
       this.sessions.set(stored.id, live)
       this.deps.clients.watch(stored.id, cx)
-      this.resources.adopt(live, prepared.expert, resolved, resourceConfig, r.resources)
+      this.resources.adopt(live, prepared.expert, resolved, resourceConfig, r.resources, prepared.resolution)
       await this.resources.queue(live)
       this.rememberModel(modelId)
       mark('return', startedAt)

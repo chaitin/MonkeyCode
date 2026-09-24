@@ -1,6 +1,7 @@
 import { setSessionsHooks } from '@/features/sessions/hooks'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
+import { announceRemovedSkills } from '@/features/settings/removed-skills'
 import { useBilling } from '@/features/billing/store'
 import { useAuth } from '@/entities/account/store'
 
@@ -13,6 +14,11 @@ export function composeStores(): void {
   // 关掉工具小结开关时，运行时立刻停发，但已经画出来的进度条要等轮次结束才会消失。这里当场收掉。
   useSettings.subscribe((next, previous) => {
     if (previous.config?.display.tool_summaries !== false && next.config?.display.tool_summaries === false) useSessions.getState().clearToolProgress()
+  })
+  // 运行时自动移除已确认删除的技能后，无论状态来自通知还是主动读取，都提示一次
+  useSettings.subscribe((next, previous) => {
+    if (next.sessionResources === previous.sessionResources) return
+    for (const [id, state] of Object.entries(next.sessionResources)) if (state !== previous.sessionResources[id]) announceRemovedSkills(state)
   })
   setSessionsHooks({
     onReset: () => { useSettings.getState().reset(); useBilling.getState().reset() },

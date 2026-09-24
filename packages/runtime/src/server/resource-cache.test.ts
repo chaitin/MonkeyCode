@@ -25,7 +25,7 @@ function fixture(t: TestContext) {
     return { bytes, skill: { id: name, name, description: name, package_sha256: hash, download_path: `/packages/${name}` }, path: join(folder, hash, 'SKILL.md') }
   })
   const rule = { id: '33333333-3333-4333-8333-333333333333', name: 'Team', content: 'TEAM_RULE', sha256: createHash('sha256').update('TEAM_RULE').digest('hex'), required: true, ownership_type: 'system' as const, user: null }
-  let downloads = 0, failedCatalog = '', failManifest = false, removed = false, skillsRemoved = false
+  let downloads = 0, manifests = 0, failedCatalog = '', failManifest = false, removed = false, skillsRemoved = false, connectorsChanged = false
   t.mock.method(globalThis, 'fetch', async (value: string, options: RequestInit = {}) => {
     const path = new URL(value).pathname
     const item = packages.find((item) => item.skill.download_path === path)
@@ -34,15 +34,16 @@ function fixture(t: TestContext) {
       return new Response(new Uint8Array(item.bytes))
     }
     if (path === '/api/v1/experts/expert/manifest') {
+      manifests++
       if (failManifest) return new Response(null, { status: 503 })
       return Response.json({ expert_id: 'expert', name: 'Expert', version: 'v1', prompt: '', available: true, issues: [], rules: [], skills: [packages[1].skill], connectors: [] })
     }
     const kind = path.split('/').at(-1)!
     if (kind === failedCatalog) return new Response(null, { status: 503 })
-    const version = removed ? 'v2' : skillsRemoved ? 'v3' : 'v1'
+    const version = removed ? 'v2' : skillsRemoved ? 'v3' : connectorsChanged && kind === 'connectors' ? 'v4' : 'v1'
     if (new Headers(options.headers).get('if-none-match') === version) return new Response(null, { status: 304 })
     const data: Record<string, unknown[]> = {
-      models: [], connectors: [],
+      models: [], connectors: connectorsChanged ? [{ id: '44444444-4444-4444-8444-444444444444', name: 'Connector', authorization_mode: 'none', capabilities: [], ownership_type: 'system', user: null }] : [],
       rules: removed ? [] : [rule],
       skills: removed || skillsRemoved ? [] : [packages[0].skill],
       experts: removed ? [] : [{ id: 'expert', name: 'Expert', version: 'v1', manifest_path: '/api/v1/experts/expert/manifest', available: true, issues: [] }],
@@ -74,7 +75,8 @@ function fixture(t: TestContext) {
     rmSync(profile, { recursive: true, force: true })
   })
   return {
-    boot, packages, rule, profile, downloads: () => downloads,
+    boot, packages, rule, profile, downloads: () => downloads, manifests: () => manifests,
+    changeConnectors: () => { connectorsChanged = true },
     setFailedCatalog: (value: string) => { failedCatalog = value },
     setFailedManifest: (value: boolean) => { failManifest = value },
     removeResources: () => { removed = true },
@@ -186,6 +188,8 @@ test('failed expert manifests preserve private skill caches, while confirmed rem
   await first.prepare()
   await first.runtime.shutdown()
   f.setFailedManifest(true)
+  // 没有可复用的清单缓存时才会真正去拉取
+  rmSync(join(f.profile, 'runtime/ohmyagent/experts/.manifests.json'))
   const second = f.boot()
   await second.catalog.refresh()
   await assert.rejects(second.resources.ensureExpert('expert'), /503/)
@@ -199,6 +203,30 @@ test('failed expert manifests preserve private skill caches, while confirmed rem
   f.removeResources()
   await second.catalog.refresh()
   assert.ok(f.packages.every((item) => !existsSync(item.path)), 'a confirmed empty catalog must still remove obsolete packages')
+})
+
+test('restarting the runtime reuses the cached expert manifest until the connector directory changes', async (t) => {
+  const f = fixture(t)
+  const first = f.boot()
+  await first.catalog.refresh()
+  await first.prepare()
+  assert.equal(f.manifests(), 1)
+  await first.runtime.shutdown()
+  const second = f.boot()
+  await second.catalog.refresh()
+  await second.resources.ensureExpert('expert')
+  assert.equal(f.manifests(), 1, 'an unchanged expert version is prepared from the cached manifest')
+  assert.equal(second.resources.expertPrepared('expert'), true)
+  await second.resources.ensureExpert('expert')
+  assert.equal(f.downloads(), 2, 'dependencies are reused from the package cache')
+  await second.runtime.shutdown()
+  f.changeConnectors()
+  const third = f.boot()
+  await third.catalog.refresh()
+  await third.resources.ensureExpert('expert')
+  assert.equal(f.manifests(), 2, 'availability in the manifest depends on connectors, so a changed directory fetches it again')
+  const cached = JSON.parse(readFileSync(join(f.profile, 'runtime/ohmyagent/experts/.manifests.json'), 'utf8'))
+  assert.deepEqual(Object.keys(cached.manifests), ['expert'])
 })
 
 test('a failed rules catalog falls back to the cached directory instead of forgetting the account rules', async (t) => {

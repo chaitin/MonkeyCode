@@ -10,6 +10,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
+import type { RemovedSkill } from '@monkeyai/protocol'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
 import { indexSkills } from '@/features/settings/skill-library'
 import { useAuth } from '@/entities/account/store'
@@ -52,6 +53,11 @@ export function ExpertsSection() {
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   const experts = config.experts.filter((expert) => expert.source !== 'server')
+  const missingSkillsText = (missing?: RemovedSkill[]) => {
+    if (!missing?.length) return undefined
+    const names = missing.flatMap(skill => skill.name ? [skill.name] : [])
+    return names.length === missing.length ? t('settings.experts.missingSkills', { names: names.join('、') }) : t('settings.experts.missingSkillsCount', { count: missing.length })
+  }
   const users = experts.filter((expert) => expert.source === 'user')
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
@@ -74,7 +80,7 @@ export function ExpertsSection() {
             const editable = category === 'mine' && local.source === 'user'
             return <ResourceRow key={id} icon={SparklesIcon} name={local.name} description={local.description || local.prompt.slice(0, 120)}
               badges={<Badge variant="outline">{t('settings.experts.local')}</Badge>}
-              metadata={config.expertIssues[local.id] ? t('settings.experts.dependenciesUnavailable') : undefined}
+              metadata={missingSkillsText(config.expertMissingSkills?.[local.id]) ?? (config.expertIssues[local.id] ? t('settings.experts.dependenciesUnavailable') : undefined)}
               onOpen={editable ? () => setEditing({ expert: local }) : undefined}
               actions={editable && <ResourceActions name={local.name} onEdit={() => setEditing({ expert: local })} onDelete={() => setDeleting(local)} />}
             />
@@ -200,7 +206,8 @@ function ExpertDialog({
         <ToolNamesInput id={'e-' + key} names={form.builtin_tools[key] ?? []} change={names => setForm({ ...form, builtin_tools: { ...form.builtin_tools, [key]: names } })} />
         {key === 'whitelist' && <FieldDescription>{t('settings.liveResources.filterHint')}</FieldDescription>}
       </Field>)}
-      <ExpertChoices title={t('settings.liveResources.kinds.skill')} items={catalog ? indexSkills(catalog).map(s => ({ id: s.id, name: s.name })) : []} selected={form.skill_ids} change={skill_ids => setForm({ ...form, skill_ids })} />
+      <ExpertChoices title={t('settings.liveResources.kinds.skill')} items={catalog ? indexSkills(catalog).map(s => ({ id: s.id, name: s.name })) : []} selected={form.skill_ids} change={skill_ids => setForm({ ...form, skill_ids })}
+        unavailable={expert ? catalog?.expertMissingSkills?.[expert.id] : undefined} />
       <ExpertChoices title={t('settings.liveResources.rules')} items={[...(catalog?.server.rules ?? []), ...(catalog?.rules ? [{ id: 'local/my-rules', name: t('settings.liveResources.myRule') }] : [])]} selected={form.rule_ids} change={rule_ids => setForm({ ...form, rule_ids })} />
       <ConnectorDependencies items={catalog?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
     </ResourceDialog>
@@ -212,11 +219,17 @@ function ToolNamesInput({ id, names, change }: { id: string; names: string[]; ch
   return <Input id={id} value={text} onChange={event => { setText(event.target.value); change(event.target.value.split(',').map(n => n.trim()).filter(Boolean)) }} />
 }
 
-function ExpertChoices({ title, items, selected, change }: { title: string; items: { id: string; name: string }[]; selected: string[]; change: (ids: string[]) => void }) {
-  const choices = [...items, ...selected.filter(id => !items.some(item => item.id === id)).map(id => ({ id, name: id }))]
+function ExpertChoices({ title, items, selected, change, unavailable }: { title: string; items: { id: string; name: string }[]; selected: string[]; change: (ids: string[]) => void; unavailable?: RemovedSkill[] }) {
+  const { t } = useTranslation()
+  // 已确认删除的依赖只剩 ID：显示记下的名称并标明不可用，方便取消勾选
+  const choices: { id: string; name: string; missing?: boolean }[] = [...items, ...selected.filter(id => !items.some(item => item.id === id)).map(id => {
+    const missing = unavailable?.find(skill => skill.id === id)
+    return { id, name: missing ? missing.name ?? String(t('settings.experts.unknownSkill')) : id, missing: Boolean(missing) }
+  })]
   return <fieldset className="space-y-2"><legend className="mb-2 text-sm font-medium">{title}</legend>
     <div className="max-h-36 overflow-y-auto space-y-2">{choices.map(item => <label key={item.id} className="flex items-center gap-2 text-sm">
       <Checkbox checked={selected.includes(item.id)} onCheckedChange={checked => change(checked ? [...selected, item.id] : selected.filter(id => id !== item.id))} />{item.name}
+      {item.missing && <Badge variant="outline">{t('settings.experts.missingSkill')}</Badge>}
     </label>)}</div>
   </fieldset>
 }

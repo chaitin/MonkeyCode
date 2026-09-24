@@ -6,11 +6,12 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
-import type { SessionQueueResponse, SessionQueueSnapshot, SessionResourceState, SessionStateNotification } from '@monkeyai/protocol'
+import type { LocalExpertDefinition, SessionQueueResponse, SessionQueueSnapshot, SessionResourceState, SessionStateNotification } from '@monkeyai/protocol'
 import type { Engine, EngineCreateSessionParams, EngineResourceConfig } from '../engines/types.ts'
 import { Runtime } from '../runtime.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { SessionStore } from '../store/sessions.ts'
+import { setExperts } from '../engines/ohmyagent/config.ts'
 import { createSkillPackage } from '../store/skill-package.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { ResourceSync } from '../sync/resources.ts'
@@ -25,7 +26,7 @@ async function until(check: () => boolean) {
   assert.fail('Expected skill preparation to complete')
 }
 
-async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) {
+async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>, options: { expert?: LocalExpertDefinition } = {}) {
   const profileDir = mkdtempSync(join(tmpdir(), 'monkeyai-skill-selection-'))
   const data = Array.from({ length: 201 }, (_, i) => {
     const id = 'skill' + i, body = createSkillPackage({ name: id, description: 'Selected skill', content: 'Instructions for ' + id })
@@ -36,8 +37,10 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
   const gates = new Map<string, ReturnType<typeof deferred>>()
   const sends = new Map<string, ReturnType<typeof deferred>>()
   const streams = new Map<string, ReadableStream<Uint8Array>>()
+  const network = { offline: false }
   t.mock.method(globalThis, 'fetch', async (value: string) => {
     const url = new URL(value), path = url.pathname
+    if (network.offline) throw new TypeError('fetch failed')
     if (path.startsWith('/packages/')) {
       const id = path.slice('/packages/'.length)
       downloads.push(id)
@@ -63,7 +66,8 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
   } })
   await config.refresh()
   const local = new LocalConfig(profileDir, Buffer.alloc(32)), configured = new Map<string, EngineResourceConfig>()
-  if (legacyEnabled) new SessionStore(profileDir).create({ id: 'legacy-session', cwd: profileDir, model: 'model', mode: 'auto', status: 'idle', createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z', resourcePreferences: { enabled: legacyEnabled, tool_states: {}, builtin_tools: {}, connector_bindings: {} } })
+  if (options.expert) setExperts(profileDir, [options.expert])
+  if (legacyEnabled) new SessionStore(profileDir).create({ id: 'legacy-session', cwd: profileDir, model: 'model', ...(options.expert ? { expertId: options.expert.id } : {}), mode: 'auto', status: 'idle', createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z', resourcePreferences: { enabled: legacyEnabled, tool_states: {}, builtin_tools: {}, connector_bindings: {} } })
   let stateVersion = 0
   const snapshot = (id: string) => ({ revision: configured.get(id)!.revision, state_version: ++stateVersion, items: configured.get(id)!.skills.map(skill => ({ id: skill.id, kind: 'skill' as const, name: skill.id, version: skill.version, enabled: skill.enabled, available: true, status: 'ready' })) })
   const info = { name: 'fixture', version: 'latest', protocolVersion: '1', capabilities: ['sessionResources'] }
@@ -90,7 +94,7 @@ async function fixture(t: TestContext, legacyEnabled?: Record<string, boolean>) 
   const create = (id?: string) => connection.agent.request(acp.methods.agent.session.new, { cwd: profileDir, mcpServers: [], _meta: { model: 'model', ...(id ? { resourceChanges: [{ kind: 'resource', id: 'skill/server/' + id, enabled: true }] } : {}) } })
   const choose = (sessionId: string, id: string, enabled = true) => connection.agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change: { kind: 'resource', id: 'skill/server/' + id, enabled } })
   const prompt = (sessionId: string) => connection.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'Continue' }] })
-  return { connection, create, choose, prompt, local, profileDir, configured, downloads, gates, sends, streams, states, queues, failed, failOnce, removed, stale, data, catalogs, logs, sent, resources }
+  return { network, runtime, connection, create, choose, prompt, local, profileDir, configured, downloads, gates, sends, streams, states, queues, failed, failOnce, removed, stale, data, catalogs, logs, sent, resources }
 }
 
 test('later messages reuse ready skills even when unrelated downloads occupy every worker', { timeout: 10000 }, async t => {
@@ -135,8 +139,9 @@ test('changed versions and explicit cache retries prepare only the selected skil
   assert.equal(f.downloads.length, 3)
   f.removed.add('skill200')
   await f.resources.refresh(['skills'])
-  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /已不可用/.test(JSON.stringify(error.data)))
-  assert.equal(f.sent.length, 3, 'a cached package cannot bypass removal from the directory')
+  await f.prompt('legacy-session')
+  assert.equal(f.sent.length, 4, 'a confirmed removal is cleared instead of blocking the conversation')
+  assert.deepEqual(f.configured.get('legacy-session')!.skills, [], 'a cached package cannot bypass removal from the directory')
 })
 
 test('the queue distinguishes restoring a conversation from sending its next message', { timeout: 10000 }, async t => {
@@ -205,15 +210,63 @@ test('a historical conversation refreshes a stale package descriptor before resu
   assert.deepEqual(f.catalogs.slice(reads), ['skills', 'skills', 'skills'], 'only the skill directory needs refreshing')
 })
 
-test('a removed historical skill is identified without silently dropping the saved selection', { timeout: 10000 }, async t => {
+test('a historical skill removed from a successfully synced directory is cleared and the message is sent', { timeout: 10000 }, async t => {
   const f = await fixture(t, { 'skill/server/skill200': true })
+  f.data[200].row.name = 'Release notes'
+  await f.resources.refresh(['skills'])
   f.removed.add('skill200')
   f.stale.add('skill200')
-  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /skill200.*已不可用/.test(JSON.stringify(error.data)))
-  assert.deepEqual(f.sent, [])
+  await f.prompt('legacy-session')
+  assert.deepEqual(f.sent, ['legacy-session'])
   assert.deepEqual(f.downloads, ['skill200'], 'a missing resource is not downloaded repeatedly')
-  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], true)
+  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], undefined, 'only an ID remains, so the choice is removed rather than left for the user to find')
+  assert.equal(f.states.at(-1)?.error, null)
   assert.ok(f.logs.some(line => line.includes('skill/server/skill200') && line.includes('404')), 'the failing identity and underlying reason remain diagnosable')
+  assert.ok(f.logs.some(line => line.includes('removed skills no longer in the directory: skill/server/skill200')))
+  const notice = f.states.at(-1)?.removedSkills
+  assert.deepEqual(notice?.skills, [{ id: 'skill/server/skill200', name: 'Release notes' }], 'the user is told which skill was removed, by name')
+  assert.ok(notice && Date.now() - notice.at < 60_000)
+})
+
+test('a local expert whose skill was removed names the expert and the skill instead of a bare ID', { timeout: 10000 }, async t => {
+  const expert = { id: 'writer', name: 'Writer', description: '', prompt: 'Write.', default_model: '', builtin_tools: {}, skill_ids: ['skill/server/skill7'], rule_ids: [], connectors: [] }
+  const f = await fixture(t, {}, { expert })
+  f.data[7].row.name = 'Style guide'
+  await f.resources.refresh(['skills'])
+  f.removed.add('skill7')
+  await f.resources.refresh(['skills'])
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /专家「Writer」依赖的技能「Style guide」已被删除或不再对你可见/.test(JSON.stringify(error.data)))
+  assert.deepEqual(f.sent, [])
+  const config = await f.connection.agent.request<{ expertMissingSkills: Record<string, unknown> }>('_monkeyai/config/get', {})
+  assert.deepEqual(config.expertMissingSkills, { writer: [{ id: 'skill/server/skill7', name: 'Style guide' }] })
+  f.network.offline = true
+  await f.resources.refresh(['skills'])
+  const offline = await f.connection.agent.request<{ expertMissingSkills: Record<string, unknown> }>('_monkeyai/config/get', {})
+  assert.deepEqual(offline.expertMissingSkills, {}, 'an unsynced directory does not declare dependencies removed')
+})
+
+test('a historical skill missing from a directory that cannot be synced keeps its selection', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  f.removed.add('skill200')
+  await f.resources.refresh(['skills'])
+  f.network.offline = true
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /技能列表未能同步/.test(JSON.stringify(error.data)))
+  assert.deepEqual(f.sent, [])
+  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], true, 'an unconfirmed absence never clears the choice')
+  f.network.offline = false
+  await f.prompt('legacy-session')
+  assert.deepEqual(f.sent, ['legacy-session'], 'once the directory syncs, the confirmed removal is cleared')
+})
+
+test('a listed historical skill that cannot be downloaded reports the network instead of removal', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { 'skill/server/skill200': true })
+  f.network.offline = true
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /网络连接失败/.test(JSON.stringify(error.data)))
+  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], true)
+  f.failed.add('skill200')
+  f.network.offline = false
+  await assert.rejects(f.prompt('legacy-session'), error => error instanceof acp.RequestError && /服务暂时不可用/.test(JSON.stringify(error.data)))
+  assert.equal(f.states.at(-1)?.preferences.enabled['skill/server/skill200'], true)
 })
 
 test('a historical skill absent from the loaded directory is reported by its display name', { timeout: 10000 }, async t => {
@@ -377,6 +430,33 @@ test('composer preparation and new-session selection share a single download for
   assert.ok(existsSync(join(skills[0].path, 'SKILL.md')))
   assert.deepEqual(f.downloads, ['skill200'])
   assert.deepEqual(f.local.resourcePreferences().enabled, {})
+})
+
+test('a default-enabled skill removed from the directory is skipped instead of blocking new conversations', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.local.setResourcePreferences({ enabled: { 'skill/server/skill3': true, 'skill/server/skill4': true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+  f.removed.add('skill3')
+  await f.resources.refresh(['skills'])
+  const created = await f.create() as { sessionId: string }
+  assert.deepEqual(f.configured.get(created.sessionId)!.skills.map(skill => skill.id), ['skill/server/skill4'])
+  assert.deepEqual(f.downloads, ['skill4'], 'the removed default is never requested')
+  assert.equal(f.local.resourcePreferences().enabled['skill/server/skill3'], true, 'the saved default is kept in case the skill is shared again')
+})
+
+test('an unchanged catalog refresh keeps the execution revision so active conversations are not re-resolved', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  const library = (f.runtime as any).library as { revision: number; refresh(): void }
+  await f.resources.ensureSkill('skill0')
+  library.refresh()
+  const revision = library.revision
+  library.refresh()
+  await f.resources.refresh(['skills'])
+  library.refresh()
+  assert.equal(library.revision, revision)
+  f.removed.add('skill0')
+  await f.resources.refresh(['skills'])
+  library.refresh()
+  assert.ok(library.revision > revision, 'a real directory change still advances the revision')
 })
 
 test('existing conversations download on selection, apply the result, and leave other conversations unchanged', { timeout: 10000 }, async t => {
