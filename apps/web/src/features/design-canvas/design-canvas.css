@@ -191,6 +191,21 @@
   opacity: 0.62;
 }
 
+.design-tool-shortcut {
+  min-width: 16px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in oklab, currentColor 22%, transparent);
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  font: 500 10px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+}
+
+.design-tool-shortcut-wide {
+  min-width: 38px;
+}
+
 .design-canvas-global-toolbar .design-global-compose:not(:disabled)[aria-pressed='true'] {
   background: var(--primary);
   color: var(--primary-foreground);
