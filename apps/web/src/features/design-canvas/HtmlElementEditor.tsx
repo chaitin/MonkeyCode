@@ -41,9 +41,9 @@ interface ElementDraft {
 
 interface PanelPosition { left: number; top: number }
 const EDITABLE = '[data-monkeyai-element]'
-const PANEL_WIDTH = 320
-const PANEL_GAP = 12
-const PANEL_MARGIN = 8
+const PANEL_WIDTH = 380
+const PANEL_GAP = 16
+const PANEL_MARGIN = 16
 const FONT_PREVIEW = '永国风字体 123'
 const CHINESE_FONT_SAMPLE = '中文字体示例'
 const chineseFontSupport = new Map<string, boolean>()
@@ -260,9 +260,8 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     try { element.showPopover?.() } catch { /* Already in the top layer. */ }
     const bounds = element.getBoundingClientRect()
     const nextLeft = Math.max(PANEL_MARGIN, Math.min(position.left, window.innerWidth - bounds.width - PANEL_MARGIN))
-    const nextTop = bounds.bottom > window.innerHeight - PANEL_MARGIN
-      ? Math.max(PANEL_MARGIN, position.top - bounds.height - PANEL_GAP * 2)
-      : position.top
+    const maxTop = Math.max(PANEL_MARGIN, window.innerHeight - bounds.height - PANEL_MARGIN)
+    const nextTop = Math.min(Math.max(position.top, PANEL_MARGIN), maxTop)
     if (nextLeft !== position.left || nextTop !== position.top) setPosition({ left: nextLeft, top: nextTop })
   }, [position, draft])
 
