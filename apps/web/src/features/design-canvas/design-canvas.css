@@ -450,7 +450,8 @@
   background-size: 20px 20px;
 }
 
-.design-canvas-viewport:active {
+.design-canvas-viewport:active,
+.design-canvas-viewport.is-space-panning {
   cursor: grabbing;
 }
 
