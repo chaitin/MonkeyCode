@@ -7,6 +7,13 @@ allowBuilds:
   esbuild: true
   electron-winstaller: false
   sharp: true
+# 安装包在一台机器上交叉打出各平台版本，sharp、@neplex/vectorizer 的原生模块在按平台拆开的可选依赖里，
+# pnpm 默认只装本机那份，打出来的 Windows/Linux 包启动时 runtime 直接崩。这里让所有目标平台的都装上，
+# 每个平台只带走自己那份由 electron-builder.yml 的 files 排除项负责（scripts/package-native.mjs 核对）。
+supportedArchitectures:
+  os: [current, darwin, win32, linux]
+  cpu: [current, x64, arm64]
+  libc: [current, glibc]
 # 新发布的版本至少满一天才会被解析进锁文件，降低被投毒版本刚发布就进仓库的风险；下面是需要立即采用的例外
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:

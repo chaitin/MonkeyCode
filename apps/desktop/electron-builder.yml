@@ -10,6 +10,10 @@ files:
 asar: true
 asarUnpack:
   - node_modules/node-pty/**
+  # sharp 的 .node 按相对路径 dlopen 旁边 sharp-libvips-* 里的 libvips；electron-builder 只把认得出的原生文件
+  # 自动解包，Linux 的 libvips-cpp.so.* 会被留在 app.asar 里，sharp 加载失败、runtime 起不来。
+  - node_modules/@img/sharp-*/**
+  - node_modules/@neplex/vectorizer-*/**
 # Electron fuses：打包后直接改 Electron 二进制里的开关，签名之后改不回来。
 # 关掉 RunAsNode / NODE_OPTIONS / --inspect，本机其它进程就不能借用 MonkeyAI 的签名身份执行任意代码；
 # 开 asar 完整性校验，改过 app.asar 的应用拒绝启动。只作用于打包产物，pnpm dev 不受影响。
@@ -50,12 +54,16 @@ npmRebuild: false
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，
 # 所以这里只能写排除：去掉其它平台，再去掉本平台的其它架构。目录名是 Node 的 platform-arch（darwin/win32/linux），
 # 与 ${os} 不同，所以分平台写；scripts/package-native.mjs 的 prebuildFilePatterns 与这里保持一致并有测试核对。
+# sharp（@img/*）、@neplex/vectorizer 同理：各平台的原生模块都装在本机，每个目标只留自己那份，
+# 对应 nativeModulePatterns；打包后 nativeModuleProblems 再读产物核对。
 mac:
   icon: resources/icon-mac.png
   category: public.app-category.productivity
   files:
     - '!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*'
     - '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'
+    - '!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*'
+    - '!node_modules/@neplex/vectorizer-!(darwin-${arch})/**/*'
   target:
     - dmg
     - zip
@@ -76,6 +84,8 @@ win:
   files:
     - '!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*'
     - '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'
+    - '!node_modules/@img/sharp-!(win32-${arch})/**/*'
+    - '!node_modules/@neplex/vectorizer-!(win32-${arch}-msvc)/**/*'
   target:
     - nsis
 nsis:
@@ -87,6 +97,8 @@ linux:
   files:
     - '!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*'
     - '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'
+    - '!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*'
+    - '!node_modules/@neplex/vectorizer-!(linux-${arch}-gnu)/**/*'
   # Linux 默认用 package 名推导可执行文件名，@monkeyai/desktop 会变成非法的 @monkeyaidesktop
   executableName: monkeyai
   # .desktop 文件名与 executableName / WM_CLASS 对齐（package.json 的 desktopName）

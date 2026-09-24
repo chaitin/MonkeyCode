@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { binaryMatchesTarget, prepareNative } from './package-native.mjs'
+import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
 import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 
@@ -128,6 +128,15 @@ export function verifyBrowserPayload(project, target, output = join(project, 'ap
   console.log('[package] 浏览器扩展与连接组件核对通过')
 }
 
+// sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
+export function verifyNativeModules(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const modules = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'app.asar.unpacked/node_modules')
+  const problems = nativeModuleProblems(modules, target)
+  if (problems.length) throw new Error(`产物里的原生模块与目标平台不符，runtime 会启动失败：\n  ${problems.join('\n  ')}\n请确认 pnpm-workspace.yaml 的 supportedArchitectures 生效后重新 pnpm install。`)
+  console.log('[package] 原生模块核对通过')
+}
+
 export function writePackageChecksums(project, target) {
   if (target.dir) return
   const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -166,6 +175,7 @@ async function main() {
   for (const command of commands.slice(1)) run(command)
   verifyWebPayload(root, target)
   verifyBrowserPayload(root, target)
+  verifyNativeModules(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
   verifyMacSigning(root, target)

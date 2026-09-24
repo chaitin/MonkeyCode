@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
-import { binaryMatchesTarget, prebuildFilePatterns, prepareNative } from './package-native.mjs'
+import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
 
@@ -270,4 +270,44 @@ test('electron-builder keeps only the target platform prebuilds of node-pty and 
     for (const pattern of prebuildFilePatterns(os)) assert.ok(section.includes(`- '${pattern}'`), `${os} 的 files 缺少 ${pattern}`)
   }
   assert.throws(() => prebuildFilePatterns('bsd'), /未知平台/)
+})
+
+test('electron-builder keeps only the target platform sharp / vectorizer binaries and the yml matches the script', () => {
+  const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
+  assert.deepEqual(nativeModulePatterns('mac'), ['!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(darwin-${arch})/**/*'])
+  assert.deepEqual(nativeModulePatterns('win'), ['!node_modules/@img/sharp-!(win32-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(win32-${arch}-msvc)/**/*'])
+  assert.deepEqual(nativeModulePatterns('linux'), ['!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(linux-${arch}-gnu)/**/*'])
+  for (const os of ['mac', 'win', 'linux']) {
+    const section = yml.slice(yml.indexOf(`\n${os}:\n`))
+    for (const pattern of nativeModulePatterns(os)) assert.ok(section.includes(`- '${pattern}'`), `${os} 的 files 缺少 ${pattern}`)
+  }
+  assert.throws(() => nativeModulePatterns('bsd'), /未知平台/)
+})
+
+test('packaged sharp / vectorizer must be the target platform binaries and nothing else', () => {
+  const work = mkdtempSync(join(tmpdir(), 'monkeyai-native-modules-'))
+  const put = (file, data) => { mkdirSync(join(work, file, '..'), { recursive: true }); writeFileSync(join(work, file), data) }
+  try {
+    assert.deepEqual(nativeModuleProblems(work, { os: 'win', arch: 'x64' }), ['缺少 @img/sharp-win32-x64 的原生模块', '缺少 @neplex/vectorizer-win32-x64-msvc 的原生模块'])
+    // 本次事故：在 macOS 上打的 Windows 包只带了 darwin-arm64 的模块
+    put('@img/sharp-darwin-arm64/lib/sharp-darwin-arm64-0.35.4.node', binary('mac', 'arm64'))
+    put('@neplex/vectorizer-darwin-arm64/vectorizer.darwin-arm64.node', binary('mac', 'arm64'))
+    put('@img/colour/index.cjs', '')
+    const problems = nativeModuleProblems(work, { os: 'win', arch: 'x64' })
+    assert.ok(problems.includes('混入其它平台的原生模块：@img/sharp-darwin-arm64'), problems.join('\n'))
+    assert.ok(problems.includes('混入其它平台的原生模块：@neplex/vectorizer-darwin-arm64'), problems.join('\n'))
+    assert.deepEqual(nativeModuleProblems(work, { os: 'mac', arch: 'arm64' }), ['缺少 @img/sharp-libvips-darwin-arm64 的 libvips'])
+    put('@img/sharp-libvips-darwin-arm64/lib/libvips-cpp.8.18.6.dylib', binary('mac', 'arm64'))
+    assert.deepEqual(nativeModuleProblems(work, { os: 'mac', arch: 'arm64' }), [])
+    rmSync(join(work, '@img/sharp-darwin-arm64'), { recursive: true })
+    rmSync(join(work, '@img/sharp-libvips-darwin-arm64'), { recursive: true })
+    rmSync(join(work, '@neplex/vectorizer-darwin-arm64'), { recursive: true })
+    put('@img/sharp-win32-x64/lib/sharp-win32-x64-0.35.4.node', binary('win', 'x64'))
+    put('@neplex/vectorizer-win32-x64-msvc/vectorizer.win32-x64-msvc.node', binary('linux', 'x64'))
+    assert.deepEqual(nativeModuleProblems(work, { os: 'win', arch: 'x64' }), [`@neplex/vectorizer-win32-x64-msvc 的原生模块 不是 win-x64 的二进制：${join(work, '@neplex/vectorizer-win32-x64-msvc/vectorizer.win32-x64-msvc.node')}`])
+    put('@neplex/vectorizer-win32-x64-msvc/vectorizer.win32-x64-msvc.node', binary('win', 'x64'))
+    assert.deepEqual(nativeModuleProblems(work, { os: 'win', arch: 'x64' }), [])
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
 })

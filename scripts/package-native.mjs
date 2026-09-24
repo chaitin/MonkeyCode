@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -116,6 +116,47 @@ export function prepareNative({ root, os, arch, cacheRoot = join(root, '.cache/p
     rmSync(work, { recursive: true, force: true })
   }
   return destination
+}
+
+// sharp、@neplex/vectorizer 的原生模块在按平台拆开的可选依赖里；pnpm-workspace.yaml 的 supportedArchitectures
+// 让所有目标平台的都装上，打包时每个平台只留自己那份。vectorizer 的包名带 libc/工具链后缀，Linux 只发 glibc。
+const vectorizerTarget = { mac: '', win: '-msvc', linux: '-gnu' }
+
+/** electron-builder 每个平台 files 里对 sharp / vectorizer 的排除项；否定 extglob 之外的包（含 @img/colour）照常打进去 */
+export function nativeModulePatterns(os) {
+  const platform = { mac: 'darwin', win: 'win32', linux: 'linux' }[os]
+  if (!platform) throw new Error(`未知平台：${os}`)
+  // Windows 的 libvips 直接放在 @img/sharp-win32-* 里，没有单独的 libvips 包
+  const sharp = os === 'win' ? `${platform}-\${arch}` : `${platform}-\${arch}|libvips-${platform}-\${arch}`
+  return [`!node_modules/@img/sharp-!(${sharp})/**/*`, `!node_modules/@neplex/vectorizer-!(${platform}-\${arch}${vectorizerTarget[os]})/**/*`]
+}
+
+/** 打好的 app.asar.unpacked/node_modules 里 sharp、vectorizer 的问题列表；空数组表示目标平台能加载 */
+export function nativeModuleProblems(modules, target) {
+  const platform = { mac: 'darwin', win: 'win32', linux: 'linux' }[target.os]
+  const id = `${platform}-${target.arch}`
+  const problems = []
+  const expect = (file, label) => {
+    if (!file || !existsSync(file)) problems.push(`缺少 ${label}`)
+    else if (!binaryMatchesTarget(file, target)) problems.push(`${label} 不是 ${target.os}-${target.arch} 的二进制：${file}`)
+  }
+  const sharpLib = join(modules, '@img', `sharp-${id}`, 'lib')
+  const sharpAddon = existsSync(sharpLib) ? readdirSync(sharpLib).find(name => name.startsWith(`sharp-${id}`) && name.endsWith('.node')) : undefined
+  expect(sharpAddon && join(sharpLib, sharpAddon), `@img/sharp-${id} 的原生模块`)
+  if (target.os !== 'win') {
+    const libvips = join(modules, '@img', `sharp-libvips-${id}`, 'lib')
+    const library = existsSync(libvips) ? readdirSync(libvips).find(name => name.startsWith('libvips-cpp.')) : undefined
+    expect(library && join(libvips, library), `@img/sharp-libvips-${id} 的 libvips`)
+  }
+  const vectorizer = `vectorizer-${id}${vectorizerTarget[target.os]}`
+  expect(join(modules, '@neplex', vectorizer, `vectorizer.${id}${vectorizerTarget[target.os]}.node`), `@neplex/${vectorizer} 的原生模块`)
+  for (const [scope, prefix] of [['@img', 'sharp-'], ['@neplex', 'vectorizer-']]) {
+    const directory = join(modules, scope)
+    if (!existsSync(directory)) continue
+    const stray = readdirSync(directory).filter(name => name.startsWith(prefix) && name !== `sharp-${id}` && name !== `sharp-libvips-${id}` && name !== vectorizer)
+    if (stray.length) problems.push(`混入其它平台的原生模块：${stray.map(name => `${scope}/${name}`).join(', ')}`)
+  }
+  return problems
 }
 
 /** electron-builder 每个平台 files 里的排除项：electron-builder 对 node_modules 只采纳排除模式，
