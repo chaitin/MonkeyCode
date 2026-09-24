@@ -68,6 +68,24 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, onVi
     onView(view.offset, view.scale, 'fit')
   }
   return <div className="design-canvas-navigation" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
+    <div className="design-canvas-navigation-bar" role="toolbar" aria-label="画布导航">
+      <button type="button" title="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
+      </button>
+      <span className="design-navigation-divider" />
+      <DropdownMenu>
+        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${Math.round(scale * 100)}%`}>
+          <span>{Math.round(scale * 100)}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="top" sideOffset={10} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
+          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>缩小</DropdownMenuItem>
+          <DropdownMenuItem onClick={fit}>合适</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>缩放至 {value * 100}%</DropdownMenuItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
     {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '')}>
       <svg viewBox="0 0 248 168" tabIndex={0} role="group" aria-label="画布小地图，拖动定位或使用方向键平移" onKeyDown={event => {
         const delta = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[event.key]
@@ -94,23 +112,5 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, onVi
         <rect {...project(visible)} className="design-minimap-viewport" />
       </svg>
     </div>}
-    <div className="design-canvas-navigation-bar" role="toolbar" aria-label="画布导航">
-      <button type="button" title="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
-      </button>
-      <span className="design-navigation-divider" />
-      <DropdownMenu>
-        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${Math.round(scale * 100)}%`}>
-          <span>{Math.round(scale * 100)}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" sideOffset={10} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>缩小</DropdownMenuItem>
-          <DropdownMenuItem onClick={fit}>合适</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>缩放至 {value * 100}%</DropdownMenuItem>)}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   </div>
 }
