@@ -68,10 +68,22 @@
 .design-layer-plan button:disabled { opacity: 0.5; }
 
 .design-session-body {
+  --design-panel-radius: 14px;
   display: flex;
   flex: 1;
   min-height: 0;
+  gap: 8px;
+  padding: 8px;
+  background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
+}
+
+.design-session-canvas,
+.design-session-chat {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
+  border-radius: var(--design-panel-radius);
   background: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -20px rgb(0 0 0 / 0.28);
 }
 
 .design-session-canvas {
@@ -85,7 +97,6 @@
   min-width: 320px;
   min-height: 0;
   flex-direction: column;
-  border-left: 1px solid var(--border);
 }
 
 .design-session-chat[hidden] {
@@ -967,6 +978,7 @@
 @media (max-width: 900px) {
   .design-session-body {
     flex-direction: column;
+    overflow: auto;
   }
 
   .design-session-canvas {
@@ -976,7 +988,5 @@
   .design-session-chat {
     width: 100%;
     min-height: 45vh;
-    border-top: 1px solid var(--border);
-    border-left: 0;
   }
 }
