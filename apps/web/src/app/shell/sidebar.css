@@ -11,6 +11,72 @@
   height: calc(100svh - var(--titlebar-height));
 }
 
+/* 收起态是一条独立的图标导航，不把完整侧栏硬塞进窄宽度。移入后组件会撤销 icon 模式，
+   完整侧栏覆盖在画布上，而占位仍保持窄栏宽度。 */
+@media (width >= 48rem) {
+  .group[data-state='collapsed']:not([data-collapsible='icon']) > .app-sidebar[data-slot='sidebar-container'] {
+    z-index: 30;
+    box-shadow: 8px 0 24px color-mix(in oklab, var(--foreground) 10%, transparent);
+  }
+  .group[data-collapsible='icon'] > .app-sidebar[data-slot='sidebar-container'] {
+    overflow: hidden;
+  }
+  .group[data-collapsible='icon'] .sidebar-brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .group[data-collapsible='icon'] .sidebar-brand > span,
+  .group[data-collapsible='icon'] .sidebar-brand [data-sidebar='trigger'],
+  .group[data-collapsible='icon'] .sidebar-compose-expanded-icon,
+  .group[data-collapsible='icon'] .sidebar-compose-label,
+  .group[data-collapsible='icon'] .sidebar-compose [data-slot='kbd'],
+  .group[data-collapsible='icon'] .sidebar-compact-projects > span,
+  .group[data-collapsible='icon'] .sidebar-search,
+  .group[data-collapsible='icon'] .sidebar-content > .sidebar-section:not(.sidebar-navigation),
+  .group[data-collapsible='icon'] [data-slot='sidebar-footer'] [data-sidebar='menu-button'] > span,
+  .group[data-collapsible='icon'] .sidebar-settings-tail {
+    display: none;
+  }
+  .group[data-collapsible='icon'] .sidebar-navigation {
+    padding-inline: 18px;
+  }
+  .group[data-collapsible='icon'] .sidebar-compose-compact-icon {
+    display: block;
+  }
+  .group:not([data-collapsible='icon']) .sidebar-compose-compact-icon {
+    display: none;
+  }
+  .group[data-collapsible='icon'] .sidebar-compose,
+  .group[data-collapsible='icon'] .sidebar-compact-projects {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    margin-inline: auto;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    box-shadow: none;
+    background: color-mix(in oklab, var(--sidebar-accent) 72%, transparent);
+    color: var(--sidebar-foreground);
+  }
+  .group[data-collapsible='icon'] .sidebar-compose:hover,
+  .group[data-collapsible='icon'] .sidebar-compact-projects:hover {
+    background: var(--sidebar-accent);
+  }
+  .group[data-collapsible='icon'] .sidebar-compact-projects > svg {
+    width: 17px;
+    height: 17px;
+  }
+  .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
+    padding-inline: 20px;
+  }
+  .group:not([data-collapsible='icon']) .sidebar-compose-compact-icon,
+  .group:not([data-collapsible='icon']) .sidebar-compact-projects {
+    display: none;
+  }
+}
+
 .app-sidebar .sidebar-brand {
   height: 54px;
   padding-inline: 16px 12px;
