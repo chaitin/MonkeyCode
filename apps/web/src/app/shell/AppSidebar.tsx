@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -34,7 +34,6 @@ import {
   AlertDialogTitle,
 } from '@monkeyai/ui/components/alert-dialog'
 import { Button } from '@monkeyai/ui/components/button'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@monkeyai/ui/components/context-menu'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
@@ -74,6 +73,7 @@ import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
+import { pointAnchor } from '@/shared/ui/pointAnchor'
 import './sidebar.css'
 
 export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
@@ -125,6 +125,22 @@ export function AppSidebar() {
   const [confirmingMany, setConfirmingMany] = useState(false)
   const [deletingMany, setDeletingMany] = useState(false)
   const [flagging, setFlagging] = useState(false)
+  // 会话和项目的右键菜单整栏共用一份，右键时记下落在哪一行、落点在哪；不每行各挂一个，几百条会话时开销会翻倍
+  const [rowMenu, setRowMenu] = useState<{ kind: 'session' | 'project'; id: string; x: number; y: number } | null>(null)
+  const [rowMenuOpen, setRowMenuOpen] = useState(false)
+  // 触屏长按弹出菜单后，松手时浏览器可能再补一次点击；吞掉它，免得顺手打开会话或折叠项目
+  const swallowClick = useRef(false)
+  const menuOpenFor = (kind: 'session' | 'project', id: string) => rowMenuOpen && rowMenu?.kind === kind && rowMenu.id === id
+  // 只接管会话行和项目标题；落在别处（搜索框、分组标题）就放行，全局编辑菜单照常处理
+  const openRowMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-context-session], [data-context-project]') : null
+    if (!row || !event.currentTarget.contains(row)) return
+    event.preventDefault()
+    const session = row.dataset.contextSession
+    setRowMenu({ kind: session ? 'session' : 'project', id: session ?? row.dataset.contextProject!, x: event.clientX, y: event.clientY })
+    setRowMenuOpen(true)
+    if ((event.nativeEvent as PointerEvent).pointerType === 'touch') swallowClick.current = true
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -265,6 +281,42 @@ export function AppSidebar() {
   }
   const projectReorder = useListReorder({ ids: projectRows.map(({ project }) => project.id), onMove: reorderProject })
 
+  const sessionMenu = (s: SessionSummary) => {
+    const archived = isArchived(s)
+    return (
+      <>
+        <DropdownMenuItem onClick={() => setRenaming(s)}>
+          <HugeiconsIcon icon={Edit02Icon} size={16} />
+          {t('nav.rename')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void host.revealInFolder(s.cwd)}>
+          <HugeiconsIcon icon={FolderOpenIcon} size={16} />
+          {t('nav.revealWorkspace')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {!archived && (
+          <DropdownMenuItem onClick={() => void setPinned(s.id, !s.pinned).catch((err: unknown) => notifyError(err, t('nav.pinFailed')))}>
+            <HugeiconsIcon icon={s.pinned ? PinOffIcon : PinIcon} size={16} />
+            {t(s.pinned ? 'nav.unpin' : 'nav.pin')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={!archived && s.status === 'running'} title={!archived && s.status === 'running' ? t('nav.archiveRunning') : undefined} onClick={() => void setArchived(s.id, !archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}>
+          <HugeiconsIcon icon={archived ? ArchiveRestoreIcon : Archive02Icon} size={16} />
+          {t(archived ? 'nav.unarchive' : 'nav.archive')}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!selectable(s)} title={t('nav.selectHint')} onClick={() => toggle(s, false)}>
+          <HugeiconsIcon icon={CheckmarkSquare02Icon} size={16} />
+          {t(selected.has(s.id) ? 'nav.deselect' : 'nav.selectMore')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" disabled={!selectable(s)} onClick={() => setDeleting(s)}>
+          <HugeiconsIcon icon={Delete02Icon} size={16} />
+          {t('nav.delete')}
+        </DropdownMenuItem>
+      </>
+    )
+  }
+
   const renderSession = (session: SessionSummary) => (
     <SessionSidebarItem
       key={session.id}
@@ -272,11 +324,9 @@ export function AppSidebar() {
       pathname={pathname}
       selected={selected.has(session.id)}
       selecting={selected.size > 0}
+      menuOpen={menuOpenFor('session', session.id)}
+      menu={sessionMenu(session)}
       onSelect={(range) => toggle(session, range)}
-      onRename={() => setRenaming(session)}
-      onDelete={() => setDeleting(session)}
-      onPin={(pinned) => void setPinned(session.id, pinned).catch((err: unknown) => notifyError(err, t('nav.pinFailed')))}
-      onArchive={(archived) => void setArchived(session.id, archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}
     />
   )
 
@@ -308,6 +358,36 @@ export function AppSidebar() {
   }
   const nothingMatches = Boolean(query.trim()) && groups.pinned.length === 0 && groups.time.length === 0 && groups.archived.length === 0 && projectRows.length === 0
 
+  // ⋯ 下拉和右键菜单是同一份条目
+  const projectMenu = (project: Project) => (
+    <>
+      <DropdownMenuItem onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}>
+        <HugeiconsIcon icon={NoteEditIcon} size={16} />
+        {t('projects.newTask')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void host.revealInFolder(project.cwd)}>
+        <HugeiconsIcon icon={FolderOpenIcon} size={16} />
+        {t('nav.revealWorkspace')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => setRenamingProject(project)}>
+        <HugeiconsIcon icon={Edit02Icon} size={16} />
+        {t('nav.rename')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => setRelocatingProject(project)}>
+        <HugeiconsIcon icon={Folder01Icon} size={16} />
+        {t('projects.relocate')}
+      </DropdownMenuItem>
+      <DropdownMenuItem variant="destructive" onClick={() => setRemovingProject(project)}>
+        <HugeiconsIcon icon={Delete02Icon} size={16} />
+        {t('projects.remove')}
+      </DropdownMenuItem>
+    </>
+  )
+  // 右键的那一行可能已经删掉了，找不到就不弹
+  const menuSession = rowMenu?.kind === 'session' ? byId.get(rowMenu.id) : undefined
+  const menuProject = rowMenu?.kind === 'project' ? projects.find((project) => project.id === rowMenu.id) : undefined
+
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
       <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
@@ -316,7 +396,17 @@ export function AppSidebar() {
         <SidebarTrigger className="ml-auto" />
       </SidebarHeader>
 
-      <SidebarContent className="sidebar-content">
+      <SidebarContent
+        className="sidebar-content"
+        onContextMenu={openRowMenu}
+        onPointerDownCapture={() => { swallowClick.current = false }}
+        onClickCapture={(event) => {
+          if (!swallowClick.current) return
+          swallowClick.current = false
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+      >
         <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
           <SidebarGroupContent>
             <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
@@ -388,6 +478,8 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       title={project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd}
                       aria-expanded={open}
+                      data-context-project={project.id}
+                      data-menu-open={menuOpenFor('project', project.id) || undefined}
                       {...projectReorder.handleProps(project.id)}
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium', project.missing && 'is-missing')}
@@ -403,27 +495,7 @@ export function AppSidebar() {
                         <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent side="right" align="start" className="sidebar-popup">
-                        <DropdownMenuItem onClick={() => navigate(`/projects/${project.id}`, { flushSync: true })}>
-                          <HugeiconsIcon icon={NoteEditIcon} size={16} />
-                          {t('projects.newTask')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => void host.revealInFolder(project.cwd)}>
-                          <HugeiconsIcon icon={FolderOpenIcon} size={16} />
-                          {t('nav.revealWorkspace')}
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => setRenamingProject(project)}>
-                          <HugeiconsIcon icon={Edit02Icon} size={16} />
-                          {t('nav.rename')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setRelocatingProject(project)}>
-                          <HugeiconsIcon icon={Folder01Icon} size={16} />
-                          {t('projects.relocate')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onClick={() => setRemovingProject(project)}>
-                          <HugeiconsIcon icon={Delete02Icon} size={16} />
-                          {t('projects.remove')}
-                        </DropdownMenuItem>
+                        {projectMenu(project)}
                       </DropdownMenuContent>
                     </DropdownMenu>
                     {project.missing && (
@@ -509,6 +581,11 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
+      <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
+        <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
+          {menuSession ? sessionMenu(menuSession) : menuProject ? projectMenu(menuProject) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
       {creatingProject && <CreateProjectDialog onClose={() => setCreatingProject(false)} onCreated={(project) => navigate(`/projects/${project.id}`, { flushSync: true })} />}
       {relocatingProject && <RelocateProjectDialog project={relocatingProject} onClose={() => setRelocatingProject(null)} />}
 
@@ -586,17 +663,17 @@ export function AppSidebar() {
   )
 }
 
-function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelect, onRename, onDelete, onPin, onArchive }: {
+function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, menu, onSelect }: {
   session: SessionSummary
   pathname: string
   selected: boolean
   /** 已经有选中项：普通点击也切换选中，不再打开会话 */
   selecting: boolean
+  /** 侧栏共用的右键菜单正开在这一行上 */
+  menuOpen: boolean
+  /** ⋯ 里的条目，和右键菜单是同一份 */
+  menu: ReactNode
   onSelect(range: boolean): void
-  onRename(): void
-  onDelete(): void
-  onPin(pinned: boolean): void
-  onArchive(archived: boolean): void
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -605,75 +682,36 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
-  // ⋯ 下拉和右键菜单是同一份条目，只换外壳
-  const menuItems = (Item: typeof DropdownMenuItem | typeof ContextMenuItem, Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator) => (
-    <>
-      <Item onClick={onRename}>
-        <HugeiconsIcon icon={Edit02Icon} size={16} />
-        {t('nav.rename')}
-      </Item>
-      <Item onClick={() => void host.revealInFolder(s.cwd)}>
-        <HugeiconsIcon icon={FolderOpenIcon} size={16} />
-        {t('nav.revealWorkspace')}
-      </Item>
-      <Separator />
-      {!archived && (
-        <Item onClick={() => onPin(!s.pinned)}>
-          <HugeiconsIcon icon={s.pinned ? PinOffIcon : PinIcon} size={16} />
-          {t(s.pinned ? 'nav.unpin' : 'nav.pin')}
-        </Item>
-      )}
-      <Item disabled={!archived && s.status === 'running'} title={!archived && s.status === 'running' ? t('nav.archiveRunning') : undefined} onClick={() => onArchive(!archived)}>
-        <HugeiconsIcon icon={archived ? ArchiveRestoreIcon : Archive02Icon} size={16} />
-        {t(archived ? 'nav.unarchive' : 'nav.archive')}
-      </Item>
-      <Item disabled={!selectable(s)} title={t('nav.selectHint')} onClick={() => onSelect(false)}>
-        <HugeiconsIcon icon={CheckmarkSquare02Icon} size={16} />
-        {t(selected ? 'nav.deselect' : 'nav.selectMore')}
-      </Item>
-      <Separator />
-      <Item variant="destructive" disabled={!selectable(s)} onClick={onDelete}>
-        <HugeiconsIcon icon={Delete02Icon} size={16} />
-        {t('nav.delete')}
-      </Item>
-    </>
-  )
   return (
-    // 右键整行弹同一份菜单；会话行本身是链接，不接管的话全局编辑菜单会弹“复制链接地址”
-    <ContextMenu>
-      <ContextMenuTrigger render={<SidebarMenuItem className="sidebar-session" />}>
-        <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
-          // Shift 点击时不让浏览器选中文字
-          onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
-          onClick={event => {
-            if (event.defaultPrevented || event.button !== 0 || event.altKey) return
-            event.preventDefault()
-            // ⌘/Ctrl 点击切换选中，Shift 点击选一段；已经有选中项时普通点击也切换。都不打开会话。
-            // 执行中的会话选不了，照常打开。没有选中项时普通点击立即切换页面，不被 token 更新抢占。
-            if (event.metaKey || event.ctrlKey || event.shiftKey || (selecting && selectable(s))) {
-              onSelect(event.shiftKey)
-              return
-            }
-            void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
-          }} />} title={s.cwd}>
-          <span className="sidebar-title"><span>{label}</span></span>
-        </SidebarMenuButton>
-        {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
-            槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
-        {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact /></span>}
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
-            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="start" className="sidebar-popup">
-            {menuItems(DropdownMenuItem, DropdownMenuSeparator)}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ContextMenuTrigger>
-      <ContextMenuContent className="sidebar-popup">
-        {menuItems(ContextMenuItem, ContextMenuSeparator)}
-      </ContextMenuContent>
-    </ContextMenu>
+    <SidebarMenuItem className="sidebar-session" data-context-session={s.id} data-menu-open={menuOpen || undefined}>
+      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
+        // Shift 点击时不让浏览器选中文字
+        onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
+        onClick={event => {
+          if (event.defaultPrevented || event.button !== 0 || event.altKey) return
+          event.preventDefault()
+          // ⌘/Ctrl 点击切换选中，Shift 点击选一段；已经有选中项时普通点击也切换。都不打开会话。
+          // 执行中的会话选不了，照常打开。没有选中项时普通点击立即切换页面，不被 token 更新抢占。
+          if (event.metaKey || event.ctrlKey || event.shiftKey || (selecting && selectable(s))) {
+            onSelect(event.shiftKey)
+            return
+          }
+          void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
+        }} />} title={s.cwd}>
+        <span className="sidebar-title"><span>{label}</span></span>
+      </SidebarMenuButton>
+      {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
+          槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
+      {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact /></span>}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
+          <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" className="sidebar-popup">
+          {menu}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarMenuItem>
   )
 }
 

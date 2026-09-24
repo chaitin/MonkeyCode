@@ -1,0 +1,144 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import * as errors from '../src/shared/errors.ts'
+
+// 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。
+test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: 15000 }, async t => {
+  const dom = createMarkdownDom()
+  const require = createRequire(import.meta.url)
+  const { createRoot } = await import('react-dom/client')
+  const { create } = require('zustand')
+  const { methods } = require('@agentclientprotocol/sdk')
+  const { createMemoryRouter, Outlet, useParams } = require('react-router')
+  let router: any
+  const roots: ReturnType<typeof createRoot>[] = []
+  const requests: { method: string; params: any }[] = []
+  const Pass = ({ children }: any) => React.createElement('div', null, children)
+  // 透传属性的替身：右键处理挂在内容区上，行上的 data-context-* 也要落到 DOM
+  const Div = ({ children, ...props }: any) => React.createElement('div', props, children)
+  const Button = ({ children, render, isActive, showOnHover, variant, size, closeOnClick, ...props }: any) => React.isValidElement(render)
+    ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
+    : React.createElement('button', props, children)
+  const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
+  const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
+  // 行上的 ⋯ 不受控，照常渲染条目；共用的右键菜单受控，只在打开时渲染成 role=menu
+  const Menu = ({ children, open }: any) => (open === undefined ? Pass({ children }) : open ? React.createElement('div', { role: 'menu' }, children) : null)
+  const project = { id: 'p', name: 'p', cwd: '/p', createdAt: '', expanded: true }
+  const projects = { projects: [project], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async () => {} }
+  const dependencies: Record<string, any> = {
+    'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
+    'react-i18next': fakeTranslation(),
+    zustand: { create },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/acp': {
+      connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
+      disconnect() {}, methods, setHandlers() {},
+    },
+    '@/services/host': { host: {} },
+    '@/shared/errors': errors,
+    '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    '@/features/projects/store': { useProjects: (select: any) => select(projects) },
+    '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
+    '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
+    '@/entities/account/store': { useAuth: { getState: () => ({ hydrate: async () => {} }) } },
+    '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
+    '@/shared/i18n': { initI18n: async () => {} },
+    './compose': { composeStores() {} },
+    './providers': { Providers: Pass },
+    './router': { get router() { return router } },
+  }
+  for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : key === 'DropdownMenu' ? Menu : Pass })
+  const loader = createSourceLoader(dependencies)
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
+  const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
+  const base = Date.now()
+  const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base).toISOString(), ...extra })
+  useSessions.setState({ ready: true, sessions: [session('a'), session('b', { projectId: 'p' })], views: {} })
+  function Page() {
+    const { id, projectId } = useParams()
+    return React.createElement('main', { 'data-page': id ?? (projectId ? 'project:' + projectId : 'home') })
+  }
+  router = createMemoryRouter([{ element: React.createElement(React.Fragment, null, React.createElement(AppSidebar), React.createElement(Outlet)), children: [
+    { path: '/sessions/:id', element: React.createElement(Page) },
+    { path: '/projects/:projectId', element: React.createElement(Page) },
+    { path: '/', element: React.createElement(Page) },
+  ] }], { initialEntries: ['/'] })
+  const container = document.createElement('div')
+  container.id = 'root'
+  document.body.append(container)
+  t.after(async () => {
+    await React.act(async () => { useSessions.getState().reset(); roots.forEach(root => root.unmount()) })
+    router.dispose()
+    dom.close()
+  })
+  await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
+  const page = () => container.querySelector('main')?.getAttribute('data-page')
+  const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
+  const projectButton = () => container.querySelector<HTMLButtonElement>('button[title="/p"]')!
+  const menu = () => container.querySelector<HTMLElement>('[role="menu"]')
+  const menuItem = (text: string) => [...menu()!.querySelectorAll('button')].find(node => node.textContent === text)!
+  const click = async (node: Element) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })) })
+  /** 返回事件有没有被页面接管（defaultPrevented），全局编辑菜单就是看这个决定让不让 */
+  const rightClick = async (node: Element, pointerType = 'mouse') => {
+    const event = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 12, clientY: 34 })
+    Object.defineProperty(event, 'pointerType', { value: pointerType })
+    await React.act(async () => { node.dispatchEvent(event) })
+    return event.defaultPrevented
+  }
+  const until = async (check: () => boolean) => {
+    const deadline = Date.now() + 5000
+    while (!check() && Date.now() < deadline) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+  }
+
+  // 会话行：接管右键，弹会话菜单，这一行标记为菜单打开中；条目直接作用于这条会话
+  assert.equal(menu(), null)
+  assert.equal(await rightClick(link('a').querySelector('span')!), true, 'the row handles the right click, so the edit menu stays out')
+  assert.ok(menuItem('nav.rename') && menuItem('nav.pin'), 'the session menu carries the same items as ⋯')
+  assert.equal(link('a').parentElement!.getAttribute('data-menu-open'), 'true')
+  assert.equal(link('b').parentElement!.getAttribute('data-menu-open'), null)
+  await click(menuItem('nav.pin'))
+  await until(() => requests.length === 1)
+  assert.deepEqual(requests[0], { method: '_monkeyai/session/flags', params: { sessionId: 'a', pinned: true } })
+
+  // 项目标题：弹项目菜单；项目里的会话照样是会话菜单
+  assert.equal(await rightClick(projectButton()), true)
+  assert.ok(menuItem('projects.newTask') && menuItem('projects.relocate'), 'the project menu carries the same items as its ⋯')
+  assert.equal(projectButton().getAttribute('data-menu-open'), 'true')
+  assert.equal(link('a').parentElement!.getAttribute('data-menu-open'), null, 'only the row under the menu is marked')
+  await click(menuItem('projects.newTask'))
+  assert.equal(page(), 'project:p')
+  await rightClick(link('b'))
+  assert.ok(menuItem('nav.rename'))
+  assert.equal(menu()!.querySelector('button')!.textContent, 'nav.rename', 'a session inside a project gets the session menu')
+
+  // 右键的那条会话被删掉了：菜单跟着消失
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.filter((s: any) => s.id !== 'b') }))
+  assert.equal(menu(), null)
+
+  // 行以外的地方不接管，交给全局编辑菜单
+  const compose = [...container.querySelectorAll('button')].find(node => node.textContent === 'nav.newSession')!
+  assert.equal(await rightClick(compose), false, 'other spots in the sidebar fall through to the edit menu')
+
+  // 触屏长按：菜单弹出后松手补的那次点击被吞掉；下一次按下是新手势，点击照常打开
+  await React.act(async () => useSessions.setState({ sessions: [...useSessions.getState().sessions, session('c')] }))
+  await React.act(async () => { link('c').dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  assert.equal(await rightClick(link('c'), 'touch'), true)
+  await click(link('c'))
+  assert.equal(page(), 'project:p', 'the click that ends a long press does not open the session')
+  await React.act(async () => { link('c').dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  await click(link('c'))
+  assert.equal(page(), 'c')
+  // 鼠标右键不吞后面的点击
+  assert.equal(await rightClick(link('a')), true)
+  await click(link('a'))
+  assert.equal(page(), 'a')
+})

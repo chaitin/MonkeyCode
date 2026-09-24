@@ -67,6 +67,7 @@ const { EditContextMenu } = evaluate(compile('../src/shared/edit-menu/EditContex
   if (name === 'react-i18next') return { useTranslation: () => ({ t: (key: string) => key }) }
   if (name === '@/services/host') return { host }
   if (name === './edit-menu') return editMenu
+  if (name === '@/shared/ui/pointAnchor') return evaluate(compile('../src/shared/ui/pointAnchor.ts'), (name) => { throw new Error('unexpected import ' + name) })
   if (name === '@monkeyai/ui/components/dropdown-menu') return {
     DropdownMenu: ({ children, open, onOpenChange, onOpenChangeComplete }: any) => {
       menu = { open, onOpenChange, onOpenChangeComplete }

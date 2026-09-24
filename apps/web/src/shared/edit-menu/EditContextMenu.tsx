@@ -2,16 +2,12 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 import { host } from '@/services/host'
+import { pointAnchor } from '@/shared/ui/pointAnchor'
 import { describeEditTarget, editMenuGroups, editShortcut, type EditAction, type EditMenuItem, type EditTarget } from './edit-menu'
 
 // Electron 不带默认右键菜单，输入框右键什么都不弹。这份菜单和终端那套用同样的组件画在页面里，
 // 动作仍交给宿主的原生命令：撤销栈归浏览器管，粘贴也还是真正的 paste 事件，
 // composer 才能继续把剪贴板里的图片变成附件。终端自己处理右键（preventDefault），这里就不接管。
-
-/** 菜单弹出的位置：右键落点上的一个零尺寸锚点 */
-const pointAnchor = (x: number, y: number) => ({
-  getBoundingClientRect: () => ({ x, y, top: y, left: x, right: x, bottom: y, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect,
-})
 
 async function runEditAction(action: EditAction, target: EditTarget): Promise<void> {
   if (action === 'openLink') return host.openExternal(target.link)
