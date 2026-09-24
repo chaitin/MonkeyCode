@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
@@ -41,7 +41,12 @@ export function AppShell() {
     [context.visible, groupRef],
   )
   return (
-    <SidebarProvider className="app-shell" open={sidebarOpen} onOpenChange={(open) => update({ sidebarOpen: open })}>
+    <SidebarProvider
+      className="app-shell"
+      style={{ '--sidebar-width-icon': '4.5rem' } as CSSProperties}
+      open={sidebarOpen}
+      onOpenChange={(open) => update({ sidebarOpen: open })}
+    >
       <GlobalHotkeys />
       <AppSidebar />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">

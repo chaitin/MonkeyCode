@@ -10,7 +10,8 @@
     "./components/*": "./src/components/*.tsx",
     "./lib/*": "./src/lib/*.ts",
     "./hooks/*": "./src/hooks/*.ts",
-    "./assets/*": "./src/assets/*"
+    "./assets/*": "./src/assets/*",
+    "./assets/fonts/poster/catalog": "./src/assets/fonts/poster/catalog.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

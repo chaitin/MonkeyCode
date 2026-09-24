@@ -12,7 +12,7 @@ import { CanvasNavigation } from './CanvasNavigation'
 import { nodeBounds, revealRect } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
-import { HtmlElementEditor } from './HtmlElementEditor'
+import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, MagicWand01Icon, Layers01Icon, Download01Icon, SparklesIcon, Eraser01Icon, RepairIcon } from '@hugeicons/core-free-icons'
@@ -35,7 +35,7 @@ function imagePoint(node: ImageCanvasNode, point: Point): Point {
 }
 
 function secureHtml(content: string): string {
-  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;"><style data-canvas-layer-reset>html,body{background:transparent!important}</style>`
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;"><style data-canvas-layer-reset>html,body{background:transparent!important}</style>`
   return /<head[\s>]/i.test(content) ? content.replace(/<head([^>]*)>/i, `<head$1>${policy}`) : policy + content
 }
 
@@ -73,7 +73,7 @@ function NodeContent({ sessionId, designPath, node, revision, editing, onDone }:
     }
     return editing
       ? <HtmlElementEditor sessionId={sessionId} nodeId={node.id} content={secureHtml(data.content ?? '')} rawContent={data.rawContent ?? data.content ?? ''} frameStyle={frameStyle} onDone={onDone} />
-      : <iframe title={node.title ?? node.id} sandbox="" srcDoc={secureHtml(data.content ?? '')} style={frameStyle} />
+      : <iframe title={node.title ?? node.id} tabIndex={-1} sandbox="allow-same-origin" srcDoc={secureHtml(data.content ?? '')} style={frameStyle} onLoad={event => installBundledFonts(event.currentTarget.contentDocument!)} />
   }
   return <div className="design-canvas-node-state">内容不可用</div>
 }
@@ -541,7 +541,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
 
   return <section className="design-canvas" aria-label="设计画布" tabIndex={-1}>
     <div className="design-canvas-body">
-      <div ref={viewport} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}`} onPointerDown={event => begin(event, 'pan')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+      <div ref={viewport} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDown={event => begin(event, 'pan')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}

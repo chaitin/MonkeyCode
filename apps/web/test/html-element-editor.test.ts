@@ -77,8 +77,12 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     const fontOptions = [...panel.querySelectorAll<HTMLButtonElement>('.html-element-editor-font-option')]
     const pingFang = fontOptions.find(option => option.textContent?.includes('PingFang SC'))!
     const songti = fontOptions.find(option => option.textContent?.includes('Songti SC'))!
+    assert.equal(fontOptions.some(option => option.textContent?.includes('站酷快乐体')), true, '内置海报字体应与本机字体同时显示')
     assert.equal(fontOptions.some(option => option.textContent?.includes('.Hidden UI Font')), false, '不可直接渲染的系统隐藏字体不应出现在列表中')
-    assert.equal(fontOptions.some(option => option.textContent?.includes('Bradley Hand')), false, '不包含中文字形的字体不应出现在列表中')
+    const bradley = fontOptions.find(option => option.textContent?.includes('Bradley Hand'))!
+    assert.ok(bradley, '本机英文字体也应出现在列表中')
+    assert.equal(pingFang.querySelector<HTMLElement>('span')!.textContent, '我爱 MonkeyAI 123', '中文字体应显示中英文混排预览')
+    assert.equal(bradley.querySelector<HTMLElement>('span')!.textContent, 'MonkeyAI 123', '不支持中文的字体不应展示回退中文')
     assert.notEqual(pingFang.querySelector<HTMLElement>('span')!.style.getPropertyValue('--font-preview-family'), songti.querySelector<HTMLElement>('span')!.style.getPropertyValue('--font-preview-family'), '每个字体选项应使用自己的字体预览')
 
     await React.act(async () => songti.click())

@@ -26,12 +26,22 @@
   text-align: center;
 }
 .new-session-intro h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   margin: 0 0 18px;
   font-size: clamp(28px, 3.5vw, 38px);
   line-height: 1.25;
   font-weight: var(--weight-strong);
   letter-spacing: -0.04em;
-  white-space: pre-wrap;
+  white-space: nowrap;
+}
+.new-session-brand-logo {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  border-radius: 24%;
 }
 .new-session-intro p {
   margin: 10px 0 0;
