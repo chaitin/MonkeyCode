@@ -19,7 +19,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const requests: { method: string; params: any }[] = []
   const moves: [string, string | null][] = []
   const Pass = ({ children }: any) => React.createElement('div', null, children)
-  const Button = ({ children, render, isActive, showOnHover, variant, size, ...props }: any) => React.isValidElement(render)
+  const Button = ({ children, render, isActive, showOnHover, variant, size, closeOnClick, ...props }: any) => React.isValidElement(render)
     ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
     : React.createElement('button', props, children)
   const project = (id: string) => ({ id, name: id, cwd: '/' + id, createdAt: '', expanded: true })
