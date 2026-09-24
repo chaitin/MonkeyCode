@@ -156,6 +156,11 @@
 .app-sidebar .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
   color: var(--sidebar-accent-foreground);
 }
+/* 右键菜单开着时，这一行保持悬停的样子，看得出菜单是对哪条会话的 */
+.app-sidebar .sidebar-session[data-popup-open] > [data-sidebar='menu-button'] {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
 .app-sidebar .sidebar-status {
   position: absolute;
   top: 4px;
