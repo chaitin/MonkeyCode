@@ -161,29 +161,30 @@
 .design-canvas-global-toolbar {
   position: absolute;
   z-index: 31;
-  bottom: 16px;
+  bottom: 18px;
   left: 50%;
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 5px;
-  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
-  border-radius: 11px;
-  background: color-mix(in oklab, var(--background) 95%, transparent);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  min-height: 44px;
+  padding: 5px 7px;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 22px;
+  background: color-mix(in oklab, var(--background) 97%, transparent);
+  box-shadow: 0 5px 18px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
   transform: translateX(-50%);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(16px);
 }
 
 .design-canvas-global-toolbar button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 32px;
+  gap: 7px;
+  height: 34px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
   color: var(--foreground);
   cursor: pointer;
@@ -202,19 +203,70 @@
   opacity: 0.62;
 }
 
-.design-tool-shortcut {
+.design-canvas-global-toolbar kbd,
+.design-tool-menu kbd {
   min-width: 16px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid color-mix(in oklab, currentColor 22%, transparent);
-  border-radius: 4px;
   color: var(--muted-foreground);
-  font: 500 10px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: center;
 }
 
-.design-tool-shortcut-wide {
-  min-width: 38px;
+.design-canvas-global-toolbar .design-global-tool-picker {
+  gap: 8px;
+  padding-inline: 11px 7px;
+  font-weight: 450;
+}
+
+.design-canvas-global-toolbar .design-global-tool-picker[data-state='open'] {
+  background: var(--muted);
+}
+
+.design-tool-shortcut-wide { min-width: 34px; }
+.design-global-tool-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 -2px 0 2px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.design-global-tool-picker[data-state='open'] .design-global-tool-chevron {
+  transform: rotate(180deg);
+}
+
+.design-tool-menu {
+  width: 168px;
+  padding: 4px;
+  border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--background) 98%, transparent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14), 0 1px 4px rgb(0 0 0 / 0.05);
+}
+
+.design-tool-menu [data-slot='dropdown-menu-item'] {
+  display: grid;
+  grid-template-columns: 15px 18px 1fr auto;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 9px;
+  border-radius: 9px;
+  color: var(--foreground);
+  font-size: 12px;
+}
+
+.design-tool-menu [data-slot='dropdown-menu-item'].is-active {
+  background: var(--muted);
+}
+
+.design-tool-menu-check {
+  font-size: 12px;
+  text-align: center;
+}
+
+.design-tool-menu kbd {
+  justify-self: end;
+  font-size: 11px;
 }
 
 .design-canvas-global-toolbar .design-global-compose:not(:disabled)[aria-pressed='true'] {
@@ -224,9 +276,9 @@
 
 .design-global-toolbar-divider {
   width: 1px;
-  height: 18px;
-  margin: 0 3px;
-  background: var(--border);
+  height: 20px;
+  margin: 0 5px;
+  background: color-mix(in oklab, var(--border) 78%, transparent);
 }
 
 .design-global-compose-group {
