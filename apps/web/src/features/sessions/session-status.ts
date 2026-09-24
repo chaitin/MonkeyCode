@@ -5,13 +5,15 @@ export type DisplayStatus = 'running' | 'success' | 'error' | 'interrupted' | 'a
 /**
  * 侧栏圆点只表示需要看一眼的事：待处理的请求、正在执行、还没看过的结果（出错、中断、完成）。
  * 持久化的出错和中断状态本身不产生圆点，进入会话就算看过；页头文字仍由 sessionDisplayStatus 给出。
+ * 主轮次结束但后台子代理还在跑，也算正在执行（后台命令不算，理由同 hasRunningAgents），只是让位于已经定性的出错和中断。
  */
-export function sessionBadgeStatus(status: SessionStatus, ask: boolean, question: boolean, attention?: SessionNotice): DisplayStatus | null {
+export function sessionBadgeStatus(status: SessionStatus, ask: boolean, question: boolean, attention?: SessionNotice, agentsRunning = false): DisplayStatus | null {
   if (ask) return 'awaitingApproval'
   if (question) return 'awaitingInput'
   if (status === 'running') return 'running'
   if (attention?.kind === 'error') return 'error'
   if (attention?.kind === 'interrupted') return 'interrupted'
+  if (agentsRunning) return 'running'
   if (attention?.kind === 'success') return 'success'
   return null
 }

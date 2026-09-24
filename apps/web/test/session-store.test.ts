@@ -917,6 +917,19 @@ test('a completion notice waits for the background sub-agents the turn left runn
   assert.deepEqual(f.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['success'])
 })
 
+test('a disconnect stops the tasks still running, so nothing keeps looking busy on a dead connection', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  const agent = { id: 'a1', type: 'agent' as const, status: 'running', subject: '查找引用', background: true, toolCallId: 'call-1', startedAt: 1 }
+  const done = { ...agent, id: 'a0', status: 'completed', toolCallId: 'call-0' }
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running', tasks: [agent, done] }, eventSeq: 31, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 32, finish: true })
+  f.handlers.onDisconnect()
+  assert.deepEqual(f.store.getState().views.s.tasks.map((task: { status: string }) => task.status), ['stopped', 'completed'])
+  assert.equal(f.store.getState().attention.s?.kind, 'interrupted')
+  f.store.getState().reset()
+})
+
 test('errors and long-running background processes never hold up the notice', async () => {
   const f = fixture()
   await f.store.getState().open('s')

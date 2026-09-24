@@ -29,6 +29,9 @@ test('the sidebar dot only reflects pending requests, execution and unread outco
   assert.equal(sessionBadgeStatus('running', false, true), 'awaitingInput')
   assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), 'running')
   assert.equal(sessionBadgeStatus('idle', false, false), null)
+  assert.equal(sessionBadgeStatus('idle', false, false, undefined, true), 'running', 'a background sub-agent still at work keeps the dot on after the turn ends')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'error' } as any, true), 'error', 'a settled failure outranks sub-agents still at work')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), 'interrupted')
 })
 
 test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', async t => {

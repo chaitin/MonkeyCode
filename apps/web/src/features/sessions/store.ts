@@ -276,7 +276,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     revealQueued.clear()
     historyBuffers.clear()
     historyLoads.clear()
-    // 断线时正在运行的会话都被中断：点亮圆点，进入会话即清
+    // 断线时正在运行的会话都被中断：点亮圆点，进入会话即清。还挂着的子代理和后台命令一并算停止，
+    // 不然侧栏会凭这些残留的任务一直显示正在执行
     for (const id of attention.running) attention.mark(id, 'interrupted')
     attention.running.clear()
     sessionsHooks.onReset()
@@ -289,7 +290,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         Object.entries(st.views).map(([id, v]) => {
           v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
           v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, toolProgress: undefined, status: v.status === 'running' ? 'interrupted' : v.status }]
+          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, toolProgress: undefined, status: v.status === 'running' ? 'interrupted' : v.status, tasks: v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
       sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),

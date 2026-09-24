@@ -56,6 +56,7 @@ import {
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
 import { sessionBadgeStatus } from '@/features/sessions/session-status'
+import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
 import type { Project } from '@monkeyai/protocol'
@@ -599,7 +600,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, onSelec
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-  const status = useSessions(state => sessionBadgeStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id]))
+  const status = useSessions(state => sessionBadgeStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id], hasRunningAgents(state.views[s.id])))
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
