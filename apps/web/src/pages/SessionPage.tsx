@@ -1,10 +1,10 @@
 import { isChatModel } from '@monkeyai/protocol/models'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
-import { useSessions } from '@/features/sessions/store'
+import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
@@ -74,6 +74,12 @@ export function SessionPage() {
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
+  // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
+  const reuseMessage = useCallback((message: ViewMessage) => {
+    const text = message.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n\n')
+    const files = message.parts.flatMap((part) => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri }] : [])
+    composerRef.current?.insertMessage(text, files)
+  }, [])
 
   useEffect(() => {
     if (ready && !hasConfig) void loadConfig()
@@ -125,7 +131,7 @@ export function SessionPage() {
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onReuseMessage={reuseMessage} />
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             <ConversationComposer

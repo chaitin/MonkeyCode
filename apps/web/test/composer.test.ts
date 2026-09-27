@@ -284,6 +284,27 @@ test('file-only drafts deduplicate selections, remain separate by session, and s
   assert.equal(reopened.button('session.send').props.disabled, true)
 })
 
+test('inserting a sent message appends its text after the draft and merges attachments by URI', () => {
+  const f = fixture()
+  const composer = f.mount('a')
+  const image = { name: 'shot.png', uri: 'file:///workspace/.monkeyai/uploads/attachment-1/1-shot.png' }
+  // 句柄在渲染时装上，先渲染一次
+  composer.inputs()
+  composer.props.ref.current.insertMessage('Use react', [image])
+  assert.equal(drafts.peekDraft('a')!.text, 'Use react')
+  assert.deepEqual(composer.filenames(), ['shot.png'])
+  composer.text('Actually vue  ')
+  composer.inputs()
+  composer.props.ref.current.insertMessage('Use react', [image, { name: 'notes.md', uri: 'file:///workspace/notes.md' }])
+  assert.equal(drafts.peekDraft('a')!.text, 'Actually vue\nUse react')
+  assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
+  const disabled = f.mount('b', { disabled: true })
+  disabled.inputs()
+  disabled.props.ref.current.insertMessage('Ignored', [])
+  assert.equal(drafts.peekDraft('b')?.text ?? '', '', 'a disabled composer does not take content')
+  assert.deepEqual(disabled.filenames(), [])
+})
+
 test('an outdated desktop bridge shows an actionable attachment error and keeps the draft', async () => {
   const f = fixture()
   f.removePicker()

@@ -124,6 +124,7 @@ export default {
   session: {
     copy: '复制',
     copyMessage: '复制消息',
+    reuseMessage: '编辑后重新发送',
     copied: '已复制',
     copyFailed: '复制失败',
     copyRetry: '复制失败，请重试',

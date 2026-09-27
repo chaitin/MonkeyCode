@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, Copy01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, Copy01Icon, Edit02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import type { ViewMessage } from './store'
@@ -37,8 +37,8 @@ export function MessageDateSeparator({ at }: { at: number }) {
   )
 }
 
-/** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。 */
-export function MessageFooter({ message }: { message: ViewMessage }) {
+/** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。用户消息另有“编辑后重新发送”，把原文和附件放回输入框。 */
+export function MessageFooter({ message, onReuse }: { message: ViewMessage; onReuse?: (message: ViewMessage) => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [copying, setCopying] = useState(false)
@@ -99,6 +99,14 @@ export function MessageFooter({ message }: { message: ViewMessage }) {
             <span className="sr-only" role="status">{state === 'idle' ? '' : label}</span>
           </TooltipTrigger>
           <TooltipContent>{state === 'failed' ? t('session.copyRetry') : state === 'copied' ? label : t('session.copyMessage')}</TooltipContent>
+        </Tooltip>
+      )}
+      {message.role === 'user' && onReuse && (
+        <Tooltip>
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="message-action" aria-label={t('session.reuseMessage')} onClick={() => onReuse(message)} />}>
+            <HugeiconsIcon icon={Edit02Icon} size={14} className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>{t('session.reuseMessage')}</TooltipContent>
         </Tooltip>
       )}
     </div>

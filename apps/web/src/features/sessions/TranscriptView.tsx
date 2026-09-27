@@ -56,20 +56,22 @@ export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: Vi
 const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id)
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
 
-export function TranscriptView({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
+type ReuseMessage = (message: ViewMessage) => void
+
+export function TranscriptView({ view, onOpenFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onReuseMessage?: ReuseMessage }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onReuseMessage={onReuseMessage} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
+function TranscriptContent({ view, onOpenFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onReuseMessage?: ReuseMessage }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -221,6 +223,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
           running={running}
           cwd={view.cwd}
           onOpenFile={onOpenFile}
+          onReuseMessage={onReuseMessage}
         />
       ))}
       {submitting && <UserMessage
@@ -293,6 +296,8 @@ interface MessageRowProps {
   running: boolean
   cwd: string
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
+  /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
+  onReuseMessage?: ReuseMessage
 }
 
 function UserMessage({ sessionId, id, parts, template, pending, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; children: ReactNode }) {
@@ -366,7 +371,7 @@ function PendingSteers({ view }: { view: SessionView }) {
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -387,7 +392,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
         <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template}>
-          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} />}
+          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
         </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error') ? (
         // 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚。

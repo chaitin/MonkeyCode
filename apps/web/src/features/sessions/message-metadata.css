@@ -51,7 +51,8 @@
   white-space: nowrap;
 }
 
-.message-footer .message-copy {
+.message-footer .message-copy,
+.message-footer .message-action {
   width: 22px;
   height: 22px;
   padding: 0;
@@ -64,6 +65,8 @@
 
 .chat-message:hover .message-copy,
 .chat-message:focus-within .message-copy,
+.chat-message:hover .message-action,
+.chat-message:focus-within .message-action,
 .message-copy[data-state='copied'],
 .message-copy[data-state='failed'] {
   opacity: 1;
@@ -91,7 +94,8 @@
 
 /* 触屏保留入口，键盘聚焦和复制反馈也始终可见。 */
 @media (hover: none) {
-  .message-footer .message-copy {
+  .message-footer .message-copy,
+  .message-footer .message-action {
     opacity: 1;
     pointer-events: auto;
   }
@@ -99,7 +103,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .message-time,
-  .message-footer .message-copy {
+  .message-footer .message-copy,
+  .message-footer .message-action {
     transition: none;
   }
 }

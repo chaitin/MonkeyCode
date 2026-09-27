@@ -145,6 +145,7 @@ export default {
   session: {
     copy: 'Copy',
     copyMessage: 'Copy message',
+    reuseMessage: 'Edit and resend',
     copied: 'Copied',
     copyFailed: 'Copy failed',
     copyRetry: 'Copy failed. Try again.',

@@ -406,3 +406,36 @@ test('an accepted steer waits at the transcript tail, explains why, and links to
   await render({ newerCursor: 'history', messages: view.messages.slice(0, 1) })
   assert.equal(bubble(), null, 'pending steers belong at the live tail only')
 })
+
+
+test('user messages offer edit-and-resend while replies only offer copy', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/tooltip': { Tooltip: ({ children }: any) => children, TooltipTrigger: ({ render, children }: any) => React.cloneElement(render, {}, children), TooltipContent: () => null },
+  })
+  const { MessageFooter } = loader.load(loader.source('features/sessions/MessageMetadata.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const reused: unknown[] = []
+  const onReuse = (value: unknown) => { reused.push(value) }
+  const message = { id: 'u', role: 'user', at: 1000, parts: [{ type: 'text', text: 'Use react' }, { type: 'file', name: 'shot.png', uri: 'file:///w/.monkeyai/uploads/attachment-1/1-shot.png' }] }
+  const render = async (value: unknown, onReuse?: (message: unknown) => void) => React.act(async () => root.render(React.createElement(MessageFooter, { message: value, onReuse })))
+  await render(message, onReuse)
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="session.reuseMessage"]')
+  assert.ok(button)
+  await React.act(async () => { button!.click() })
+  assert.deepEqual(reused, [message], 'the whole message goes back so text and attachments are restored together')
+  await render(message)
+  assert.equal(container.querySelector('[aria-label="session.reuseMessage"]'), null, 'no entry without a composer to receive it')
+  await render({ ...message, id: 'a', role: 'assistant' }, onReuse)
+  assert.equal(container.querySelector('[aria-label="session.reuseMessage"]'), null, 'replies are not user input')
+  assert.ok(container.querySelector('[aria-label="session.copyMessage"]'))
+})

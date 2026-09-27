@@ -32,6 +32,8 @@ export interface ComposerHandle {
   setTextIfEmptyOrMatching(text: string, previous: string | null): void
   /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
   focus(): void
+  /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
+  insertMessage(text: string, files: FileAttachment[]): void
   editQueuedMessage(message: QueuedMessage): Promise<void>
 }
 
@@ -252,6 +254,15 @@ function ComposerBody({
     },
     focus() {
       focusInput(currentDraft.current.text)
+    },
+    insertMessage(text, files) {
+      if (disabled) return
+      const current = currentDraft.current
+      const merged = new Map(current.files.map((file) => [file.uri, file]))
+      for (const file of files) merged.set(file.uri, file)
+      const joined = current.text.trim() && text ? current.text.replace(/\s+$/, '') + '\n' + text : text || current.text
+      updateDraft({ ...current, files: [...merged.values()] })
+      positionInput({ text: joined, caret: joined.length })
     },
     async editQueuedMessage(message) {
       if (!onSaveQueuedMessage || !onBeginQueuedEdit || !onCancelQueuedEdit || disabled || inFlight.current || pickingRef.current) return
