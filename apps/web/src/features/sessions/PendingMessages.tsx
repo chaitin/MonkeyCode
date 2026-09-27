@@ -17,17 +17,20 @@ interface Props {
   queue?: SessionQueueSnapshot
   error?: string
   disabled: boolean
+  /** 本轮进行中：立即发送会插入本轮，而不是开新一轮 */
+  running?: boolean
   onAction(request: SessionQueueRequest): Promise<void>
   onEdit(message: QueuedMessage): void
 }
 
-export function PendingMessages({ sessionId, queue, error, disabled, onAction, onEdit }: Props) {
+export function PendingMessages({ sessionId, queue, error, disabled, running, onAction, onEdit }: Props) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
   const [collapsed, setCollapsed] = useState(false)
   const submitting = submittingMessage(queue)
-  const messages = (queue?.messages ?? []).filter(message => message !== submitting)
+  // 引擎已接收的插入消息移到消息流末尾展示（见 TranscriptView 的 PendingSteer），不再占着待发送列表
+  const messages = (queue?.messages ?? []).filter(message => message !== submitting && !(message.steer?.state === 'pending' && message.id !== queue?.submittingId))
   const locked = disabled || pending
   const uncertain = Boolean(queue?.dispatchingId && queue.dispatchingId !== queue.submittingId || messages.some(message => message.steer?.state === 'unconfirmed'))
   const act = async (request: SessionQueueRequest) => {
@@ -60,24 +63,24 @@ export function PendingMessages({ sessionId, queue, error, disabled, onAction, o
       {messages.map(message => {
         const submitting = queue?.submittingId === message.id
         const editing = queue?.editingIds?.includes(message.id)
-        const steering = message.steer?.state === 'pending'
         const unknown = uncertain && (queue?.dispatchingId === message.id || message.steer?.state === 'unconfirmed')
-        const rowLocked = locked || submitting || editing || steering
+        const rowLocked = locked || submitting || editing
+        const sendLabel = unknown ? 'session.queue.resend' : running ? 'session.queue.steerNow' : 'session.queue.sendNow'
         return <li key={message.id} className="pending-item" tabIndex={0} {...reorder.itemProps(message.id)} {...reorder.handleProps(message.id)}>
           <ListDropIndicator placement={reorder.placement(message.id)} />
-          <span className="pending-grip" title={t('session.queue.reorderHint')} aria-hidden="true">{submitting || steering ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
+          <span className="pending-grip" title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
             {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
               ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path }} name={file.name} />
               : <span key={file.path} title={file.name}><HugeiconsIcon icon={Attachment01Icon} size={12} /><span className="pending-file-name">{file.name}</span></span>)}</div>}
-            {(submitting || unknown || steering) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : unknown ? 'session.queue.uncertain' : 'session.queue.steering')}</span>}
+            {(submitting || unknown) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : 'session.queue.uncertain')}</span>}
           </div>
           <div className="pending-actions">
-            {steering ? null : editing ? <span className="pending-state" role="status">{t('session.queue.editing')}</span> : <>
+            {editing ? <span className="pending-state" role="status">{t('session.queue.editing')}</span> : <>
             <Button className="pending-secondary-action" variant="ghost" size="icon-xs" disabled={rowLocked || Boolean(unknown)} aria-label={t('session.queue.edit')} title={t('session.queue.edit')} onClick={() => onEdit(message)}><HugeiconsIcon icon={Edit02Icon} size={13} /></Button>
             <Button className="pending-secondary-action" variant="ghost" size="icon-xs" disabled={rowLocked} aria-label={t('session.queue.remove')} title={t('session.queue.remove')} onClick={() => void act({ sessionId, action: 'remove', id: message.id })}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
-            <Button className="pending-send-now" variant="ghost" size="icon-xs" disabled={locked || Boolean(queue?.submittingId)} aria-label={t(unknown ? 'session.queue.resend' : 'session.queue.sendNow')} title={t(unknown ? 'session.queue.resend' : 'session.queue.sendNow')} onClick={() => void act({ sessionId, action: 'sendNow', id: message.id })}><HugeiconsIcon icon={ArrowUpRight01Icon} size={14} /></Button>
+            <Button className="pending-send-now" variant="ghost" size="icon-xs" disabled={locked || Boolean(queue?.submittingId)} aria-label={t(sendLabel)} title={t(unknown ? 'session.queue.resend' : running ? 'session.queue.steerNowHint' : 'session.queue.sendNow')} onClick={() => void act({ sessionId, action: 'sendNow', id: message.id })}><HugeiconsIcon icon={ArrowUpRight01Icon} size={14} /></Button>
             </>}
           </div>
         </li>

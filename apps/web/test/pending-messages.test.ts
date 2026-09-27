@@ -29,11 +29,12 @@ async function fixture(t: any) {
   const root = createRoot(container)
   let queue: SessionQueueSnapshot = { paused: false, messages: ['A', 'B', 'C'].map(text => ({ id: text.toLowerCase(), text, attachments: [] })) }
   let responder = async (_request: SessionQueueRequest) => {}
-  const render = () => act(async () => root.render(createElement(PendingMessages, { sessionId: 's', queue, disabled: false, onEdit: (message: QueuedMessage) => edits.push(message), onAction: async (request: SessionQueueRequest) => { calls.push(request); await responder(request) } })))
+  let running = false
+  const render = () => act(async () => root.render(createElement(PendingMessages, { sessionId: 's', queue, disabled: false, running,onEdit: (message: QueuedMessage) => edits.push(message), onAction: async (request: SessionQueueRequest) => { calls.push(request); await responder(request) } })))
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
   await render()
   const click = async (element: Element | null) => { assert.ok(element); await act(async () => { (element as HTMLElement).click() }) }
-  return { container, calls, edits, errors, click, render, setQueue: async (value: SessionQueueSnapshot) => { queue = value; await render() }, respond: (fn: typeof responder) => { responder = fn }, rows: () => Array.from(container.querySelectorAll('.pending-item')) }
+  return { container, calls, edits, errors, click, render, setQueue: async (value: SessionQueueSnapshot) => { queue = value; await render() }, setRunning: async (value: boolean) => { running = value; await render() }, respond: (fn: typeof responder) => { responder = fn }, rows: () => Array.from(container.querySelectorAll('.pending-item')) }
 }
 
 test('compact queue supports keyboard movement, native dragging, sending and collapsing', async t => {
@@ -232,16 +233,27 @@ test('restored edits reacquire their hold before saving, and cancellation waits 
   assert.equal(errors.length, 1)
 })
 
-test('a submitted steer remains readable with a waiting status and no duplicate send or edit actions', async t => {
+test('an accepted steer leaves the list for the transcript while in-flight and unconfirmed ones stay recoverable', async t => {
   const f = await fixture(t)
-  await f.setQueue({ paused: false, messages: [{ id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'pending', order: 12 } }] })
-  assert.match(f.container.textContent!, /Apply this change/)
-  assert.match(f.container.textContent!, /session.queue.steering/)
-  assert.equal(f.rows()[0].querySelectorAll('button').length, 0)
-  assert.equal(f.rows()[0].getAttribute('draggable'), 'false')
-  await f.setQueue({ paused: true, messages: [{ id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'unconfirmed', order: 12 } }] })
+  const steer = { id: 'a', text: 'Apply this change', attachments: [], steer: { state: 'pending' as const, order: 12 } }
+  await f.setQueue({ paused: false, messages: [steer, { id: 'b', text: 'Later', attachments: [] }] })
+  assert.doesNotMatch(f.container.textContent!, /Apply this change/)
+  assert.equal(f.rows().length, 1)
+  assert.equal(f.container.querySelector('.pending-count')!.textContent, '1')
+  await f.setQueue({ paused: false, messages: [steer] })
+  assert.equal(f.container.querySelector('.pending-messages'), null, 'a queue holding only accepted steers is empty')
+  await f.setQueue({ paused: false, submittingId: 'a', dispatchingId: 'a', messages: [steer] })
+  assert.match(f.container.textContent!, /session.queue.submitting/, 'the row stays until the engine acknowledges the steer')
+  await f.setQueue({ paused: true, messages: [{ ...steer, steer: { state: 'unconfirmed', order: 12 } }] })
   assert.match(f.container.textContent!, /session.queue.uncertain/)
   assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.resend"]'))
+})
+
+test('send now reads as inserting into the running turn', async t => {
+  const f = await fixture(t)
+  assert.ok(f.rows()[0].querySelector('[aria-label="session.queue.sendNow"]'))
+  await f.setRunning(true)
+  assert.equal(f.rows()[0].querySelector('[aria-label="session.queue.steerNow"]')?.getAttribute('title'), 'session.queue.steerNowHint')
 })
 
 test('queued image attachments are clickable chips read through the session while other files stay as names', async t => {

@@ -1510,10 +1510,15 @@ export class SessionManager {
       if (this.sessions.get(s.stored.id) === s && s.submission === submission) {
         const current = this.deps.store.queue(s.stored.id)
         const busy = error instanceof EngineRpcError && /busy/i.test(error.message)
+        // 本轮已决定收尾、引擎不再接收 steer：这条排到队首，本轮结束后第一个发，不当成错误。
+        const late = submission.steer === true && error instanceof EngineRpcError && /no longer accepting steer/i.test(error.message)
         const known = !submission.submitted || error instanceof EngineRpcError
-        const pause = !known || !busy && !immediate && !submission.abort.signal.aborted
-        this.saveQueue(s, { ...current, paused: pause ? true : current.paused, messages: current.messages.map(item => item.id === id ? { ...item, steer: known ? message.steer : item.steer ? { ...item.steer, state: 'unconfirmed' } : undefined } : item), ...(known ? { dispatchingId: undefined } : {}) })
-        continueQueue = busy || submission.abort.signal.aborted
+        const pause = !known || !busy && !late && !immediate && !submission.abort.signal.aborted
+        const messages = current.messages.map(item => item.id === id ? { ...item, steer: known ? message.steer : item.steer ? { ...item.steer, state: 'unconfirmed' as const } : undefined } : item)
+        this.saveQueue(s, { ...current, paused: pause ? true : current.paused, messages: late ? [...messages.filter(item => item.id === id), ...messages.filter(item => item.id !== id)] : messages, ...(known ? { dispatchingId: undefined } : {}) })
+        // finishTurn 的续发可能因这次提交占位而跳过，收尾后要补一次。
+        continueQueue = busy || late || submission.abort.signal.aborted
+        if (late) return
         if (!busy && !submission.abort.signal.aborted) this.writeState(s, { ...(!steering && !this.busy(s) ? { status: 'error' as const } : {}), lastError: errorReason(error) })
       }
       throw error

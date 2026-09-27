@@ -946,7 +946,7 @@ test('errors and long-running background processes never hold up the notice', as
   assert.deepEqual(other.store.getState().notifications.map((notice: { kind: string }) => notice.kind), ['error'], '已经定性的失败不该等子代理，拖着只会让人更晚知道')
 })
 
-test('steer receipt reveals its real message and a late queue response cannot bring the pending row back', async () => {
+test('steer receipt keeps the transcript following the tail and a late queue response cannot bring the pending row back', async () => {
   const f = fixture()
   await f.store.getState().open('s')
   let respond!: (value: unknown) => void
@@ -960,8 +960,14 @@ test('steer receipt reveals its real message and a late queue response cannot br
   await send
   const view = f.store.getState().views.s
   assert.deepEqual(view.queue.messages, [])
-  assert.equal(view.scrollTarget.messageId, 'u-steer-20')
+  assert.equal(view.scrollTarget, undefined, 'the steer already waited at the tail; jumping to it would unlock stick-to-bottom mid-stream')
   assert.deepEqual(view.messages.at(-1).origin, { type: 'steer', state: 'applied', appliedAt: 1234 })
+  const idle = f.store.getState().queue({ sessionId: 's', action: 'sendNow', id: 'r' })
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Next turn' } }, _meta: { eventSeq: 40, messageId: 'u-next', queueMessageId: 'r' } })
+  respond({ sessionId: 's', eventSeq: 40, queue: { paused: false, messages: [] } })
+  await idle
+  assert.equal(f.store.getState().views.s.scrollTarget.messageId, 'u-next', 'an idle send now still reveals the new turn')
   f.store.getState().clearScrollTarget('s')
   f.handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'From another window' } }, _meta: { messageId: 'someone-else', queueMessageId: 'other' } })
   assert.equal(f.store.getState().views.s.scrollTarget, undefined)

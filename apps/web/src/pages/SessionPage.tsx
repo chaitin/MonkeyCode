@@ -136,7 +136,7 @@ export function SessionPage() {
                 <span>已选择 {selectedCanvasNodes.length} 个画布对象</span>
                 <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
               </div> : undefined}
-              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
+              pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
               running={running}

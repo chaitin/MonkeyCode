@@ -342,3 +342,67 @@ test('steer footer keeps one message time while distinguishing waiting and unapp
   assert.match(container.querySelector('.message-steer')!.textContent!, /session.steer.deferred/)
   assert.equal(container.querySelector('.message-steer time'), null)
 })
+
+test('an accepted steer waits at the transcript tail, explains why, and links to a pending approval', async t => {
+  const dom = createMarkdownDom()
+  const { create } = createRequire(import.meta.url)('zustand')
+  const { createRoot } = await import('react-dom/client')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const scrolls: string[] = []
+  const loader = createSourceLoader({
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: (mode: string) => { scrolls.push(mode) } }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    './AssistantMessage': { AssistantMessage: () => React.createElement('p', null, 'Working') },
+    './ReplyFiles': { ReplyFiles: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let view: SessionView = {
+    ...emptyView('s', '/w'),
+    status: 'running',
+    messages: [{ id: 'a1', role: 'assistant', at: 1, parts: [{ type: 'tool_call', toolCallId: 't1' }] }],
+    toolCalls: { t1: { id: 't1', name: 'Bash', title: 'Bash', kind: 'execute', status: 'in_progress', input: { command: 'pnpm test' } } },
+  }
+  const render = async (patch: Partial<SessionView>) => React.act(async () => {
+    view = { ...view, ...patch }
+    useSessions.setState({ views: { s: view } })
+    root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+  })
+  const steer = { id: 'q', text: 'Also update the docs', attachments: [], steer: { state: 'pending' as const, order: 3 } }
+  const bubble = () => container.querySelector('[data-message-id="steer:q"]')
+
+  await render({ queue: { paused: false, submittingId: 'q', dispatchingId: 'q', messages: [steer] } })
+  assert.equal(bubble(), null, 'the list keeps the row until the engine acknowledges it')
+  await render({ queue: { paused: false, messages: [steer] } })
+  assert.match(bubble()!.textContent!, /Also update the docs/)
+  assert.match(bubble()!.textContent!, /session\.steer\.queued · session\.steer\.waitTool tool=tools\.actions\.command pnpm test/)
+  assert.deepEqual(scrolls, ['smooth'], 'a newly delivered steer brings the tail into view')
+
+  await render({ toolCalls: { t1: { ...view.toolCalls.t1, status: 'completed' } } })
+  assert.match(bubble()!.textContent!, /session\.steer\.waitModel/)
+
+  const reveals: string[] = []
+  window.HTMLElement.prototype.scrollIntoView = function () { reveals.push(this.dataset.interaction!) }
+  await render({ ask: { id: 'p', toolCall: { toolCallId: 't2', title: 'Write', name: 'Write' }, options: [], resolve() {} } as unknown as SessionView['ask'] })
+  assert.match(bubble()!.textContent!, /session\.steer\.waitApproval/)
+  await React.act(async () => { container.querySelector<HTMLButtonElement>('[data-message-id="steer:q"] button')!.click() })
+  assert.deepEqual(reveals, ['approval'])
+
+  await render({ ask: null, messages: [...view.messages, { id: 'u-steer-9', role: 'user', at: 2, queueMessageId: 'q', parts: [{ type: 'text', text: 'Also update the docs' }] }] })
+  assert.equal(bubble(), null, 'the real message replaces the bubble even before the queue snapshot catches up')
+  await render({ newerCursor: 'history', messages: view.messages.slice(0, 1) })
+  assert.equal(bubble(), null, 'pending steers belong at the live tail only')
+})

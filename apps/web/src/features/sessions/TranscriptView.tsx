@@ -29,6 +29,7 @@ import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
 import { submittingMessage, visibleUserParts } from './transcript'
+import { pendingSteers, steerWaitReason } from './steer-wait'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
 // 流式期间一个 chunk 只让正在生成的那条重渲染，其它行的 props 和订阅结果都不变。
@@ -235,6 +236,7 @@ function TranscriptContent({ view, onOpenFile }: { view: SessionView; onOpenFile
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && <PendingSteers view={view} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
         <Alert variant="destructive" className="mr-12">
@@ -293,10 +295,10 @@ interface MessageRowProps {
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
 }
 
-function UserMessage({ sessionId, id, parts, template, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; children: ReactNode }) {
+function UserMessage({ sessionId, id, parts, template, pending, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; children: ReactNode }) {
   const { t } = useTranslation()
   return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
-    <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground">
+    <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground${pending ? ' opacity-70' : ''}`}>
       {template && <div className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs" role="group" aria-label={t('design.template')}>
         {template.previewUrl && <img src={template.previewUrl} alt="" className="h-10 w-8 shrink-0 rounded object-cover" />}
         <span className="min-w-0 truncate">{template.name}</span>
@@ -322,6 +324,46 @@ function UserMessage({ sessionId, id, parts, template, children }: { sessionId: 
     </div>
     {children}
   </div>
+}
+
+const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'session.steer.waitQuestion', compact: 'session.steer.waitCompact', model: 'session.steer.waitModel' } as const
+
+/** 已送达引擎、等待插入本轮的消息：固定在消息流末尾，说明在等什么；审批和提问可以直接跳过去处理 */
+function PendingSteers({ view }: { view: SessionView }) {
+  const { t } = useTranslation()
+  const { scrollToBottom } = useStickToBottomContext()
+  const steers = pendingSteers(view)
+  const count = steers.length
+  const seen = useRef(count)
+  // 新送达一条时滚到底，让用户看到它去了哪里
+  useEffect(() => {
+    if (count > seen.current) void scrollToBottom('smooth')
+    seen.current = count
+  }, [count, scrollToBottom])
+  if (!count) return null
+  const reason = steerWaitReason(view)
+  const detail = reason.kind === 'tool' ? t('session.steer.waitTool', { tool: [t('tools.actions.' + reason.action), reason.summary].filter(Boolean).join(' ') })
+    : reason.kind === 'agent' ? t('session.steer.waitAgent', { task: reason.summary || t('tools.actions.agent') })
+    : t(STEER_WAIT_KEYS[reason.kind])
+  const target = reason.kind === 'approval' || reason.kind === 'question' ? reason.kind : undefined
+  const reveal = () => document.querySelector<HTMLElement>(`[data-interaction="${target}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  return steers.map((message, index) => <UserMessage
+    key={message.id}
+    sessionId={view.id}
+    id={`steer:${message.id}`}
+    pending
+    parts={[
+      ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
+      ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
+      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
+    ]}
+  >
+    {index === count - 1 && <div className="message-footer max-w-full" data-role="user" role="status">
+      <Spinner className="size-3 shrink-0" />
+      <span className="min-w-0 truncate" title={detail}>{t('session.steer.queued')} · {detail}</span>
+      {target && <Button variant="link" size="xs" className="h-auto shrink-0 p-0" onClick={reveal}>{t(target === 'approval' ? 'session.steer.goApproval' : 'session.steer.goQuestion')}</Button>}
+    </div>}
+  </UserMessage>)
 }
 
 const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile }: MessageRowProps) {
@@ -386,7 +428,7 @@ function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd: strin
   const { action, summary, fullSummary } = describeTool(call, cwd)
   const optionLabels: Record<string, string> = { allow_once: 'session.allow', allow_always: 'session.allowAlways', reject_once: 'session.reject' }
   return (
-    <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
+    <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3" data-interaction="approval">
       <div className="text-sm font-medium">{t('session.permissionTitle')}</div>
       <div className="flex items-center gap-2 text-xs">
         <span className="shrink-0 font-medium">{t('tools.actions.' + action)}</span>
@@ -443,7 +485,7 @@ function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSubmit: (
   }
 
   return (
-    <div className="mr-12 flex flex-col gap-4 rounded-lg border border-primary/40 bg-primary/5 p-3">
+    <div className="mr-12 flex flex-col gap-4 rounded-lg border border-primary/40 bg-primary/5 p-3" data-interaction="question">
       <div className="text-sm font-medium">{t('question.title')}</div>
       {ask.questions.map((q, i) => {
         const sel = selectedOf(i)

@@ -101,7 +101,10 @@ const STREAM_FLUSH_MS = 33
 export const useSessions = create<SessionsState>((set, get) => {
   const historyBuffers = new Map<string, BufferedEvent[]>()
   const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
+  // 立即发送的消息进入对话后定位过去。插入本轮的消息等待期间已固定在消息流末尾，读入时正值新一段输出，
+  // 定位会解除贴底并把它顶到视口上沿，画面跳一下且不再跟随输出，所以不定位。
   const revealQueued = new Set<string>()
+  const isSteer = (origin: unknown) => (origin as { type?: unknown } | undefined)?.type === 'steer'
   const streamingUpdates = new Map<string, SessionNotification[]>()
   let streamTimer: ReturnType<typeof setTimeout> | undefined
   const flushStreaming = (id: string) => {
@@ -195,14 +198,14 @@ export const useSessions = create<SessionsState>((set, get) => {
     patchView(sessionId, (v) => applyUpdate(v, notification, defaultIds))
     const summary = summaryFromUpdate(notification)
     if (summary) patchSummary(sessionId, summary)
-    if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId)) get().revealMessage(sessionId, _meta.messageId, null)
+    if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId) && !isSteer(_meta.messageOrigin)) get().revealMessage(sessionId, _meta.messageId, null)
   }
 
   const onMessage = (notification: SessionMessageNotification) => {
     const { sessionId, message, eventSeq } = notification
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'message', value: notification, seq: eventSeq })
     patchView(sessionId, view => applyMessage(view, notification))
-    if (message.queueMessageId && revealQueued.delete(sessionId + ':' + message.queueMessageId)) get().revealMessage(sessionId, message.id, null)
+    if (message.queueMessageId && revealQueued.delete(sessionId + ':' + message.queueMessageId) && !isSteer(message.origin)) get().revealMessage(sessionId, message.id, null)
   }
 
   const onSessionState = (notification: SessionStateNotification, replay = false) => {

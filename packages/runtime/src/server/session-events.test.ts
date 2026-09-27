@@ -1438,6 +1438,42 @@ test('a missing steer consumption event pauses the queue instead of silently res
   assert.deepEqual(submittedTexts(f), ['A'])
 })
 
+test('a steer rejected after the turn closes moves to the head and is sent first once the turn completes', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  t.mock.method(f.engine, 'steer', async (sessionId: string) => {
+    // 引擎先收尾，再拒收：finishTurn 的续发会被这次提交占位挡住
+    f.emit('turnStopped', { sessionId, stopReason: 'complete' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    throw new EngineRpcError(-32000, 'Session is no longer accepting steer messages')
+  })
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  for (const id of ['b', 'c']) await queueCall(f, { action: 'add', id, text: id.toUpperCase() })
+  await queueCall(f, { action: 'sendNow', id: 'c' })
+  const queue = await settledQueue(f)
+  assert.equal(queue.paused, false)
+  assert.deepEqual(queue.messages.map(message => message.id), ['b'])
+  assert.deepEqual(submittedTexts(f), ['A', 'C'])
+  assert.equal(f.states.some(state => state.state?.lastError), false)
+})
+
+test('a steer rejected before the turn stops waits at the head and pauses with the queue on interruption', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  t.mock.method(f.engine, 'steer', async () => { throw new EngineRpcError(-32000, 'Session is no longer accepting steer messages') })
+  await queueCall(f, { action: 'add', id: 'a', text: 'A' })
+  await f.messageSent
+  await settledQueue(f)
+  for (const id of ['b', 'c']) await queueCall(f, { action: 'add', id, text: id.toUpperCase() })
+  await queueCall(f, { action: 'sendNow', id: 'c' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['c', 'b'])
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'interrupted' })
+  const queue = await settledQueue(f)
+  assert.equal(queue.paused, true)
+  assert.deepEqual(queue.messages.map(message => message.id), ['c', 'b'])
+  assert.deepEqual(submittedTexts(f), ['A'])
+})
+
 test('normal send ACK publishes the user and removes the queue item before output in the same event batch', { timeout: 10000 }, async t => {
   const f = await fixture(t)
   t.mock.method(f.engine, 'sendMessage', async (sessionId: string, message: string) => {
