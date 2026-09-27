@@ -5,6 +5,8 @@ import type { SessionInfo, SessionTask, StoredToolCall } from '@monkeyai/protoco
 
 const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+/** 引擎会把这些工具的前台命令转入后台；别的工具输出里碰巧有同样的 JSON 不算任务 */
+const SHELL_TOOLS = new Set(['Bash', 'Cmd', 'PowerShell'])
 
 function parseOutput(output: string | undefined): Record<string, unknown> {
   if (!output) return {}
@@ -50,7 +52,8 @@ export function launchAgentTask(info: SessionInfo, tool: StoredToolCall, at: num
 }
 
 /**
- * 工具结果或 agent_result 到达：后台命令由 `{status:"running",task_id}` 登记；
+ * 工具结果或 agent_result 到达：后台命令由 `{status:"running",task_id}` 登记，
+ * 显式 run_in_background 和前台跑满 10 秒被引擎转入后台（结果带 task_type:"process"）都算；
  * 子代理记下引擎给的 agent id，后台启动保持运行中，其余按结果收尾
  */
 export function settleTask(info: SessionInfo, tool: StoredToolCall, at: number): SessionTask | undefined {
@@ -89,7 +92,8 @@ export function settleTask(info: SessionInfo, tool: StoredToolCall, at: number):
     task.finishedAt = at
     return task
   }
-  if (input.run_in_background !== true || output.status !== 'running' || !text(output.task_id)) return undefined
+  const promoted = SHELL_TOOLS.has(tool.name) && output.task_type === 'process'
+  if ((input.run_in_background !== true && !promoted) || output.status !== 'running' || !text(output.task_id)) return undefined
   const command = text(input.command) || undefined
   return upsert(info, {
     id: text(output.task_id),
