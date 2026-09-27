@@ -6,6 +6,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineModelConfig, EngineResourceConfig, EngineSession, PermissionMode } from '../engines/types.ts'
 import { selectedPreloadTools } from '../engines/ohmyagent/preload.ts'
 import { getExperts } from '../engines/ohmyagent/config.ts'
+import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
 import type { ConfigSync } from '../sync/config-sync.ts'
 import type { ResourceSync } from '../sync/resources.ts'
 import type { ResourceLibrary, CompiledExpert } from '../sync/resource-library.ts'
@@ -30,6 +31,8 @@ type Prepared = { expert: CompiledExpert | undefined; preferences: ResourcePrefe
 type PreparedSession = Prepared & { resolved: Resolved; config: EngineResourceConfig; resolution: string }
 /** 服务端对解析请求回 404：本地目录里某个 id 已在服务端删除或重建。目录只在启动时和每 5 分钟刷新，这期间就是过期的 */
 const staleCatalog = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 404
+/** 引擎拒绝 resume：同一个 id 在它那边还活着或正在建（stdio.go handleSessionCreate） */
+const strayInstance = (error: unknown): boolean => error instanceof EngineRpcError && /^Session already active: /.test(error.message)
 /** 新建会话准备资源的总时限：加上引擎启动与 session/create，仍早于客户端 180 秒的请求超时 */
 export const NEW_SESSION_PREPARATION_MS = 120_000
 const PREPARATION_IDLE_MS = 30_000
@@ -598,7 +601,17 @@ export class SessionResources {
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
       await this.deps.hostResources?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
-      const r = await engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s) ?? this.preloadTools(resourceConfig) })
+      const create = () => engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s) ?? this.preloadTools(resourceConfig) })
+      let r: EngineSession
+      try { r = await create() }
+      catch (error) {
+        if (!strayInstance(error)) throw error
+        // 引擎里有一个运行时不知道的实例。运行时的记录才是权威：销毁它重来，而不是接手一个资源配置不明的实例。
+        // 引擎适配器会替超时放弃的创建善后，所以走到这里说明还有别的路径在漏，留下日志
+        this.deps.log(`session ${s.stored.id}: engine holds an instance the runtime does not track; destroying it before resuming`)
+        await engine.destroySession(s.stored.id).catch(() => {})
+        r = await create()
+      }
       if (this.deps.closing() || !this.deps.current(s) || s.resourceInstance !== instance) {
         await engine.destroySession(r.sessionId).catch(() => {})
         throw new Error('Session closed during activation')

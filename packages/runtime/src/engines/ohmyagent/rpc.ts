@@ -26,12 +26,18 @@ export class EngineTimeoutError extends Error {
   }
 }
 
+/** 超时之后才到的回复：成功带 result，引擎报错或退出带 error */
+export type LateReply = { result: unknown; error?: undefined } | { result?: undefined; error: Error }
+
 interface Pending {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   sessionId?: string
   method: string
   timer?: NodeJS.Timeout
+  onLate?: (reply: LateReply) => void
+  /** 已经以超时拒绝过调用方，条目只为等迟到回复而留着 */
+  timedOut?: boolean
 }
 
 export interface SpawnOptions {
@@ -42,8 +48,13 @@ export interface SpawnOptions {
 }
 
 export interface CallOptions {
-  /** 超时后拒绝这一条请求；迟到的回复静默丢弃。不传则一直等到引擎退出。 */
+  /** 超时后拒绝这一条请求；迟到的回复静默丢弃，除非给了 onLate。不传则一直等到引擎退出。 */
   timeoutMs?: number
+  /**
+   * 超时之后仍关心结果的调用方在这里接迟到的回复。创建会话就是这种：调用方已经放弃，
+   * 引擎那边却可能建成了一个实例，不知道它建成了就没法把它清掉。引擎退出时以 error 收尾。
+   */
+  onLate?: (reply: LateReply) => void
 }
 
 export class NdjsonRpc extends EventEmitter {
@@ -86,7 +97,8 @@ export class NdjsonRpc extends EventEmitter {
     this.pending.clear()
     for (const p of entries) {
       clearTimeout(p.timer)
-      p.reject(error)
+      if (p.timedOut) p.onLate?.({ error })
+      else p.reject(error)
     }
   }
 
@@ -106,7 +118,8 @@ export class NdjsonRpc extends EventEmitter {
       this.pending.delete(Number(msg.id))
       clearTimeout(p.timer)
       if (p.sessionId) this.emit('exchange', { sessionId: p.sessionId, direction: 'in', message: msg, requestMethod: p.method })
-      if (msg.error) p.reject(new EngineRpcError(msg.error.code, msg.error.message))
+      if (p.timedOut) p.onLate?.(msg.error ? { error: new EngineRpcError(msg.error.code, msg.error.message) } : { result: msg.result })
+      else if (msg.error) p.reject(new EngineRpcError(msg.error.code, msg.error.message))
       else p.resolve(msg.result)
       return
     }
@@ -122,11 +135,13 @@ export class NdjsonRpc extends EventEmitter {
       const message: EngineMessage = { jsonrpc: '2.0', id, method, params }
       // 同步观察者先持久化；失败时不能把未经记录的用户操作送往引擎。
       if (sessionId) this.emit('exchange', { sessionId, direction: 'out', message })
-      const entry: Pending = { resolve: resolve as (v: unknown) => void, reject, sessionId, method }
+      const entry: Pending = { resolve: resolve as (v: unknown) => void, reject, sessionId, method, onLate: options.onLate }
       if (options.timeoutMs) {
         entry.timer = setTimeout(() => {
           if (this.pending.get(id) !== entry) return
-          this.pending.delete(id)
+          // 要接迟到回复的条目留在表里，直到回复到达或引擎退出
+          if (entry.onLate) entry.timedOut = true
+          else this.pending.delete(id)
           reject(new EngineTimeoutError(method, options.timeoutMs!))
         }, options.timeoutMs)
       }
@@ -136,7 +151,8 @@ export class NdjsonRpc extends EventEmitter {
         if (!error || this.pending.get(id) !== entry) return
         this.pending.delete(id)
         clearTimeout(entry.timer)
-        reject(error)
+        if (entry.timedOut) entry.onLate?.({ error })
+        else reject(error)
       })
     })
   }

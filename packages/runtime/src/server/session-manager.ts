@@ -304,6 +304,8 @@ export class SessionManager {
       const s = this.sessions.get(sessionId)
       if (!s) return
       if (s.phase === 'ready') setPhase(s, 'running')
+      // 引擎在运行时没有激活的实例上起了一轮：两边的状态已经分叉，下一次激活会撞上引擎里的这个实例
+      else if (s.phase !== 'running') this.deps.log(`session ${sessionId}: engine started a turn while the runtime phase is ${s.phase}`)
       this.setStatus(s, 'running')
     })
     engine.on('turnStopped', (info) => {

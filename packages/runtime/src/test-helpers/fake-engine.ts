@@ -25,6 +25,8 @@
 //   FAKE_ENGINE_EXIT_ON_START         启动即以退出码 3 退出，不发 ready
 //   FAKE_ENGINE_IGNORE_STDIN_CLOSE    stdin 关闭后不退出，只能被信号结束
 //   FAKE_ENGINE_HANG_METHODS          逗号分隔的方法名，这些请求永不回复
+//   FAKE_ENGINE_RESUME_DELAYS_MS      逗号分隔的毫秒数，依次给每个 resume 的 session/create 拖延这么久再回复；用完不再拖延。
+//                                     拖延期间同一 id 再来 resume 报 "Session already active"，destroy 报 "Session not found"（同 stdio.go 的 creating 集合）
 //   FAKE_ENGINE_PERMISSION_TIMEOUT_MS 审批等待上限，超时发 permission/cancelled(timeout) 并按拒绝处理
 //   FAKE_ENGINE_LOG                   每条收发消息追加成 JSON 行，供测试断言
 //   OHMYAGENT_CONFIG_DIR              引擎数据目录（适配器会传）；已知会话记在这里，重启后可 resume
@@ -113,6 +115,9 @@ const env = process.env
 const configDir = env.OHMYAGENT_CONFIG_DIR ?? join(process.cwd(), '.fake-ohmyagent')
 const knownFile = join(configDir, 'fake-sessions.json')
 const hangMethods = new Set((env.FAKE_ENGINE_HANG_METHODS ?? '').split(',').map((name) => name.trim()).filter(Boolean))
+const resumeDelays = (env.FAKE_ENGINE_RESUME_DELAYS_MS ?? '').split(',').map((value) => value.trim()).filter(Boolean).map(Number)
+/** 正在拖延中的 resume；对应 stdio.go 的 s.creating */
+const creating = new Set<string>()
 const permissionTimeout = Number(env.FAKE_ENGINE_PERMISSION_TIMEOUT_MS ?? 0)
 const MODES = new Set(['default', 'plan', 'auto', 'bypassPermissions'])
 const DEFAULT_CONTEXT_WINDOW = 128_000
@@ -508,8 +513,9 @@ function create(id: Id, p: Json): void {
   let sessionId: string
   let cwd: string
   if (resume) {
-    if (sessions.has(resume)) {
-      fail(id, -32000, 'Session is still active in this process: ' + resume)
+    // 与 stdio.go handleSessionCreate 同一句话：活着的和正在建的都拒绝
+    if (sessions.has(resume) || creating.has(resume)) {
+      fail(id, -32000, 'Session already active: ' + resume)
       return
     }
     const known = readKnown()[resume]
@@ -538,17 +544,25 @@ function create(id: Id, p: Json): void {
     remembered: new Set(),
     tasks: new Map(),
   }
-  sessions.set(sessionId, s)
-  remember(s)
-  reply(id, {
-    session_id: sessionId,
-    thread_id: sessionId,
-    model,
-    context_window: s.contextWindow,
-    ...(resume ? { resumed: true } : {}),
-    ...(typeof p.expert_id === 'string' && p.expert_id ? { expert_id: p.expert_id } : {}),
-    resources: snapshot(s),
-  })
+  const register = () => {
+    creating.delete(sessionId)
+    sessions.set(sessionId, s)
+    remember(s)
+    reply(id, {
+      session_id: sessionId,
+      thread_id: sessionId,
+      model,
+      context_window: s.contextWindow,
+      ...(resume ? { resumed: true } : {}),
+      ...(typeof p.expert_id === 'string' && p.expert_id ? { expert_id: p.expert_id } : {}),
+      resources: snapshot(s),
+    })
+  }
+  const delay = resume ? resumeDelays.shift() ?? 0 : 0
+  if (delay > 0) {
+    creating.add(sessionId)
+    setTimeout(register, delay)
+  } else register()
 }
 
 function respond(id: Id, kind: Pending['kind'], p: Json, answer: Json): void {

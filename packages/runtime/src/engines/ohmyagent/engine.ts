@@ -19,7 +19,7 @@ import type {
   EngineResourceConfig,
   EngineTask,
 } from '../types.ts'
-import { EngineRpcError, EngineTimeoutError, NdjsonRpc } from './rpc.ts'
+import { EngineRpcError, EngineTimeoutError, NdjsonRpc, type LateReply } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
 
 // ohmyagent 引擎适配器：拉起 `ohmyagent --stdio`，把它的 JSON-RPC 方法和通知映射到 Engine 接口。
@@ -34,6 +34,8 @@ export interface OhmyagentOptions {
   /** 进程级默认权限模式 */
   permissionMode?: PermissionMode
   readyTimeoutMs?: number
+  /** 创建或恢复会话的等待上限；缺省新建 SLOW_TIMEOUT_MS、恢复 RESUME_TIMEOUT_MS，测试用短值复现超时 */
+  createTimeoutMs?: number
   /** 引擎可访问的额外目录（设置页的工作区授权） */
   additionalDirectories?: () => string[]
   /** 额外注入引擎子进程的环境变量；测试用假引擎的剧本开关走这里，生产不传 */
@@ -43,8 +45,13 @@ export interface OhmyagentOptions {
 const READY_TIMEOUT_MS = 20_000
 /** 取消、销毁、切模式、审批回复：引擎假死时不能拖住关停和界面 */
 const QUICK_TIMEOUT_MS = 5_000
-/** 创建、恢复、资源更新与查询：可能要准备资源包，给得宽一些；发消息不设超时，靠取消结束 */
+/** 新建会话、资源更新与查询：可能要准备资源包，给得宽一些；发消息不设超时，靠取消结束。新建不能再宽：NEW_SESSION_PREPARATION_MS 的账是按它算的 */
 const SLOW_TIMEOUT_MS = 30_000
+/**
+ * 恢复会话：要重建上下文、拉起 MCP 子进程、和连接器握手，网络慢时远不止 30 秒。
+ * 调用方是队列的后台派发或有 180 秒预算的设置请求，等得起；超时放弃后迟到建成的实例由 abandonCreate 销毁。
+ */
+const RESUME_TIMEOUT_MS = 120_000
 /** 手动压缩要跑一次完整的摘要模型调用；超时后取消，免得引擎一直把会话标成忙 */
 const COMPACT_TIMEOUT_MS = 180_000
 /** 引擎自身 shutdownGrace 是 5s，宿主预算要严格大于它；连同会话收尾必须在宿主强杀（10s）前完成 */
@@ -71,6 +78,11 @@ export class OhmyagentEngine implements Engine {
   private emitter = new EventEmitter()
   private interactions = new Map<string, string>()
   private snapshots = new Map<string, ResourceSnapshot>()
+  /**
+   * 超时放弃、但引擎可能还在建的会话：id → 那次创建收尾（迟到建成的实例已销毁）。
+   * 不清掉它，下一次 resume 同一个 id 就会撞上引擎的 "Session already active"，而且直到引擎重启都撞。
+   */
+  private abandonedCreates = new Map<string, Promise<void>>()
 
   constructor(opts: OhmyagentOptions) {
     this.opts = opts
@@ -109,6 +121,7 @@ export class OhmyagentEngine implements Engine {
       this.rpc = null
       this.interactions.clear()
       this.snapshots.clear()
+      this.abandonedCreates.clear()
       this.info = null
       this.emit('exit', code)
     })
@@ -221,21 +234,67 @@ export class OhmyagentEngine implements Engine {
 
   async createSession(params: EngineCreateSessionParams): Promise<EngineSession> {
     if (!this.info?.capabilities.includes('sessionResources')) throw new Error('引擎不支持会话资源配置，请重新构建最新版 OhMyAgent')
-    const r = await this.live.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean; expert_id?: string; resources: ResourceSnapshot }>('session/create', {
-      ...(params.sessionId ? { session_id: params.sessionId } : {}),
-      // resume 也要带上 cwd：引擎自己记着这个会话当初的目录，不覆盖的话项目换了文件夹之后它还会回到旧路径
-      ...(params.resume ? { resume: params.resume } : {}),
-      ...(params.cwd ? { cwd: params.cwd } : {}),
-      ...(params.model ? { model: params.model } : {}),
-      ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
-      ...(params.modelConfig ? { model_config: params.modelConfig } : {}),
-      resource_config: params.resourceConfig,
-      ...(params.preloadTools?.length ? { preload_tools: [...new Set(params.preloadTools)] } : {}),
-      ...(params.expertId ? { expert_id: params.expertId } : {}),
-      interactive: true,
-      execution_mode: 'interactive',
-    }, undefined, { timeoutMs: SLOW_TIMEOUT_MS })
-    return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed, expertId: r.expert_id, resources: this.rememberResources(r.session_id, r.resources) }
+    const timeoutMs = this.opts.createTimeoutMs ?? (params.resume ? RESUME_TIMEOUT_MS : SLOW_TIMEOUT_MS)
+    // 调用方指定了 id（resume 或预生成）时，上一次超时放弃的创建可能还在引擎里跑：先等它收尾，否则必撞 "Session already active"
+    const id = params.resume ?? params.sessionId
+    if (id) await this.settleAbandonedCreate(id)
+    const rpc = this.live
+    let late: ((reply: LateReply) => void) | undefined
+    const lateReply = new Promise<LateReply>((resolve) => { late = resolve })
+    try {
+      const r = await rpc.call<{ session_id: string; model: string; context_window?: number; resumed?: boolean; expert_id?: string; resources: ResourceSnapshot }>('session/create', {
+        ...(params.sessionId ? { session_id: params.sessionId } : {}),
+        // resume 也要带上 cwd：引擎自己记着这个会话当初的目录，不覆盖的话项目换了文件夹之后它还会回到旧路径
+        ...(params.resume ? { resume: params.resume } : {}),
+        ...(params.cwd ? { cwd: params.cwd } : {}),
+        ...(params.model ? { model: params.model } : {}),
+        ...(params.permissionMode ? { permission_mode: params.permissionMode } : {}),
+        ...(params.modelConfig ? { model_config: params.modelConfig } : {}),
+        resource_config: params.resourceConfig,
+        ...(params.preloadTools?.length ? { preload_tools: [...new Set(params.preloadTools)] } : {}),
+        ...(params.expertId ? { expert_id: params.expertId } : {}),
+        interactive: true,
+        execution_mode: 'interactive',
+      }, undefined, { timeoutMs, onLate: late })
+      return { sessionId: r.session_id, model: r.model, contextWindow: r.context_window, resumed: r.resumed, expertId: r.expert_id, resources: this.rememberResources(r.session_id, r.resources) }
+    } catch (error) {
+      if (error instanceof EngineTimeoutError) this.abandonCreate(rpc, id, lateReply)
+      throw error
+    }
+  }
+
+  /**
+   * 超时放弃的创建不能就此不管：引擎迟早会建成，运行时却已经把这个会话当作没激活（或压根不知道它）。
+   * 迟到的成功回复一到就销毁那个实例，让"运行时没激活 ⇒ 引擎里没有"重新成立。
+   * 只对产生这条回复的进程做：引擎换了进程，那个实例已经随旧进程没了，新进程里同 id 的实例是别人的。
+   */
+  private abandonCreate(rpc: NdjsonRpc, id: string | undefined, lateReply: Promise<LateReply>): void {
+    const task: Promise<void> = lateReply
+      .then(async (reply) => {
+        if (reply.error || this.rpc !== rpc) return
+        const sessionId = id ?? (reply.result as { session_id?: unknown } | undefined)?.session_id
+        if (typeof sessionId !== 'string' || !sessionId) return
+        this.emit('log', `session/create for ${sessionId} answered after the runtime gave up; destroying the stray instance`)
+        await this.destroySession(sessionId).catch((error: unknown) => this.emit('log', `stray session ${sessionId} could not be destroyed: ${String(error)}`))
+      })
+      .finally(() => { if (id && this.abandonedCreates.get(id) === task) this.abandonedCreates.delete(id) })
+    if (id) this.abandonedCreates.set(id, task)
+  }
+
+  /**
+   * 等上一次放弃的创建收尾。上限不用整个恢复预算：那次已经等过一整个预算还没好，多等只是把错误推迟。
+   * 等不到就明说，比撞上 "Session already active" 强——那句话看起来像会话在跑，其实什么都没跑。
+   */
+  private async settleAbandonedCreate(id: string): Promise<void> {
+    const pending = this.abandonedCreates.get(id)
+    if (!pending) return
+    const waitMs = Math.min(this.opts.createTimeoutMs ?? RESUME_TIMEOUT_MS, SLOW_TIMEOUT_MS)
+    let timer: NodeJS.Timeout | undefined
+    const settled = await Promise.race([
+      pending.then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), waitMs) }),
+    ]).finally(() => clearTimeout(timer))
+    if (!settled) throw new Error('引擎仍在恢复这个会话，请稍后重试')
   }
 
   async prepareSession(): Promise<{ sessionId: string }> {

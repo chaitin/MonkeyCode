@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
-import { EngineTimeoutError, NdjsonRpc } from '../engines/ohmyagent/rpc.ts'
+import { EngineTimeoutError, NdjsonRpc, type LateReply } from '../engines/ohmyagent/rpc.ts'
 
 // 引擎子进程不听话时（断管、假死、启动卡住），运行时进程自己不能倒。
 
@@ -63,6 +63,30 @@ createInterface({ input: process.stdin }).on('line', line => {
   assert.deepEqual(await rpc.call('ping', {}, undefined, { timeoutMs: 2000 }), { echo: 'ping' })
   assert.deepEqual(await rpc.call('untimed'), { echo: 'untimed' })
   rpc.close()
+})
+
+test('a caller that asks for late replies still gets them after its own timeout, and an error once the engine is gone', { timeout: 10000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-rpc-late-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const bin = script(root, 'engine.mjs', `
+createInterface({ input: process.stdin }).on('line', line => {
+  const r = JSON.parse(line)
+  if (r.method === 'never') return
+  if (r.method === 'slow') { setTimeout(() => send({ jsonrpc: '2.0', id: r.id, result: 'late' }), 250); return }
+  send({ jsonrpc: '2.0', id: r.id, result: { echo: r.method } })
+}).on('close', () => process.exit(0))
+`)
+  const rpc = new NdjsonRpc({ bin: process.execPath, args: [bin], env: process.env })
+  t.after(() => rpc.kill())
+  const late: LateReply[] = []
+  await assert.rejects(rpc.call('slow', {}, undefined, { timeoutMs: 50, onLate: (reply) => late.push(reply) }), (error: unknown) => error instanceof EngineTimeoutError)
+  await until(() => late.length === 1, 'the late reply')
+  assert.equal(late[0].result, 'late')
+  await assert.rejects(rpc.call('never', {}, undefined, { timeoutMs: 50, onLate: (reply) => late.push(reply) }), (error: unknown) => error instanceof EngineTimeoutError)
+  assert.equal(late.length, 1, 'nothing arrives for a request the engine never answers')
+  rpc.close()
+  await until(() => late.length === 2, 'the exit to settle the abandoned request')
+  assert.match(late[1].error!.message, /engine exited/)
 })
 
 test('an engine that never becomes ready is killed instead of being orphaned by the next start', { timeout: 10000 }, async (t) => {

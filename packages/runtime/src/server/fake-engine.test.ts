@@ -7,7 +7,9 @@ import * as acp from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { SessionResourceState } from '@monkeyai/protocol'
 import { EngineTimeoutError } from '../engines/ohmyagent/rpc.ts'
-import { EMPTY_RESOURCES, fakeEngine, startRuntime, until } from '../test-helpers/runtime-harness.ts'
+import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
+import type { EngineCreateSessionParams, EngineSession } from '../engines/types.ts'
+import { EMPTY_RESOURCES, FAKE_ENGINE, fakeEngine, startRuntime, until, type EngineLogEntry } from '../test-helpers/runtime-harness.ts'
 
 // 用假引擎（test-helpers/fake-engine.ts）覆盖运行时的核心路径：不需要 Go 二进制，任何机器都能跑，
 // 并能稳定复现崩溃、假死和超时。真实引擎的协议契约仍由 stdio / resources-integration 等测试在有二进制时验证。
@@ -234,6 +236,94 @@ test('a method the engine never answers times out at the quick budget while the 
   await assert.rejects(engine.cancel(session.sessionId), (error: unknown) => error instanceof EngineTimeoutError && error.method === 'cancel')
   assert.ok(Date.now() - started >= 4500, 'the quick timeout budget was honoured')
   assert.equal((await engine.listSessions()).some((s) => s.id === session.sessionId), true, 'later calls still work')
+})
+
+// ---------- 恢复超时后引擎里多出来的实例 ----------
+// 运行时超时放弃 resume 之后引擎才把会话建成，两边就分叉了：运行时下次 resume 必撞 "Session already active"，
+// 而且直到引擎重启都撞。适配器要替放弃的创建善后；运行时层再兜一道底。
+
+const readLog = (file: string): EngineLogEntry[] => readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry)
+const resumesOf = (log: EngineLogEntry[], id: string) => log.filter((e) => e.direction === 'in' && e.message.method === 'session/create' && e.message.params?.resume === id)
+const destroysOf = (log: EngineLogEntry[], id: string) => log.filter((e) => e.direction === 'in' && e.message.method === 'session/destroy' && e.message.params?.session_id === id)
+
+function slowResumeEngine(root: string, delays: string, createTimeoutMs: number): { engine: OhmyagentEngine; logFile: string } {
+  const logFile = join(root, 'engine.log')
+  const engine = new OhmyagentEngine({ bin: process.execPath, args: [FAKE_ENGINE], profileDir: root, createTimeoutMs, env: { FAKE_ENGINE_LOG: logFile, FAKE_ENGINE_RESUME_DELAYS_MS: delays } })
+  return { engine, logFile }
+}
+
+test('a resume the adapter gave up on is destroyed once the engine finishes it, and the next resume waits for that instead of colliding', { timeout: 15000 }, async (t) => {
+  const root = scratch(t, 'monkeyai-fake-late-resume-')
+  const { engine, logFile } = slowResumeEngine(root, '750', 500)
+  t.after(() => engine.stop())
+  await engine.start()
+  const created = await engine.createSession({ cwd: root, resourceConfig: EMPTY_RESOURCES })
+  await engine.destroySession(created.sessionId)
+  const resume = () => engine.createSession({ cwd: root, resume: created.sessionId, resourceConfig: EMPTY_RESOURCES })
+  await assert.rejects(resume(), (error: unknown) => error instanceof EngineTimeoutError && error.method === 'session/create')
+  // 引擎 750ms 后才建成；第二次 resume 等适配器把那个实例销毁（最多再等一个预算），然后重新恢复
+  const resumed = await resume()
+  assert.equal(resumed.sessionId, created.sessionId)
+  assert.equal(resumed.resumed, true)
+  const log = readLog(logFile)
+  const resumes = resumesOf(log, created.sessionId)
+  const destroys = destroysOf(log, created.sessionId)
+  assert.equal(resumes.length, 2, 'the timed-out resume and the successful one')
+  assert.equal(destroys.length, 2, 'the manual destroy and the one that cleared the stray instance')
+  assert.ok(log.indexOf(destroys[1]) < log.indexOf(resumes[1]), 'the stray instance is destroyed before the second resume is sent')
+})
+
+test('while an abandoned resume is still running in the engine, a new resume gives up with a clear message instead of poisoning the session', { timeout: 15000 }, async (t) => {
+  const root = scratch(t, 'monkeyai-fake-late-resume-busy-')
+  const { engine, logFile } = slowResumeEngine(root, '600', 100)
+  t.after(() => engine.stop())
+  await engine.start()
+  const created = await engine.createSession({ cwd: root, resourceConfig: EMPTY_RESOURCES })
+  await engine.destroySession(created.sessionId)
+  const resume = () => engine.createSession({ cwd: root, resume: created.sessionId, resourceConfig: EMPTY_RESOURCES })
+  await assert.rejects(resume(), (error: unknown) => error instanceof EngineTimeoutError)
+  await assert.rejects(resume(), /引擎仍在恢复这个会话/)
+  await until(() => destroysOf(readLog(logFile), created.sessionId).length === 2, 'the stray instance to be destroyed')
+  assert.equal((await resume()).sessionId, created.sessionId)
+  assert.equal(resumesOf(readLog(logFile), created.sessionId).length, 2, 'the rejected attempt never reached the engine')
+})
+
+/** 第一次 resume 前先偷偷建一个同 id 的实例：模拟适配器没有兜住的、运行时不知道的引擎实例 */
+class StrayEngine extends OhmyagentEngine {
+  private strayed = false
+  override async createSession(params: EngineCreateSessionParams): Promise<EngineSession> {
+    if (params.resume && !this.strayed) {
+      this.strayed = true
+      await super.createSession(params)
+    }
+    return super.createSession(params)
+  }
+}
+
+test('the runtime destroys an engine instance it does not track and resumes again, so the session keeps working', async (t) => {
+  const first = await startRuntime(t)
+  const a = first.client('ui-a')
+  await a.init()
+  const sid = await a.newSession()
+  await a.prompt(sid, 'echo:first words')
+  a.close()
+  await first.close()
+
+  const logFile = join(first.root, 'second-engine.log')
+  const engine = new StrayEngine({ bin: process.execPath, args: [FAKE_ENGINE], profileDir: first.root, env: { FAKE_ENGINE_LOG: logFile } })
+  const second = await startRuntime(t, { root: first.root, engine, logFile })
+  const b = second.client('ui-b')
+  await b.init()
+  assert.equal((await b.prompt(sid, 'echo:second words')).stopReason, 'end_turn')
+  assert.equal(b.text(sid), 'second words')
+  assert.ok(second.logs.some((line) => line.includes(`session ${sid}: engine holds an instance the runtime does not track`)), 'the reconciliation is logged')
+  const log = second.engineLog()
+  const resumes = resumesOf(log, sid)
+  const destroys = destroysOf(log, sid)
+  assert.equal(resumes.length, 3, 'the stray create, the rejected resume and the retry')
+  assert.equal(destroys.length, 1)
+  assert.ok(log.indexOf(resumes[1]) < log.indexOf(destroys[0]) && log.indexOf(destroys[0]) < log.indexOf(resumes[2]), 'destroy sits between the rejected resume and the retry')
+  rmSync(first.root, { recursive: true, force: true })
 })
 
 test('an engine that delays ready past the budget is killed, and one that exits before ready fails start', { timeout: 15000 }, async (t) => {
