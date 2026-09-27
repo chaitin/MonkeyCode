@@ -65,6 +65,8 @@ export interface LiveSession {
   activating?: Promise<EngineSession>
   turn: ActiveTurn | null
   submission?: MessageSubmission
+  /** 用户点了插入本轮但引擎已收尾的那条队列消息：队列暂停着也要在本轮结束后单发它 */
+  lateSteer?: string
   cancelling?: Promise<void>
   queueEdits?: Map<string, QueueEdit>
   announcedUserId?: string

@@ -1438,13 +1438,16 @@ test('a missing steer consumption event pauses the queue instead of silently res
   assert.deepEqual(submittedTexts(f), ['A'])
 })
 
-test('a steer rejected after the turn closes moves to the head and is sent first once the turn completes', { timeout: 10000 }, async t => {
+// 引擎拒收迟到 steer 的两种措辞：本轮决定收尾后 loop 不再接收，以及本轮已经结束、会话不在运行
+const lateSteerRejections = ['Session is no longer accepting steer messages', 'Session is not running']
+
+for (const rejection of lateSteerRejections) test(`a steer rejected after the turn closes ("${rejection}") moves to the head and is sent first once the turn completes`, { timeout: 10000 }, async t => {
   const f = await fixture(t)
   t.mock.method(f.engine, 'steer', async (sessionId: string) => {
     // 引擎先收尾，再拒收：finishTurn 的续发会被这次提交占位挡住
     f.emit('turnStopped', { sessionId, stopReason: 'complete' })
     await new Promise(resolve => setTimeout(resolve, 0))
-    throw new EngineRpcError(-32000, 'Session is no longer accepting steer messages')
+    throw new EngineRpcError(-32000, rejection)
   })
   await queueCall(f, { action: 'add', id: 'a', text: 'A' })
   await f.messageSent
@@ -1456,6 +1459,34 @@ test('a steer rejected after the turn closes moves to the head and is sent first
   assert.deepEqual(queue.messages.map(message => message.id), ['b'])
   assert.deepEqual(submittedTexts(f), ['A', 'C'])
   assert.equal(f.states.some(state => state.state?.lastError), false)
+})
+
+test('a steer rejected after the turn closes is still sent first when the queue is paused, without releasing the rest', { timeout: 10000 }, async t => {
+  const f = await fixture(t)
+  f.emit('turnStarted', { sessionId: 'session', source: 'notification' })
+  await queueCall(f, { action: 'add', id: 'b', text: 'B' })
+  // 停止后队列暂停；新输入只发自己，B 留在暂停的队列里
+  await f.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: 'session' })
+  await queueCall(f, { action: 'add', id: 'a', text: 'A', sendIfIdle: true })
+  await f.messageSent
+  assert.equal((await settledQueue(f)).paused, true)
+  t.mock.method(f.engine, 'steer', async (sessionId: string) => {
+    f.emit('turnStopped', { sessionId, stopReason: 'complete' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    throw new EngineRpcError(-32000, 'Session is not running')
+  })
+  await queueCall(f, { action: 'add', id: 'c', text: 'C' })
+  const next = f.nextMessage()
+  await queueCall(f, { action: 'sendNow', id: 'c' })
+  await next
+  const queue = await settledQueue(f)
+  assert.deepEqual(submittedTexts(f), ['A', 'C'])
+  assert.equal(queue.paused, true, 'the explicit send does not release the paused queue')
+  assert.deepEqual(queue.messages.map(message => message.id), ['b'])
+  assert.equal(f.states.some(state => state.state?.lastError), false)
+  f.emit('turnStopped', { sessionId: 'session', stopReason: 'complete' })
+  assert.deepEqual((await settledQueue(f)).messages.map(message => message.id), ['b'])
+  assert.deepEqual(submittedTexts(f), ['A', 'C'])
 })
 
 test('a steer rejected before the turn stops waits at the head and pauses with the queue on interruption', { timeout: 10000 }, async t => {

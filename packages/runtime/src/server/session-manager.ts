@@ -1465,10 +1465,14 @@ export class SessionManager {
     if (this.deps.closing() || s.phase === 'closing' || this.sessions.get(s.stored.id) !== s || s.submission || s.cancelling || this.busy(s)) return
     try {
       const queue = this.deps.store.queue(s.stored.id)
+      if (s.lateSteer && !queue.messages.some(message => message.id === s.lateSteer)) delete s.lateSteer
       // 用户在停止后明确发送新输入时，只发这条；旧队列继续暂停。忙碌检查在上方，不能转成 steer。
-      const immediate = Boolean(queue.paused && sendIfPaused)
-      const first = immediate ? queue.messages.find(message => message.id === sendIfPaused) : queue.messages[0]
+      // 收尾时没插进本轮的那条同理：用户明确要发它，不因队列暂停而搁置，也不连带放行其余消息。
+      const wanted = sendIfPaused ?? s.lateSteer
+      const immediate = Boolean(queue.paused && wanted)
+      const first = immediate ? queue.messages.find(message => message.id === wanted) : queue.messages[0]
       if (queue.paused && !immediate || queue.dispatchingId || !first || first.steer || s.queueEdits?.has(first.id)) return
+      if (first.id === s.lateSteer) delete s.lateSteer
       void this.dispatchQueued(s, first.id, immediate).catch(error => this.deps.log('queue send: ' + String(error)))
     } catch (error) { this.deps.log('queue read: ' + String(error)) }
   }
@@ -1510,15 +1514,19 @@ export class SessionManager {
       if (this.sessions.get(s.stored.id) === s && s.submission === submission) {
         const current = this.deps.store.queue(s.stored.id)
         const busy = error instanceof EngineRpcError && /busy/i.test(error.message)
-        // 本轮已决定收尾、引擎不再接收 steer：这条排到队首，本轮结束后第一个发，不当成错误。
-        const late = submission.steer === true && error instanceof EngineRpcError && /no longer accepting steer/i.test(error.message)
+        // 本轮已决定收尾（引擎回"no longer accepting steer"）或已经收尾（回"not running"）：
+        // 这条没进本轮，排到队首，本轮结束后第一个发，不当成错误。
+        const late = submission.steer === true && error instanceof EngineRpcError && /no longer accepting steer|not running/i.test(error.message)
         const known = !submission.submitted || error instanceof EngineRpcError
         const pause = !known || !busy && !late && !immediate && !submission.abort.signal.aborted
         const messages = current.messages.map(item => item.id === id ? { ...item, steer: known ? message.steer : item.steer ? { ...item.steer, state: 'unconfirmed' as const } : undefined } : item)
         this.saveQueue(s, { ...current, paused: pause ? true : current.paused, messages: late ? [...messages.filter(item => item.id === id), ...messages.filter(item => item.id !== id)] : messages, ...(known ? { dispatchingId: undefined } : {}) })
         // finishTurn 的续发可能因这次提交占位而跳过，收尾后要补一次。
         continueQueue = busy || late || submission.abort.signal.aborted
-        if (late) return
+        if (late) {
+          if (current.paused) s.lateSteer = id
+          return
+        }
         if (!busy && !submission.abort.signal.aborted) this.writeState(s, { ...(!steering && !this.busy(s) ? { status: 'error' as const } : {}), lastError: errorReason(error) })
       }
       throw error
