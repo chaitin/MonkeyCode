@@ -383,7 +383,7 @@ test('remembered model thinking persists as a selection preference without chang
   assert.deepEqual(new LocalConfig(f.root, Buffer.alloc(32, 1)).modelThinking().model, { enabled: false })
 })
 
-test('conversations without a project or folder receive isolated workspaces that survive reopening and session deletion', async (t) => {
+test('conversations without a project or folder receive isolated workspaces that survive reopening and are removed with the session', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent
   const calls: EngineCreateSessionParams[] = []
@@ -413,10 +413,15 @@ test('conversations without a project or folder receive isolated workspaces that
   assert.equal(history.session.cwd, firstCwd)
   const list = await agent.request(acp.methods.agent.session.list, {})
   assert.equal(list.sessions.find((session) => session.sessionId === first.sessionId)?._meta?.isDefaultWorkspace, true)
-  const output = join(firstCwd, 'notes.txt')
-  writeFileSync(output, 'Keep this generated file')
+  writeFileSync(join(firstCwd, 'notes.txt'), 'Generated in the conversation workspace')
   await agent.request(acp.methods.agent.session.delete, { sessionId: first.sessionId })
-  assert.equal(readFileSync(output, 'utf8'), 'Keep this generated file')
+  assert.equal(existsSync(firstCwd), false, 'the conversation workspace goes with the session')
+  assert.equal(statSync(secondCwd).isDirectory(), true, 'other conversations keep their workspaces')
+  // 项目和文件夹是用户自己的目录：删会话不动里面的文件
+  const kept = join(f.cwd, 'keep.txt')
+  writeFileSync(kept, 'User file in a folder session')
+  await agent.request(acp.methods.agent.session.delete, { sessionId: 'session' })
+  assert.equal(readFileSync(kept, 'utf8'), 'User file in a folder session')
 })
 
 test('failed default-workspace creation removes only empty directories', async (t) => {

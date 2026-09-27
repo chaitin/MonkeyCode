@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import {
   PROTOCOL_VERSION,
   RequestError,
@@ -1006,17 +1008,28 @@ export class Runtime {
   }
 
   /** 给所有连着的客户端发一条扩展通知 */
-  /** 删除一个会话：引擎收尾、删本机目录、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理 */
+  /** 删除一个会话：引擎收尾、删本机目录和普通对话的工作区、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理 */
   private async deleteSession(id: string): Promise<void> {
     // 子代理会话跟着父会话一起删
     for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id)
+    const stored = this.store.get(id)
     await this.sessions.deleteSession(id)
     await this.hostResources?.revoke(id, true)
     this.store.delete(id)
     this.library.forgetSession(id)
     this.local.forgetSessionDraft(id)
+    if (stored) await this.removeDefaultWorkspace(stored)
     this.onSessionDeleted?.(id)
     this.broadcast(M.sessionDeleted.name, { sessionId: id })
+  }
+
+  /** 普通对话的工作区是 runtime 专为它建的 workspaces/chat-*，随会话一起删；项目和文件夹是用户自己的目录，不动。只认这个位置和前缀，会话元信息不对也不会删到别处 */
+  private async removeDefaultWorkspace(stored: SessionInfo): Promise<void> {
+    if (!stored.isDefaultWorkspace || stored.parent || !stored.cwd) return
+    const cwd = resolve(stored.cwd)
+    if (dirname(cwd) !== resolve(this.profileDir, 'workspaces') || !basename(cwd).startsWith('chat-')) return
+    if (this.store.list().some((s) => s.id !== stored.id && resolve(s.cwd) === cwd)) return
+    await rm(cwd, { recursive: true, force: true }).catch((error) => this.log(`session ${stored.id}: workspace ${cwd} not removed: ${(error as Error).message}`))
   }
 
   private broadcast(method: string, params: unknown): void {

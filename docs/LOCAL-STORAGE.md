@@ -96,7 +96,7 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 
 项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。侧栏项目的展开与收起通过 `_monkeyai/projects/update` 写回项目记录的 `expanded` 字段，随账号保存；没有记录过的项目只在包含当前页面时默认展开。项目名右边的排序入口同样写回这条记录的 `sort` 字段（`updated-desc`、`updated-asc`、`created-desc`、`created-asc`），每个项目各记各的，没记过按更新时间倒序；认不出来的值会被忽略，保留上一次的选择。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。
 
-项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话不会移除工作区中的产物；移除账号时随该账号的本机数据一起删除。
+项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话时这个工作区连同其中的产物一起删除（只删 `workspaces/chat-*` 下的目录，项目和文件夹会话的目录不动）；移除账号时随该账号的本机数据一起删除。
 
 附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。
 

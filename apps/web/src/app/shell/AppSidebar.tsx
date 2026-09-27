@@ -633,7 +633,8 @@ export function AppSidebar() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmingMany ? t('nav.deleteManyTitle', { count: selected.size }) : t('nav.deleteTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{confirmingMany ? t('nav.deleteManyDesc') : t('nav.deleteDesc')}</AlertDialogDescription>
+            {/* 普通对话的工作区随会话一起删，说明要讲清楚；项目和文件夹的目录不动 */}
+            <AlertDialogDescription>{confirmingMany ? t(selectedSessions.some((s) => s.isDefaultWorkspace) ? 'nav.deleteManyWorkspaceDesc' : 'nav.deleteManyDesc') : t(deleting?.isDefaultWorkspace ? 'nav.deleteWorkspaceDesc' : 'nav.deleteDesc')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
