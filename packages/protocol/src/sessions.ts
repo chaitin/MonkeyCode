@@ -83,6 +83,16 @@ export interface WorkspaceChange { path: string; previousPath?: string; operatio
 export interface WorkspaceChanges { git: boolean; files: WorkspaceChange[] }
 export interface WorkspaceDiff { path: string; diff: string; truncated: boolean; untracked: boolean }
 
+/** `_monkeyai/workspace/search` 的参数：会话 id 或首页选好的文件夹二选一 */
+export interface WorkspaceSearchRequest { sessionId?: string; cwd?: string; query: string; limit?: number }
+/** path 是工作区相对的 POSIX 路径；目录不带末尾斜杠，由前端在补全时加 */
+export interface WorkspaceSearchEntry { path: string; kind: 'file' | 'directory' }
+/** indexed 是索引里的条目数；truncated 表示工作区太大，索引只覆盖了前一部分 */
+export interface WorkspaceSearchResult { entries: WorkspaceSearchEntry[]; indexed: number; truncated: boolean }
+export const WORKSPACE_SEARCH_QUERY_MAX = 256
+export const WORKSPACE_SEARCH_LIMIT_DEFAULT = 50
+export const WORKSPACE_SEARCH_LIMIT_MAX = 200
+
 /** 附件与预览按扩展名判断是否为图片；运行时和界面共用一份 */
 export const IMAGE_FILE_PATTERN = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i
 export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(name)

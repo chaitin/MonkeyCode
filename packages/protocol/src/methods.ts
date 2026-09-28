@@ -6,7 +6,8 @@ import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInp
 import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { BrowserSessionState } from './browser'
-import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest } from './sessions'
+import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
+import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX } from './sessions.ts'
 import type { DesignCatalogDetailRequest, DesignCatalogRequest, DesignHostActionRequest } from './design'
 import type { CanvasApplyRequest, CanvasChangedNotification, CanvasGetRequest, CanvasHtmlImageMediaRequest, CanvasHtmlUpdateRequest, CanvasJuryResult, CanvasMediaProgressNotification, CanvasMediaRequest, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasSelectionSetRequest } from './design-canvas'
 
@@ -161,6 +162,15 @@ function billingEntriesParams(value: unknown): CreditEntriesQuery {
   return out
 }
 
+/** 会话 id 与文件夹二选一；查询去空后有长度上限，条数范围 1–200 */
+function workspaceSearchParams(value: unknown): WorkspaceSearchRequest {
+  const input = shape<WorkspaceSearchRequest>({ sessionId: 'string?', cwd: 'string?', query: 'string', limit: 'number?' })(value)
+  if ((input.sessionId === undefined) === (input.cwd === undefined)) throw new InvalidParams('invalid_scope')
+  if (input.query.trim().length > WORKSPACE_SEARCH_QUERY_MAX || input.query.includes('\0')) throw new InvalidParams('invalid_query')
+  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > WORKSPACE_SEARCH_LIMIT_MAX)) throw new InvalidParams('invalid_limit')
+  return input
+}
+
 function queueParams(value: unknown): SessionQueueRequest {
   const input = shape<SessionQueueRequest>({ ...session, action: ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] })(value)
   if (input.action === 'get' || input.action === 'resume') return input
@@ -219,6 +229,7 @@ export const MONKEYAI_METHODS = {
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
   workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
+  workspaceSearch: request<WorkspaceSearchRequest>('_monkeyai/workspace/search', '按模糊查询搜索工作区里的文件和目录；给会话 id，或首页选好的文件夹', workspaceSearchParams),
 
   // ---------- 运行时与设置 ----------
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),

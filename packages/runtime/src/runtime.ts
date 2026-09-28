@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   PROTOCOL_VERSION,
   RequestError,
@@ -25,9 +25,10 @@ import { type LocalConfig, type McpServer } from './store/local-config.ts'
 import { ModelRegistry, validateThinking } from './models.ts'
 import { DiscoveryError, discoverModels, testModelRequest } from './server/model-discovery.ts'
 import { SessionStore } from './store/sessions.ts'
-import { PROJECT_ERRORS, ProjectStore } from './store/projects.ts'
+import { PROJECT_ERRORS, ProjectStore, folderAvailable } from './store/projects.ts'
 import { previewSessionFile } from './store/file-preview.ts'
 import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './store/workspace-files.ts'
+import { searchWorkspace } from './store/workspace-search.ts'
 import { inspectSkillImports } from './store/skill-import.ts'
 import type { DesignProvider } from './server/design-task.ts'
 import { loadDesignCatalog, loadDesignCatalogDetail } from './server/design-catalog.ts'
@@ -463,6 +464,15 @@ export class Runtime {
         .onRequest(
           ...spec(M.workspaceDiff),
           ({ params }) => workspaceDiff(this.store, params.sessionId, params.path),
+        )
+        // 输入框 @ 引用文件的候选；首页还没有会话，只能给选好的文件夹，校验与 session/new 的 cwd 一致
+        .onRequest(
+          ...spec(M.workspaceSearch),
+          ({ params }) => {
+            if (params.sessionId !== undefined && !this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+            if (params.cwd !== undefined && !(isAbsolute(params.cwd) && folderAvailable(params.cwd))) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
+            return searchWorkspace(this.store, params)
+          },
         )
         // 手动命名优先于引擎后续自动生成的标题；传空标题则恢复最近一次自动标题。
         .onRequest(

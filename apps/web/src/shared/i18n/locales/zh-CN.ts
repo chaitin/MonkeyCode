@@ -257,6 +257,7 @@ export default {
     pickOtherFolder: '选择其他文件夹…',
     projectFolderHint: '可选：关联项目或选择文件夹',
     placeholder: '描述任务，或输入 / 使用技能…',
+    placeholderMention: '描述任务，输入 / 使用技能，@ 引用文件…',
     keyboardHint: '{{shortcut}} 发送 · Shift Enter 换行',
     nextMessage: '可以先写下一条消息',
     permissions: '执行权限',
@@ -271,6 +272,10 @@ export default {
     attachments: '待发送的附件',
     removeAttachment: '移除 {{name}}',
     attachmentHint: '添加图片、文档或其他文件，支持拖入或粘贴',
+    mention: {
+      title: '引用文件', pickHint: '↑↓ 选择 · Enter 插入 · 选中目录可继续进入', menuItem: '引用文件', hint: '在光标处插入 @，搜索并引用工作区里的文件或目录',
+      empty: '没有匹配的文件', failed: '搜索失败', truncated: '工作区太大，只索引了前 {{count}} 项',
+    },
     dropFiles: '松开以添加文件',
     attachmentDesktop: '请在桌面端添加本地文件',
     attachmentRestart: '附件功能需要更新，请完全退出并重新启动桌面端，仅刷新页面不会更新。',

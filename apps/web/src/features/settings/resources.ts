@@ -1,4 +1,4 @@
-import type { ModelListing, UserSummary } from '@monkeyai/protocol'
+import type { CatalogModelProtocol, ModelListing, UserSummary } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 
 export { resourceCategory, groupResources, RESOURCE_CATEGORIES } from '@monkeyai/protocol/resource-ownership'
@@ -6,6 +6,13 @@ export type { ResourceCategory } from '@monkeyai/protocol'
 
 const resourceNames = new Intl.Collator('zh-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' })
 export const compareResourceNames = (a: { id: string; name: string }, b: { id: string; name: string }) => resourceNames.compare(a.name, b.name) || a.id.localeCompare(b.id)
+
+export const MODEL_PROTOCOL_LABELS: Record<CatalogModelProtocol, string> = {
+  anthropic: 'Anthropic',
+  openai_chat_completions: 'OpenAI Chat',
+  openai_responses: 'OpenAI Responses',
+  image_generation: 'Image',
+}
 
 /**
  * 服务商那边的真实型号，界面上叫「模型 ID」。显示名是自己起的、可以重复也可以随便改，

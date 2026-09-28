@@ -102,7 +102,7 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 
 项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话时这个工作区连同其中的产物一起删除（只删 `workspaces/chat-*` 下的目录，项目和文件夹会话的目录不动）；移除账号时随该账号的本机数据一起删除。
 
-附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。
+附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。输入框 `@` 引用的工作区文件与附件不同：它只是正文里的 `@相对路径` 文本，不复制、不内联，由模型按需读取；候选由 `_monkeyai/workspace/search` 提供，见 [FILE-MENTIONS-PLAN.md](FILE-MENTIONS-PLAN.md)。
 
 composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件仍只传本地路径；截图等没有源路径的剪贴板文件才由 preload 读取字节，经 IPC 交给主进程，保存到系统临时目录下本次进程独占的 `monkeyai-paste-*` 目录。文件以名称和内容的哈希去重，写完后才返回附件元数据；临时副本在桌面进程退出时清理，发送后的工作区副本继续保留。普通文字粘贴走原生输入行为，保留选区替换和撤销，不主动读取系统剪贴板。
 

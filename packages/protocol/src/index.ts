@@ -9,7 +9,7 @@ export { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CANVAS_TOOLS } from './design-canv
 export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem, DesignCatalogRequest, DesignCatalogDetailRequest, DesignCatalog, DesignTaskSelection, DesignSnapshotState, DesignTaskState, DesignHostAction, DesignHostActionRequest, DesignHostActionResponse } from './design'
 export type { CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, CanvasNode, CanvasPoint, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasPreviewResolveResponse, CanvasJuryResult, CanvasChangedNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
-export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile } from './sessions.ts'
+export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export type { LocalMcpServer, MaskedMcpKeys, LocalMcpTestFailure, LocalMcpTestTool, LocalMcpTestResult } from './mcp'
@@ -65,6 +65,9 @@ export type {
   WorkspaceChange,
   WorkspaceChanges,
   WorkspaceDiff,
+  WorkspaceSearchRequest,
+  WorkspaceSearchEntry,
+  WorkspaceSearchResult,
 } from './sessions'
 export type {
   ResourceCategory,

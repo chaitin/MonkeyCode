@@ -279,6 +279,7 @@ export default {
     pickOtherFolder: 'Choose another folder…',
     projectFolderHint: 'Optional: choose a project or folder',
     placeholder: 'Describe your task, or type / to use a skill…',
+    placeholderMention: 'Describe your task, type / to use a skill, @ to reference a file…',
     keyboardHint: '{{shortcut}} to send · Shift Enter for a new line',
     nextMessage: 'You can draft your next message',
     permissions: 'Permissions',
@@ -293,6 +294,10 @@ export default {
     attachments: 'Attachments to send',
     removeAttachment: 'Remove {{name}}',
     attachmentHint: 'Add images, documents or other files. Dragging and pasting are also supported.',
+    mention: {
+      title: 'Reference a file', pickHint: '↑↓ Select · Enter Insert · Folders open', menuItem: 'Reference file', hint: 'Insert @ at the cursor to search and reference a workspace file or folder',
+      empty: 'No matching files', failed: 'Search failed', truncated: 'Workspace is large; only the first {{count}} items are indexed',
+    },
     dropFiles: 'Drop to add files',
     attachmentDesktop: 'Use the desktop app to attach local files',
     attachmentRestart: 'Attachments need an update. Quit and restart the desktop app; refreshing the page is not enough.',

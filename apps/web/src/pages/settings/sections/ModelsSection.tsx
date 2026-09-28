@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { AiBrain01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { isChatModel } from '@monkeyai/protocol/models'
-import type { CatalogModelProtocol } from '@monkeyai/protocol'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { MODEL_PROTOCOL_LABELS, groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
@@ -15,7 +14,7 @@ import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ModelDialog } from './ModelDialog'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
-const TYPES: Record<CatalogModelProtocol, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', image_generation: 'Image' }
+const TYPES = MODEL_PROTOCOL_LABELS
 
 
 export function ModelsSection() {

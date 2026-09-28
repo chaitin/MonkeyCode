@@ -536,15 +536,17 @@ test('composer rows tell same-named models apart by owner and model ID, never by
   })
   // 输入区的芯片只显示名字，重名时的区分放在悬停说明里
   assert.equal(view.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
-  assert.match(view.querySelector('button')!.title, /^deepseek-flash · session\.modelGroups\.mine · Me · deepseek-chat · /)
+  assert.match(view.querySelector('button')!.title, /^deepseek-flash · session\.modelGroups\.mine · deepseek-chat · /)
   await click(view.querySelector('button')!)
   const menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
   const rows = [...menu.querySelectorAll('.composer-menu-model-row')].map(row => row.textContent ?? '')
-  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*session\.modelGroups\.mine · Me · deepseek-chat/)
-  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*session\.modelGroups\.shared · Colleague · deepseek-v3/)
-  // 不重名的那条只说明来源，不需要创建者和型号
+  // 同名的两条：接口类型一样，差别在模型 ID，就只写模型 ID；创建者不写，那不是这里要回答的问题
+  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*session\.modelGroups\.mine · deepseek-chat/)
+  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*session\.modelGroups\.shared · deepseek-v3/)
+  for (const text of rows) assert.doesNotMatch(text, /Me|Colleague/, '创建者不影响选哪个模型')
+  // 不重名的那条只说明来源
   assert.match(rows.find(text => text.includes('Solo model'))!, /Solo model.*session\.modelGroups\.mine/)
-  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|Me ·/)
+  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|OpenAI/)
   for (const text of rows) assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}|aaaaaaaa|bbbbbbbb|cccccccc/, 'resource identifiers never reach the composer')
   // 品牌图标：认识的型号出图标，认不出的退回首字母
   const row = (marker: string) => [...menu.querySelectorAll('.composer-menu-model-row')].find(node => (node.textContent ?? '').includes(marker))!

@@ -123,8 +123,10 @@ test('the optional thinking submenu can select a model with a specific depth', a
   const nodes = elements(f.tree)
   const menu = nodes.find((node) => node.type === 'DropdownMenuContent')
   assert.deepEqual(nodes.filter(node => node.props.className === 'composer-menu-model-row').map(node => node.key), ['team', 'mine', 'shared'])
-  // 列表不分组，来源写在每一行自己身上
-  assert.match(textContent(menu), /Same model session\.modelGroups\.team · Owner · wire-team/)
+  // 列表不分组，来源写在每一行自己身上；同名的几条只补一个真正有差别的字段
+  assert.match(textContent(menu), /Same model session\.modelGroups\.team · OpenAI Responses/)
+  assert.match(textContent(menu), /Same model session\.modelGroups\.shared · Anthropic/)
+  assert.doesNotMatch(textContent(menu), /Owner/)
   assert.ok(nodes.some(node => node.type === 'Input' && node.props['aria-label'] === 'session.modelSearch'))
   assert.equal(nodes.filter((node) => node.type === 'DropdownMenuTrigger').length, 1)
   assert.deepEqual(f.calls, [])
