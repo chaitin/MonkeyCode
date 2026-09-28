@@ -21,6 +21,7 @@ const canvasShortcuts = [
   ['Z', '缩放工具'],
   ['C', '裁剪'],
   ['E', '消除'],
+  ['Alt + 点击', '选择上层容器下方的图片'],
   ['Esc', '退出编辑或取消合成'],
   [undoShortcut, '撤销，Shift 重做'],
 ]
@@ -57,6 +58,7 @@ export function CanvasHelpMenu() {
       {panel === 'tutorial' && <ol>
         <li>用选择工具点选或框选容器，再编辑文字和图片。</li>
         <li>移动工具或按住空格拖动画布，滚轮缩放。</li>
+        <li>点选上层容器即可编辑；按住 Alt 点击，可选择它下方的图片。</li>
         <li>图层可以调整上下顺序，合成图片会生成新的图片容器。</li>
       </ol>}
       {panel === 'feedback' && <div className="design-help-panel-body">
