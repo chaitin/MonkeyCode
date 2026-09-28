@@ -22,7 +22,8 @@ import {
 } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
-import { compareResourceNames, modelUpstreamLabel } from '@/features/settings/resources'
+import { compareResourceNames, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { modelBrand } from '@/shared/model-brand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 
@@ -44,6 +45,7 @@ export function SessionControls({
   const { t } = useTranslation()
   const { show } = useSettingsDialog()
   const accountId = useAuth((s) => s.account?.id)
+  const userId = useAuth((s) => s.account?.user.id)
   const remembered = useSettings((s) => s.config?.models.thinking)
   const gatewayBaseUrl = useSettings(s => s.config?.models.status?.gatewayBaseUrl ?? undefined)
   const remember = useSettings((s) => s.rememberThinking)
@@ -59,8 +61,9 @@ export function SessionControls({
   const value = thinkingValue(thinking)
   const depth = (choice: ThinkingChoice) => t('session.thinkingShort.' + choice)
   const duplicate = (model: ModelListing) => models.filter((other) => other.display_name === model.display_name).length > 1
-  /** 只有重名时才需要区分；用创建者和模型 ID 说明差别，不露资源 ID */
-  const distinguisher = (model: ModelListing) => (duplicate(model) ? [model.user?.name, modelUpstreamLabel(model)].filter(Boolean).join(' · ') : '')
+  /** 每行都说明来源；重名时再补创建者和模型 ID，仍然不露资源 ID */
+  const distinguisher = (model: ModelListing) =>
+    [t('session.modelGroups.' + resourceCategory(model, userId)), ...(duplicate(model) ? [model.user?.name, modelUpstreamLabel(model)] : [])].filter(Boolean).join(' · ')
   const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : t('session.selectModel')
   // 输入区的位置紧张，芯片上只留名字，重名时的区分放进悬停说明
   const currentTitle = [currentLabel, current ? distinguisher(current) : ''].filter(Boolean).join(' · ')
@@ -123,6 +126,8 @@ export function SessionControls({
               const selected = model.id === modelId
               const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model, gatewayBaseUrl))
               const detail = distinguisher(model)
+              // 按上游型号认品牌；显示名是自己起的，认不出就退回首字母
+              const brand = modelBrand(modelUpstreamLabel(model) || model.display_name)
               return (
                 <div className="composer-menu-model-row" key={model.id}>
                   <DropdownMenuItem
@@ -132,7 +137,9 @@ export function SessionControls({
                     onClick={() => select(model, preferred)}
                     title={!model.ready ? t('session.modelUnavailable') : model.display_name}
                   >
-                    <span className="capability-initial" aria-hidden="true">{model.display_name.slice(0, 1).toLocaleUpperCase()}</span>
+                    <span className="capability-initial" aria-hidden="true">
+                      {brand ? <img src={brand.icon} alt="" width={16} height={16} /> : model.display_name.slice(0, 1).toLocaleUpperCase()}
+                    </span>
                     <span className="composer-menu-model">
                       <span>{model.display_name}</span>
                       {detail && <span className="composer-menu-model-detail">{detail}</span>}

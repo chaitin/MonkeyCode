@@ -493,7 +493,8 @@ test('composer models search across sources, retain keyboard selection and open 
   await click(view.querySelector('button')!)
   let menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
   assert.match(menu.querySelector('.composer-menu-model-row')!.textContent!, /Zulu model/)
-  assert.doesNotMatch(menu.textContent!, /session.modelGroups/)
+  // 列表不分组，来源写在每一行自己身上
+  assert.match(menu.querySelector('.composer-menu-model-row')!.textContent!, /session\.modelGroups\.team/)
   const input = menu.querySelector<HTMLInputElement>('input[aria-label="session.modelSearch"]')!
   await React.act(async () => {
     input.focus()
@@ -525,6 +526,9 @@ test('composer rows tell same-named models apart by owner and model ID, never by
     entry('aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-chat@aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-flash', 'me'),
     entry('bbbbbbbb-2222-4000-8000-000000000002', 'deepseek-v3', 'deepseek-flash', 'other'),
     entry('cccccccc-3333-4000-8000-000000000003', 'kimi-k2', 'Solo model', 'me'),
+    // 显示名说的是一个品牌，上游型号是另一个：图标该听上游的
+    entry('dddddddd-4444-4000-8000-000000000004', 'deepseek-r1', 'Claude helper', 'me'),
+    entry('eeeeeeee-5555-4000-8000-000000000005', 'house-blend-7', 'Mystery', 'me'),
   ]
   const view = await mount(t, SessionControls, { config: catalog, rememberThinking: async () => {} }, {
     models: catalog.models.all, modelId: 'aaaaaaaa-1111-4000-8000-000000000001', thinking: { enabled: true, effort: 'high' },
@@ -532,15 +536,24 @@ test('composer rows tell same-named models apart by owner and model ID, never by
   })
   // 输入区的芯片只显示名字，重名时的区分放在悬停说明里
   assert.equal(view.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
-  assert.match(view.querySelector('button')!.title, /^deepseek-flash · Me · deepseek-chat · /)
+  assert.match(view.querySelector('button')!.title, /^deepseek-flash · session\.modelGroups\.mine · Me · deepseek-chat · /)
   await click(view.querySelector('button')!)
   const menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
   const rows = [...menu.querySelectorAll('.composer-menu-model-row')].map(row => row.textContent ?? '')
-  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*Me · deepseek-chat/)
-  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*Colleague · deepseek-v3/)
-  // 不重名的那条不需要任何区分信息
-  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|Me/)
-  for (const text of rows) assert.doesNotMatch(text, /aaaaaaaa|bbbbbbbb|cccccccc|[0-9a-f]{8}-/, 'resource identifiers never reach the composer')
+  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*session\.modelGroups\.mine · Me · deepseek-chat/)
+  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*session\.modelGroups\.shared · Colleague · deepseek-v3/)
+  // 不重名的那条只说明来源，不需要创建者和型号
+  assert.match(rows.find(text => text.includes('Solo model'))!, /Solo model.*session\.modelGroups\.mine/)
+  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|Me ·/)
+  for (const text of rows) assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}|aaaaaaaa|bbbbbbbb|cccccccc/, 'resource identifiers never reach the composer')
+  // 品牌图标：认识的型号出图标，认不出的退回首字母
+  const row = (marker: string) => [...menu.querySelectorAll('.composer-menu-model-row')].find(node => (node.textContent ?? '').includes(marker))!
+  const iconOf = (marker: string) => row(marker).querySelector('img')?.getAttribute('src') ?? ''
+  assert.match(iconOf('deepseek-chat'), /^data:image\/svg\+xml/)
+  assert.equal(iconOf('Claude helper'), iconOf('deepseek-chat'), '图标按上游型号认，不看显示名')
+  assert.notEqual(iconOf('Solo model'), iconOf('deepseek-chat'), '不同品牌用不同图标')
+  assert.equal(row('Mystery').querySelector('img'), null, '认不出品牌时不放图标')
+  assert.equal(row('Mystery').querySelector('.capability-initial')!.textContent!.trim(), 'M')
 })
 
 test('existing conversation menus omit expert selection while keeping rules, skills and tools', async t => {

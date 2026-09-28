@@ -35,6 +35,21 @@ git commit -m "chore: 更新内置 Agent"
 
 `pnpm engine` 同步桌面的模型能力表（思考档位、上下文、输出上限、图片输入）。子模块指针及该能力表应在同一次提交中更新。
 
+## 更新模型品牌图标
+
+```sh
+node scripts/model-brand-icons.mjs
+```
+
+模型选择列表按上游型号显示品牌图标，图标取自 `@lobehub/icons-static-svg`（devDependency）。
+官方的 `@lobehub/icons` 是 React 组件版，必需 peer 里有 antd 和 `@lobehub/ui`，与本项目的
+Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规则自己维护在
+`apps/web/src/shared/model-brand.ts`。
+
+脚本把用到的图标抽成 `apps/web/src/shared/model-brand-icons.ts` 随代码提交：几套前端测试各自
+用自制的模块加载器直接跑 `.tsx`，直接 `import` `.svg` 会被 Node 当成 JS 解析。增删品牌改脚本
+里的 `ICONS` 和 `model-brand.ts` 里的匹配规则，再重新运行脚本。
+
 ## GitHub Actions
 
 工作流只在推送 `vYY.MDD.N` tag 时启动。先运行 `pnpm version:date`，填写 `release-notes/<版本>.md`，提交版本号和日志，再创建并推送对应 tag。CI 会检查三者一致，并递归检出子模块。

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
 import * as protocol from '@monkeyai/protocol'
 import * as resources from '../src/features/settings/resources.ts'
+import * as modelBrand from '../src/shared/model-brand.ts'
 import * as thinking from '../src/features/sessions/thinking.ts'
 import { errorMessage } from '../src/shared/errors.ts'
 
@@ -48,6 +49,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     },
     '@/shared/notify-error': { notifyError: (error: unknown, title: string) => { errors.push(errorMessage(error)); errorTitles.push(title) } },
     '@/features/settings/resources': resources,
+    '@/shared/model-brand': modelBrand,
     '@/features/sessions/thinking': thinking,
   }
   const module = { exports: {} as any }
@@ -121,7 +123,8 @@ test('the optional thinking submenu can select a model with a specific depth', a
   const nodes = elements(f.tree)
   const menu = nodes.find((node) => node.type === 'DropdownMenuContent')
   assert.deepEqual(nodes.filter(node => node.props.className === 'composer-menu-model-row').map(node => node.key), ['team', 'mine', 'shared'])
-  assert.doesNotMatch(textContent(menu), /session.modelGroups/)
+  // 列表不分组，来源写在每一行自己身上
+  assert.match(textContent(menu), /Same model session\.modelGroups\.team · Owner · wire-team/)
   assert.ok(nodes.some(node => node.type === 'Input' && node.props['aria-label'] === 'session.modelSearch'))
   assert.equal(nodes.filter((node) => node.type === 'DropdownMenuTrigger').length, 1)
   assert.deepEqual(f.calls, [])
