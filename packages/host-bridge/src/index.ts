@@ -129,6 +129,14 @@ export interface AccountList {
   currentId: string | null
 }
 
+export interface RemoveAccountOptions {
+  /**
+   * 连这个账号在本机的数据一起删：会话记录、工作区产物、技能包、内嵌浏览器数据，即整个 profile 目录。
+   * 默认 false：只摘掉账号、作废凭证，数据留在本机，同一用户重新登录后复用同一个 profile。
+   */
+  deleteData?: boolean
+}
+
 /** 右键菜单里的编辑命令。菜单画在页面里，动作仍交给宿主：原生命令带着撤销栈，粘贴也会走真正的 paste 事件 */
 export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
 
@@ -166,8 +174,8 @@ export interface HostApi {
   listAccounts(): Promise<AccountList>
   /** 切换到本机已登录过的账号，不需要重新走登录 */
   switchAccount(id: string): Promise<AuthStatus>
-  /** 删除账号及其全部本地数据 */
-  removeAccount(id: string): Promise<AccountList>
+  /** 把账号从本机账号列表移除并作废凭证；`deleteData` 为真时连它的全部本地数据一起删，否则数据保留给下次登录 */
+  removeAccount(id: string, options?: RemoveAccountOptions): Promise<AccountList>
   /** 用系统浏览器打开外部链接 */
   openExternal(url: string): Promise<void>
   /** 在系统文件管理器里定位到这个文件或目录；浏览器版无事发生 */

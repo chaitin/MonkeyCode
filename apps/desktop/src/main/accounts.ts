@@ -6,7 +6,7 @@ import type { Account, AccountList, AuthStatus, ServerConfig } from '@monkeyai/h
 import { isAccountId, resolveAccountId } from '@monkeyai/host-bridge'
 import type { GatewayKey } from '@monkeyai/protocol'
 import { openString, openTokens, readAuthFile, requireSecureStorage, sealString, sealTokens, type AuthFile } from './credentials'
-import { handle, none, text } from './ipc'
+import { flag, handle, none, text } from './ipc'
 import { cancelLogin, discoverEndpoints, loginWithBrowser, refreshTokens, revokeToken, type OAuthError, type TokenSet } from './oauth'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
 
@@ -24,7 +24,8 @@ function notifyAccountChanged(): void {
   onAccountChanged()
   for (const observer of accountObservers) observer()
 }
-let beforeAccountRemoval: (accountId: string) => Promise<void> = async () => {}
+// 移除账号前的钩子：收掉它的原生视图和终端；deleteData 为真时连内嵌浏览器数据一起清
+let beforeAccountRemoval: (accountId: string, deleteData: boolean) => Promise<void> = async () => {}
 export function setBeforeAccountRemoval(fn: typeof beforeAccountRemoval): void { beforeAccountRemoval = fn }
 // 更换地址并覆写同一 profile 的凭证前停止旧 runtime，避免新 token 被旧连接使用。
 let beforeAccountUpdate: (accountId: string) => Promise<void> = async () => {}
@@ -301,13 +302,22 @@ async function switchAccount(id: string): Promise<AuthStatus> {
   return statusOf(writeAccounts({ ...f, accounts: f.accounts.map((a) => (a.id === id ? { ...a, lastUsedAt } : a)), currentId: id, lastServer: account.server }))
 }
 
-function removeAccount(id: string): AccountList {
+/**
+ * 移除账号：从索引摘掉、作废凭证。deleteData 为真时整个 profile 目录一起删；
+ * 否则像退出登录那样只留数据密钥，会话等本机数据原地保留，同一用户重新登录会复用这个 profile（accountId 就是 user.id）。
+ */
+function removeAccount(id: string, deleteData: boolean): AccountList {
   const f = accountsState()
-  if (!f.accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
+  const account = f.accounts.find(account => account.id === id)
+  if (!account) throw new Error(ErrorCode.unknownAccount)
   const next = writeAccounts({ ...f, accounts: f.accounts.filter((a) => a.id !== id), currentId: f.currentId === id ? null : f.currentId })
-  authCache.delete(id)
   tokenRequests.delete(id)
-  rmSync(profileDir(id), { recursive: true, force: true })
+  if (deleteData) rmSync(profileDir(id), { recursive: true, force: true })
+  else {
+    const file = readAuth(id)
+    writeAuth(id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: account.user, server: account.server })
+  }
+  authCache.delete(id)
   return accountList(next)
 }
 
@@ -349,11 +359,13 @@ export function setupAccounts(): void {
     notifyAccountChanged()
     return r
   })
-  handle('accounts:remove', accountId, async (_event, id) => {
+  // 第二个参数是“连本机数据一起删”，省略按保留
+  const accountRemoval = (args: unknown[]): [string, boolean] => [...accountId(args), args[1] === undefined ? false : flag(args[1], ErrorCode.invalidRequest)]
+  handle('accounts:remove', accountRemoval, async (_event, id, deleteData) => {
     if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
     await beforeAccountUpdate(id)
-    await beforeAccountRemoval(id)
-    const r = removeAccount(id)
+    await beforeAccountRemoval(id, deleteData)
+    const r = removeAccount(id, deleteData)
     notifyAccountChanged()
     return r
   })

@@ -144,7 +144,7 @@ test('account validation accepts new UUIDs and old IDs but rejects traversal and
   assert.equal(f.readIndex().accounts.length, 1)
 })
 
-test('account removal stops its runtime before deleting the profile', async t => {
+test('account removal with local data stops its runtime before deleting the profile', async t => {
   const f = fixture(t)
   await f.login(oldServer)
   let stopped = false
@@ -153,9 +153,43 @@ test('account removal stops its runtime before deleting the profile', async t =>
     assert.equal(existsSync(f.accounts.profileDir(id)), true)
     stopped = true
   })
-  await f.handlers.get('accounts:remove')({}, userId)
+  const removals = []
+  f.accounts.setBeforeAccountRemoval(async (id, deleteData) => { removals.push([id, deleteData]) })
+  await f.handlers.get('accounts:remove')({}, userId, true)
   assert.equal(stopped, true)
+  assert.deepEqual(removals, [[userId, true]], 'the hosts are told the data goes too')
   assert.equal(existsSync(f.accounts.profileDir(userId)), false)
+})
+
+// 移除账号默认保留本机数据：账号从索引摘掉、凭证作废，profile 原地留着，同一用户（accountId 就是 user.id）再登录回到同一个 profile
+test('account removal keeps the profile by default: credentials go, the data key stays, and the same user logs back into it', async t => {
+  const f = fixture(t)
+  await f.login(oldServer)
+  const history = join(f.dir, 'profiles', userId, 'runtime', 'history.json')
+  writeFileSync(history, '{"preserved":true}')
+  const dataKey = f.accounts.getDataKey(userId)
+  let stopped = false
+  f.accounts.setBeforeAccountUpdate(async () => { stopped = true })
+  const removals = []
+  f.accounts.setBeforeAccountRemoval(async (id, deleteData) => { removals.push([id, deleteData]) })
+  const list = await f.handlers.get('accounts:remove')({}, userId)
+  assert.equal(stopped, true, 'the runtime of the removed account is stopped either way')
+  assert.deepEqual(removals, [[userId, false]])
+  assert.deepEqual(list, { accounts: [], currentId: null })
+  assert.equal(f.readIndex().currentId, null)
+  assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}', 'runtime data stays on disk')
+  const auth = f.readAuth(userId)
+  assert.equal(auth.loggedIn, false)
+  assert.equal(auth.tokens, undefined, 'credentials are gone like after a logout')
+  assert.equal(auth.gatewayKey, undefined)
+  assert.equal(f.accounts.getDataKey(userId), dataKey, 'the data key survives so the kept data stays readable')
+  const again = await f.login(oldServer)
+  assert.equal(again.account.id, userId)
+  assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+  assert.equal(f.accounts.getDataKey(userId), dataKey)
+  // 第二个参数只认布尔，省略按保留
+  assert.throws(() => f.handlers.get('accounts:remove')({}, userId, 'yes'), /invalid_request/)
+  assert.equal(f.readIndex().accounts.length, 1)
 })
 
 test('cancelling while stopping a previous runtime prevents late login credentials from being saved', async t => {

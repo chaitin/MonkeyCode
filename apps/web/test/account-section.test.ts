@@ -65,8 +65,8 @@ async function fixture(t: any) {
       currentId = id
       return Promise.resolve(status())
     },
-    removeAccount: async (id: string) => {
-      calls.push(`remove ${id}`)
+    removeAccount: async (id: string, options?: { deleteData?: boolean }) => {
+      calls.push(`remove ${id}${options?.deleteData ? ' +data' : ''}`)
       accounts.splice(accounts.findIndex(a => a.id === id), 1)
       if (currentId === id) currentId = null
       return { accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }
@@ -112,6 +112,10 @@ async function fixture(t: any) {
     confirm: () => document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]'),
     dismiss: () => document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-cancel"]'),
     confirmText: () => document.querySelector('[data-slot="alert-dialog-content"]')?.textContent ?? '',
+    // 移除确认框里的“同时删除本机数据”勾选：base-ui 的 Checkbox 是一个 role=checkbox 的按钮加一个隐藏的 input，
+    // 状态读按钮的 aria-checked，切换要点那个 input（按钮的 click 只是把事件转给 input，这个 DOM 替身里不会再触发 change）
+    dataOption: () => document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-content"] [role="checkbox"]'),
+    toggleDataOption: () => click(document.querySelector('[data-slot="alert-dialog-content"] input[type="checkbox"]')),
     waiting: () => pending !== null,
   }
 }
@@ -133,6 +137,7 @@ test('切换要先确认，说清楚当前账号会被打断；确认后回到�
   assert.deepEqual(f.calls, [], '点一下还不切')
   assert.ok(f.confirmText().includes('settings.account.switchTitle name=李四'))
   assert.ok(f.confirmText().includes('settings.account.switchDesc'))
+  assert.equal(f.dataOption(), null, '切换不删数据，没有那个勾选')
   await f.click(f.dismiss())
   assert.deepEqual(f.calls, [])
   await f.click(f.row('settings.account.switchTo name=李四')!)
@@ -157,25 +162,42 @@ test('切到退出登录过的账号会重新开浏览器，等待期间看得�
   assert.ok(f.button('nav.addAccount'), '取消后回到平常的样子')
 })
 
-test('移除要先确认，取消就什么都不做', async t => {
+test('移除要先确认，取消就什么都不做；本机数据默认保留', async t => {
   const f = await fixture(t)
   await f.click(f.buttons().filter(b => b.textContent?.trim() === 'settings.account.remove')[1]!)
   assert.ok(f.confirmText().includes('settings.account.removeTitle name=李四'))
   assert.ok(f.confirmText().includes('settings.account.removeDesc'))
+  assert.ok(f.confirmText().includes('settings.account.removeDataOption'), '有“同时删除本机数据”的勾选')
+  assert.equal(f.dataOption()!.getAttribute('aria-checked'), 'false', '默认不勾')
   await f.click(f.dismiss())
   assert.deepEqual(f.calls, [])
   await f.click(f.buttons().filter(b => b.textContent?.trim() === 'settings.account.remove')[1]!)
   await f.click(f.confirm())
-  assert.deepEqual(f.calls, ['remove li'])
+  assert.deepEqual(f.calls, ['remove li'], '不勾就只移除账号，数据留着')
   assert.deepEqual(f.navigations, [], '删的不是当前账号，不用动路由')
+})
+
+test('勾上“同时删除本机数据”才连数据一起删，关掉弹窗后勾选复位', async t => {
+  const f = await fixture(t)
+  const removeLi = () => f.click(f.buttons().filter(b => b.textContent?.trim() === 'settings.account.remove')[1]!)
+  await removeLi()
+  await f.toggleDataOption()
+  assert.equal(f.dataOption()!.getAttribute('aria-checked'), 'true')
+  await f.click(f.dismiss())
+  await removeLi()
+  assert.equal(f.dataOption()!.getAttribute('aria-checked'), 'false', '取消过的勾选不带到下一次')
+  await f.toggleDataOption()
+  await f.click(f.confirm())
+  assert.deepEqual(f.calls, ['remove li +data'])
 })
 
 test('移除当前账号时说明会回到登录页，确认后真的回去', async t => {
   const f = await fixture(t)
   await f.click(f.buttons().find(b => b.textContent?.trim() === 'settings.account.remove')!)
   assert.ok(f.confirmText().includes('settings.account.removeCurrentDesc'))
+  await f.toggleDataOption()
   await f.click(f.confirm())
-  assert.deepEqual(f.calls, ['remove zhang'])
+  assert.deepEqual(f.calls, ['remove zhang +data'])
   assert.deepEqual(f.navigations, [{ to: '/login', replace: true }])
 })
 

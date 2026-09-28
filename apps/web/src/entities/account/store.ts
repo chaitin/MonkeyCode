@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Account, AccountSummary, AuthStatus as HostAuthStatus, ServerConfig } from '@monkeyai/host-bridge'
+import type { Account, AccountSummary, AuthStatus as HostAuthStatus, RemoveAccountOptions, ServerConfig } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 
 // 登录态与账号列表的前端投影：账号是所有 feature 共用的实体，放在 entities 层。
@@ -17,7 +17,8 @@ interface AuthState {
   cancelLogin(): Promise<void>
   logout(): Promise<void>
   switchAccount(id: string): Promise<void>
-  removeAccount(id: string): Promise<void>
+  /** 移除账号；本机数据默认保留，`deleteData` 为真时一起删 */
+  removeAccount(id: string, options?: RemoveAccountOptions): Promise<void>
 }
 
 const project = (s: HostAuthStatus) => ({
@@ -50,8 +51,8 @@ export const useAuth = create<AuthState>((set) => ({
     const list = await host.listAccounts()
     set({ ...project(s), accounts: list.accounts })
   },
-  removeAccount: async (id) => {
-    const list = await host.removeAccount(id)
+  removeAccount: async (id, options) => {
+    const list = await host.removeAccount(id, options)
     const s = await host.getAuthStatus()
     set({ ...project(s), accounts: list.accounts })
   },

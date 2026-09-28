@@ -59,11 +59,17 @@ export function setupWorkspaceHost() {
     terminal.retainAccount(id)
     previews.retainAccount(id)
   })
-  setBeforeAccountRemoval(async (id) => {
-    removeBrowserAccount(id)
+  // 移除账号：先收掉它的原生视图和终端；勾选删数据时才清内嵌浏览器和预览分区的存储、浏览器控制目录
+  setBeforeAccountRemoval(async (id, deleteData) => {
+    removeBrowserAccount(id, deleteData)
     terminal.release(id)
-    await previews.removeAccount(id)
-    await browser.removeAccount(id)
+    if (deleteData) {
+      await previews.removeAccount(id)
+      await browser.removeAccount(id)
+    } else {
+      previews.release(id)
+      browser.release(id)
+    }
   })
   handle('workspace:html-preview:create', (args): [unknown, string, string] => {
     if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)

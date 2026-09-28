@@ -25,24 +25,25 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
 function fixture() {
   const calls = []
   const record = name => (...args) => { calls.push([name, ...args]) }
-  class BrowserHost { hideAll = record('browser.hideAll'); release = record('browser.release'); retainAccount() {}; has() { return false } }
+  class BrowserHost { hideAll = record('browser.hideAll'); release = record('browser.release'); retainAccount() {}; has() { return false }; removeAccount = record('browser.removeAccount') }
   class TerminalHost { release = record('terminal.release'); retainAccount() {} }
-  class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; async removeAccount() {} }
+  class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount') }
+  let removal = async () => {}
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
     electron: { app: { on() {} } },
     '@monkeyai/host-bridge': bridge,
-    './accounts': { addAccountChangeListener() {}, currentAccount: () => null, isLoggedIn: () => false, profileDir: () => '', setBeforeAccountRemoval() {} },
+    './accounts': { addAccountChangeListener() {}, currentAccount: () => null, isLoggedIn: () => false, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
     './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
     './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
     './runtime': { setSessionDeletedListener() {} },
-    './browser/setup': { removeBrowserAccount() {} },
+    './browser/setup': { removeBrowserAccount: record('removeBrowserAccount') },
   })
   const windowListeners = {}, contentsListeners = {}
   const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener } } }
   module.setupWorkspaceHost().attach(window)
-  return { calls, windowListeners, contentsListeners }
+  return { calls, windowListeners, contentsListeners, removal: (...args) => removal(...args) }
 }
 
 test('a main-frame navigation such as reload hides the browser pages and drops the previews of that window only', () => {
@@ -61,5 +62,25 @@ test('closing the window still releases everything it owned', () => {
     ['browser.release', undefined, undefined, 7],
     ['terminal.release', undefined, undefined, 7],
     ['previews.release', undefined, undefined, 7],
+  ])
+})
+
+// 移除账号默认保留本机数据：只收掉原生视图和终端；勾选删数据时才清内嵌浏览器、预览分区的存储和浏览器控制目录。
+test('removing an account releases its views and terminals, and only wipes browser data when the local data goes too', async () => {
+  const f = fixture()
+  await f.removal('acct', false)
+  assert.deepEqual(f.calls, [
+    ['removeBrowserAccount', 'acct', false],
+    ['terminal.release', 'acct'],
+    ['previews.release', 'acct'],
+    ['browser.release', 'acct'],
+  ])
+  f.calls.length = 0
+  await f.removal('acct', true)
+  assert.deepEqual(f.calls, [
+    ['removeBrowserAccount', 'acct', true],
+    ['terminal.release', 'acct'],
+    ['previews.removeAccount', 'acct'],
+    ['browser.removeAccount', 'acct'],
   ])
 })

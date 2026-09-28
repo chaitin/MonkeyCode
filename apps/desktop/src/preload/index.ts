@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE, type HostApi, type HostPlatform, type Prefs, type ServerConfig } from '@monkeyai/host-bridge'
+import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE, type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
@@ -24,7 +24,7 @@ const host: HostApi = {
   logout: () => ipcRenderer.invoke('auth:logout'),
   listAccounts: () => ipcRenderer.invoke('accounts:list'),
   switchAccount: (id: string) => ipcRenderer.invoke('accounts:switch', id),
-  removeAccount: (id: string) => ipcRenderer.invoke('accounts:remove', id),
+  removeAccount: (id: string, options?: RemoveAccountOptions) => ipcRenderer.invoke('accounts:remove', id, options?.deleteData === true),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

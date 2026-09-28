@@ -38,11 +38,12 @@ export function handleBrowserHostRequest(accountId: string, request: BrowserHost
   if (request.action === 'artifact') return service.artifact(scope, text(request.artifactId, 'invalid_artifact_id', 128))
   throw new Error('invalid_browser_request')
 }
-export function removeBrowserAccount(accountId: string): void {
+/** 移除账号时收掉它的浏览器控制状态；deleteData 为真时连 profile 下的 browser/ 目录（操作记录、产物、上传副本）一起删 */
+export function removeBrowserAccount(accountId: string, deleteData = true): void {
   if (currentAccount()?.id === accountId) service?.runtimeClosed()
   stores.get(accountId)?.retire()
   stores.delete(accountId)
-  rmSync(join(profileDir(accountId), 'browser'), { recursive: true, force: true })
+  if (deleteData) rmSync(join(profileDir(accountId), 'browser'), { recursive: true, force: true })
 }
 
 export function setupBrowserControl(): void {

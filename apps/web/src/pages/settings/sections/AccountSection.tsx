@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import type { AccountSummary } from '@monkeyai/host-bridge'
+import type { AccountSummary, RemoveAccountOptions } from '@monkeyai/host-bridge'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '@monkeyai/ui/components/alert-dialog'
 import { Button } from '@monkeyai/ui/components/button'
+import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
@@ -49,8 +50,11 @@ export function AccountSection() {
   const removeAccount = useAuth((s) => s.removeAccount)
   const signIn = useSignIn()
   const [pending, setPending] = useState<string | null>(null)
-  // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会删掉本机数据
+  // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会把账号从本机摘掉
   const [confirming, setConfirming] = useState<{ kind: 'switch' | 'remove'; account: AccountSummary } | null>(null)
+  // 移除默认只删账号和凭证，会话记录等本机数据留给下次登录；勾选才连数据一起删，弹窗一关就回到不勾
+  const [deleteData, setDeleteData] = useState(false)
+  useEffect(() => { if (!confirming) setDeleteData(false) }, [confirming])
   // 宿主侧的退出、移除都可能失败（凭据撤销、目录删除），失败要让用户看到，不能静默
   const report = (err: unknown) => notifyError(err, t('settings.account.actionFailed'))
 
@@ -63,8 +67,8 @@ export function AccountSection() {
     })
   }
 
-  const remove = (target: AccountSummary) => {
-    removeAccount(target.id)
+  const remove = (target: AccountSummary, options: RemoveAccountOptions) => {
+    removeAccount(target.id, options)
       .then(() => {
         if (target.id === account?.id) void navigate('/login', { replace: true })
       })
@@ -146,7 +150,7 @@ export function AccountSection() {
       {/*
         两个都是点下去就回不来的操作，共用一个确认框：
         切换会停掉当前账号的运行时和终端（见 main 的 syncRuntimeToAccount / retainAccount），正在跑的任务就断了；
-        移除还会把这个账号的 profile 整个删掉（会话、技能包、内嵌浏览器数据）。
+        移除把账号和凭证从本机摘掉，勾选“同时删除本机数据”时才把 profile 整个删掉（会话、工作区、技能包、内嵌浏览器数据）。
       */}
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
@@ -154,6 +158,12 @@ export function AccountSection() {
             <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
             <AlertDialogDescription>{t(confirmText(confirming, account?.id).description)}</AlertDialogDescription>
           </AlertDialogHeader>
+          {confirming?.kind === 'remove' && (
+            <label className="flex cursor-pointer items-start gap-2 text-sm select-none">
+              <Checkbox className="mt-0.5" checked={deleteData} onCheckedChange={(checked) => setDeleteData(checked === true)} />
+              {t('settings.account.removeDataOption')}
+            </label>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
@@ -162,7 +172,7 @@ export function AccountSection() {
                 const target = confirming
                 setConfirming(null)
                 if (!target) return
-                if (target.kind === 'remove') remove(target.account)
+                if (target.kind === 'remove') remove(target.account, { deleteData })
                 else pick(target.account)
               }}
             >
