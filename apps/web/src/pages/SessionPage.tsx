@@ -163,7 +163,13 @@ export function SessionPage() {
               searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
               onSubmit={async (text, files) => {
                 if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
-                await send(view.id, text, files, view.design ? selectedCanvasNodes : undefined)
+                const canvas = useDesignCanvas.getState()
+                const nodes = new Map(canvas.documents[view.id]?.nodes.map(node => [node.id, node]))
+                const selected = (canvas.selected[view.id]?.nodeIds ?? []).flatMap(nodeId => {
+                  const node = nodes.get(nodeId)
+                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
+                })
+                await send(view.id, text, files, view.design ? selected : undefined)
               }}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
