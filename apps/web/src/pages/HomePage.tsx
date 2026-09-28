@@ -10,6 +10,7 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
+import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { host } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
 import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
@@ -151,6 +152,7 @@ export function HomePage() {
             controlsDisabled={!ready || busy}
             configuring={busy}
             workspace={cwd}
+            searchFiles={cwd && !folderMissing ? (query, signal) => searchWorkspaceFiles({ cwd }, query, signal) : undefined}
             workspaceControl={
               <ProjectFolderSelect
                 projects={projects}

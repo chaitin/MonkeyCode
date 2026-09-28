@@ -1,15 +1,17 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowLeft01Icon, Attachment01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowLeft01Icon, AtIcon, Attachment01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 
-export function ComposerMenu({ children, onAddFiles, filesDisabled, picking }: {
+export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, picking }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
   onAddFiles(): void
+  /** 在光标处插入 @ 打开文件候选；没有可搜索的工作区时不给这一项 */
+  onMention?(close: (focusTarget?: HTMLElement | null) => void): void
   filesDisabled?: boolean
   picking?: boolean
 }) {
@@ -28,6 +30,9 @@ export function ComposerMenu({ children, onAddFiles, filesDisabled, picking }: {
       <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
       </DropdownMenuItem>
+      {onMention && <DropdownMenuItem onClick={() => onMention(close)} title={t('composer.mention.hint')}>
+        <HugeiconsIcon icon={AtIcon} size={16} /><span>{t('composer.mention.menuItem')}</span>
+      </DropdownMenuItem>}
       <DropdownMenuSeparator />
       {children?.(close)}
     </DropdownMenuContent>

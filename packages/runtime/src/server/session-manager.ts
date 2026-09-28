@@ -29,6 +29,7 @@ import type { ResourceLibrary } from '../sync/resource-library.ts'
 import type { ModelRegistry } from '../models.ts'
 import type { LocalConfig } from '../store/local-config.ts'
 import { folderAvailable, type ProjectStore } from '../store/projects.ts'
+import { forgetWorkspaceIndex } from '../store/workspace-search.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
 import { stopAllTasks, taskOfNotification } from '../store/session-tasks.ts'
 import { MEDIA_MCP_TOOLS, type MediaMcpServer } from '../media/media-mcp.ts'
@@ -1704,6 +1705,8 @@ export class SessionManager {
     )
     s.streamed = ''
     this.deps.store.flush(s.stored.id)
+    // 这一轮改过的文件下一次 @ 搜索就要能看到
+    forgetWorkspaceIndex(s.stored.cwd)
     // 前台子代理随轮次一起结束；投影已把它们的任务标为已停止，这里给还挂着的子会话收尾
     for (const child of this.children(s.stored.id)) {
       const task = s.stored.tasks?.find((item) => item.sessionId === child.stored.id)

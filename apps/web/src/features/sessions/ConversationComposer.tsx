@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand } from '@monkeyai/protocol'
+import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -15,6 +15,9 @@ import { notifyError } from '@/shared/notify-error'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ComposerMenu } from './ComposerMenu'
 import { SkillCommandMenu } from './SkillCommandMenu'
+import { FileMentionMenu } from './FileMentionMenu'
+import { beginMention, completeMention, mentionQuery } from './mention-query'
+import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
@@ -46,6 +49,8 @@ interface ComposerProps {
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
   skillCommands?: SkillCommand[]
   skillsLoading?: boolean
+  /** 工作区文件搜索；不传时 @ 只是普通字符。会话页传 sessionId 作用域，首页有文件夹时传 cwd 作用域 */
+  searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
   context?: { used?: number; size?: number }
@@ -86,6 +91,7 @@ function ComposerBody({
   capabilityControl,
   skillCommands = [],
   skillsLoading,
+  searchFiles,
   mode,
   onModeChange,
   context,
@@ -137,6 +143,19 @@ function ComposerBody({
   const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
   const commands = matchSkillCommands(skillCommands, query?.query ?? '')
   const selectedSkill = Math.min(activeSkill, Math.max(0, commands.length - 1))
+  // @ 引用文件：和技能菜单同一套状态机，只是候选来自工作区搜索，且 token 可以在正文任何位置
+  const mentionMenuId = useId()
+  const [dismissedMention, setDismissedMention] = useState<string | null>(null)
+  const [activeMention, setActiveMention] = useState(0)
+  const [mentionState, setMentionState] = useState<MentionSearchState | null>(null)
+  const mentionSearch = useRef<ReturnType<typeof createMentionSearch> | null>(null)
+  const searchFilesRef = useRef(searchFiles)
+  searchFilesRef.current = searchFiles
+  const mention = searchFiles ? mentionQuery(draft.text, caret, selectionEnd) : null
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : null
+  const mentionMenuOpen = Boolean(focused && !disabled && mention && dismissedMention !== mentionKey)
+  const mentionEntries = mentionMenuOpen ? mentionState?.result?.entries ?? [] : []
+  const selectedMention = Math.min(activeMention, Math.max(0, mentionEntries.length - 1))
   const mounted = useRef(true)
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
@@ -208,10 +227,19 @@ function ComposerBody({
     } catch (error) { showError(error) }
     finally { inFlight.current = false; if (mounted.current) setSubmitting(false) }
   }
+  /** 光标落在 @ token 末尾就发起搜索，离开就停；请求由 mention-search 防抖、缓存并丢弃迟到结果 */
+  const syncMentionSearch = (text: string, at: number, end: number) => {
+    if (!searchFilesRef.current) return
+    const next = mentionQuery(text, at, end)
+    if (!next) { mentionSearch.current?.cancel(); return }
+    mentionSearch.current ??= createMentionSearch((query, signal) => searchFilesRef.current!(query, signal), state => { if (mounted.current) setMentionState(state) })
+    mentionSearch.current.request(next.query)
+  }
   const positionInput = (next: { text: string; caret: number }) => {
     updateDraft({ ...currentDraft.current, text: next.text })
     setCaret(next.caret)
     setSelectionEnd(next.caret)
+    syncMentionSearch(next.text, next.caret, next.caret)
     queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret) })
   }
   const chooseSkill = (command: SkillCommand) => {
@@ -224,9 +252,26 @@ function ComposerBody({
     setFocused(true)
     positionInput(beginSkillCommand(currentDraft.current.text))
   }
+  const chooseMention = (entry: WorkspaceSearchEntry) => {
+    if (!mention) return
+    setActiveMention(0)
+    // 选目录后 token 变成 @dir/，光标还在 token 末尾，浮层继续列这个目录；选文件后光标落在空格后，浮层自然关掉
+    positionInput(completeMention(currentDraft.current.text, mention, entry))
+  }
+  const useMention = () => {
+    setDismissedMention(null)
+    setFocused(true)
+    positionInput(beginMention(currentDraft.current.text, caret))
+  }
+  const dismissMention = () => {
+    setDismissedMention(mentionKey)
+    mentionSearch.current?.cancel()
+  }
   useEffect(() => { setActiveSkill(0) }, [queryKey])
+  useEffect(() => { setActiveMention(0) }, [mentionKey])
+  const suggestionsOpen = skillMenuOpen || mentionMenuOpen
   useLayoutEffect(() => {
-    if (!skillMenuOpen || !input.current) return
+    if (!suggestionsOpen || !input.current) return
     const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
     const measure = () => {
       const rect = surface.getBoundingClientRect()
@@ -241,7 +286,7 @@ function ComposerBody({
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     resize?.observe(surface)
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
-  }, [skillMenuOpen])
+  }, [suggestionsOpen])
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
@@ -476,6 +521,20 @@ function ComposerBody({
         return
       }
     }
+    if (mentionMenuOpen) {
+      if (event.key === 'Escape') { event.preventDefault(); dismissMention(); return }
+      if (mentionEntries.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault()
+        setActiveMention((selectedMention + (event.key === 'ArrowDown' ? 1 : -1) + mentionEntries.length) % mentionEntries.length)
+        return
+      }
+      // 没有候选也没在加载时（查询没匹配到文件）不拦 Enter，照常发送
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && (mentionEntries.length || mentionState?.loading || mention?.query === '')) {
+        event.preventDefault()
+        if (!mentionState?.loading && mentionEntries[selectedMention]) chooseMention(mentionEntries[selectedMention])
+        return
+      }
+    }
     if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
     if (event.key === 'Escape' && running && onCancel && !disabled) { event.preventDefault(); void onCancel().catch(showError); return }
     if (event.key !== 'Enter') return
@@ -504,6 +563,9 @@ function ComposerBody({
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+          {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
+            activeIndex={selectedMention} onActiveChange={setActiveMention} onChoose={chooseMention} onRetry={() => mentionSearch.current?.retry()}
+            style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
           {draggingFiles && (
             <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
               <HugeiconsIcon icon={Attachment01Icon} size={20} />
@@ -514,22 +576,29 @@ function ComposerBody({
             ref={input}
             className="composer-input"
             rows={2}
-            placeholder={placeholder ?? t('composer.placeholder')}
+            placeholder={placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
             aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
             aria-autocomplete="list"
-            aria-controls={skillMenuOpen ? skillMenuId : undefined}
-            aria-activedescendant={skillMenuOpen && commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined}
+            aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
+            aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
             value={draft.text}
             disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
             onChange={(event) => {
+              const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
               updateDraft({ ...currentDraft.current, text: event.target.value })
-              setCaret(event.target.selectionStart ?? event.target.value.length)
-              setSelectionEnd(event.target.selectionEnd ?? event.target.value.length)
+              setCaret(at)
+              setSelectionEnd(end)
               setDismissedSlash(null)
+              setDismissedMention(null)
+              syncMentionSearch(event.target.value, at, end)
             }}
-            onSelect={event => { setCaret(event.currentTarget.selectionStart); setSelectionEnd(event.currentTarget.selectionEnd) }}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onSelect={event => {
+              setCaret(event.currentTarget.selectionStart)
+              setSelectionEnd(event.currentTarget.selectionEnd)
+              syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+            }}
+            onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
+            onBlur={() => { setFocused(false); mentionSearch.current?.cancel() }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             autoFocus
@@ -579,7 +648,8 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}>
+              <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}
+                onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>
             </div>

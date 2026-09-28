@@ -268,6 +268,49 @@
   background: var(--accent);
   color: var(--accent-foreground);
 }
+.composer-mention-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.composer-mention-option > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.composer-mention-name {
+  flex-shrink: 0;
+  max-width: 65%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.composer-mention-dir {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.composer-skill-option[aria-selected='true'] > svg,
+.composer-skill-option[aria-selected='true'] .composer-mention-dir {
+  color: inherit;
+  opacity: 0.75;
+}
+.composer-mention-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 6px 9px;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
 .capability-save-state {
   padding: 0 8px;
   flex-shrink: 0;

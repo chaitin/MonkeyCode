@@ -29,6 +29,7 @@ import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
 import { submittingMessage, visibleUserParts } from './transcript'
+import { mentionSegments } from './mention-query'
 import { pendingSteers, steerWaitReason } from './steer-wait'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
@@ -58,20 +59,23 @@ const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTML
 
 type ReuseMessage = (message: ViewMessage) => void
 
-export function TranscriptView({ view, onOpenFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onReuseMessage?: ReuseMessage }) {
+/** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
+export type OpenWorkspaceFile = (path: string) => void
+
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onReuseMessage={onReuseMessage} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onReuseMessage?: ReuseMessage }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -223,12 +227,14 @@ function TranscriptContent({ view, onOpenFile, onReuseMessage }: { view: Session
           running={running}
           cwd={view.cwd}
           onOpenFile={onOpenFile}
+          onOpenWorkspaceFile={onOpenWorkspaceFile}
           onReuseMessage={onReuseMessage}
         />
       ))}
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
+        onOpenWorkspaceFile={onOpenWorkspaceFile}
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
@@ -239,7 +245,7 @@ function TranscriptContent({ view, onOpenFile, onReuseMessage }: { view: Session
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
-      {atLatest && <PendingSteers view={view} />}
+      {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
         <Alert variant="destructive" className="mr-12">
@@ -296,11 +302,12 @@ interface MessageRowProps {
   running: boolean
   cwd: string
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
+  onOpenWorkspaceFile?: OpenWorkspaceFile
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
 }
 
-function UserMessage({ sessionId, id, parts, template, pending, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; children: ReactNode }) {
+function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
   return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
     <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground${pending ? ' opacity-70' : ''}`}>
@@ -315,7 +322,9 @@ function UserMessage({ sessionId, id, parts, template, pending, children }: { se
             <span className="truncate">{part.title}</span>
           </span>
         ) : part.type === 'text' ? (
-          <span key={partIndex}>{part.text}</span>
+          <span key={partIndex}>{mentionSegments(part.text).map((segment, segmentIndex) => segment.type === 'text'
+            ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
+            : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>
         ) : part.type === 'file' && isImageFile(part.name) ? (
           // 附件在会话工作区里，经运行时按 file: URI 读成 data URL；进入视口才加载
           <AttachmentImage key={partIndex} source={{ kind: 'workspace', sessionId, path: part.uri }} name={part.name} />
@@ -331,10 +340,17 @@ function UserMessage({ sessionId, id, parts, template, pending, children }: { se
   </div>
 }
 
+/** 正文里的 @路径 画成 chip：工作区文件可点开右栏预览；目录和没有打开入口的地方只是标记。复制和复用仍用原文 */
+function MentionChip({ path, raw, onOpen }: { path: string; raw: string; onOpen?: OpenWorkspaceFile }) {
+  const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-current/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
+  if (!onOpen || path.endsWith('/')) return <span className={className} data-mention={path}>{raw}</span>
+  return <button type="button" className={className + ' cursor-pointer hover:bg-background/20'} data-mention={path} title={path} onClick={() => onOpen(path)}>{raw}</button>
+}
+
 const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'session.steer.waitQuestion', compact: 'session.steer.waitCompact', model: 'session.steer.waitModel' } as const
 
 /** 已送达引擎、等待插入本轮的消息：固定在消息流末尾，说明在等什么；审批和提问可以直接跳过去处理 */
-function PendingSteers({ view }: { view: SessionView }) {
+function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
   const { t } = useTranslation()
   const { scrollToBottom } = useStickToBottomContext()
   const steers = pendingSteers(view)
@@ -357,6 +373,7 @@ function PendingSteers({ view }: { view: SessionView }) {
     sessionId={view.id}
     id={`steer:${message.id}`}
     pending
+    onOpenWorkspaceFile={onOpenWorkspaceFile}
     parts={[
       ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
       ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
@@ -371,7 +388,7 @@ function PendingSteers({ view }: { view: SessionView }) {
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -391,7 +408,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template}>
+        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
         </UserMessage>
       ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error') ? (

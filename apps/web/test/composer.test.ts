@@ -4,6 +4,8 @@ import * as drafts from '../src/features/sessions/drafts.ts'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as errors from '../src/shared/errors.ts'
+import * as mentionQuery from '../src/features/sessions/mention-query.ts'
+import * as mentionSearch from '../src/features/sessions/mention-search.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 
@@ -17,6 +19,8 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/C
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 const tick = () => new Promise((resolve) => setImmediate(resolve))
+// @ 搜索有 100ms 防抖，等它发出请求并拿到结果
+const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
 
 // 驱动真实组件的输入/选择/提交回调；提示浮层和原生文件对话框作为宿主边界。
 function fixture() {
@@ -64,6 +68,9 @@ function fixture() {
     './composer.css': {},
     './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
     './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
+    './FileMentionMenu': { FileMentionMenu: 'FileMentionMenu' },
+    './mention-query': mentionQuery,
+    './mention-search': mentionSearch,
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     './skill-commands': skillModule.exports,
     './drafts': drafts,
@@ -114,6 +121,8 @@ function fixture() {
           nodes().find(node => node.type === 'ComposerMenu').props.children(() => {})
         },
         suggestions: () => nodes().find(node => node.type === 'SkillCommandMenu'),
+        mentions: () => nodes().find(node => node.type === 'FileMentionMenu'),
+        mention: () => nodes().find(node => node.type === 'ComposerMenu').props.onMention?.(() => {}),
         focus: () => nodes().find(node => node.type === 'textarea').props.onFocus(),
         dragging: () => nodes().find((node) => node.props.className === 'conversation-composer').props['data-dragging-files'],
         drag: (kind: string, values: unknown[] = [], types = ['Files']) => {
@@ -838,4 +847,99 @@ test('image attachments open a viewer from their chip: new files are read throug
   fresh.button('composer.addAttachment').props.onClick()
   await tick()
   assert.deepEqual(fresh.find('AttachmentImage').map((node) => node.props.source), [{ kind: 'host', uri: 'file:///tmp/shot.png' }])
+})
+
+// 运行时返回的目录不带末尾斜杠；这里用斜杠标记目录只是为了写起来短
+const files = (paths: string[]) => ({ entries: paths.map(path => path.endsWith('/') ? { path: path.slice(0, -1), kind: 'directory' as const } : { path, kind: 'file' as const }), indexed: paths.length, truncated: false })
+const searchFor = (queries: string[], answer: (query: string) => ReturnType<typeof files>) => async (query: string) => { queries.push(query); return answer(query) }
+
+test('typing @ opens file suggestions, Enter completes the chosen file without sending, and the next Enter sends the text as-is', async () => {
+  const sent: unknown[] = []
+  const queries: string[] = []
+  const composer = fixture().mount('mention', {
+    searchFiles: searchFor(queries, () => files(['src/app.ts', 'src/'])),
+    onSubmit: async (...args: unknown[]) => { sent.push(args) },
+  })
+  composer.focus()
+  composer.text('look at @')
+  assert.ok(composer.mentions(), 'the menu opens before the search answers')
+  await settle()
+  assert.deepEqual(queries, [''])
+  assert.deepEqual(composer.mentions().props.result.entries.map((entry: any) => [entry.path, entry.kind]), [['src/app.ts', 'file'], ['src', 'directory']])
+  assert.equal(composer.input().props['aria-activedescendant'], 'skill-menu-0')
+  composer.text('look at @ap')
+  await settle()
+  assert.deepEqual(queries, ['', 'ap'])
+  assert.equal(composer.key(), true)
+  assert.equal(composer.input().props.value, 'look at @src/app.ts ')
+  assert.equal(sent.length, 0, 'the first Enter completes the mention')
+  assert.equal(composer.mentions(), undefined)
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [['look at @src/app.ts', []]])
+})
+
+test('choosing a directory keeps suggestions open inside it; Escape dismisses until the text changes; IME keys are ignored', async () => {
+  const queries: string[] = []
+  const composer = fixture().mount('mention-dir', { searchFiles: searchFor(queries, query => files(query === 'src/' ? ['src/app.ts'] : ['src/'])) })
+  composer.focus()
+  composer.text('@s')
+  await settle()
+  composer.key({ key: 'Tab' })
+  assert.equal(composer.input().props.value, '@src/')
+  await settle()
+  assert.deepEqual(queries, ['s', 'src/'])
+  assert.deepEqual(composer.mentions().props.result.entries.map((entry: any) => entry.path), ['src/app.ts'])
+  assert.equal(composer.key({ key: 'Enter', nativeEvent: { isComposing: true } }), false)
+  assert.equal(composer.input().props.value, '@src/')
+  composer.key({ key: 'Escape' })
+  assert.equal(composer.mentions(), undefined)
+  assert.equal(composer.input().props.value, '@src/', 'Escape keeps the text')
+  composer.text('@src/a')
+  assert.ok(composer.mentions(), 'editing the text reopens the menu')
+})
+
+test('@ inside a word, an empty answer, or a composer without workspace search never blocks sending', async () => {
+  const sent: unknown[] = []
+  const plain = fixture().mount('mention-off', { onSubmit: async (...args: unknown[]) => { sent.push(args) } })
+  plain.focus()
+  plain.text('mail me@example.com @')
+  assert.equal(plain.mentions(), undefined, 'no search, no menu')
+  plain.key()
+  await tick()
+  // 复制一份再断言，免得 deepEqual 的类型收窄挡住后面的 push
+  assert.deepEqual(sent.slice(), [['mail me@example.com @', []]])
+  const searching = fixture().mount('mention-email', { searchFiles: searchFor([], () => files([])), onSubmit: async (...args: unknown[]) => { sent.push(args) } })
+  searching.focus()
+  searching.text('mail me@example')
+  assert.equal(searching.mentions(), undefined, 'e-mail addresses do not open the menu')
+  searching.text('see @nothing')
+  await settle()
+  assert.deepEqual(searching.mentions().props.result.entries, [])
+  searching.key()
+  await tick()
+  assert.deepEqual(sent.at(-1), ['see @nothing', []], 'Enter with no matching file sends the message')
+})
+
+test('while the search is loading Enter waits instead of sending, and the actions menu starts a mention at the caret', async () => {
+  const sent: unknown[] = []
+  let answer!: (value: ReturnType<typeof files>) => void
+  const composer = fixture().mount('mention-loading', { searchFiles: () => new Promise<ReturnType<typeof files>>(resolve => { answer = resolve }), onSubmit: async (...args: unknown[]) => { sent.push(args) } })
+  composer.focus()
+  composer.text('@ap')
+  await settle()
+  assert.equal(composer.mentions().props.loading, true)
+  assert.equal(composer.key(), true)
+  assert.equal(sent.length, 0, 'Enter is swallowed while loading')
+  answer(files(['src/app.ts']))
+  await tick()
+  composer.key()
+  assert.equal(composer.input().props.value, '@src/app.ts ')
+  const other = fixture().mount('mention-menu', { searchFiles: searchFor([], () => files([])) })
+  other.text('Check this')
+  other.mention()
+  assert.equal(other.input().props.value, 'Check this @')
+  assert.ok(other.mentions())
+  const withoutSearch = fixture().mount('mention-menu-off', {})
+  assert.equal(withoutSearch.find('ComposerMenu')[0].props.onMention, undefined, 'no workspace search, no menu item')
 })

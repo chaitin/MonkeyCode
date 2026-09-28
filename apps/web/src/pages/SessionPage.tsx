@@ -30,6 +30,7 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { DesignChatDock } from '@/pages/DesignChatDock'
 import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
 import { usePrefs } from '@/shared/prefs/store'
+import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 
 // Zustand 的快照必须保持引用稳定，包括配置尚未加载或断线清空后的空列表。
 const EMPTY_MODELS: ModelListing[] = []
@@ -136,7 +137,7 @@ export function SessionPage() {
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} onReuseMessage={reuseMessage} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             <ConversationComposer
@@ -159,6 +160,7 @@ export function SessionPage() {
               onModeChange={(mode) => setMode(view.id, mode)}
               context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
               workspace={view.cwd}
+              searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
               onSubmit={async (text, files) => {
                 if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
                 await send(view.id, text, files, view.design ? selectedCanvasNodes : undefined)

@@ -6,12 +6,13 @@ import type { WorkspaceChange, WorkspaceChanges, WorkspaceDiff, WorkspaceDirecto
 import { previewFile } from './file-preview.ts'
 import type { SessionStore } from './sessions.ts'
 
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const rel = relative(root, path)
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
 }
 
-async function workspaceRoot(store: SessionStore, id: string): Promise<string> {
+/** 会话工作区的真实路径；会话不存在时抛错 */
+export async function workspaceRoot(store: SessionStore, id: string): Promise<string> {
   const session = store.get(id)
   if (!session) throw new Error('Session not found')
   return realpath(session.cwd)
@@ -74,7 +75,8 @@ export async function readWorkspaceFile(store: SessionStore, id: string, input: 
   }
 }
 
-async function git(cwd: string, args: string[], limit = 2 * 1024 * 1024) {
+/** 只读 git 调用：status / diff 之前先禁掉过滤驱动，其余参数原样交给 runGit */
+export async function git(cwd: string, args: string[], limit = 2 * 1024 * 1024) {
   const overrides: string[] = []
   if (args[0] === 'status' || args[0] === 'diff') {
     const config = await runGit(cwd, ['config', '--null', '--name-only', '--list'])
@@ -87,7 +89,8 @@ async function git(cwd: string, args: string[], limit = 2 * 1024 * 1024) {
   return runGit(cwd, args, limit, overrides)
 }
 
-function runGit(cwd: string, args: string[], limit = 2 * 1024 * 1024, overrides: string[] = []): Promise<{ code: number; output: string; truncated: boolean }> {
+/** 加固过的 git 子进程：干净环境、不跑 hooks 和 fsmonitor、10 秒超时、输出封顶；stderr 丢弃 */
+export function runGit(cwd: string, args: string[], limit = 2 * 1024 * 1024, overrides: string[] = []): Promise<{ code: number; output: string; truncated: boolean }> {
   return new Promise((resolveResult, reject) => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -156,7 +159,11 @@ export function parseGitStatus(output: string, root: string, cwd: string): Works
 }
 
 export async function workspaceChanges(store: SessionStore, id: string): Promise<WorkspaceChanges> {
-  const cwd = await workspaceRoot(store, id)
+  return gitWorkspaceChanges(await workspaceRoot(store, id))
+}
+
+/** 某个目录里的 git 变更；不是仓库或本机没有 git 时按“没有 git”返回，不报错 */
+export async function gitWorkspaceChanges(cwd: string): Promise<WorkspaceChanges> {
   let top
   try {
     top = await git(cwd, ['rev-parse', '--show-toplevel'])
