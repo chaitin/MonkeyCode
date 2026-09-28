@@ -88,6 +88,24 @@ test('selected PPTX template downloads its bundle and requires a presentation ou
   assert.equal(f.calls.length, 2)
 })
 
+test('image generation task skips the design workflow', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'design-image-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const state = initializeDesignTask(cwd, 'image-session', {
+    designType: 'image',
+    designTypeSource: 'user',
+    initialArtifactType: 'image',
+    templateRef: null,
+    designSystemRef: null,
+    mediaModelId: null,
+  })
+  const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(rule, /initial artifact `image`/)
+  assert.match(rule, /direct image generation/)
+  assert.match(rule, /Load the `image-generation` skill/)
+  assert.match(rule, /Do not load `canvas-workflow`/)
+})
+
 test('unselected templates and image tasks never download', async () => {
   const fetcher: typeof fetch = async () => { throw new Error('unexpected request') }
   assert.equal(await prepareDesignTemplate('', undefined, fetcher), undefined)

@@ -787,18 +787,69 @@ body.is-chat-dragging webview {
 }
 
 .design-canvas-asset-sidebar header {
-  height: 42px;
-  padding: 0 8px 0 12px;
+  height: 48px;
+  padding: 0 8px 0 10px;
   border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
 }
 
-.design-canvas-asset-sidebar header strong {
+.design-canvas-asset-tabs {
+  display: grid;
   flex: 1;
-  font-size: 13px;
-  font-weight: 600;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: color-mix(in oklab, var(--muted) 80%, transparent);
 }
 
-.design-canvas-asset-sidebar header button,
+.design-canvas-asset-tabs button {
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.design-canvas-asset-tabs button[aria-selected='true'] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.design-canvas-asset-search {
+  display: block;
+  margin: 10px 10px 0;
+}
+
+.design-canvas-asset-search input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+.design-canvas-asset-search input:focus { outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent); outline-offset: 1px; }
+
+.design-canvas-asset-back {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 32px;
+  margin-bottom: 4px;
+  padding: 0 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.design-canvas-asset-sidebar header > button,
 .design-canvas-asset-list button {
   display: inline-flex;
   align-items: center;
@@ -809,20 +860,25 @@ body.is-chat-dragging webview {
   cursor: pointer;
 }
 
-.design-canvas-asset-sidebar header button {
+.design-canvas-asset-sidebar header > button {
   width: 28px;
   height: 28px;
   border-radius: 8px;
 }
 
-.design-canvas-asset-sidebar header button:hover,
+.design-canvas-asset-sidebar header > button:hover,
 .design-canvas-asset-list button:hover {
   background: var(--muted);
   color: var(--foreground);
 }
 
+.design-canvas-asset-list button[aria-current='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
 .design-canvas-asset-upload {
-  margin: 10px 10px 0;
+  margin: 0 10px 10px;
   height: 32px;
   justify-content: center;
   border: 1px dashed color-mix(in oklab, var(--border) 80%, transparent);
@@ -872,6 +928,61 @@ body.is-chat-dragging webview {
 
 .design-canvas-asset-list button:disabled { opacity: 0.45; cursor: default; }
 .design-canvas-asset-list button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.design-canvas-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.design-canvas-asset-list .design-canvas-layer-select {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+.design-canvas-layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.design-canvas-layer-actions {
+  display: flex;
+  flex: none;
+}
+
+.design-canvas-asset-list .design-canvas-layer-actions button {
+  width: 24px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--muted-foreground);
+}
+
+.design-canvas-layer-row.is-dragging { opacity: 0.45; }
+.design-canvas-layer-row.is-drop-before { box-shadow: inset 0 2px 0 var(--foreground); }
+.design-canvas-layer-row.is-drop-after { box-shadow: inset 0 -2px 0 var(--foreground); }
+
+.design-canvas-layer-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 28px;
+  color: var(--muted-foreground);
+  cursor: grab;
+}
+
+.design-canvas-layer-grip:active { cursor: grabbing; }
+.design-canvas-layer-grip[draggable='false'] { opacity: 0.35; cursor: default; }
+
+.design-canvas-layer-grip svg,
+.design-canvas-layer-actions svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 .design-canvas-asset-thumb {
   display: inline-flex;
@@ -1251,6 +1362,11 @@ body.is-chat-dragging webview {
 
 .design-canvas-viewport.is-space-panning:not(.is-panning) * {
   cursor: grab !important;
+}
+
+.design-canvas-viewport.is-zoom-holding,
+.design-canvas-viewport.is-zoom-holding * {
+  cursor: zoom-in !important;
 }
 
 .design-canvas-world {

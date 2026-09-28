@@ -2,6 +2,7 @@ import { installSkill } from '../test-helpers/skills.ts'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
 import { localRulesFile } from '../store/resource-paths.ts'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -26,6 +27,8 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(expert.skills.some(skill => skill.name === 'reference-image-style' && !skill.invokable))
   assert.ok(expert.skills.some(skill => skill.name === 'poster-design'))
   assert.ok(expert.skills.some(skill => skill.name === 'logo-design'))
+  const sourceExpert = builtinDesignExpert(fileURLToPath(new URL('../../../design-expert/', import.meta.url)))
+  assert.ok(sourceExpert.skills.some(skill => skill.name === 'image-generation' && skill.invokable))
   assert.ok(expert.skills.some(skill => skill.name === 'greeting-card-design'))
   assert.ok(expert.skills.some(skill => skill.name === 'craft-typography' && !skill.invokable))
   const manifest = JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }

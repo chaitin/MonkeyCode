@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { CanvasNode } from '@monkeyai/protocol'
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
 import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
 import { bounds, fitView, nodeBounds, type Point, type Rect } from './navigation-geometry'
@@ -85,8 +85,8 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, appe
           <span>{Math.round(scale * 100)}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" sideOffset={10} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>缩小</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大<DropdownMenuShortcut>+</DropdownMenuShortcut></DropdownMenuItem>
+          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>缩小<DropdownMenuShortcut>−</DropdownMenuShortcut></DropdownMenuItem>
           <DropdownMenuItem onClick={fit}>合适</DropdownMenuItem>
           <DropdownMenuSeparator />
           {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>缩放至 {value * 100}%</DropdownMenuItem>)}

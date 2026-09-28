@@ -36,4 +36,12 @@ test('canvas help button opens the guide menu', async (t) => {
   const appShortcuts = [...container.querySelectorAll('button')].find(item => item.textContent === '应用快捷键')!
   await React.act(async () => appShortcuts.click())
   assert.deepEqual(opened, ['shortcuts'])
+
+  const feedback = [...container.querySelectorAll('button')].find(item => item.textContent === '反馈')!
+  await React.act(async () => feedback.click())
+  assert.match(container.querySelector('.design-help-panel')?.textContent ?? '', /打开诊断/)
+  const outside = document.createElement('div')
+  document.body.append(outside)
+  await React.act(async () => outside.dispatchEvent(new window.Event('pointerdown', { bubbles: true })))
+  assert.equal(container.querySelector('.design-help-panel'), null)
 })

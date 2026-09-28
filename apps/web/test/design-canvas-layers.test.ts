@@ -73,9 +73,12 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     Object.defineProperty(event, 'pointerId', { value: 1 })
     element.dispatchEvent(event)
   }
-  assert.match(container.querySelector('.design-canvas-global-toolbar')?.textContent ?? '', /选择.*移动.*图层.*合成图片/)
-  const globalLayerRows = [...container.querySelectorAll('.design-global-layer-row')]
-  assert.deepEqual(globalLayerRows.map(row => row.querySelector('.design-global-layer-name')?.textContent), ['另一容器', '花朵', '背景'], '全局图层列表应从上到下展示全部容器')
+  assert.match(container.querySelector('.design-canvas-global-toolbar')?.textContent ?? '', /选择.*移动.*合成图片/)
+  assert.equal(container.querySelector('[aria-label="打开图层列表"]'), null, '全局图层菜单已并入画布列表')
+  const openCanvas = container.querySelector('[aria-label="画布"]') as HTMLButtonElement
+  await React.act(async () => openCanvas.click())
+  const globalLayerRows = [...container.querySelectorAll('.design-canvas-layer-row')]
+  assert.deepEqual(globalLayerRows.map(row => row.querySelector('.design-canvas-layer-name')?.textContent), ['另一容器', '花朵', '背景'], '画布列表应从上到下展示全部图层')
   const moveFlowerUp = container.querySelector('[aria-label="上移花朵"]') as HTMLButtonElement
   assert.equal(moveFlowerUp.disabled, false)
   await React.act(async () => moveFlowerUp.click())

@@ -127,7 +127,7 @@ export function HomePage() {
           <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) setDesignPrimary(undefined) }} disabled={!ready || busy} />
         </div>
 
-        {design && designPrimary !== 'logo' && <div className="new-session-resource">
+        {design && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
           <DesignCategoryPicker
             primary={designPrimary}
             disabled={!ready || busy}
