@@ -219,7 +219,14 @@ export function SessionPage() {
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
-        <DesignSessionCanvas sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}>
+        <DesignSessionCanvas sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
+          preview={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? {
+            designPath: view.design.localDesignPath,
+            nodes: canvasDocument?.nodes.filter(node => node.type === 'html') ?? [],
+            focusedNodeId: canvasSelection?.focusedNodeId,
+            revision: canvasDocument?.updatedAt,
+            deck: view.design.designType === 'slide_deck',
+          } : undefined}>
           <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {
             setDesignChatCollapsed(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)

@@ -10,6 +10,7 @@ test('canvas and browser switch keeps a single embedded browser lease', async (t
   const loader = createSourceLoader({
     '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active) }) },
     '@/features/workspace/workspace.css': {},
+    './DesignArtifactPreview': { DesignArtifactPreview: () => null },
   })
   const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
   const { embeddedBrowserHolder, releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))

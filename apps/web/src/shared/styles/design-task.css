@@ -208,6 +208,14 @@
 .design-example-detail-copy [data-slot="dialog-description"] { flex: 1; overflow-y: auto; white-space: pre-wrap; }
 .design-example-detail-copy > button { margin-top: auto; }
 .design-example-card.is-loading { aspect-ratio: 4 / 5; border-radius: 10px; background: linear-gradient(100deg, var(--muted) 30%, color-mix(in srgb, var(--muted) 55%, var(--background)) 50%, var(--muted) 70%); background-size: 220% 100%; animation: design-example-loading 1.4s ease-in-out infinite; cursor: default; }
+.design-examples[data-design-type="prototype"] .design-example-card { flex-basis: clamp(170px, 19vw, 205px); }
+.design-examples[data-design-type="slide_deck"] .design-example-card { flex-basis: clamp(170px, 19vw, 205px); }
+.design-examples[data-design-type="prototype"] .design-example-preview { aspect-ratio: 3 / 2; }
+.design-examples[data-design-type="slide_deck"] .design-example-preview { aspect-ratio: 16 / 9; }
+.design-examples:is([data-design-type="prototype"], [data-design-type="slide_deck"]) .design-example-preview { background: var(--muted); }
+.design-examples[data-design-type="prototype"] .design-example-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.design-examples[data-design-type="prototype"] .design-example-card.is-loading { aspect-ratio: 3 / 2; }
+.design-examples[data-design-type="slide_deck"] .design-example-card.is-loading { aspect-ratio: 16 / 9; }
 @keyframes design-example-loading { to { background-position-x: -220%; } }
 @media (max-width: 640px) {
   .design-task-modes button { padding-inline: 12px; font-size: 12px; }

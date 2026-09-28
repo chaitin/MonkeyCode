@@ -84,6 +84,8 @@ test('selected PPTX template downloads its bundle and requires a presentation ou
   const rule = readFileSync(join(f.cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
   assert.match(rule, /real \.pptx file/)
   assert.match(rule, /bundled slide layouts and assets/)
+  assert.match(rule, /one HTML canvas node per slide/)
+  assert.match(rule, /supplementary approximations/)
   assert.doesNotMatch(rule, /Create HTML nodes with/)
   assert.equal(f.calls.length, 2)
 })

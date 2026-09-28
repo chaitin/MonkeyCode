@@ -2,14 +2,17 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
+import type { HtmlCanvasNode } from '@monkeyai/protocol'
+import { DesignArtifactPreview } from './DesignArtifactPreview'
 import '@/features/workspace/workspace.css'
 
-export type DesignSurface = 'canvas' | 'browser'
+export type DesignSurface = 'canvas' | 'browser' | 'preview'
 
-export function DesignSessionCanvas({ sessionId, scope, navigation, chatCollapsed = false, onExpandChat, children }: {
+export function DesignSessionCanvas({ sessionId, scope, navigation, preview, chatCollapsed = false, onExpandChat, children }: {
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
+  preview?: { designPath: string; nodes: HtmlCanvasNode[]; focusedNodeId?: string; revision?: number; deck: boolean }
   chatCollapsed?: boolean
   onExpandChat?(): void
   children: ReactNode
@@ -27,7 +30,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, chatCollapse
   }
   return (
     <div className="design-session-canvas">
-      <div className="design-surface-switch" role="tablist" aria-label="画布视图">
+      <div className="design-surface-switch" role="tablist" aria-label="设计视图">
         <button type="button" role="tab" className="is-canvas" aria-selected={surface === 'canvas'} aria-pressed={surface === 'canvas'} aria-label="画布" title="画布" onClick={() => show('canvas')}>
           <CanvasIcon />
         </button>
@@ -35,11 +38,18 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, chatCollapse
           <GlobeIcon />
           浏览器
         </button>
+        {preview && <button type="button" role="tab" aria-selected={surface === 'preview'} aria-pressed={surface === 'preview'} onClick={() => show('preview')}>
+          <PreviewIcon />
+          {preview.deck ? '幻灯片预览' : '原型预览'}
+        </button>}
       </div>
       <div className="design-surface-pane" hidden={surface !== 'canvas'}>{children}</div>
       <div className="design-surface-pane is-browser" hidden={surface !== 'browser'}>
         <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} />
       </div>
+      {preview && <div className="design-surface-pane is-preview" hidden={surface !== 'preview'}>
+        {surface === 'preview' && <DesignArtifactPreview scope={scope} {...preview} />}
+      </div>}
       {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
         <ChatIcon />
       </button>}
@@ -71,4 +81,8 @@ function GlobeIcon() {
       <path d="M2.75 8h10.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
     </svg>
   )
+}
+
+function PreviewIcon() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2.5 6h11" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
 }
