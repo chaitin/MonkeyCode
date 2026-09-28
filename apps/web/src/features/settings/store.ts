@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 
-import type { ConfigStatus, ConversationRule, ExpertSummary, LocalExpertDefinition, ModelListing, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -154,6 +154,12 @@ interface SettingsState {
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
   saveModel(input: UserModelInput, id?: string): Promise<void>
+  /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
+  discoverModels(input: DiscoverModelsInput): Promise<DiscoveredModel[]>
+  /** 批量新建，逐条返回结果；服务端已建成的不回滚 */
+  createModels(inputs: CreateUserModelInput[]): Promise<ModelCreateResult[]>
+  /** 向服务商试发一次最小请求；调不通也是正常返回，带分类原因 */
+  testModel(input: ModelTestRequest): Promise<ModelTestResult>
   deleteModel(id: string): Promise<void>
   rememberThinking(model: string, thinking: ModelThinking): Promise<void>
   saveMcp(servers: McpServer[]): Promise<void>
@@ -379,6 +385,13 @@ export const useSettings = create<SettingsState>((set, get) => {
     getModel: (id) => scoped((agent) => agent.request<UserModel>('_monkeyai/config/models/get', { id })),
     searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
+    discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
+    testModel: (input) => scoped((agent) => agent.request<ModelTestResult>('_monkeyai/config/models/test', input)),
+    createModels: async (inputs) => {
+      const response = await scoped((agent) => agent.request<{ results: ModelCreateResult[]; config: ConfigView }>('_monkeyai/config/models/create-many', { inputs }))
+      acceptConfig(response.config)
+      return response.results
+    },
     deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }),
     rememberThinking: async (model, thinking) => {
       const saved = await attempt((agent) => agent.request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', { model, thinking }), null)

@@ -1230,6 +1230,197 @@ test('new models require credentials and submit the configured upstream model se
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
+test('adding models can list the provider, prefill capabilities and create several at once, keeping failures for retry', async (t) => {
+  const discovered: unknown[] = [], created: any[][] = []
+  const view = await mount(t, ModelsSection, {
+    discoverModels: async (input: unknown) => {
+      discovered.push(input)
+      return [
+        { id: 'gpt-4o', context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true },
+        { id: 'mystery-1', display_name: 'Mystery' },
+        { id: 'text-embedding-3-small' },
+      ]
+    },
+    createModels: async (inputs: any[]) => {
+      created.push(inputs)
+      return inputs.map((input, index) => (created.length === 1 && input.model_id === 'mystery-1' ? { index, error: 'POST https://server.invalid/api/v1/models: HTTP 400' } : { index, id: 'created-' + index }))
+    },
+    saveModel: async () => {
+      throw new Error('batch additions must not use the single-model save')
+    },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  const fetch = button('settings.models.fetchModels')
+  assert.equal(fetch.disabled, true)
+  await type('model-url', 'https://model.invalid/v1')
+  assert.equal(fetch.disabled, true, 'listing needs the key as well')
+  await type('model-key', ' test-only-credential ')
+  assert.equal(fetch.disabled, false)
+  await click(fetch)
+  assert.deepEqual(discovered, [{ protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential' }])
+  const dialog = document.querySelector('[role="dialog"]')!
+  const checkbox = (name: string) => dialog.querySelector<HTMLElement>(`[role="checkbox"][aria-label="settings.models.selectModel: ${name}"]`)
+  assert.ok(checkbox('gpt-4o'))
+  assert.equal(checkbox('text-embedding-3-small'), null, 'non-chat models are folded by default')
+  await click(button('settings.models.showNonChat', dialog))
+  assert.ok(checkbox('text-embedding-3-small'))
+  assert.ok(document.getElementById('model-upstream'), 'manual entry stays until something is picked')
+  await click(checkbox('gpt-4o')!)
+  await click(checkbox('mystery-1')!)
+  assert.equal(document.getElementById('model-upstream'), null, 'picked models replace the single-model fields')
+  assert.equal((document.getElementById('model-row-context-gpt-4o') as HTMLInputElement).value, '128000')
+  assert.equal((document.getElementById('model-row-name-mystery-1') as HTMLInputElement).value, 'Mystery')
+  assert.equal((document.getElementById('model-row-context-mystery-1') as HTMLInputElement).value, '200000', 'unknown capabilities fall back to defaults')
+  assert.equal((document.getElementById('model-row-output-mystery-1') as HTMLInputElement).value, '32000', 'unknown capabilities fall back to defaults')
+  assert.doesNotMatch(dialog.textContent!, /capabilitiesUnknown|capabilitiesGuessHint/, 'prefilled capabilities are not flagged')
+  await type('model-row-context-mystery-1', '64000')
+  await submit()
+  const connection = { protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential' }
+  assert.deepEqual(created, [[
+    { display_name: 'gpt-4o', model_id: 'gpt-4o', ...connection, advanced_config: { context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true } },
+    { display_name: 'Mystery', model_id: 'mystery-1', ...connection, advanced_config: { context_window_tokens: 64000, max_output_tokens: 32000, supports_vision: false } },
+  ]])
+  assert.ok(document.querySelector('[role="dialog"]'), 'a failed entry keeps the dialog open')
+  assert.equal(document.getElementById('model-row-name-gpt-4o'), null, 'created models leave the list')
+  assert.match(dialog.textContent!, /HTTP 400/)
+  assert.deepEqual(messages, ['settings.models.addedMany'])
+  await submit()
+  assert.deepEqual(created[1].map((input: any) => input.model_id), ['mystery-1'])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.deepEqual(messages, ['settings.models.addedMany', 'settings.models.addedMany'])
+})
+
+test('a provider that cannot be listed explains why and still allows manual entry', async (t) => {
+  const writes: unknown[][] = []
+  const view = await mount(t, ModelsSection, {
+    discoverModels: async () => {
+      throw Object.assign(new Error('Internal error'), { code: -32603, data: { reason: 'upstream_models_unsupported', details: 'GET https://model.invalid/v1/models: HTTP 404' } })
+    },
+    saveModel: async (...args: unknown[]) => {
+      writes.push(args)
+    },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  await type('model-url', 'https://model.invalid/v1')
+  await type('model-key', 'test-only-credential')
+  await click(button('settings.models.fetchModels'))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(dialog.querySelector('[data-discovery-error]')!.textContent, 'settings.models.upstreamErrors.upstream_models_unsupported')
+  await type('model-name', 'Manual')
+  await type('model-upstream', 'manual-model')
+  await type('model-context', '64000')
+  await type('model-output', '4096')
+  await submit()
+  assert.deepEqual(writes, [[
+    { display_name: 'Manual', model_id: 'manual-model', protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', advanced_config: { context_window_tokens: 64000, max_output_tokens: 4096, supports_vision: false } },
+    undefined,
+  ]])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('a model can be test-called before saving, per row when adding several, showing the provider reason on failure', async (t) => {
+  const requests: any[] = []
+  let answer: any = { ok: true, model: 'echoed-model' }
+  const view = await mount(t, ModelsSection, {
+    discoverModels: async () => [{ id: 'gpt-4o', context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true }, { id: 'mystery-1' }],
+    testModel: async (input: unknown) => {
+      requests.push(input)
+      return answer
+    },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(button('settings.models.testModel', dialog).disabled, true, 'testing needs the connection details first')
+  await type('model-url', 'https://model.invalid/v1')
+  await type('model-key', 'test-only-credential')
+  assert.equal(button('settings.models.testModel', dialog).disabled, true, 'testing still needs a model ID')
+  await type('model-upstream', ' manual-model ')
+  await click(button('settings.models.testModel', dialog))
+  assert.deepEqual(requests, [{ protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', model_id: 'manual-model' }])
+  assert.match(dialog.textContent!, /settings.models.testPassed/)
+  // 改了密钥，之前的结果不再说明任何事
+  await type('model-key', 'another-credential')
+  assert.doesNotMatch(dialog.textContent!, /settings.models.testPassed/)
+  answer = { ok: false, reason: 'upstream_model_not_found', message: 'model manual-model does not exist' }
+  await click(button('settings.models.testModel', dialog))
+  assert.match(dialog.textContent!, /settings.models.upstreamErrors.upstream_model_not_found/)
+  assert.match(dialog.textContent!, /model manual-model does not exist/)
+  // 列出型号后每行单独试调用
+  await click(button('settings.models.fetchModels', dialog))
+  await click(dialog.querySelector<HTMLElement>('[role="checkbox"][aria-label="settings.models.selectModel: mystery-1"]')!)
+  answer = { ok: true, model: 'mystery-1' }
+  await click(button('settings.models.testSelected: mystery-1', dialog))
+  assert.deepEqual(requests.at(-1), { protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'another-credential', model_id: 'mystery-1' })
+  assert.match(dialog.querySelector('[data-model-row="mystery-1"]')!.textContent!, /settings.models.testPassed/)
+  assert.equal(requests.length, 3, 'testing one row does not call the others')
+  await click(button('settings.common.cancel', dialog))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('model rows describe what is actually called instead of an opaque identifier', async (t) => {
+  const data: any = config()
+  const base = { ownership_type: 'user', user: { id: 'me', name: 'Owner' }, source: 'mine', ready: true, context_window_tokens: 200000, max_output_tokens: 32000, protocol: 'anthropic' } as const
+  data.models.all = [
+    { ...base, id: 'aaaaaaaa-1111-4000-8000-000000000001', model: 'deepseek-v4-flash@aaaaaaaa-1111-4000-8000-000000000001', display_name: 'Same name', supports_vision: true, credit_multiplier: 1 },
+    { ...base, id: 'bbbbbbbb-2222-4000-8000-000000000002', model: 'kimi-k2', display_name: 'Same name', supports_vision: false, credit_multiplier: 1.5, shared_users: [{ id: 'x', name: 'X' }] },
+    { ...base, id: 'cccccccc-3333-4000-8000-000000000003', model: 'cccccccc-3333-4000-8000-000000000003', display_name: 'Legacy', supports_vision: false, credit_multiplier: 1 },
+  ]
+  const view = await mount(t, ModelsSection, { config: data })
+  await click(button('settings.resources.categories.mine'))
+  const rows = [...view.querySelectorAll('[data-resource-row]')].map((row) => row.textContent ?? '')
+  const row = (marker: string) => {
+    const found = rows.find((text) => text.includes(marker))
+    assert.ok(found, 'missing row: ' + marker)
+    return found
+  }
+  assert.match(row('deepseek-v4-flash'), /Anthropic · deepseek-v4-flash · settings.models.contextSummary · settings.models.visionTag/)
+  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.models.creditMultiplier · settings.models.sharedWith/)
+  // 目录只给了资源 ID 的老格式，没有型号可展示，也绝不把 UUID 当型号显示
+  assert.match(row('Legacy'), /Anthropic · settings.models.contextSummary/)
+  for (const row of rows) assert.doesNotMatch(row, /[0-9a-f]{8}-|aaaaaaaa|bbbbbbbb|cccccccc/, 'no resource identifier fragments in the list')
+})
+
+test('an existing model is tested by ID without retyping its key, and edited connection details require one', async (t) => {
+  const data: any = config()
+  data.models.all = [{
+    id: 'personal-model', model: 'personal-model', source: 'mine', display_name: 'My model', protocol: 'anthropic',
+    ownership_type: 'user', user: { id: 'me', name: 'Owner' }, context_window_tokens: 200000,
+    max_output_tokens: 32000, supports_vision: false, credit_multiplier: 1, ready: true,
+  } satisfies ModelListing]
+  const requests: unknown[] = []
+  const view = await mount(t, ModelsSection, {
+    config: data,
+    getModel: async () => ({
+      id: 'personal-model', display_name: 'My model', model_id: 'claude-sonnet-4', protocol: 'anthropic',
+      base_url: 'https://saved.invalid/v1', api_key_configured: true,
+      advanced_config: { context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: false },
+    }),
+    testModel: async (input: unknown) => {
+      requests.push(input)
+      return { ok: true }
+    },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('My model', view))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal((document.getElementById('model-key') as HTMLInputElement).value, '', 'the saved key is never sent back to the client')
+  const test = button('settings.models.testModel', dialog)
+  assert.equal(test.disabled, false, 'an unchanged saved model can be tested without its key')
+  await click(test)
+  assert.deepEqual(requests, [{ id: 'personal-model' }], 'the saved model is tested through the gateway by ID')
+  assert.match(dialog.textContent!, /settings.models.testPassed/)
+  // 改了接口地址又没填密钥，就没法测这份新配置，按 id 测会测到旧的
+  await type('model-url', 'https://edited.invalid/v1')
+  assert.equal(button('settings.models.testModel', dialog).disabled, true)
+  assert.match(dialog.textContent!, /settings.models.testNeedsKey/)
+  await type('model-key', 'new-credential')
+  await click(button('settings.models.testModel', dialog))
+  assert.deepEqual(requests.at(-1), { protocol: 'anthropic', base_url: 'https://edited.invalid/v1', api_key: 'new-credential', model_id: 'claude-sonnet-4' })
+})
+
 test('the model action menu confirms deletion and keeps failed deletions available to retry', async (t) => {
   const data: any = config()
   data.models.all = [{
@@ -1877,6 +2068,7 @@ test('local MCP editor edits request headers as rows: masked keys stay blank to 
   assert.doesNotMatch(document.body.textContent!, /settings\.tools\.maskedHint/)
   assert.equal((document.querySelector('[role="dialog"] button[type="submit"]') as HTMLButtonElement).disabled, false, 'no headers is fine')
 })
+
 test('local MCP editor tests the current values before saving and shows tools or the failure inline', async (t) => {
   const calls: unknown[] = [], writes: unknown[] = []
   const results = [

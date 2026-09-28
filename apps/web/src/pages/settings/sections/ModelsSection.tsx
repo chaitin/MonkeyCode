@@ -2,14 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AiBrain01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Button } from '@monkeyai/ui/components/button'
-import { Field, FieldLabel } from '@monkeyai/ui/components/field'
-import { Input } from '@monkeyai/ui/components/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
-import { Switch } from '@monkeyai/ui/components/switch'
 import { isChatModel } from '@monkeyai/protocol/models'
+import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import type { CatalogModelProtocol } from '@monkeyai/protocol'
-import { useSettings, type ModelListing, type ModelType, type UserModel } from '@/features/settings/store'
+import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
@@ -17,9 +13,19 @@ import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ModelDialog } from './ModelDialog'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 const TYPES: Record<CatalogModelProtocol, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', image_generation: 'Image' }
+
+/**
+ * 服务商那边的真实型号。显示名是自己起的，可以重复也可以随便改，
+ * 上游型号才说明这一条到底在调什么；与显示名相同、或目录只给了资源 ID 时不重复展示。
+ */
+function upstreamLabel(model: ModelListing): string {
+  const upstream = upstreamModel(model)
+  return upstream && upstream !== model.id && upstream !== model.display_name ? upstream : ''
+}
 
 export function ModelsSection() {
   const { t } = useTranslation()
@@ -35,7 +41,7 @@ export function ModelsSection() {
   }, [sharingId, config])
   const entries = useMemo(() => (config?.models.all ?? []).map(model => ({
     id: model.id, name: model.display_name, category: resourceCategory(model, userId),
-    search: [model.model, TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
+    search: [upstreamModel(model), TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
@@ -45,8 +51,6 @@ export function ModelsSection() {
   const groups = groupResources(all, userId)
   const viewing = all.find((model) => model.id === viewingId)
   const sharingModel = groups.mine.find((model) => model.id === sharingId && model.source === 'mine')
-  const nameCounts = new Map<string, number>()
-  for (const model of all) nameCounts.set(model.display_name, (nameCounts.get(model.display_name) ?? 0) + 1)
   return (
     <ResourcePage>
       {status?.error && (
@@ -64,9 +68,11 @@ export function ModelsSection() {
             const editable = category === 'mine' && model.source === 'mine' && chat
             const metadata = [
               chat ? TYPES[model.protocol] : t('settings.models.imageModel'),
+              upstreamLabel(model),
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
+              chat && model.supports_vision ? t('settings.models.visionTag') : '',
+              model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
               model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
-              (nameCounts.get(model.display_name) ?? 0) > 1 ? model.id.slice(0, 8) : '',
             ].filter(Boolean).join(' · ')
             return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
               onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
@@ -96,17 +102,19 @@ export function ModelsSection() {
 function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
-  const fields = isChatModel(model)
-    ? [
-        [t('settings.models.type'), TYPES[model.protocol]],
-        [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
-        [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
-        [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
-      ]
-    : [
-        [t('settings.models.type'), TYPES[model.protocol]],
-        [t('settings.models.usage'), t('settings.models.imageUsage')],
-      ]
+  const upstream = upstreamLabel(model)
+  const fields = [
+    [t('settings.models.type'), TYPES[model.protocol]],
+    ...(upstream ? [[t('settings.models.model'), upstream]] : []),
+    ...(isChatModel(model)
+      ? [
+          [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
+          [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
+          [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
+        ]
+      : [[t('settings.models.usage'), t('settings.models.imageUsage')]]),
+    ...(model.credit_multiplier !== 1 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
+  ]
   return (
     <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + resourceCategory(model, userId))} onClose={onClose}>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm">
@@ -131,150 +139,3 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
   )
 }
 
-function ModelDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { t } = useTranslation()
-  const get = useSettings((s) => s.getModel),
-    save = useSettings((s) => s.saveModel)
-  const [model, setModel] = useState<UserModel | null>(null)
-  const [loading, setLoading] = useState(Boolean(id)),
-    [error, setError] = useState<unknown>(null),
-    [retry, setRetry] = useState(0)
-  const [name, setName] = useState(''),
-    [upstream, setUpstream] = useState(''),
-    [url, setUrl] = useState(''),
-    [key, setKey] = useState('')
-  const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const [context, setContext] = useState(''),
-    [output, setOutput] = useState(''),
-    [vision, setVision] = useState(false)
-  useEffect(() => {
-    let active = true
-    if (id) {
-      setLoading(true)
-      setError(null)
-      void get(id)
-        .then((value) => {
-          if (!active) return
-          setModel(value)
-          setName(value.display_name)
-          setUpstream(value.model_id)
-          setProtocol(value.protocol)
-          setUrl(value.base_url)
-          setKey('')
-          setContext(String(value.advanced_config.context_window_tokens))
-          setOutput(String(value.advanced_config.max_output_tokens))
-          setVision(value.advanced_config.supports_vision)
-        })
-        .catch((err) => {
-          if (active) setError(err)
-        })
-        .finally(() => {
-          if (active) setLoading(false)
-        })
-    }
-    return () => {
-      active = false
-    }
-  }, [id, get, retry])
-  let validUrl = false
-  try {
-    const u = new URL(url)
-    validUrl = ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password
-  } catch {
-    /* input can be incomplete */
-  }
-  const valid = Boolean(
-    name.trim() &&
-      upstream.trim() &&
-      validUrl &&
-      (!id || model) &&
-      (id || key.trim()) &&
-      Number.isSafeInteger(Number(context)) &&
-      Number(context) > 0 &&
-      Number.isSafeInteger(Number(output)) &&
-      Number(output) > 0,
-  )
-  return (
-    <ResourceDialog
-      title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
-      onClose={onClose}
-      valid={valid}
-      loading={loading}
-      error={error}
-      reload={id ? () => setRetry((value) => value + 1) : undefined}
-      onSave={() =>
-        save(
-          {
-            display_name: name.trim(),
-            model_id: upstream.trim(),
-            protocol,
-            base_url: url.trim(),
-            ...(key ? { api_key: key } : {}),
-            advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
-          },
-          id ?? undefined,
-        )
-      }
-    >
-      <Field>
-        <FieldLabel htmlFor="model-name">{t('settings.models.displayName')}</FieldLabel>
-        <Input id="model-name" value={name} placeholder={t('settings.models.namePlaceholder')} required onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
-        <Select
-          items={TYPES}
-          value={protocol}
-          onValueChange={(v) => {
-            if (v) setProtocol(v as ModelType)
-          }}
-        >
-          <SelectTrigger id="model-protocol">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(TYPES).map(([id, label]) => (
-              <SelectItem key={id} value={id}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="model-upstream">{t('settings.models.model')}</FieldLabel>
-        <Input id="model-upstream" value={upstream} placeholder={t('settings.models.modelPlaceholder')} required onChange={(e) => setUpstream(e.target.value)} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="model-url">{t('settings.models.baseUrl')}</FieldLabel>
-        <Input id="model-url" type="url" value={url} placeholder="https://api.example.com/v1" required onChange={(e) => setUrl(e.target.value)} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="model-key">{t('settings.models.apiKey')}</FieldLabel>
-        <Input
-          id="model-key"
-          type="password"
-          autoComplete="off"
-          value={key}
-          required={!id}
-          placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field>
-          <FieldLabel htmlFor="model-context">{t('settings.models.contextWindow')}</FieldLabel>
-          <Input id="model-context" type="number" min={1} step={1} required value={context} onChange={(e) => setContext(e.target.value)} />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="model-output">{t('settings.models.maxOutput')}</FieldLabel>
-          <Input id="model-output" type="number" min={1} step={1} required value={output} onChange={(e) => setOutput(e.target.value)} />
-        </Field>
-      </div>
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
-        <Switch id="model-vision" checked={vision} onCheckedChange={setVision} />
-      </Field>
-    </ResourceDialog>
-  )
-}

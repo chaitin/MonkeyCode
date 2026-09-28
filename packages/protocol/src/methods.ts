@@ -1,4 +1,5 @@
-import type { ModelThinking, UserModelInput } from './models'
+import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
+import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
@@ -108,6 +109,26 @@ function sessionsDeleteParams(value: unknown): { sessionIds: string[] } {
 }
 const byId = { id: 'string' } as const
 
+/** 一次批量新建的模型数上限 */
+export const MAX_MODELS_CREATE = 50
+
+/** 试调用两种形态：给 id 测已保存的模型，给接入信息测还没保存的草稿 */
+function modelTestParams(value: unknown): ModelTestRequest {
+  const input = value === undefined || value === null ? {} : value
+  if (!isRecord(input)) throw new InvalidParams('params_object_required')
+  if (typeof input.id === 'string' && input.id) return { id: input.id }
+  return shape<TestModelInput>({ protocol: CHAT_PROTOCOLS, base_url: 'string', api_key: 'string', model_id: 'string' })(value)
+}
+
+/** 批量新建：这里只管条数与形状，每一条仍由运行时按单条规则校验 */
+function modelsCreateManyParams(value: unknown): { inputs: CreateUserModelInput[] } {
+  const input = shape<{ inputs: unknown[] }>({ inputs: 'array' })(value)
+  if (!input.inputs.length) throw new InvalidParams('missing_inputs')
+  if (input.inputs.length > MAX_MODELS_CREATE) throw new InvalidParams('too_many_inputs')
+  if (!input.inputs.every(isRecord)) throw new InvalidParams('invalid_inputs')
+  return input as { inputs: CreateUserModelInput[] }
+}
+
 /** 只挑选白名单字段：账务查询不能指定其他账号或任意服务端地址。 */
 function billingEntriesParams(value: unknown): CreditEntriesQuery {
   const input = shape<CreditEntriesQuery>({ page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' })(value)
@@ -213,6 +234,9 @@ export const MONKEYAI_METHODS = {
   configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),
   configModelsUnshare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/unshare', '撤销模型共享', shape({ ...byId, user_ids: 'string[]' })),
   configModelsSave: request<{ id?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', input: 'object' })),
+  configModelsDiscover: request<DiscoverModelsInput>('_monkeyai/config/models/discover', '新增模型前用填写的接口地址和密钥向服务商拉取可选型号；运行时代发请求，密钥只用于本次', shape({ protocol: CHAT_PROTOCOLS, base_url: 'string', api_key: 'string' })),
+  configModelsCreateMany: request<{ inputs: CreateUserModelInput[] }>('_monkeyai/config/models/create-many', '批量新建个人模型：先全部校验再逐条创建并汇报每条结果，目录只刷新一次', modelsCreateManyParams),
+  configModelsTest: request<ModelTestRequest>('_monkeyai/config/models/test', '发一次最小请求确认模型能调通：给 id 测已保存的模型（经网关），给接入信息测还没保存的草稿（直连服务商）；调不通是正常结果，带分类原因返回', modelTestParams),
   configModelsDelete: request<{ id: string }>('_monkeyai/config/models/delete', '删除个人模型', shape(byId)),
   configModelsDefault: request<{ id: string }>('_monkeyai/config/models/default', '设置默认模型', shape(byId)),
   configMcpSet: request<{ servers?: unknown[] }>('_monkeyai/config/mcp/set', '保存本机 MCP 配置；同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除', shape({ servers: 'array?' })),

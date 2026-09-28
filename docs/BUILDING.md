@@ -29,11 +29,11 @@ git -C vendor/ohmyagent fetch origin
 git -C vendor/ohmyagent checkout --detach <经过验证的commit>
 git add vendor/ohmyagent
 pnpm engine
-git add packages/protocol/src/engine-thinking.json
+git add packages/protocol/src/engine-models.json
 git commit -m "chore: 更新内置 Agent"
 ```
 
-`pnpm engine` 同步桌面的模型思考能力表。子模块指针及该能力表应在同一次提交中更新。
+`pnpm engine` 同步桌面的模型能力表（思考档位、上下文、输出上限、图片输入）。子模块指针及该能力表应在同一次提交中更新。
 
 ## GitHub Actions
 

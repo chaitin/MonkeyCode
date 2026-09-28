@@ -89,6 +89,7 @@ export function ResourceDialog({
   destructive = false,
   submitLabel,
   successText,
+  wide = false,
 }: {
   title: string
   description?: string
@@ -102,6 +103,8 @@ export function ResourceDialog({
   destructive?: boolean
   submitLabel?: string
   successText?: string
+  /** 表格式内容放不进默认宽度时加宽 */
+  wide?: boolean
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
@@ -138,7 +141,7 @@ export function ResourceDialog({
         }
       }}
     >
-      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className={'flex flex-col gap-0 overflow-hidden p-0 ' + (wide ? 'sm:max-w-3xl' : 'sm:max-w-xl')}>
         <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

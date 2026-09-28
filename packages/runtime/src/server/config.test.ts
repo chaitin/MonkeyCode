@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentModel, GatewayKey, ModelDirectory, UserModelInput } from '@monkeyai/protocol'
+import type { AgentModel, CreateUserModelInput, GatewayKey, ModelDirectory, UserModelInput } from '@monkeyai/protocol'
 import { AgentApi } from './api.ts'
 import { ConfigSync, validateDirectory } from '../sync/config-sync.ts'
 import { gatewayModel, upstreamModel } from '@monkeyai/protocol/model-gateway'
@@ -43,6 +43,7 @@ function fixture(t: TestContext) {
   }
   let key: GatewayKey | null = null
   let fail = false
+  let reject: ((request: { path: string; method: string; body?: any }) => boolean) | null = null
   const responseModel = (item: any) => item
   const requests: { path: string; method: string; body?: any; etag: string | null }[] = []
   const edits = new Map<string, UserModelInput>([['own', { ...input }]])
@@ -54,6 +55,7 @@ function fixture(t: TestContext) {
     const body = typeof options.body === 'string' ? JSON.parse(options.body) : undefined
     requests.push({ path, method, body, etag: headers.get('if-none-match') })
     if (fail) return new Response('synthetic-upstream-key', { status: 503 })
+    if (reject?.({ path, method, body })) return new Response('synthetic-upstream-key', { status: 400 })
     if (path === '/api/v1/api-keys' || path.endsWith('/rotate'))
       return Response.json({ id: 'key-id', api_key: 'synthetic-gateway-key', key_prefix: 'prefix', scopes: ['model:invoke'], expires_at: '2099-01-01T00:00:00Z' })
     if (path === '/api/v1/models' && method === 'GET')
@@ -106,6 +108,9 @@ function fixture(t: TestContext) {
 
     setFail: (value: boolean) => {
       fail = value
+    },
+    setReject: (value: typeof reject) => {
+      reject = value
     },
     setDirectory: (value: ModelDirectory) => {
       directory = value
@@ -182,6 +187,19 @@ test('invocation thinking stays independent from the model directory and otherwi
   assert.deepEqual(readdirSync(f.profile), [])
 })
 
+test('a saved model is tested through the gateway, using the gateway key and the upstream@id wire name', async (t) => {
+  const f = fixture(t)
+  await f.sync.refresh()
+  assert.deepEqual(f.registry.gatewayTarget('own'), {
+    protocol: 'openai_responses',
+    base_url: 'https://gateway.invalid/v1',
+    api_key: 'synthetic-gateway-key',
+    model_id: 'gateway-own@own',
+  })
+  // 生图模型不参与对话，也不能试调用；不存在的 id 同样没有目标
+  assert.equal(f.registry.gatewayTarget('missing'), null)
+})
+
 test('POST creates duplicate names, PUT retains blank keys and stable references, DELETE targets one id', async (t) => {
   const f = fixture(t)
   await f.sync.refresh()
@@ -210,6 +228,26 @@ test('POST creates duplicate names, PUT retains blank keys and stable references
     false,
   )
   assert.equal(f.requests.find((r) => r.method === 'POST' && r.path === '/api/v1/models')?.body.model_id, 'upstream-name')
+})
+
+test('batch creation validates every input first, reports each result and refreshes the directory once', async (t) => {
+  const f = fixture(t)
+  await f.sync.refresh()
+  const creating = input as CreateUserModelInput
+  const posts = () => f.requests.filter((r) => r.method === 'POST' && r.path === '/api/v1/models').length
+  await assert.rejects(f.sync.createModels([creating, { ...creating, api_key: '' }]), /API key is required/)
+  assert.equal(posts(), 0, 'one invalid entry blocks the whole batch before any request')
+  await assert.rejects(f.sync.createModels([]), /1–50/)
+  f.setReject((request) => request.method === 'POST' && request.body?.display_name === 'Second')
+  const before = f.requests.length
+  const results = await f.sync.createModels([creating, { ...creating, display_name: 'Second' }, { ...creating, display_name: 'Third', model_id: ' third-upstream ' }])
+  const after = f.requests.slice(before)
+  assert.deepEqual(after.map((r) => [r.method, r.path]), [['POST', '/api/v1/models'], ['POST', '/api/v1/models'], ['POST', '/api/v1/models'], ['GET', '/api/v1/models']])
+  assert.equal(after[2].body.model_id, 'third-upstream', 'inputs are normalised like single saves')
+  assert.deepEqual(results.map((r) => [r.index, typeof r.id, r.error ? 'failed' : 'ok']), [[0, 'string', 'ok'], [1, 'undefined', 'failed'], [2, 'string', 'ok']])
+  assert.match(results[1].error!, /HTTP 400/)
+  assert.doesNotMatch(results[1].error!, /synthetic-upstream-key/)
+  assert.ok(f.registry.list().some((m) => m.display_name === 'Third'), 'the refreshed directory carries the new models')
 })
 
 test('ETags are coupled to memory documents and a cold runtime fetches a full directory', async (t) => {

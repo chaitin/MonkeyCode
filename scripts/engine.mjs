@@ -9,7 +9,7 @@ import { mkdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { syncEngineThinking } from './engine-thinking.mjs'
+import { syncEngineModels } from './engine-models.mjs'
 import { resolveEngineSource } from './engine-source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -42,4 +42,4 @@ execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-
 console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
 const after = resolveEngineSource(root, options)
 if (after.revision !== revision || after.dirty !== dirty) throw new Error('OhMyAgent source changed during the build')
-syncEngineThinking(source.directory, root, dirty ? revision + '-dirty' : revision)
+syncEngineModels(source.directory, root, dirty ? revision + '-dirty' : revision)

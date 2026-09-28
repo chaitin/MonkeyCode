@@ -10,7 +10,7 @@ export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem,
 export type { CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, CanvasNode, CanvasPoint, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasPreviewResolveResponse, CanvasJuryResult, CanvasChangedNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile } from './sessions.ts'
-export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE } from './methods.ts'
+export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export type { LocalMcpServer, MaskedMcpKeys, LocalMcpTestFailure, LocalMcpTestTool, LocalMcpTestResult } from './mcp'
 export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
@@ -111,7 +111,7 @@ export type {
   MCPTool,
   MCPGateway,
 } from './resources'
-export { CHAT_PROTOCOLS, isChatModel } from './models.ts'
+export { CHAT_PROTOCOLS, UPSTREAM_REASONS, isChatModel } from './models.ts'
 export type {
   AgentModel,
   CatalogModelProtocol,
@@ -129,6 +129,15 @@ export type {
   UserModel,
   UserModelInput,
   CreateUserModelInput,
+  DiscoverModelsInput,
+  DiscoveredModel,
+  DiscoverModelsResult,
+  ModelCreateResult,
+  ModelTestRequest,
+  ModelTestResult,
+  TestModelInput,
+  TestSavedModelInput,
+  UpstreamReason,
   UserSummary,
   SearchUsersResponse,
   GatewayKey,

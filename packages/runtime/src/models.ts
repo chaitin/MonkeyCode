@@ -1,7 +1,7 @@
 import { gatewayModel, upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { isChatModel } from '@monkeyai/protocol/models'
-import type { ChatModelListing, ModelListing, ModelProtocol, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import type { ChatModelListing, ModelListing, ModelProtocol, ModelThinking, TestModelInput, ThinkingEffort } from '@monkeyai/protocol'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 import type { EngineModelConfig } from './engines/types.ts'
 import type { LocalConfig } from './store/local-config.ts'
@@ -48,6 +48,14 @@ export class ModelRegistry {
     const list = this.chatModels()
     const preferred = this.local.defaultModel()
     return (list.find((m) => m.id === preferred) ?? list[0])?.id ?? null
+  }
+  /** 试调用已保存模型的目标：与真实对话同一条路径，网关地址加网关密钥，型号用 上游型号@资源id */
+  gatewayTarget(id: string): TestModelInput | null {
+    const m = this.catalog?.models().find((m) => m.id === id)
+    const gateway = this.catalog?.gateway()
+    const key = this.catalog?.key()
+    if (!m || !isChatModel(m) || !gateway || !key) return null
+    return { protocol: m.protocol, base_url: gateway.base_url, api_key: key.api_key, model_id: gatewayModel(m) }
   }
   runtimeConfig(id: string, thinking: ModelThinking | null = null): (EngineModelConfig & { thinking: ModelThinking }) | null {
     const m = this.catalog?.models().find((m) => m.id === id)

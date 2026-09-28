@@ -23,6 +23,7 @@ import { ClientRegistry } from './server/client-registry.ts'
 import { SessionManager } from './server/session-manager.ts'
 import { type LocalConfig, type McpServer } from './store/local-config.ts'
 import { ModelRegistry, validateThinking } from './models.ts'
+import { DiscoveryError, discoverModels, testModelRequest } from './server/model-discovery.ts'
 import { SessionStore } from './store/sessions.ts'
 import { PROJECT_ERRORS, ProjectStore } from './store/projects.ts'
 import { previewSessionFile } from './store/file-preview.ts'
@@ -745,6 +746,39 @@ export class Runtime {
             await this.requireCatalog().saveModel(params.id ?? null, params.input)
             return this.configView()
           },
+        )
+        // 新增模型前替前端向服务商拉型号列表：不依赖服务端目录，服务端同步失败时也能用
+        .onRequest(
+          ...spec(M.configModelsDiscover),
+          async ({ params }) => {
+            try {
+              return { models: await discoverModels(params) }
+            } catch (error) {
+              // 输入不合法按参数错误报；服务商那边的失败带原因码供界面翻译，正文里只有脱敏地址与状态码
+              if (error instanceof InvalidParams) throw RequestError.invalidParams({ reason: error.reason })
+              if (error instanceof DiscoveryError) throw RequestError.internalError({ reason: error.reason, status: error.status, details: error.message })
+              throw error
+            }
+          },
+        )
+        // 试调用同样直连服务商；调不通是正常结果，随 ok:false 带分类原因返回，不作为请求错误
+        .onRequest(
+          ...spec(M.configModelsTest),
+          async ({ params }) => {
+            try {
+              // 已保存的模型没有可用的上游密钥，按真实调用路径经网关测
+              const target = 'id' in params ? this.models.gatewayTarget(params.id) : params
+              if (!target) throw RequestError.invalidParams({ reason: 'model_unavailable' })
+              return await testModelRequest(target)
+            } catch (error) {
+              if (error instanceof InvalidParams) throw RequestError.invalidParams({ reason: error.reason })
+              throw error
+            }
+          },
+        )
+        .onRequest(
+          ...spec(M.configModelsCreateMany),
+          async ({ params }) => ({ results: await this.requireCatalog().createModels(params.inputs), config: await this.configView() }),
         )
         .onRequest(
           ...spec(M.configModelsDelete),

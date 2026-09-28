@@ -93,6 +93,73 @@ export interface CreateUserModelInput extends UserModelInput {
   api_key: string
 }
 
+/** 新增模型前向服务商拉取型号列表的接入信息；密钥只用于这一次请求，运行时不保存也不记日志。 */
+export interface DiscoverModelsInput {
+  protocol: TextModelProtocol
+  base_url: string
+  api_key: string
+}
+
+/**
+ * 服务商列出的一个型号。能力字段只在服务商响应自带、或引擎能力表能查到时给出；
+ * 缺的由界面按常见值预填并提示核对，这里不猜。
+ */
+export interface DiscoveredModel {
+  /** 上游型号，创建时作为 model_id 提交 */
+  id: string
+  display_name?: string
+  context_window_tokens?: number
+  max_output_tokens?: number
+  supports_vision?: boolean
+}
+
+export interface DiscoverModelsResult {
+  models: DiscoveredModel[]
+}
+
+/** 运行时直连服务商时的失败分类；列型号和试调用共用一份，界面按它取文案。 */
+export const UPSTREAM_REASONS = [
+  'upstream_unauthorized',
+  'upstream_models_unsupported',
+  'upstream_model_not_found',
+  'upstream_request_rejected',
+  'upstream_rate_limited',
+  'upstream_unavailable',
+  'upstream_unreachable',
+  'upstream_invalid_response',
+  'upstream_error',
+] as const
+export type UpstreamReason = (typeof UPSTREAM_REASONS)[number]
+
+/** 试调用草稿配置：用刚填的接入信息直接请求服务商，确认这个型号真的能调通 */
+export interface TestModelInput extends DiscoverModelsInput {
+  model_id: string
+}
+
+/** 试调用已保存的模型：服务端不回传密钥，按真实调用路径经网关发请求 */
+export interface TestSavedModelInput {
+  id: string
+}
+
+export type ModelTestRequest = TestModelInput | TestSavedModelInput
+
+/** 调不通是正常的测试结果，不是请求错误；只有输入本身不合法才报参数错误。 */
+export interface ModelTestResult {
+  ok: boolean
+  reason?: UpstreamReason
+  /** 服务商的错误说明，已抹掉密钥并截断 */
+  message?: string
+  /** 服务商回显的型号，用来确认打到的是同一个模型 */
+  model?: string
+}
+
+/** 批量新建里一条的结果：index 对应提交数组的下标，成功带服务端分配的 id，失败带原因 */
+export interface ModelCreateResult {
+  index: number
+  id?: string
+  error?: string
+}
+
 export interface UserModel extends Omit<UserModelInput, 'api_key'> {
   id: string
   ownership_type: 'user'

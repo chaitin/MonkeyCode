@@ -135,6 +135,15 @@ test('saving a model definition does not count as using it', async t => {
   assert.equal((await f.create())._meta?.model, 'a')
 })
 
+test('batch-creating model definitions does not count as using them', async t => {
+  const f = await fixture(t)
+  t.mock.method(f.catalog, 'createModels', async () => [{ index: 0, id: 'b' }])
+  const response = await f.agent.request<{ results: unknown[]; config: { models: { default_model_id: string } } }>('_monkeyai/config/models/create-many', { inputs: [{}] })
+  assert.deepEqual(response.results, [{ index: 0, id: 'b' }])
+  assert.equal(response.config.models.default_model_id, 'a')
+  assert.equal(f.local.defaultModel(), null)
+})
+
 test('a preference write failure does not fail successful creation or model switching', async t => {
   const f = await fixture(t)
   const first = await f.create({ model: 'a' })

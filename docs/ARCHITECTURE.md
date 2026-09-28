@@ -243,6 +243,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 目录里还有对话之外的模型：生图模型是 `kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0，供生图这类模式使用。它们**保留在目录里**，在设置页的模型列表中标出用途，但不参与对话——`isChatModel()`（`@monkeyai/protocol/models`）是唯一判定，模型选择器、默认模型、专家默认模型和 `runtimeConfig()` 都只认它。完全不认识的 `kind` 或协议逐条跳过并记一次日志；身份字段缺失或重复、以及对话模型的容量非法仍然让整份目录作废，不提交新版本。
 归属使用服务端的 `ownership_type` 和 `user.id`。个人模型创建和编辑通过服务端 API，
 `UserModelInput.model_id` 表示上游型号，不能用于替换调用目录中的 `model`。
+新增模型时有两处运行时直连上游：列出服务商型号（`_monkeyai/config/models/discover`）与试调用还没保存的草稿（`_monkeyai/config/models/test` 带接入信息）。
+两者都只用用户当次填写的密钥，不落盘、不进日志、不跟随跳转，密钥也不出现在回给界面的文字里。试调用已保存的模型（同一方法带 `id`）不直连上游，走网关和网关密钥，与真实对话同一条路径；批量新建仍是逐条调用服务端 API。
 字段与本地文件归属详见 [LOCAL-STORAGE.md](LOCAL-STORAGE.md)。
 
 ## 6. 内嵌浏览器

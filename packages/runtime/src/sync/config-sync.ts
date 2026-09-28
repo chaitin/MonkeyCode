@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import type { AgentModel, ConfigStatus, GatewayKey, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { AgentModel, ConfigStatus, CreateUserModelInput, GatewayKey, ModelCreateResult, ModelDirectory, SearchUsersResponse, ShareResourcesInput, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import { MAX_MODELS_CREATE } from '@monkeyai/protocol/methods'
 import { CHAT_PROTOCOLS, isChatModel } from '@monkeyai/protocol/models'
 import { AgentApi, ApiError, Catalog, diagnosticUrl } from '../server/api.ts'
 import { ResourceClient } from '../server/resource-client.ts'
@@ -249,6 +250,23 @@ export class ConfigSync extends EventEmitter {
     if (this.modelsRunning) await this.modelsRunning
     await this.refreshModels()
     return item
+  }
+  /** 批量新建：先把每条都按单条规则校验完，任一条不合法就一条都不建；然后逐条 POST 汇报结果，目录只刷新一次 */
+  async createModels(inputs: CreateUserModelInput[]): Promise<ModelCreateResult[]> {
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > MAX_MODELS_CREATE) throw new Error(`Provide 1–${MAX_MODELS_CREATE} models`)
+    const bodies = inputs.map(input => validateModelInput(input, true))
+    const results: ModelCreateResult[] = []
+    for (const [index, body] of bodies.entries()) {
+      try {
+        const item = await this.o.api.request<UserModel>('/api/v1/models', 'POST', body)
+        results.push({ index, id: item?.id })
+      } catch (error) {
+        results.push({ index, error: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    if (this.modelsRunning) await this.modelsRunning
+    await this.refreshModels()
+    return results
   }
   async deleteModel(id: string): Promise<void> {
     await this.getModel(id)
