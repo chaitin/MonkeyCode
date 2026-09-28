@@ -88,6 +88,7 @@ async function fixture(language = 'zh-CN') {
         },
       }),
     },
+    './embedded-browser-lease': { useEmbeddedBrowserHolder: () => null },
     './store': {
       useWorkspacePanel: {
         getState: () => ({

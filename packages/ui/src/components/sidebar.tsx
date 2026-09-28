@@ -148,8 +148,16 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
   const [hovered, setHovered] = React.useState(false)
+  // 收起按钮就在侧栏里，点击时指针还没离开。这时不能立刻当成悬停展开，否则占位已收成窄栏，内容却仍是展开的。
+  const [hoverSuppressed, setHoverSuppressed] = React.useState(false)
   const collapsed = state === "collapsed"
-  const visuallyExpanded = expandOnHover && collapsed && hovered
+  const [wasCollapsed, setWasCollapsed] = React.useState(collapsed)
+  if (collapsed !== wasCollapsed) {
+    setWasCollapsed(collapsed)
+    if (collapsed && hovered) setHoverSuppressed(true)
+    if (!collapsed) setHoverSuppressed(false)
+  }
+  const visuallyExpanded = expandOnHover && collapsed && hovered && !hoverSuppressed
 
   if (collapsible === "none") {
     return (
@@ -201,8 +209,8 @@ function Sidebar({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
-      onPointerEnter={expandOnHover ? () => setHovered(true) : undefined}
-      onPointerLeave={expandOnHover ? () => setHovered(false) : undefined}
+      onPointerEnter={expandOnHover ? () => { if (!hoverSuppressed) setHovered(true) } : undefined}
+      onPointerLeave={expandOnHover ? () => { setHovered(false); setHoverSuppressed(false) } : undefined}
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div

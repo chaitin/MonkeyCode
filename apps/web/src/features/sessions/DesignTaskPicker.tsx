@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DesignCatalog, DesignCatalogItem, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, Globe02Icon, Image02Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
@@ -17,8 +17,8 @@ const prototypeSelection = (): DesignTaskSelection => ({
   mediaModelId: null,
 })
 
-export type DesignPrimaryCategory = 'poster' | 'logo' | 'prototype' | 'pptx'
-export type DesignCategory = 'poster' | 'logo' | 'prototype' | 'pptx'
+export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
+export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
 
 export function DesignTaskPicker({ value, onChange, disabled }: { value?: DesignTaskSelection; onChange(value?: DesignTaskSelection): void; disabled?: boolean }) {
   const { t } = useTranslation()
@@ -36,8 +36,8 @@ export function DesignSelectionChip({ primary, template, onRemove, disabled }: {
   const { t } = useTranslation()
   return <div className="design-selection-chip">
     <span>
-      <HugeiconsIcon icon={primary === 'poster' ? Image02Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
-      {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : 'design.logoDesign')}
+      <HugeiconsIcon icon={primary === 'poster' || primary === 'image' ? Image02Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
+      {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : primary === 'image' ? 'design.imageGeneration' : 'design.logoDesign')}
     </span>
     {template && <span className="design-selection-template" title={template.name}>
       {template.previewUrl && <img src={template.previewUrl} alt="" />}
@@ -65,10 +65,7 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled>
       <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}
     </button>
-    <button type="button" disabled>
-      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
-    </button>
-    <button type="button" disabled>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
     </button>
     <button type="button" disabled onClick={() => onPrimaryChange('prototype', 'prototype')}>
@@ -78,7 +75,13 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
       <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
     </button>
     <button type="button" disabled>
+      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
+    </button>
+    <button type="button" disabled>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}
     </button>
   </div>
   return null
@@ -87,6 +90,7 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
 const categoryQueries: Record<DesignCategory, { mode: string; category?: string; query: string }> = {
   poster: { mode: 'image', category: 'posters-typography', query: '' },
   logo: { mode: 'image', category: 'logo', query: '' },
+  image: { mode: 'image', category: 'products-ecommerce', query: '' },
   prototype: { mode: 'prototype', query: '' },
   pptx: { mode: 'deck', query: '' },
 }

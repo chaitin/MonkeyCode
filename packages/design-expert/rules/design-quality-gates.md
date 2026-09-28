@@ -11,4 +11,4 @@
 7. **反模板化**：拒绝无目的渐变、装饰 blob、emoji 功能图标、套路卡片和通用填充文案；辨识度来自任务内容与一个有理由的主视觉决定。
 8. **交付真实性**：只声明实际完成和实际验证的内容。未获得真实渲染预览时必须明确说明，不得把源码检查冒充视觉验证。
 
-Design Jury 的通过契约为 Host 计算的综合分 `>= 8/10` 且没有开放的 must-fix；最多三轮。每轮必须先调用 `canvas_capture_preview` 生成真实截图，再调用 `design_jury_submit`。
+Design Jury 的通过契约为 Host 计算的综合分 `>= 8/10` 且没有开放的 must-fix；最多三轮。每轮必须先调用 `canvas_capture_preview` 生成真实截图，再调用 `design_jury_submit`。直接图片生成（`initialArtifactType=image`）不走 Design Jury，以图片节点创建成功为准。

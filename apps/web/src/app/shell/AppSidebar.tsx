@@ -22,7 +22,7 @@ import {
   Search01Icon,
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
-import logo from '@monkeyai/ui/assets/logo.png'
+import { BrandLogo } from '@/shared/ui/BrandLogo'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -391,7 +391,7 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
       <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
-        <img src={logo} alt="" className="size-5 rounded-[5px]" draggable={false} />
+        <BrandLogo alt="" className="size-5 rounded-[5px]" draggable={false} />
         <span className="text-sm font-semibold">{t('app.name')}</span>
         <SidebarTrigger className="ml-auto" />
       </SidebarHeader>

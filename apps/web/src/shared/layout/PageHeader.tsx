@@ -13,15 +13,17 @@ interface PageHeaderProps {
   /** 右侧内容（操作） */
   right?: ReactNode
   className?: string
+  /** 侧栏收起后，是否在页头放回收起聊天列表的按钮。设计对话栏不需要这个入口。 */
+  sidebarTrigger?: boolean
 }
 
 // 每个页面的头部行。左端可展开导航，右侧操作由具体页面提供。
-export function PageHeader({ title, breadcrumb, subtitle, children, right, className }: PageHeaderProps) {
+export function PageHeader({ title, breadcrumb, subtitle, children, right, className, sidebarTrigger = true }: PageHeaderProps) {
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
 
   return (
     <header data-slot="page-header" className={cn('flex h-12 min-w-0 shrink-0 items-center gap-3 border-b border-border/50 px-4', subtitle && 'h-14', className)}>
-      {!sidebarOpen && <SidebarTrigger className="-ml-1.5" />}
+      {sidebarTrigger && !sidebarOpen && <SidebarTrigger className="-ml-1.5" />}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2 text-sm">
           {title && (

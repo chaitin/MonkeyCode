@@ -8,12 +8,14 @@
   overflow: hidden;
   border-right-width: 0;
   border-radius: 0 14px 14px 0;
-  /* 上边缘对齐标题栏，下边缘对齐画布；左侧贴边，避免出现白色缝隙。 */
-  top: var(--titlebar-height);
-  height: calc(100svh - var(--titlebar-height));
+  /* 侧栏覆盖整个窗口，标题栏区域留在侧栏内部，和画布一样从窗口顶端开始。 */
+  top: 0;
+  height: 100svh;
 }
 .app-sidebar [data-slot='sidebar-inner'] {
+  box-sizing: border-box;
   overflow: hidden;
+  padding-top: var(--titlebar-height);
   border: 1px solid color-mix(in oklab, var(--sidebar-border) 65%, transparent);
   border-left: 0;
   border-radius: 0;
@@ -34,17 +36,19 @@
 
 /* 窄窗口时 Sidebar 使用 Sheet，内容通过 Portal 挂到 body，不能依赖 .app-sidebar 的后代选择器。 */
 [data-slot='sidebar'][data-mobile='true'] {
-  top: var(--titlebar-height);
+  top: 0;
   bottom: 0;
   left: 0;
   width: var(--sidebar-width);
-  height: calc(100svh - var(--titlebar-height));
+  height: 100svh;
   overflow: hidden;
   border: 0;
   border-radius: 0 14px 14px 0;
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 [data-slot='sidebar'][data-mobile='true'] > [data-slot='sidebar-inner'] {
+  box-sizing: border-box;
+  padding-top: var(--titlebar-height);
   border: 0;
   border-radius: 0;
 }

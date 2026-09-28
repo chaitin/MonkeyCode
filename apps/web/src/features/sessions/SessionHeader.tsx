@@ -14,9 +14,12 @@ interface SessionHeaderProps {
   projectName?: string
   /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
   workspace?: { visible: boolean; show(): void }
+  designChat?: { visible: boolean; toggle(): void }
+  /** 设计对话栏不放收起聊天列表的入口，避免和收起对话框混在一起 */
+  sidebarTrigger?: boolean
 }
 
-export function SessionHeader({ session, projectName, workspace }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, workspace, designChat, sidebarTrigger = true }: SessionHeaderProps) {
   const { t } = useTranslation()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
@@ -33,7 +36,7 @@ export function SessionHeader({ session, projectName, workspace }: SessionHeader
   )
 
   return (
-    <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined}
+    <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined} sidebarTrigger={sidebarTrigger}
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
         {workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>

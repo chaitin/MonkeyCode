@@ -1,0 +1,215 @@
+import { useEffect, useState } from 'react'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowLeft01Icon, Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Upload01Icon } from '@hugeicons/core-free-icons'
+import type { CanvasNode, WorkspaceDirectory } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { connect } from '@/services/acp'
+import { serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
+import { loadImagePreview } from '@/entities/image-preview/preview'
+
+export type AssetPanelMode = 'canvas' | 'workspace'
+const CANVAS_LAYER_DRAG_TYPE = 'application/x-monkeyai-canvas-layer'
+
+const PLACEABLE = /\.(png|jpe?g|webp)$/i
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i
+
+function fileName(path: string): string {
+  return path.split('/').pop() || path
+}
+
+function parentDirectory(path: string): string | null {
+  if (!path) return null
+  const slash = path.lastIndexOf('/')
+  return slash < 0 ? '' : path.slice(0, slash)
+}
+
+export interface CanvasLayerItem {
+  id: string
+  name: string
+  path: string
+  image: boolean
+  locked: boolean
+}
+
+/** 画布图层，从上到下。每个节点单独一行，顺序就是叠放顺序。 */
+export function canvasLayers(nodes: CanvasNode[], designPath: string, lockedIds: ReadonlySet<string> = new Set()): CanvasLayerItem[] {
+  return [...nodes].sort((a, b) => b.zIndex - a.zIndex).map(node => {
+    const relative = node.type === 'html' ? node.entry : node.source
+    return {
+      id: node.id,
+      name: node.title || fileName(relative) || (node.type === 'html' ? '文字容器' : '图片容器'),
+      path: relative ? `${designPath}/${relative}` : '',
+      image: node.type === 'image' || IMAGE_FILE.test(relative),
+      locked: lockedIds.has(node.id),
+    }
+  })
+}
+
+function AssetThumb({ sessionId, path }: { sessionId: string; path: string }) {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    let active = true
+    void loadImagePreview({ kind: 'workspace', sessionId, path }).then(preview => {
+      if (active && preview.kind === 'image') setUrl(preview.url)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [sessionId, path])
+  return url
+    ? <img src={url} alt="" draggable={false} />
+    : <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />
+}
+
+export function CanvasAssetSidebar({ sessionId, mode, layers, selectedId, refreshKey, onModeChange, onFocus, onReorder, onMove, onPlace, onUpload, onClose }: {
+  sessionId: string
+  mode: AssetPanelMode
+  layers: CanvasLayerItem[]
+  selectedId?: string
+  refreshKey: number
+  onModeChange(mode: AssetPanelMode): void
+  onFocus(nodeId: string): void
+  onReorder(nodeId: string, direction: -1 | 1): void
+  onMove(nodeId: string, toIndex: number): void
+  onPlace(path: string, name: string): void
+  onUpload(files: File[]): void
+  onClose(): void
+}) {
+  const [directory, setDirectory] = useState('')
+  const [draggingId, setDraggingId] = useState<string>()
+  const [dropAt, setDropAt] = useState<number>()
+  const [query, setQuery] = useState('')
+  const [listing, setListing] = useState<WorkspaceDirectory>()
+  const [loading, setLoading] = useState(false)
+  const [missing, setMissing] = useState(false)
+  const needle = query.trim().toLowerCase()
+
+  useEffect(() => { setDirectory(''); setQuery(''); setDraggingId(undefined); setDropAt(undefined) }, [mode])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  useEffect(() => {
+    if (mode !== 'workspace') return
+    let active = true
+    setLoading(true)
+    setMissing(false)
+    void connect().then(agent => agent.request<WorkspaceDirectory>(M.workspaceList.name, { sessionId, path: directory }))
+      .then(next => { if (active) setListing(next) })
+      .catch(() => { if (active) { setListing(undefined); setMissing(true) } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [sessionId, directory, refreshKey, mode])
+
+  const workspaceEntries = (listing?.entries ?? []).filter(entry => !needle || entry.name.toLowerCase().includes(needle))
+  const canvasEntries = layers.filter(layer => !needle || layer.name.toLowerCase().includes(needle))
+  const back = mode === 'workspace' ? parentDirectory(directory) : null
+
+  return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? '画布文件' : '工作区文件'} onPointerDown={event => event.stopPropagation()}>
+    <header>
+      <div className="design-canvas-asset-tabs" role="tablist" aria-label="文件来源">
+        <button type="button" role="tab" aria-selected={mode === 'canvas'} onClick={() => onModeChange('canvas')}>画布</button>
+        <button type="button" role="tab" aria-selected={mode === 'workspace'} onClick={() => onModeChange('workspace')}>工作区</button>
+      </div>
+      <button type="button" aria-label="关闭" onClick={onClose}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} /></button>
+    </header>
+    <label className="design-canvas-asset-search">
+      <input value={query} placeholder="搜索文件" aria-label="搜索文件" onChange={event => setQuery(event.target.value)} />
+    </label>
+    <div className="design-canvas-asset-list" aria-busy={mode === 'workspace' && loading}>
+      {mode === 'workspace' && back !== null && <button type="button" className="design-canvas-asset-back" onClick={() => setDirectory(back)}>
+        <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} aria-hidden="true" />
+        <span>{directory.split('/').pop()}</span>
+      </button>}
+      {mode === 'canvas' && canvasEntries.length === 0 && <p>{needle ? '没有匹配的画布文件。' : '画布上还没有文件。生成或导入后会出现在这里。'}</p>}
+      {mode === 'workspace' && missing && !loading && <p>还读不到工作区。生成或导入文件后再试。</p>}
+      {mode === 'workspace' && !missing && !loading && workspaceEntries.length === 0 && <p>{needle ? '没有匹配的文件。' : '空文件夹'}</p>}
+      <ul>
+        {mode === 'canvas' && canvasEntries.map((layer, index) => {
+          const canDrag = !layer.locked && needle.length === 0
+          return <li
+            key={layer.id}
+            className={'design-canvas-layer-row' + (selectedId === layer.id ? ' is-active' : '') + (draggingId === layer.id ? ' is-dragging' : '') + (dropAt === index ? ' is-drop-before' : '') + (dropAt === index + 1 && index === canvasEntries.length - 1 ? ' is-drop-after' : '')}
+            onDragOver={event => {
+              if (needle.length > 0 || !Array.from(event.dataTransfer.types).includes(CANVAS_LAYER_DRAG_TYPE)) return
+              event.preventDefault()
+              event.stopPropagation()
+              event.dataTransfer.dropEffect = 'move'
+              const bounds = event.currentTarget.getBoundingClientRect()
+              setDropAt(index + (event.clientY > bounds.top + bounds.height / 2 ? 1 : 0))
+            }}
+            onDrop={event => {
+              event.preventDefault()
+              event.stopPropagation()
+              const id = event.dataTransfer.getData(CANVAS_LAYER_DRAG_TYPE)
+              const after = event.clientY > event.currentTarget.getBoundingClientRect().top + event.currentTarget.getBoundingClientRect().height / 2
+              setDraggingId(undefined)
+              setDropAt(undefined)
+              if (id) onMove(id, index + (after ? 1 : 0))
+            }}
+          >
+            <button type="button" className="design-canvas-layer-select" aria-current={selectedId === layer.id} title={`定位到画布 · ${layer.name}`} onClick={() => onFocus(layer.id)}>
+              <span className="design-canvas-asset-thumb">{layer.image && layer.path ? <AssetThumb sessionId={sessionId} path={layer.path} /> : <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />}</span>
+              <span className="design-canvas-layer-name">{layer.name}</span>
+            </button>
+            <span className="design-canvas-layer-actions">
+              <button type="button" aria-label={`上移${layer.name}`} title="上移一层" disabled={index === 0 || layer.locked || needle.length > 0} onClick={() => onReorder(layer.id, -1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg></button>
+              <button type="button" aria-label={`下移${layer.name}`} title="下移一层" disabled={index === canvasEntries.length - 1 || layer.locked || needle.length > 0} onClick={() => onReorder(layer.id, 1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
+            </span>
+            <span
+              className="design-canvas-layer-grip"
+              draggable={canDrag}
+              role="button"
+              aria-label={`拖动调整${layer.name}的顺序`}
+              title={canDrag ? '拖动调整顺序' : '这个图层不能拖动'}
+              onDragStart={event => {
+                if (!canDrag) { event.preventDefault(); return }
+                event.stopPropagation()
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData(CANVAS_LAYER_DRAG_TYPE, layer.id)
+                setDraggingId(layer.id)
+              }}
+              onDragEnd={() => { setDraggingId(undefined); setDropAt(undefined) }}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h2M9 4h2M5 8h2M9 8h2M5 12h2M9 12h2" /></svg>
+            </span>
+          </li>
+        })}
+        {mode === 'workspace' && workspaceEntries.map(entry => {
+          const path = directory ? `${directory}/${entry.name}` : entry.name
+          const folder = entry.kind === 'directory'
+          const symlink = entry.kind === 'symlink'
+          const placeable = !folder && !symlink && PLACEABLE.test(entry.name)
+          const image = !folder && !symlink && IMAGE_FILE.test(entry.name)
+          return <li key={entry.path}>
+            <button
+              type="button"
+              disabled={symlink || (!folder && !placeable)}
+              title={symlink ? '符号链接不在文件列表中展开' : folder ? entry.name : placeable ? `添加到画布 · ${entry.name}` : '暂不支持添加到画布'}
+              draggable={placeable}
+              onDragStart={event => {
+                if (!placeable) return
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path, name: entry.name }))
+              }}
+              onClick={() => folder ? setDirectory(path) : placeable && onPlace(path, entry.name)}
+            >
+              <span className="design-canvas-asset-thumb">
+                {folder ? <HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.6} aria-hidden="true" /> : image ? <AssetThumb sessionId={sessionId} path={path} /> : <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />}
+              </span>
+              <span>{entry.name}</span>
+            </button>
+          </li>
+        }) }
+      </ul>
+    </div>
+    <label className="design-canvas-asset-upload">
+      <HugeiconsIcon icon={Upload01Icon} size={14} strokeWidth={1.7} aria-hidden="true" />
+      上传图片
+      <input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={event => {
+        const files = Array.from(event.currentTarget.files ?? [])
+        event.currentTarget.value = ''
+        if (files.length) onUpload(files)
+      }} />
+    </label>
+  </aside>
+}

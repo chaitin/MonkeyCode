@@ -1,0 +1,49 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createElement, act } from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+test('clicking the chat dock button reveals a grip that can move the panel', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { DesignChatDock } = loader.load(loader.source('pages/DesignChatDock.tsx'))
+  const sides: string[] = []
+  const container = document.createElement('div')
+  container.className = 'design-session-body'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'design-session-chat'
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => root.render(createElement(DesignChatDock, { side: 'right', onSideChange: (side: string) => sides.push(side) })))
+  const handle = container.querySelector<HTMLButtonElement>('.design-chat-dock-handle')
+  assert.ok(handle, '六个点抓手直接显示')
+
+  const pointer = (type: string, x: number, y: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 1 }, clientX: { value: x }, clientY: { value: y } })
+    return event
+  }
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 800, 20))
+    handle.dispatchEvent(pointer('pointermove', 120, 40))
+    const chat = container.querySelector<HTMLElement>('.design-session-chat')
+    assert.equal(container.classList.contains('is-docking'), true)
+    assert.equal(container.style.getPropertyValue('--design-chat-dock-preview-x'), '120px')
+    assert.equal(chat?.style.position, 'fixed')
+    assert.equal(handle.style.position, '')
+    handle.dispatchEvent(pointer('pointerup', 120, 40))
+  })
+  assert.deepEqual(sides, ['left'])
+  assert.equal(container.classList.contains('is-docking'), false)
+  assert.equal(document.querySelector('.design-chat-drag-shield'), null)
+  assert.equal(container.querySelector<HTMLElement>('.design-session-chat')?.style.position, '')
+  assert.ok(container.querySelector('.design-chat-dock-handle'), '拖动后保留六个点抓手')
+})
