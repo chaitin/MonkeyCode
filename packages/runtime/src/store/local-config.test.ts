@@ -166,3 +166,33 @@ test('a corrupt draft entry is skipped instead of losing the whole file, and abs
   assert.throws(() => local.setDraft({ sessionId: 's1' }, { text: 'x', files: Array.from({ length: 101 }, () => ({ name: 'a', uri: 'file:///a' })) }), /Too many draft files/)
   assert.equal('s1' in local.drafts().sessions, false)
 })
+
+test('resolveMcp fills blank header and env values from the saved server without writing anything', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-resolve-mcp-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const local = new LocalConfig(root, Buffer.alloc(32, 5))
+  local.setMcp([{ name: 'remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: { Authorization: 'Bearer saved' } }, { name: 'tool', transport: 'stdio', command: 'npx', env: { TOKEN: 'saved-token' } }])
+  const before = readFileSync(localMcpFile(root))
+  // 空串取磁盘上的值，非空覆盖，新键照写；名字两边的空白去掉；视图字段不带进去
+  const remote = local.resolveMcp({ name: ' remote ', transport: 'streamable-http', url: 'https://mcp.invalid/v2', headers: { Authorization: '', 'X-New': 'fresh' }, maskedKeys: { headers: ['Authorization'], env: [] } } as Parameters<typeof local.resolveMcp>[0])
+  assert.deepEqual(remote, { name: 'remote', transport: 'streamable-http', url: 'https://mcp.invalid/v2', headers: { Authorization: 'Bearer saved', 'X-New': 'fresh' } })
+  const tool = local.resolveMcp({ name: 'tool', transport: 'stdio', command: 'npx', env: { TOKEN: 'typed' } })
+  assert.deepEqual(tool.env, { TOKEN: 'typed' })
+  // 改了名字就不继承旧值：与保存时的规则一致
+  assert.deepEqual(local.resolveMcp({ name: 'renamed', transport: 'stdio', command: 'npx', env: { TOKEN: '' } }).env, { TOKEN: '' })
+  assert.deepEqual(before, readFileSync(localMcpFile(root)), 'testing must not touch the encrypted file')
+  assert.deepEqual(local.listMcp().map((s) => s.name), ['remote', 'tool'])
+  assert.throws(() => local.resolveMcp({ name: 'bad name', transport: 'stdio', command: 'x' }), /MCP names/)
+  assert.throws(() => local.resolveMcp({ name: 'monkeyai_browser', transport: 'stdio', command: 'x' }), /reserved/)
+  assert.throws(() => local.resolveMcp({ name: 'x', transport: 'sse' as 'stdio', url: 'https://x' }), /Invalid MCP transport/)
+})
+
+test('resolveMcp refuses to test with blank secrets when the saved configuration is unreadable', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-resolve-mcp-unreadable-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  new LocalConfig(root, Buffer.alloc(32, 5)).setMcp([{ name: 'remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: { Authorization: 'Bearer saved' } }])
+  const other = new LocalConfig(root, Buffer.alloc(32, 6))
+  assert.throws(() => other.resolveMcp({ name: 'remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: { Authorization: '' } }), /无法读取/)
+  // 值都填全了就不需要磁盘上的东西，照样能测
+  assert.deepEqual(other.resolveMcp({ name: 'remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: { Authorization: 'Bearer typed' } }).headers, { Authorization: 'Bearer typed' })
+})

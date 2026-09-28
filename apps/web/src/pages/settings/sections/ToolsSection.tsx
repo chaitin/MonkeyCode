@@ -16,6 +16,7 @@ import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../Resour
 import { RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ConnectorDialog } from './ConnectorDialogs'
 import { ConnectorToolsDialog } from './ConnectorAccess'
+import { useLocalMcpTest, useServerConnectorTest } from './ConnectionTest'
 import { LocalToolDialog } from './LocalToolDialog'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
@@ -26,6 +27,7 @@ export function ToolsSection() {
   const userId = useAuth(s => s.account?.user.id)
   const { config, loading, error } = useSettingsData()
   const saveMcp = useSettings(s => s.saveMcp)
+  const testLocal = useLocalMcpTest(), testServer = useServerConnectorTest()
   const [editing, setEditing] = useState<{ id: string | null } | null>(null), [deleting, setDeleting] = useState<ServerConnector | null>(null)
   const [localEditing, setLocalEditing] = useState<{ server: McpServer | null } | null>(null), [localDeleting, setLocalDeleting] = useState<McpServer | null>(null)
   const [tools, setTools] = useState<ServerConnector | null>(null)
@@ -65,7 +67,9 @@ export function ToolsSection() {
               metadata={t(server.transport === 'stdio' ? 'settings.tools.stdio' : 'settings.tools.http')}
               onOpen={() => setLocalEditing({ server })}
               actions={<>
-                <ResourceActions name={server.name} onEdit={() => setLocalEditing({ server })} onDelete={() => setLocalDeleting(server)} />
+                <ResourceActions name={server.name} onEdit={() => setLocalEditing({ server })} onDelete={() => setLocalDeleting(server)}>
+                  <DropdownMenuItem onClick={() => void testLocal(server)}>{t('settings.tools.test')}</DropdownMenuItem>
+                </ResourceActions>
                 <ResourceToggle id={'mcp/' + server.name} name={server.name} defaultEnabled={server.enabled !== false} size="default" />
               </>}
             />
@@ -83,6 +87,7 @@ export function ToolsSection() {
                 onShare={connector.ownership_type === 'user' && connector.user?.id === userId ? () => setSharingId(connector.id) : undefined}
                 onDelete={category === 'mine' ? () => setDeleting(connector) : undefined}>
                 <DropdownMenuItem onClick={() => setTools(connector)}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
+                {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
               <ResourceToggle id={'mcp/' + connector.runtimeName} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector)} size="default" />
             </>}

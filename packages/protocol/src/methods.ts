@@ -2,6 +2,7 @@ import type { ModelThinking, UserModelInput } from './models'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
+import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { BrowserSessionState } from './browser'
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest } from './sessions'
@@ -215,6 +216,7 @@ export const MONKEYAI_METHODS = {
   configModelsDelete: request<{ id: string }>('_monkeyai/config/models/delete', '删除个人模型', shape(byId)),
   configModelsDefault: request<{ id: string }>('_monkeyai/config/models/default', '设置默认模型', shape(byId)),
   configMcpSet: request<{ servers?: unknown[] }>('_monkeyai/config/mcp/set', '保存本机 MCP 配置；同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除', shape({ servers: 'array?' })),
+  configMcpTest: request<{ server: LocalMcpServer }>('_monkeyai/config/mcp/test', '测试一条本机 MCP 配置：值为空串的 header/env 键用同名服务器已保存的值补齐，握手并列出工具；不保存，结果不含凭据', shape({ server: 'object' })),
   configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
   configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效', shape({ additional_directories: 'string[]?' })),
   configDisplaySet: request<{ tool_summaries?: boolean }>('_monkeyai/config/display/set', '保存展示偏好；tool_summaries 关掉后不再下发工具批次小结与执行进度条', shape({ tool_summaries: 'boolean?' })),

@@ -21,6 +21,7 @@ import type {
 } from '../types.ts'
 import { EngineRpcError, EngineTimeoutError, NdjsonRpc, type LateReply } from './rpc.ts'
 import { materializeSettings } from './settings.ts'
+import { RUNTIME_SECRET_ENV } from '../../server/child-env.ts'
 
 // ohmyagent 引擎适配器：拉起 `ohmyagent --stdio`，把它的 JSON-RPC 方法和通知映射到 Engine 接口。
 
@@ -111,7 +112,7 @@ export class OhmyagentEngine implements Engine {
     this.snapshots.clear()
     const env: NodeJS.ProcessEnv = { ...process.env, ...this.opts.env, OHMYAGENT_CONFIG_DIR: this.engineDir }
     // 运行时自己的凭据不能进入引擎及它拉起的工具子进程（不变量 5）；stdio 宿主用环境变量传它们。
-    for (const name of ['MONKEYAI_DATA_KEY', 'MONKEYAI_ACCESS_TOKEN', 'MONKEYAI_MEDIA_API_KEY', 'MONKEYAI_MEDIA_BASE_URL']) delete env[name]
+    for (const name of RUNTIME_SECRET_ENV) delete env[name]
     const rpc = new NdjsonRpc({ bin: this.bin, args: [...(this.opts.args ?? []), '--stdio'], env })
     this.rpc = rpc
     rpc.on('exchange', (exchange: EngineExchange) => { if (this.rpc === rpc) this.emit('message', exchange) })

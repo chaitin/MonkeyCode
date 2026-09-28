@@ -1840,22 +1840,104 @@ test('local MCP editor prefills masked environment keys with blank values and se
   assert.deepEqual(writes.at(-1)[0].env, { ROOT: '/project', TOKEN: '', API_KEY: '' })
 })
 
-test('local MCP editor prefills masked request headers and omits the hint when nothing is masked', async (t) => {
+test('local MCP editor edits request headers as rows: masked keys stay blank to keep their value, new rows need a value', async (t) => {
   const data: any = config()
   data.mcp = [
-    { name: 'Remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: {}, maskedKeys: { headers: ['Authorization'] } },
+    { name: 'Remote', transport: 'streamable-http', url: 'https://mcp.invalid', headers: { 'X-Team': '' }, maskedKeys: { headers: ['Authorization'] } },
     { name: 'Plain', transport: 'streamable-http', url: 'https://plain.invalid' },
   ]
   const writes: any[] = []
   const view = await mount(t, ToolsSection, { config: data, saveMcp: async (value: unknown) => { writes.push(value) } })
   await click(button('settings.resources.categories.mine'))
   await click(button('Remote', view))
-  const headers = document.getElementById('s-headers') as HTMLTextAreaElement
-  assert.equal(headers.value, 'Authorization: ')
+  const field = (id: string) => document.getElementById(id) as HTMLInputElement
+  // 保存成空值的键和磁盘上有值的键各成一行，值都空着；只有后者提示"留空保留"
+  assert.equal(field('s-header-0').value, 'X-Team')
+  assert.equal(field('s-value-0').placeholder, 'settings.credentials.valuePlaceholder')
+  assert.equal(field('s-header-1').value, 'Authorization')
+  assert.equal(field('s-value-1').placeholder, 'settings.tools.maskedValuePlaceholder')
   assert.match(document.body.textContent!, /settings\.tools\.maskedHint/)
+  const dialog = document.querySelector('[role="dialog"]')!
+  const save = () => dialog.querySelector('button[type="submit"]') as HTMLButtonElement
+  assert.equal(save().disabled, true, 'a key without a saved value must get one or go')
+  await click(button('settings.credentials.removeHeader', dialog))
+  assert.equal(field('s-header-0').value, 'Authorization')
+  assert.equal(save().disabled, false)
+  await click(button('settings.tools.addHeader', dialog))
+  await type('s-header-1', 'X-New')
+  assert.equal(save().disabled, true, 'a new header needs a value')
+  await type('s-value-1', ' fresh ')
+  assert.equal(save().disabled, false)
   await submit()
-  assert.deepEqual(writes.at(-1)[0].headers, { Authorization: '' })
+  // 遮蔽的键空值原样提交（运行时保留已保存的值），新键带去掉首尾空白的值
+  assert.deepEqual(writes.at(-1)[0].headers, { Authorization: '', 'X-New': 'fresh' })
   await click(button('Plain', view))
-  assert.equal((document.getElementById('s-headers') as HTMLTextAreaElement).value, '')
+  assert.equal(document.getElementById('s-header-0'), null)
+  assert.match(document.body.textContent!, /settings\.credentials\.emptyHeaders/)
   assert.doesNotMatch(document.body.textContent!, /settings\.tools\.maskedHint/)
+  assert.equal((document.querySelector('[role="dialog"] button[type="submit"]') as HTMLButtonElement).disabled, false, 'no headers is fine')
+})
+test('local MCP editor tests the current values before saving and shows tools or the failure inline', async (t) => {
+  const calls: unknown[] = [], writes: unknown[] = []
+  const results = [
+    { ok: true, server: { name: 'fake-mcp', version: '1.2.3' }, tools: [{ name: 'read_file', description: 'Read a file' }, { name: 'write_file' }], durationMs: 12 },
+    { ok: false, code: 'command_not_found', error: 'spawn npx ENOENT', tools: [], stderr: 'no such file', durationMs: 3 },
+  ]
+  await mount(t, ToolsSection, { config: config(), testMcp: async (server: unknown) => { calls.push(server); return results[calls.length - 1] }, saveMcp: async (value: unknown) => { writes.push(value) } })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.tools.addLocal'))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(button('settings.tools.test', dialog).disabled, true, 'nothing to test until the form is valid')
+  await type('s-name', 'Files')
+  await type('s-cmd', 'npx')
+  await type('s-args', '-y @modelcontextprotocol/server-filesystem /tmp')
+  await click(button('settings.tools.test', dialog))
+  // 测的是将要保存的那个对象，没有 UI 才有的字段
+  assert.deepEqual(calls, [{ name: 'Files', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp'], env: undefined }])
+  const status = dialog.querySelector('[role="status"]')!
+  assert.match(status.textContent!, /settings\.tools\.tested/)
+  assert.match(dialog.textContent!, /read_file/)
+  assert.match(dialog.textContent!, /write_file/)
+  assert.match(dialog.textContent!, /settings\.tools\.testServer: fake-mcp/)
+  assert.deepEqual(writes, [], 'testing never saves')
+  // 改了表单就不能再拿旧结果当现在的
+  await type('s-args', '-y other')
+  assert.equal(dialog.querySelector('[role="status"]'), null)
+  await click(button('settings.tools.test', dialog))
+  const alert = dialog.querySelector('[role="alert"]')!
+  assert.match(alert.textContent!, /settings\.tools\.testFailed: settings\.tools\.testErrors\.command_not_found/)
+  assert.match(alert.textContent!, /spawn npx ENOENT/)
+  assert.match(alert.textContent!, /settings\.tools\.stderr/)
+  assert.match(alert.textContent!, /no such file/)
+})
+
+test('saved local MCP servers and unauthenticated connectors can be tested from the row menu', async (t) => {
+  const data: any = config()
+  data.mcp = [{ name: 'Filesystem', transport: 'stdio', command: 'npx', env: { TOKEN: '' }, maskedKeys: { env: ['TOKEN'] } }]
+  data.server.connectors = [
+    { id: 'open', runtimeName: 'open', name: 'Open connector', ownership_type: 'user', user: { id: 'me', name: 'Owner' }, authorization_mode: 'none', authorization_status: 'not_required', capabilities: ['catalog', 'invoke'], tools: [] },
+    { id: 'keyed', runtimeName: 'keyed', name: 'Keyed connector', ownership_type: 'user', user: { id: 'me', name: 'Owner' }, authorization_mode: 'independent', authorization_method: 'http_header', capabilities: ['catalog', 'invoke'], credentials: [] },
+  ]
+  const local: unknown[] = [], remote: unknown[] = []
+  const view = await mount(t, ToolsSection, {
+    config: data,
+    testMcp: async (server: unknown) => { local.push(server); return { ok: false, code: 'timeout', error: 'no response within 30000ms', tools: [], durationMs: 30000 } },
+    testConnector: async (id: string) => { remote.push(id); return { connection_status: 'connected', tool_count: 4 } },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.resources.actions: Filesystem', view))
+  await click(button('settings.tools.test'))
+  // 行菜单测的是遮蔽视图：空值由运行时用磁盘上的值补齐
+  assert.deepEqual(local, [data.mcp[0]])
+  assert.match(messages.at(-1)!, /settings\.tools\.testFailed: settings\.tools\.testErrors\.timeout/)
+  assert.match(messages.at(-1)!, /no response within 30000ms/)
+  await click(button('settings.resources.actions: Open connector', view))
+  await click(button('settings.tools.test'))
+  assert.deepEqual(remote, ['open'])
+  assert.equal(messages.at(-1), 'settings.tools.tested')
+  // 需要凭证的连接器按凭证测，行菜单里只有"凭证与工具"
+  await click(button('settings.resources.actions: Keyed connector', view))
+  const menu = document.querySelector('[role="menu"]')!
+  assert.doesNotMatch(menu.textContent!, /settings\.tools\.test\b/)
+  assert.match(menu.textContent!, /settings\.credentials\.manage/)
 })

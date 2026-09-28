@@ -37,6 +37,7 @@ import { CanvasMcpServer } from './server/canvas-mcp.ts'
 import { DesignPreviewCoordinator } from './server/design-preview.ts'
 import { MediaArtifactStore } from './store/media.ts'
 import { BUILTIN_DESIGN_EXPERT_ID } from './builtin/design-expert-resource.ts'
+import { probeMcpServer } from './server/mcp-probe.ts'
 
 // MonkeyAI 运行时：对客户端讲 ACP，对内驱动 Engine。
 // 这里只有 ACP 方法路由和组合根；会话生命周期在 SessionManager，资源协调在 SessionResources，
@@ -123,6 +124,8 @@ export class Runtime {
   private closeBrowserSubscription?: () => void
   private closing = false
   private engineStarted: Promise<void> | null = null
+  /** 进行中的本机 MCP 连接测试；关停时一并取消，不让子进程留下来 */
+  private readonly mcpProbes = new Set<AbortController>()
   private configViewRevision = 0
   private readonly defaultSkillPreparations = new Map<string, AbortController>()
 
@@ -262,6 +265,16 @@ export class Runtime {
     return this.engineStarted
   }
 
+  private async testMcp(server: McpServer) {
+    const controller = new AbortController()
+    this.mcpProbes.add(controller)
+    try {
+      return await probeMcpServer(server, { signal: controller.signal, clientInfo: { name: 'monkeyai', version: RUNTIME_VERSION } })
+    } finally {
+      this.mcpProbes.delete(controller)
+    }
+  }
+
   private async designCatalog(params: DesignCatalogRequest) {
     return loadDesignCatalog(this.local.mcpConfig(), params)
   }
@@ -291,6 +304,7 @@ export class Runtime {
 
   async shutdown(): Promise<void> {
     for (const controller of this.defaultSkillPreparations.values()) controller.abort()
+    for (const probe of this.mcpProbes) probe.abort(new Error('runtime is shutting down'))
     this.closing = true
     this.billing?.stop()
     this.closeBrowserSubscription?.()
@@ -867,6 +881,17 @@ export class Runtime {
             }
             await this.sessions.resources.apply()
             return this.configView()
+          },
+        )
+        .onRequest(
+          ...spec(M.configMcpTest),
+          async ({ params }) => {
+            // 配置不合法的原因要让界面看到；连不上不是错误，是测试结果
+            try {
+              return await this.testMcp(this.local.resolveMcp(params.server as McpServer))
+            } catch (error) {
+              throw new RequestError(-32000, (error as Error).message)
+            }
           },
         )
         .onRequest(

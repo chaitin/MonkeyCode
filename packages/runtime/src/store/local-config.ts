@@ -263,24 +263,49 @@ export class LocalConfig {
     const stored = new Map(this.listMcp().map((s) => [s.name, s]))
     const names = new Set<string>()
     const clean = servers.map((s) => {
-      const name = s.name?.trim()
-      if (!name || /[\s/]/.test(name) || name.includes('__') || names.has(name)) throw new Error('MCP names must be nonempty and unique without spaces, slashes or double underscores')
-      if (name === 'monkeyai_browser') throw new Error('monkeyai_browser is reserved for the desktop browser')
-      names.add(name)
-      if (s.transport !== 'stdio' && s.transport !== 'streamable-http') throw new Error('Invalid MCP transport')
-      const { scope: _scope, origin: _origin, maskedKeys: _masked, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown; maskedKeys?: unknown }
-      const previous = stored.get(name)
-      return {
-        ...definition,
-        name,
-        ...(definition.headers ? { headers: mergeSecrets(definition.headers, previous?.headers) } : {}),
-        ...(definition.env ? { env: mergeSecrets(definition.env, previous?.env) } : {}),
-      }
+      const definition = cleanMcpServer(s)
+      if (names.has(definition.name)) throw new Error(INVALID_MCP_NAME)
+      names.add(definition.name)
+      return withStoredSecrets(definition, stored.get(definition.name))
     })
     const value = seal(this.key, JSON.stringify(clean))
     writeJson(this.mcpFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })
     return clean
   }
+  /**
+   * 测试连接用：校验一条配置，值为空串的 header/env 键用同名服务器已保存的值补齐，与 setMcp 的合并规则一致；不写盘。
+   * 已保存的配置读不出来时，有空值要补就拒绝：拿空凭据去测得到的结果是假的。
+   */
+  resolveMcp(server: McpServer): McpServer {
+    const definition = cleanMcpServer(server)
+    const { servers, error } = this.readMcp()
+    if (error && hasBlankSecrets(definition)) throw new Error('本机 MCP 配置无法读取，无法补齐已保存的凭证；请恢复数据密钥或重新填写完整的值。' + error)
+    return withStoredSecrets(definition, servers.find((s) => s.name === definition.name))
+  }
+}
+
+const INVALID_MCP_NAME = 'MCP names must be nonempty and unique without spaces, slashes or double underscores'
+
+/** 一条服务器配置的形状检查：名字、传输方式、保留名；去掉客户端视图才有的字段 */
+function cleanMcpServer(s: McpServer): McpServer {
+  const name = s?.name?.trim()
+  if (!name || /[\s/]/.test(name) || name.includes('__')) throw new Error(INVALID_MCP_NAME)
+  if (name === 'monkeyai_browser') throw new Error('monkeyai_browser is reserved for the desktop browser')
+  if (s.transport !== 'stdio' && s.transport !== 'streamable-http') throw new Error('Invalid MCP transport')
+  const { scope: _scope, origin: _origin, maskedKeys: _masked, ...definition } = s as McpServer & { scope?: unknown; origin?: unknown; maskedKeys?: unknown }
+  return { ...definition, name }
+}
+
+function withStoredSecrets(definition: McpServer, previous: McpServer | undefined): McpServer {
+  return {
+    ...definition,
+    ...(definition.headers ? { headers: mergeSecrets(definition.headers, previous?.headers) } : {}),
+    ...(definition.env ? { env: mergeSecrets(definition.env, previous?.env) } : {}),
+  }
+}
+
+function hasBlankSecrets(server: McpServer): boolean {
+  return [...Object.values(server.headers ?? {}), ...Object.values(server.env ?? {})].some((value) => value === '')
 }
 
 /** 空串表示保留旧值；没有旧值的空串照写（新服务器或新键） */

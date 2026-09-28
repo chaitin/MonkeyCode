@@ -26,6 +26,7 @@ import type {
   CredentialPatch,
   ExpertDetailsView,
   UserSkill,
+  LocalMcpTestResult,
 } from '@monkeyai/protocol'
 export type { ModelListing, UserModel, UserModelInput } from '@monkeyai/protocol'
 export type ModelType = TextModelProtocol
@@ -156,6 +157,8 @@ interface SettingsState {
   deleteModel(id: string): Promise<void>
   rememberThinking(model: string, thinking: ModelThinking): Promise<void>
   saveMcp(servers: McpServer[]): Promise<void>
+  /** 按给定配置连一次并列出工具，不保存；视图里空值的 header/env 由运行时用已保存的值补齐 */
+  testMcp(server: McpServer): Promise<LocalMcpTestResult>
   saveDisplay(patch: { tool_summaries?: boolean }): Promise<void>
   saveExperts(experts: Omit<Expert, 'source'>[]): Promise<void>
   syncNow(): Promise<void>
@@ -385,6 +388,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       )
     },
     saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }),
+    testMcp: (server) => scoped((agent) => agent.request<LocalMcpTestResult>('_monkeyai/config/mcp/test', { server })),
     saveDisplay: (patch) => apply('_monkeyai/config/display/set', patch),
     saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
     syncNow: async () => {

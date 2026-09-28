@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { Delete02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import type { ConnectorCredential, CredentialDetail, CredentialPatch, MCPTool } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
@@ -14,6 +12,8 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
+import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
+import { ClampedText } from '../ClampedText'
 import { errorMessage } from '@/shared/errors'
 
 /** 服务端新增的状态还没有文案时显示原文 */
@@ -115,7 +115,7 @@ function ConnectorTools({ id, credentialId, revision }: { id: string; credential
   if (value?.key !== key) return <Spinner />
   if (value.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
   return <div className="max-h-64 divide-y overflow-auto">
-    {value.tools?.map(tool => <div key={tool.name} className="space-y-1 py-2"><p className="text-sm font-medium">{tool.name}</p><p className="text-xs text-muted-foreground">{tool.description}</p></div>)}
+    {value.tools?.map(tool => <div key={tool.name} className="space-y-1 py-2"><p className="text-sm font-medium">{tool.name}</p>{tool.description && <ClampedText text={tool.description} className="text-xs leading-5 text-muted-foreground" />}</div>)}
     {!value.tools?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
   </div>
 }
@@ -123,11 +123,10 @@ function ConnectorTools({ id, credentialId, revision }: { id: string; credential
 function CredentialEditor({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId?: string; onClose(): void }) {
   const { t } = useTranslation(), state = useCredential(connector.id, credentialId)
   const create = useSettings(s => s.createCredential), update = useSettings(s => s.updateCredential)
-  const [name, setName] = useState(''), [replace, setReplace] = useState(false), [headers, setHeaders] = useState([{ key: 'Authorization', value: '' }])
+  const [name, setName] = useState(''), [replace, setReplace] = useState(false), [headers, setHeaders] = useState<HeaderRow[]>([{ key: 'Authorization', value: '' }])
   useEffect(() => { if (state.detail) setName(state.detail.credential.name) }, [state.detail])
   const editHeaders = connector.authorization_method !== 'oauth' && (!credentialId || replace)
-  const names = headers.map(h => h.key.trim().toLowerCase())
-  const valid = Boolean(name.trim()) && (!editHeaders || headers.length > 0 && new Set(names).size === names.length && headers.every(h => h.key.trim() && h.value.trim()))
+  const valid = Boolean(name.trim()) && (!editHeaders || headers.length > 0 && headersValid(headers))
   return <ResourceDialog title={t(credentialId ? 'settings.credentials.edit' : 'settings.credentials.add')} description={t('settings.credentials.connectionHint', { name: connector.name })} onClose={onClose} loading={state.loading} error={state.error} reload={state.reload} valid={valid && (!credentialId || Boolean(state.detail))} onSave={() => {
     const input: CredentialPatch = { name }
     if (editHeaders) input.http_headers = Object.fromEntries(headers.map(h => [h.key.trim(), h.value]))
@@ -145,35 +144,7 @@ function CredentialEditor({ connector, credentialId, onClose }: { connector: Ser
         </div>
         <FieldDescription className="text-xs">{t('settings.credentials.savedValueHint')}</FieldDescription>
       </Field>}
-      {editHeaders && <section className="space-y-2.5" aria-label={t('settings.tools.headers')}>
-        <div className="overflow-hidden rounded-lg border border-border/70">
-          <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem] gap-2 border-b border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            <span>{t('settings.tools.headerName')}</span><span>{t('settings.tools.headerValue')}</span>
-          </div>
-          <div className="space-y-2 p-3">
-            {headers.map((header, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem] items-center gap-2">
-              <div className="min-w-0">
-                <Label className="sr-only" htmlFor={'credential-header-' + index}>{t('settings.tools.headerName')} {index + 1}</Label>
-                <Input id={'credential-header-' + index} className="bg-background shadow-none" value={header.key} spellCheck={false} autoCapitalize="none" autoComplete="off" placeholder="X-API-Key" onChange={event => setHeaders(items => items.map((item, i) => i === index ? { ...item, key: event.target.value } : item))} />
-              </div>
-              <div className="min-w-0">
-                <Label className="sr-only" htmlFor={'credential-value-' + index}>{t('settings.tools.headerValue')} {index + 1}</Label>
-                <Input id={'credential-value-' + index} className="bg-background shadow-none" type="password" autoComplete="new-password" placeholder={t('settings.credentials.valuePlaceholder')} value={header.value} onChange={event => setHeaders(items => items.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} />
-              </div>
-              <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={t('settings.credentials.removeHeader', { index: index + 1 })} title={t('settings.common.remove')} onClick={() => setHeaders(items => items.filter((_, i) => i !== index))}>
-                <HugeiconsIcon icon={Delete02Icon} size={15} />
-              </Button>
-            </div>)}
-            {!headers.length && <p className="py-2 text-center text-xs text-muted-foreground">{t('settings.credentials.emptyHeaders')}</p>}
-          </div>
-          <div className="border-t border-border/60 px-2 py-1.5">
-            <Button type="button" size="sm" variant="ghost" className="gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground" onClick={() => setHeaders(items => [...items, { key: '', value: '' }])}>
-              <HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.tools.addHeader')}
-            </Button>
-          </div>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.credentials.headersHint')}</p>
-      </section>}
+      {editHeaders && <HeaderEditor idPrefix="credential" rows={headers} onChange={setHeaders} hint={t('settings.credentials.headersHint')} />}
     </FieldGroup>
   </ResourceDialog>
 }

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "@neplex/vectorizer": "0.1.0",
     "js-yaml": "^4.3.2",
     "sharp": "^0.35.4"

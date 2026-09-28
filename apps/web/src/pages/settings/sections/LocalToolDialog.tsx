@@ -6,6 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { type McpServer } from '@/features/settings/store'
 import { ResourceDialog } from '../ResourceEditor'
+import { HeaderEditor, headerRows, headersValid, type HeaderRow } from '../HeaderEditor'
+import { LocalMcpTestPanel } from './ConnectionTest'
 
 const kvToText = (o?: Record<string, string>, sep = '=') =>
   Object.entries(o ?? {})
@@ -34,24 +36,25 @@ export function LocalToolDialog({ server, onClose, onSave }: { server: McpServer
   const [args, setArgs] = useState((server?.args ?? []).join(' '))
   const [env, setEnv] = useState(maskedText(server?.env, server?.maskedKeys?.env, '=')),
     [url, setUrl] = useState(server?.url ?? ''),
-    [headers, setHeaders] = useState(maskedText(server?.headers, server?.maskedKeys?.headers, ': '))
-  const maskedEnv = Boolean(server?.maskedKeys?.env?.length), maskedHeaders = Boolean(server?.maskedKeys?.headers?.length)
+    [headers, setHeaders] = useState<HeaderRow[]>(headerRows(server?.headers, server?.maskedKeys?.headers))
+  const maskedEnv = Boolean(server?.maskedKeys?.env?.length), maskedHeaderKeys = server?.maskedKeys?.headers ?? []
   const TRANSPORTS = { stdio: t('settings.tools.stdio'), 'streamable-http': t('settings.tools.http') }
   const nameValid = Boolean(name.trim()) && !/[\s/]/.test(name.trim()) && !name.includes('__')
-  const valid = nameValid && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()))
+  const valid = nameValid && (transport === 'stdio' ? Boolean(command.trim()) : /^https?:\/\//.test(url.trim()) && headersValid(headers, maskedHeaderKeys))
+  /** 保存和测试用同一份对象：测的就是将要保存的内容。空值的 header/env 由运行时用已保存的值补齐 */
+  const compose = (): McpServer => {
+    const kept = { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }) }
+    return transport === 'stdio'
+      ? { ...kept, name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
+      : { ...kept, name: name.trim(), transport, url: url.trim(), headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined }
+  }
   return (
     <ResourceDialog
       title={t(server ? 'settings.tools.editTitle' : 'settings.tools.addLocal')}
       successText={t('settings.liveResources.saved')}
       onClose={onClose}
       valid={valid}
-      onSave={() =>
-        onSave(
-          transport === 'stdio'
-            ? { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }), name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
-            : { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }), name: name.trim(), transport, url: url.trim(), headers: textToKv(headers, ':') },
-        )
-      }
+      onSave={() => onSave(compose())}
     >
       <div className="grid grid-cols-2 gap-4">
         <Field>
@@ -97,13 +100,13 @@ export function LocalToolDialog({ server, onClose, onSave }: { server: McpServer
             <Input id="s-url" value={url} placeholder="https://mcp.example.com/db" onChange={(e) => setUrl(e.target.value)} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="s-headers">{t('settings.tools.headers')}</FieldLabel>
-            <Textarea id="s-headers" value={headers} className="font-mono text-xs" rows={3} onChange={(e) => setHeaders(e.target.value)} />
-            <FieldDescription>{t('settings.tools.headersHint')}</FieldDescription>
-            {maskedHeaders && <FieldDescription data-testid="masked-headers-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
+            <FieldLabel>{t('settings.tools.headers')}</FieldLabel>
+            <HeaderEditor idPrefix="s" rows={headers} onChange={setHeaders} masked={maskedHeaderKeys} hint={t('settings.tools.headersHint')} />
+            {maskedHeaderKeys.length > 0 && <FieldDescription data-testid="masked-headers-hint">{t('settings.tools.maskedHint')}</FieldDescription>}
           </Field>
         </>
       )}
+      <LocalMcpTestPanel server={compose()} valid={valid} />
     </ResourceDialog>
   )
 }

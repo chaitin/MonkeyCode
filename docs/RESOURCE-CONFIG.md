@@ -399,6 +399,8 @@ skills/<n>/…       专家自带技能，整包拷入
 
 `enabled` 的最终值 = `!policyDisabled && (prefs.enabled['mcp/' + name] ?? 默认值)`，其中 `policyDisabled` 表示解析结果里这个 connector 一个可用工具都没有。
 
+**本机 MCP 的连接测试**（`_monkeyai/config/mcp/test`）不经引擎：引擎没有脱离会话的探测方法，而开会话又要模型和上下文。运行时收到一条遮蔽视图形状的配置，先按 `setMcp` 的合并规则用磁盘上的值补齐空的 header/env（`LocalConfig.resolveMcp`，不写盘），再用 MCP 官方 SDK 的客户端做一次 initialize → tools/list（`server/mcp-probe.ts`）。与引擎对齐的几点：stdio 继承完整进程环境去掉运行时凭据再叠加配置的 env、用登录 shell 的 PATH 找命令（`server/child-env.ts`）、每次 30 秒上限、错误文本和进程输出里抹掉配置里的凭据值。连不上是正常的测试结果（`ok: false` 带分类 `code`），只有配置本身不合法才是请求错误；结果里只有工具名和描述，不带凭据。设置页的编辑弹窗测的是当前填写的内容，列表行菜单测的是已保存的配置；无需授权的服务端连接器在行菜单里走控制面的 `/test`，需要凭证的仍在「凭证与工具」里按凭证测。
+
 ## 6. 下发时机与并发规则
 
 只有两个时机，都在 `SessionResources`：
@@ -579,6 +581,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 规则文件物化 | `packages/runtime/src/store/rule-files.ts` |
 | 版本目录发布 | `packages/runtime/src/store/resource-package.ts` |
 | 本机 MCP / 偏好 / 遮蔽 | `packages/runtime/src/store/local-config.ts`、`packages/protocol/src/mcp.ts` |
+| 本机 MCP 连接测试 | `packages/runtime/src/server/mcp-probe.ts`、`packages/runtime/src/server/child-env.ts`、`apps/web/src/pages/settings/sections/ConnectionTest.tsx` |
 | 本机技能与专家定义 | `packages/runtime/src/engines/ohmyagent/config.ts` |
 | 引擎 RPC 与事件分发 | `packages/runtime/src/engines/ohmyagent/engine.ts` |
 | ACP 扩展方法表 | `packages/protocol/src/methods.ts` |
