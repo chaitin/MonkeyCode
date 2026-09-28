@@ -42,7 +42,8 @@ function fixture() {
     },
   }
   // store 及其相对模块按源码加载；settings 不再是 sessions 的依赖，联动回调默认为空
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors })
+  // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
   const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
     store: module.useSessions,
@@ -1204,7 +1205,8 @@ test('child sessions announced by the runtime join the list without sidebar atte
   const parent = { sessionId: 's', toolCallId: 'tc-agent' }
   f.handlers.onSessionState({ sessionId: 'child', state: { cwd: '/w', title: '查找引用', status: 'running', updatedAt: '2026-09-16T00:00:00Z', parent, agent: { type: 'explore', description: '查找引用' } }, finish: false, eventSeq: 1 })
   const child = f.store.getState().sessions.find((s: { id: string }) => s.id === 'child')
-  assert.deepEqual(child, { id: 'child', cwd: '/w', projectId: undefined, isDefaultWorkspace: undefined, title: '查找引用', status: 'running', updatedAt: '2026-09-16T00:00:00Z', parent, agent: { type: 'explore', description: '查找引用' } })
+  // 标题随通知带上来源；子会话没有来源，摘要里显式写成 undefined 以便覆盖掉旧值
+  assert.deepEqual(child, { id: 'child', cwd: '/w', projectId: undefined, isDefaultWorkspace: undefined, title: '查找引用', titleSource: undefined, status: 'running', updatedAt: '2026-09-16T00:00:00Z', parent, agent: { type: 'explore', description: '查找引用' } })
   assert.equal(f.store.getState().attention.child, undefined, 'a running child is not tracked for attention')
   f.handlers.onSessionState({ sessionId: 'child', state: { status: 'idle' }, finish: true, eventSeq: 2 })
   assert.equal(f.store.getState().attention.child, undefined, 'a finished child never notifies; its result reaches the parent')

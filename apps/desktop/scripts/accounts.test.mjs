@@ -262,7 +262,7 @@ test('runtime supervisor restarts for an address change while retaining the same
     postMessage(value) { this.messages.push(value) }
     kill() { this.killed = true; queueMicrotask(() => this.emit('exit', 0)); return true }
   }
-  const electron = { app: { isPackaged: false, on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
+  const electron = { app: { isPackaged: false, getAppPath: () => '/app', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, handleBrowserHostRequest() {}, setBrowserRuntimeNotifier() {} }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime()

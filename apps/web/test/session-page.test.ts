@@ -13,7 +13,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/pages/SessionPage.t
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
   const settings: { config: { models: { all: unknown[] } } | null; loading: boolean } = { config: null, loading: false }
   const dependencies: Record<string, unknown> = {
-    react: { useEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
+    react: { useCallback: (callback: unknown) => callback, useEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useParams: () => ({ id: 's' }) },
@@ -50,7 +50,7 @@ test('approval and question prompts take priority while the send acknowledgement
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
-    react: { useEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
+    react: { useCallback: (callback: unknown) => callback, useEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     'react-router': { useParams: () => ({ id: 's' }) },

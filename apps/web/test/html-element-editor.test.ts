@@ -59,8 +59,9 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
 
     const panel = dom.window.document.body.querySelector('.html-element-editor') as HTMLElement
     assert.ok(panel, '属性面板应挂载在画布外层，避免遮挡画布元素')
-    assert.equal(panel.style.left, '212px', '属性面板应跟随 iframe 内的点击横坐标')
-    assert.equal(panel.style.top, '172px', '属性面板应跟随 iframe 内的点击纵坐标')
+    // 锚点 = iframe 左上 (100, 80) + 点击坐标 (50, 40) × 缩放 2，再加 16px 的面板间距
+    assert.equal(panel.style.left, '216px', '属性面板应跟随 iframe 内的点击横坐标')
+    assert.equal(panel.style.top, '176px', '属性面板应跟随 iframe 内的点击纵坐标')
     assert.match(panel.textContent ?? '', /内容/)
     assert.match(panel.textContent ?? '', /边框/)
     assert.match(panel.textContent ?? '', /内边距/)

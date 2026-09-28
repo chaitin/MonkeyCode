@@ -42,6 +42,26 @@ function fixture() {
     setVisible(value) { this.visible = value }
     setBounds(value) { this.bounds = value }
   }
+  // 离屏渲染改用隐藏的 BrowserWindow：记进同一份 views 列表，尺寸来自构造参数，render 结束后 destroy
+  class BrowserWindow {
+    constructor(options) {
+      this.options = options
+      this.bounds = { x: 0, y: 0, width: options.width, height: options.height }
+      this.destroyed = false
+      views.push(this)
+      const window = this
+      this.webContents = {
+        isDestroyed: () => window.destroyed,
+        setWindowOpenHandler() {},
+        on() {},
+        executeJavaScript: async () => true,
+        capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+      }
+    }
+    async loadURL() {}
+    isDestroyed() { return this.destroyed }
+    destroy() { this.destroyed = true }
+  }
   const partitions = new Map()
   const session = {
     fromPartition: name => {
@@ -49,7 +69,7 @@ function fixture() {
       return partitions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { WebContentsView, session }, './hotkeys': hotkeys, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, session }, './hotkeys': hotkeys, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = []
     return { id, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }

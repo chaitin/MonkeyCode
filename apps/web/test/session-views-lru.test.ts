@@ -36,7 +36,8 @@ function fixture() {
     notify: async () => {},
   }
   const acp = { connect: async () => agent, disconnect() {}, methods, setHandlers: (value: any) => { handlers = value } }
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors })
+  // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
   const { useSessions, MAX_INACTIVE_VIEWS } = loader.load(loader.source('features/sessions/store.ts'))
   useSessions.setState({ sessions: Array.from({ length: 12 }, (_, i) => ({ id: 's' + i, cwd: '/w', title: '', status: 'idle', updatedAt: '' })) })
   return { store: useSessions, limit: MAX_INACTIVE_VIEWS as number, pages, handlers: () => handlers }

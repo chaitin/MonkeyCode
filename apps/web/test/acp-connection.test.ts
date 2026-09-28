@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
 import { portStream } from '../src/services/acp/port-stream.ts'
-// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
+// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现；扩展方法表同理
 import * as protocol from '@monkeyai/protocol'
+import * as protocolMethods from '@monkeyai/protocol/methods'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -43,6 +44,7 @@ function fixture() {
           },
         }
       if (id === '@monkeyai/protocol') return protocol
+      if (id === '@monkeyai/protocol/methods') return protocolMethods
       throw new Error(`Unexpected import: ${id}`)
     },
     module.exports,

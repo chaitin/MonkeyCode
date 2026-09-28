@@ -43,8 +43,9 @@ test('isolates poster HTML while composing it over image layers', async () => {
     ? { path, kind: 'html', content: '<style>html,body{width:1080px;height:1080px}</style><h1 title="a&b">神仙水</h1>' }
     : image(path, 'BACKGROUND'))
 
-  assert.match(result, /<img data-canvas-preview-layer="background"/)
-  assert.match(result, /<iframe data-canvas-preview-primary/)
+  // 每层都包在带位置、旋转、透明度的 div 里：图片层是 div > img，主体海报是 div > iframe
+  assert.match(result, /<div data-canvas-preview-layer="background"[^>]*><img /)
+  assert.match(result, /<div data-canvas-preview-primary[^>]*><iframe /)
   assert.match(result, /srcdoc="[^"]*&lt;h1 title=&quot;a&amp;b&quot;&gt;神仙水&lt;\/h1&gt;[^"]*"/)
   assert.doesNotMatch(result, /<body><h1/)
 })

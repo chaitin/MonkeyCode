@@ -40,7 +40,7 @@ function fixture(t, { killExits = true } = {}) {
   const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
   const window = { webContents }
   const electron = {
-    app: { isPackaged: false, on: () => {} },
+    app: { isPackaged: false, getAppPath: () => '/app', on: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
     utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } },

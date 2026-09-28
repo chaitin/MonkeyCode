@@ -49,7 +49,8 @@ function fixture() {
     methods,
     setHandlers: (value: any) => { handlers = value },
   }
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors })
+  // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
   const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
     store: module.useSessions,
