@@ -44,7 +44,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
-    workspaces/chat-<随机目录>/          runtime：普通对话的工作区及产物
+    workspaces/chat-<UUID>/             runtime：普通对话的工作区及产物
     runtime/sessions/<id>/
       meta.json                         会话摘要、资源选择与投影检查点
       events.jsonl                      原始引擎会话消息
@@ -100,7 +100,7 @@ main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime
 
 项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。侧栏项目的展开与收起通过 `_monkeyai/projects/update` 写回项目记录的 `expanded` 字段，随账号保存；没有记录过的项目只在包含当前页面时默认展开。项目名右边的排序入口同样写回这条记录的 `sort` 字段（`updated-desc`、`updated-asc`、`created-desc`、`created-asc`），每个项目各记各的，没记过按更新时间倒序；认不出来的值会被忽略，保留上一次的选择。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。
 
-项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-*` 目录，将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话时这个工作区连同其中的产物一起删除（只删 `workspaces/chat-*` 下的目录，项目和文件夹会话的目录不动）；移除账号时随该账号的本机数据一起删除。
+项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-<UUID>` 目录（和项目 ID 一样用 `randomUUID()`，不再是 mkdtemp 的 6 位随机尾巴），将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话默认保留这个工作区和其中的产物（仍是空目录的顺手移除，没产生过文件的对话不留空壳）；确认框里勾选“同时删除工作区”（单删是 `session/delete` 的 `_meta.deleteWorkspace`，批删是 `_monkeyai/sessions/delete` 的 `deleteWorkspace`，省略按保留）时才一起删，且只删 `workspaces/chat-*` 下、没有别的会话共用的目录，项目和文件夹会话的目录不动；移除账号并勾选删除本机数据时随该账号的 profile 一起删除。
 
 附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。输入框 `@` 引用的工作区文件与附件不同：它只是正文里的 `@相对路径` 文本，不复制、不内联，由模型按需读取；候选由 `_monkeyai/workspace/search` 提供，见 [FILE-MENTIONS-PLAN.md](FILE-MENTIONS-PLAN.md)。
 

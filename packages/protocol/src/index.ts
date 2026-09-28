@@ -26,6 +26,8 @@ export type {
   CompactionPart,
   ErrorPart,
   SessionCompactResult,
+  SessionDeleteOptions,
+  SessionsDeleteRequest,
   SessionsDeleteResult,
   ComposerDraft,
   DraftBook,

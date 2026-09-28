@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, mkdtempSync, rmdirSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, rmdirSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -1054,7 +1055,9 @@ export class SessionManager {
       if (isDefaultWorkspace) {
         const workspaces = join(profileDir, 'workspaces')
         mkdirSync(workspaces, { recursive: true, mode: 0o700 })
-        cwd = mkdtempSync(join(workspaces, 'chat-'))
+        // 目录名用和项目 ID 一样的 UUID：不删的工作区会越积越多，6 位随机尾巴太短，也不该靠 mkdtemp 的重试撞运气
+        cwd = join(workspaces, `chat-${randomUUID()}`)
+        mkdirSync(cwd, { mode: 0o700 })
       }
       const template = await prepareDesignTemplate(cwd, selectedDesign)
       const preparedSession = selectedDesign ? await engine.prepareSession?.() : undefined

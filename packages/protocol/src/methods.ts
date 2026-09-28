@@ -6,7 +6,7 @@ import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInp
 import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import type { BrowserSessionState } from './browser'
-import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
+import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionsDeleteRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
 import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX } from './sessions.ts'
 import type { DesignCatalogDetailRequest, DesignCatalogRequest, DesignHostActionRequest } from './design'
 import type { CanvasApplyRequest, CanvasChangedNotification, CanvasGetRequest, CanvasHtmlImageMediaRequest, CanvasHtmlUpdateRequest, CanvasJuryResult, CanvasMediaProgressNotification, CanvasMediaRequest, CanvasPreviewRequestNotification, CanvasPreviewResolveRequest, CanvasSelectionSetRequest } from './design-canvas'
@@ -99,9 +99,9 @@ const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 /** 一次批量删除的会话数上限 */
 export const MAX_SESSIONS_DELETE = 200
 
-/** 去重后返回新对象：重复的 id 只删一次，也只通知一次 */
-function sessionsDeleteParams(value: unknown): { sessionIds: string[] } {
-  const input = shape<{ sessionIds: string[] }>({ sessionIds: 'string[]' })(value)
+/** 去重后返回新对象：重复的 id 只删一次，也只通知一次。`deleteWorkspace` 省略按 false */
+function sessionsDeleteParams(value: unknown): SessionsDeleteRequest {
+  const input = shape<SessionsDeleteRequest>({ sessionIds: 'string[]', deleteWorkspace: 'boolean?' })(value)
   const sessionIds = [...new Set(input.sessionIds)]
   if (!sessionIds.length) throw new InvalidParams('missing_sessionIds')
   if (sessionIds.length > MAX_SESSIONS_DELETE) throw new InvalidParams('too_many_sessionIds')
@@ -206,7 +206,7 @@ export const MONKEYAI_METHODS = {
   sessionBrowserArtifact: request<{ sessionId: string; artifactId: string }>('_monkeyai/session/browser/artifact', '浏览器操作产物', shape({ ...session, artifactId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
-  sessionsDelete: request<{ sessionIds: string[] }>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理', sessionsDeleteParams),
+  sessionsDelete: request<SessionsDeleteRequest>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理。deleteWorkspace 为真时连普通对话的工作区一起删，默认保留', sessionsDeleteParams),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
   sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),
   sessionTask: request<SessionTaskRequest>('_monkeyai/session/task', '会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止', shape({ ...session, taskId: 'string', action: ['get', 'cancel'] })),

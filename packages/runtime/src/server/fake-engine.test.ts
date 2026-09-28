@@ -419,6 +419,7 @@ test('batch deletion removes every listed session, notifies clients and the host
   assert.deepEqual(list.sessions.map((s) => s.sessionId), [kept])
   await assert.rejects(c.agent.request(M.sessionsDelete.name, { sessionIds: [] }), (error: any) => error.code === -32602 && error.data?.reason === 'missing_sessionIds')
   await assert.rejects(c.agent.request(M.sessionsDelete.name, { sessionIds: ['../escape'] }), (error: any) => error.code === -32602 && error.data?.reason === 'invalid_sessionIds')
+  await assert.rejects(c.agent.request(M.sessionsDelete.name, { sessionIds: [kept], deleteWorkspace: 'yes' }), (error: any) => error.code === -32602 && error.data?.reason === 'invalid_deleteWorkspace')
   await c.agent.request(acp.methods.agent.session.delete, { sessionId: kept })
   await until(() => other.received.deleted.length === 4, 'the single deletion notice')
   assert.equal(other.received.deleted.at(-1), kept, 'single deletion announces itself the same way')

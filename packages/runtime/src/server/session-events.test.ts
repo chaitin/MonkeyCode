@@ -6,7 +6,7 @@ import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { splitAttachmentMessage } from '../store/attachments.ts'
 import * as acp from '@agentclientprotocol/sdk'
@@ -383,7 +383,7 @@ test('remembered model thinking persists as a selection preference without chang
   assert.deepEqual(new LocalConfig(f.root, Buffer.alloc(32, 1)).modelThinking().model, { enabled: false })
 })
 
-test('conversations without a project or folder receive isolated workspaces that survive reopening and are removed with the session', async (t) => {
+test('conversations without a project or folder receive isolated workspaces that survive reopening and only go with the session when asked', async (t) => {
   const f = await fixture(t)
   const agent = f.connection.agent
   const calls: EngineCreateSessionParams[] = []
@@ -401,6 +401,7 @@ test('conversations without a project or folder receive isolated workspaces that
   assert.equal(first._meta?.projectId, undefined)
   assert.equal(statSync(firstCwd).isDirectory(), true)
   assert.equal(dirname(firstCwd), join(f.root, 'workspaces'))
+  assert.match(basename(firstCwd), /^chat-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'the directory name is a UUID like every other id here, not a six-character mkdtemp tail')
   assert.notEqual(firstCwd, secondCwd)
   assert.equal(calls[0].cwd, firstCwd)
   assert.deepEqual(await agent.request('_monkeyai/projects/list', {}), [])
@@ -414,13 +415,28 @@ test('conversations without a project or folder receive isolated workspaces that
   const list = await agent.request(acp.methods.agent.session.list, {})
   assert.equal(list.sessions.find((session) => session.sessionId === first.sessionId)?._meta?.isDefaultWorkspace, true)
   writeFileSync(join(firstCwd, 'notes.txt'), 'Generated in the conversation workspace')
+  // 默认只删会话记录：工作区和里面的产物留着
   await agent.request(acp.methods.agent.session.delete, { sessionId: first.sessionId })
-  assert.equal(existsSync(firstCwd), false, 'the conversation workspace goes with the session')
-  assert.equal(statSync(secondCwd).isDirectory(), true, 'other conversations keep their workspaces')
-  // 项目和文件夹是用户自己的目录：删会话不动里面的文件
+  assert.equal(readFileSync(join(firstCwd, 'notes.txt'), 'utf8'), 'Generated in the conversation workspace', 'plain deletion keeps the conversation workspace')
+  // 没产生过文件的空工作区不值得留：不勾也顺手收掉，免得越积越多
+  const empty = await create()
+  const emptyCwd = empty._meta?.cwd as string
+  assert.deepEqual(readdirSync(emptyCwd), [])
+  await agent.request(acp.methods.agent.session.delete, { sessionId: empty.sessionId })
+  assert.equal(existsSync(emptyCwd), false, 'an empty workspace is removed even without the switch')
+  // 勾了“同时删除工作区”才连目录一起删（单删走 _meta，批删是参数）；别的对话的工作区不受影响
+  const third = await create()
+  const thirdCwd = third._meta?.cwd as string
+  await agent.request(acp.methods.agent.session.delete, { sessionId: second.sessionId, _meta: { deleteWorkspace: true } })
+  assert.equal(existsSync(secondCwd), false, 'the conversation workspace goes with the session when asked')
+  assert.equal(statSync(thirdCwd).isDirectory(), true, 'other conversations keep their workspaces')
+  const batch = await agent.request<{ deleted: string[]; failed: unknown[] }>('_monkeyai/sessions/delete', { sessionIds: [third.sessionId], deleteWorkspace: true })
+  assert.deepEqual(batch, { deleted: [third.sessionId], failed: [] })
+  assert.equal(existsSync(thirdCwd), false, 'batch deletion honours the same switch')
+  // 项目和文件夹是用户自己的目录：就算勾了删工作区也不动里面的文件
   const kept = join(f.cwd, 'keep.txt')
   writeFileSync(kept, 'User file in a folder session')
-  await agent.request(acp.methods.agent.session.delete, { sessionId: 'session' })
+  await agent.request(acp.methods.agent.session.delete, { sessionId: 'session', _meta: { deleteWorkspace: true } })
   assert.equal(readFileSync(kept, 'utf8'), 'User file in a folder session')
 })
 

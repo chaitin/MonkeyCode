@@ -53,6 +53,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   // 菜单项始终渲染成可点的按钮，行菜单里的“选择多个…”才能被触发
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
   dependencies['@monkeyai/ui/components/alert-dialog'] = new Proxy({}, { get: (_, key) => key === 'AlertDialog' ? AlertDialog : key === 'AlertDialogAction' || key === 'AlertDialogCancel' ? Button : Pass })
+  // 勾选框替身：点一下翻转，aria-checked 反映当前值
+  dependencies['@monkeyai/ui/components/checkbox'] = { Checkbox: ({ checked, onCheckedChange }: any) => React.createElement('button', { role: 'checkbox', 'aria-checked': String(checked), onClick: () => onCheckedChange?.(!checked) }) }
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
@@ -61,6 +63,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const base = Date.now()
   let order = 0
   const session = (id: string, status = 'idle') => ({ id, cwd: '/w', title: id, status, updatedAt: new Date(base - order++ * 60_000).toISOString() })
+  // 普通对话：工作区是 runtime 专为它建的，删除时才有“同时删除工作区”的勾选
+  const plain = (id: string) => ({ ...session(id), cwd: '/profile/workspaces/chat-' + id, isDefaultWorkspace: true })
   useSessions.setState({ ready: true, sessions: [session('a'), session('b', 'running'), session('c'), session('d')], views: { a: emptyView('a', '/w') } })
   function Session() {
     const { id } = useParams()
@@ -132,6 +136,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   await click(toolbarButton('nav.delete'))
   const dialog = container.querySelector('[role="alertdialog"]')!
   assert.match(dialog.textContent!, /nav.deleteManyTitle count=3/)
+  assert.match(dialog.textContent!, /nav.deleteManyDesc/)
+  assert.equal(dialog.querySelector('[role="checkbox"]'), null, 'project and folder sessions have no workspace to offer for deletion')
   await click([...dialog.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
   assert.equal(active(), 'home', 'the open session was among the deleted ones, so the page left first')
   await until(() => useSessions.getState().sessions.length === 1 && toolbar() === null)
@@ -139,4 +145,30 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.deepEqual(useSessions.getState().sessions.map((s: any) => s.id), ['b'])
   assert.equal(toolbar(), null, 'the selection is gone after a full success')
   assert.ok(link('b'))
+
+  // 普通对话的工作区默认保留：勾选框默认不勾，勾上才带 deleteWorkspace；单删走 session/delete 的 _meta
+  await React.act(async () => { useSessions.setState({ sessions: [...useSessions.getState().sessions, session('e'), plain('f'), plain('g')] }) })
+  await click(menuItem('f', 'nav.delete'))
+  const single = container.querySelector('[role="alertdialog"]')!
+  assert.match(single.textContent!, /nav.deleteWorkspaceDesc/)
+  const option = single.querySelector<HTMLButtonElement>('[role="checkbox"]')!
+  assert.equal(option.getAttribute('aria-checked'), 'false', 'keeping the workspace is the default')
+  assert.match(single.textContent!, /nav.deleteWorkspaceOption/)
+  await click(option)
+  assert.equal(single.querySelector('[role="checkbox"]')!.getAttribute('aria-checked'), 'true')
+  await click([...single.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  await until(() => useSessions.getState().sessions.every((s: any) => s.id !== 'f'))
+  assert.deepEqual(requests.filter(r => r.params?.sessionId === 'f').map(r => r.params), [{ sessionId: 'f', _meta: { deleteWorkspace: true } }], 'the single deletion carries the switch in _meta')
+
+  // 下一次删除重新从不勾开始；混选里有普通对话时同样出现勾选，不勾就不带参数
+  await click(link('e'), { ctrlKey: true })
+  await click(link('g'), { ctrlKey: true })
+  await click(toolbarButton('nav.delete'))
+  const mixed = container.querySelector('[role="alertdialog"]')!
+  assert.match(mixed.textContent!, /nav.deleteManyWorkspaceDesc/)
+  assert.match(mixed.textContent!, /nav.deleteManyWorkspaceOption/)
+  assert.equal(mixed.querySelector('[role="checkbox"]')!.getAttribute('aria-checked'), 'false', 'the previous choice does not leak into the next dialog')
+  await click([...mixed.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  await until(() => useSessions.getState().sessions.length === 1)
+  assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params).at(-1), { sessionIds: ['e', 'g'] }, 'unchecked means the request carries no workspace switch at all')
 })

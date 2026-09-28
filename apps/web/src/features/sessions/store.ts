@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
+import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
@@ -80,9 +80,10 @@ interface SessionsState {
   designAction(id: string, action: DesignHostAction): Promise<void>
   designCatalog(params?: DesignCatalogRequest): Promise<DesignCatalog>
   designCatalogDetail(id: string): Promise<DesignCatalogItem>
-  remove(id: string): Promise<void>
+  /** 删除一个会话；普通对话的工作区默认保留，`deleteWorkspace` 为真时一起删 */
+  remove(id: string, options?: SessionDeleteOptions): Promise<void>
   /** 批量删除；返回运行时的成功与失败清单，只移除成功的。连接已更换时为 undefined */
-  removeMany(ids: string[]): Promise<SessionsDeleteResult | undefined>
+  removeMany(ids: string[], options?: SessionDeleteOptions): Promise<SessionsDeleteResult | undefined>
   /** 打开或关闭子会话弹窗 */
   showSubagent(id: string | null): void
   /** 展开或收起页头的子代理列表 */
@@ -683,11 +684,12 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     setArchived: (id, archived) => setFlags(id, { archived }, archived ? { archivedAt: new Date().toISOString(), pinned: undefined } : { archivedAt: undefined }),
 
-    remove: async (id) => {
+    remove: async (id, options) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) return
-      await agent.request(methods.agent.session.delete, { sessionId: id })
+      // 工作区是否一起删是扩展字段，只在勾选时带上，走标准方法的 _meta
+      await agent.request(methods.agent.session.delete, { sessionId: id, ...(options?.deleteWorkspace ? { _meta: { deleteWorkspace: true } } : {}) })
       if (connection.current(current)) dropSessions([id])
     },
 
@@ -703,13 +705,13 @@ export const useSessions = create<SessionsState>((set, get) => {
       return r
     },
 
-    removeMany: async (ids) => {
+    removeMany: async (ids, options) => {
       const sessionIds = [...new Set(ids)]
       if (!sessionIds.length) return { deleted: [], failed: [] }
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) return undefined
-      const result = await agent.request<SessionsDeleteResult>('_monkeyai/sessions/delete', { sessionIds })
+      const result = await agent.request<SessionsDeleteResult>('_monkeyai/sessions/delete', { sessionIds, ...(options?.deleteWorkspace ? { deleteWorkspace: true } : {}) })
       if (!connection.current(current)) return undefined
       dropSessions(result.deleted)
       return result

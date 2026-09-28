@@ -122,7 +122,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | 方向 | 方法族 | 用途 |
 |---|---|---|
 | client → runtime | `session/new` `session/load` `session/prompt` `session/cancel` `session/list` `session/delete` `session/set_mode`（标准） | 会话生命周期与权限模式 |
-| client → runtime | `_monkeyai/sessions/delete` | 批量删除：去重、上限 200，运行时按并发上限逐个收尾并汇报成功与失败清单；不存在的会话按已删除处理 |
+| client → runtime | `_monkeyai/sessions/delete` | 批量删除：去重、上限 200，运行时按并发上限逐个收尾并汇报成功与失败清单；不存在的会话按已删除处理。`deleteWorkspace` 为真时连普通对话的 `workspaces/chat-*` 工作区一起删，默认保留；单删用 `session/delete` 的 `_meta.deleteWorkspace` 表达同一个开关 |
 | client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
 | client → runtime | `_monkeyai/session/task` | 会话的后台命令：get 读引擎里的实时输出，cancel 停止；子代理用标准 `session/cancel` 停止 |
 | client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |

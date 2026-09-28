@@ -169,6 +169,17 @@ export interface DraftBook {
   newSessions: Record<string, ComposerDraft>
 }
 
+/** 删除会话的选项：单删放在 `session/delete` 的 `_meta` 里，批删是 `_monkeyai/sessions/delete` 参数的一部分 */
+export interface SessionDeleteOptions {
+  /** 连普通对话的工作区（runtime 建的 `workspaces/chat-*`）和里面的产物一起删；默认保留。项目和文件夹会话的目录从不删除 */
+  deleteWorkspace?: boolean
+}
+
+/** `_monkeyai/sessions/delete` 的参数 */
+export interface SessionsDeleteRequest extends SessionDeleteOptions {
+  sessionIds: string[]
+}
+
 /** `_monkeyai/sessions/delete` 的结果：失败的会话仍在本机，原因是运行时的错误文本 */
 export interface SessionsDeleteResult {
   deleted: string[]

@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises'
+import { rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   PROTOCOL_VERSION,
@@ -9,7 +9,7 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { DesignCatalogDetailRequest, DesignCatalogRequest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
-import type { SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
+import type { SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
 import type { BrowserRuntimeHost, BrowserSessionState } from '@monkeyai/protocol/browser'
 import { HostResources } from './server/host-resources.ts'
 import type { BillingClient } from './server/billing-client.ts'
@@ -390,7 +390,8 @@ export class Runtime {
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
-          await this.deleteSession(params.sessionId)
+          // 是否连工作区一起删是 MonkeyAI 的扩展，放在 _meta 里；省略按保留
+          await this.deleteSession(params.sessionId, { deleteWorkspace: params._meta?.deleteWorkspace === true })
           return {}
         })
         // 批量删除：一个会话失败不影响其余；成功与失败分别汇报，客户端只移除成功的。
@@ -402,7 +403,7 @@ export class Runtime {
             const worker = async () => {
               for (let id = pending.shift(); id !== undefined; id = pending.shift()) {
                 try {
-                  await this.deleteSession(id)
+                  await this.deleteSession(id, { deleteWorkspace: params.deleteWorkspace === true })
                   result.deleted.push(id)
                 } catch (error) {
                   result.failed.push({ sessionId: id, reason: (error as Error).message })
@@ -1076,31 +1077,37 @@ export class Runtime {
     }
   }
 
-  /** 给所有连着的客户端发一条扩展通知 */
-  /** 删除一个会话：引擎收尾、删本机目录和普通对话的工作区、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理 */
-  private async deleteSession(id: string): Promise<void> {
+  /** 删除一个会话：引擎收尾、删本机目录、让宿主释放原生资源，再通知所有客户端。目录删除幂等，不存在的会话也按已删除处理。普通对话的工作区默认保留，只在 deleteWorkspace 为真时一起删 */
+  private async deleteSession(id: string, options: SessionDeleteOptions = {}): Promise<void> {
     // 子代理会话跟着父会话一起删
-    for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id)
+    for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id, options)
     const stored = this.store.get(id)
     await this.sessions.deleteSession(id)
     await this.hostResources?.revoke(id, true)
     this.store.delete(id)
     this.library.forgetSession(id)
     this.local.forgetSessionDraft(id)
-    if (stored) await this.removeDefaultWorkspace(stored)
+    if (stored) await this.removeDefaultWorkspace(stored, options.deleteWorkspace === true)
     this.onSessionDeleted?.(id)
     this.broadcast(M.sessionDeleted.name, { sessionId: id })
   }
 
-  /** 普通对话的工作区是 runtime 专为它建的 workspaces/chat-*，随会话一起删；项目和文件夹是用户自己的目录，不动。只认这个位置和前缀，会话元信息不对也不会删到别处 */
-  private async removeDefaultWorkspace(stored: SessionInfo): Promise<void> {
+  /**
+   * 普通对话的工作区是 runtime 专为它建的 workspaces/chat-*：用户勾选后连里面的文件一起删；没勾时只收掉空目录（没产生过文件的对话不值得留一个空壳），
+   * 里面有东西就原样保留。项目和文件夹是用户自己的目录，不动。只认这个位置和前缀，会话元信息不对也不会删到别处
+   */
+  private async removeDefaultWorkspace(stored: SessionInfo, withFiles: boolean): Promise<void> {
     if (!stored.isDefaultWorkspace || stored.parent || !stored.cwd) return
     const cwd = resolve(stored.cwd)
     if (dirname(cwd) !== resolve(this.profileDir, 'workspaces') || !basename(cwd).startsWith('chat-')) return
     if (this.store.list().some((s) => s.id !== stored.id && resolve(s.cwd) === cwd)) return
-    await rm(cwd, { recursive: true, force: true }).catch((error) => this.log(`session ${stored.id}: workspace ${cwd} not removed: ${(error as Error).message}`))
+    const removal = withFiles
+      ? rm(cwd, { recursive: true, force: true })
+      : rmdir(cwd).catch((error: NodeJS.ErrnoException) => { if (!['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code ?? '')) throw error })
+    await removal.catch((error) => this.log(`session ${stored.id}: workspace ${cwd} not removed: ${(error as Error).message}`))
   }
 
+  /** 给所有连着的客户端发一条扩展通知 */
   private broadcast(method: string, params: unknown): void {
     this.clients.broadcast(method, params)
   }

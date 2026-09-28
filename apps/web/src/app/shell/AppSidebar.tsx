@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from '@monkeyai/ui/components/alert-dialog'
 import { Button } from '@monkeyai/ui/components/button'
+import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
@@ -59,7 +60,7 @@ import { sessionBadgeStatus } from '@/features/sessions/session-status'
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
-import type { Project } from '@monkeyai/protocol'
+import type { Project, SessionDeleteOptions } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
@@ -124,6 +125,8 @@ export function AppSidebar() {
   const [lastPicked, setLastPicked] = useState<string | null>(null)
   const [confirmingMany, setConfirmingMany] = useState(false)
   const [deletingMany, setDeletingMany] = useState(false)
+  // 普通对话的工作区是 runtime 专为它建的，删会话时默认保留，勾选才一起删；弹窗一关就回到不勾
+  const [deleteWorkspace, setDeleteWorkspace] = useState(false)
   const [flagging, setFlagging] = useState(false)
   // 会话和项目的右键菜单整栏共用一份，右键时记下落在哪一行、落点在哪；不每行各挂一个，几百条会话时开销会翻倍
   const [rowMenu, setRowMenu] = useState<{ kind: 'session' | 'project'; id: string; x: number; y: number } | null>(null)
@@ -236,6 +239,10 @@ export function AppSidebar() {
   const allSelected = selectableVisible.length > 0 && selectableVisible.every((id) => selected.has(id))
   const selectAll = () => setSelected(allSelected ? EMPTY_SELECTION : new Set(selectableVisible))
   const selectedSessions = useMemo(() => [...selected].flatMap((id) => byId.get(id) ?? []), [selected, byId])
+  // 待删的里有普通对话才出现“同时删除工作区”的勾选；项目和文件夹会话用的是用户自己的目录，从不删
+  const deleteOpen = deleting !== null || confirmingMany
+  const deleteHasWorkspace = confirmingMany ? selectedSessions.some((s) => s.isDefaultWorkspace) : deleting?.isDefaultWorkspace === true
+  useEffect(() => { if (!deleteOpen) setDeleteWorkspace(false) }, [deleteOpen])
   // 批量置顶/归档按“是否已全部如此”决定方向：全部已置顶就取消置顶，否则全部置顶
   const allPinned = selectedSessions.length > 0 && selectedSessions.every((s) => s.pinned && !isArchived(s))
   const allArchived = selectedSessions.length > 0 && selectedSessions.every(isArchived)
@@ -252,7 +259,7 @@ export function AppSidebar() {
       .finally(() => setFlagging(false))
   }
 
-  const deleteSelected = () => {
+  const deleteSelected = (options: SessionDeleteOptions) => {
     setConfirmingMany(false)
     const ids = [...selected].filter((id) => byId.has(id) && selectable(byId.get(id)!))
     if (!ids.length) return
@@ -260,7 +267,7 @@ export function AppSidebar() {
     const current = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
     if (current && ids.includes(current)) void navigate('/', { replace: true, flushSync: true })
     setDeletingMany(true)
-    removeMany(ids)
+    removeMany(ids, options)
       .then((result) => {
         if (!result) return
         // 失败的仍在列表里并保持选中，成功的随列表消失
@@ -623,7 +630,7 @@ export function AppSidebar() {
       </AlertDialog>
 
       <AlertDialog
-        open={deleting !== null || confirmingMany}
+        open={deleteOpen}
         onOpenChange={(open) => {
           if (open) return
           setDeleting(null)
@@ -633,22 +640,29 @@ export function AppSidebar() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmingMany ? t('nav.deleteManyTitle', { count: selected.size }) : t('nav.deleteTitle')}</AlertDialogTitle>
-            {/* 普通对话的工作区随会话一起删，说明要讲清楚；项目和文件夹的目录不动 */}
-            <AlertDialogDescription>{confirmingMany ? t(selectedSessions.some((s) => s.isDefaultWorkspace) ? 'nav.deleteManyWorkspaceDesc' : 'nav.deleteManyDesc') : t(deleting?.isDefaultWorkspace ? 'nav.deleteWorkspaceDesc' : 'nav.deleteDesc')}</AlertDialogDescription>
+            {/* 有普通对话时文案不再说“文件不受影响”，由下面的勾选决定工作区去留；只有项目和文件夹会话时照旧说明目录不动 */}
+            <AlertDialogDescription>{t(confirmingMany ? (deleteHasWorkspace ? 'nav.deleteManyWorkspaceDesc' : 'nav.deleteManyDesc') : deleteHasWorkspace ? 'nav.deleteWorkspaceDesc' : 'nav.deleteDesc')}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteHasWorkspace && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
+              <Checkbox checked={deleteWorkspace} onCheckedChange={(checked) => setDeleteWorkspace(checked === true)} />
+              {t(confirmingMany ? 'nav.deleteManyWorkspaceOption' : 'nav.deleteWorkspaceOption')}
+            </label>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
+                const options: SessionDeleteOptions = { deleteWorkspace }
                 if (confirmingMany) {
-                  deleteSelected()
+                  deleteSelected(options)
                   return
                 }
                 const s = deleting
                 setDeleting(null)
                 if (!s) return
-                remove(s.id)
+                remove(s.id, options)
                   .then(() => {
                     if (pathname === `/sessions/${s.id}`) void navigate('/', { replace: true, flushSync: true })
                   })
