@@ -7,7 +7,7 @@ import { CanvasError, CanvasStore, parseCanvasOperation } from '../store/design-
 import type { SessionStore } from '../store/sessions.ts'
 import type { CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore } from '../store/media.ts'
-import { cropCanvasImage } from '../media/crop.ts'
+import { cropCanvasImage, sliceCanvasImage, validateGridLines } from '../media/crop.ts'
 import { layerBounds } from '../media/layer-bounds.ts'
 
 const rotatedSize = (width: number, height: number, rotation = 0) => {
@@ -55,7 +55,7 @@ export class DesignCanvasService {
     const target = await this.imageTarget(sessionId, nodeId)
     if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
     const media = new MediaArtifactStore(this.sessions)
-    const source = await media.read(sessionId, target.sourcePath)
+    const source = await media.read(sessionId, target.sourcePath, { allowCanvasSvg: true })
     const cropped = await cropCanvasImage(source.data, target.node, selection)
     const artifact = await media.save(sessionId, { data: cropped.data, mimeType: 'image/png', model: 'local-crop', prompt: '本地裁切' })
     return this.wrap(() => {
@@ -68,6 +68,37 @@ export class DesignCanvasService {
       }
       const operation: CanvasOperation = { type: 'node.create', node }
       return { document: this.canvases.apply(location, operation), operation, node }
+    })
+  }
+
+  async sliceImage(sessionId: string, nodeId: string, columns: unknown, rows: unknown) {
+    const columnEdges = validateGridLines(columns), rowEdges = validateGridLines(rows)
+    const location = await this.location(sessionId)
+    const target = await this.imageTarget(sessionId, nodeId)
+    if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
+    const media = new MediaArtifactStore(this.sessions)
+    const source = await media.read(sessionId, target.sourcePath, { allowCanvasSvg: true })
+    const tiles = await sliceCanvasImage(source.data, target.node, columns as number[], rows as number[])
+    const artifacts: Awaited<ReturnType<MediaArtifactStore['save']>>[] = []
+    for (const tile of tiles) artifacts.push(await media.save(sessionId, { data: tile.data, mimeType: 'image/png', model: 'local-grid-slice', prompt: '本地宫格切图' }))
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      const original = target.node
+      const bounds = visualBounds(original)
+      const gap = 12
+      const zIndex = Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1
+      const nodes: ImageCanvasNode[] = tiles.map((tile, index) => {
+        const col = original.flipX ? columnEdges.length - 2 - tile.col : tile.col
+        const row = original.flipY ? rowEdges.length - 2 - tile.row : tile.row
+        return { id: randomUUID(), type: 'image', source: this.canvases.importImage(location, artifacts[index]!.sourcePath).source,
+          title: `${original.title ?? '图片'} · ${tile.row + 1}-${tile.col + 1}`,
+          x: bounds.right + 32 + (original.flipX ? original.width - tile.x * original.width - tile.width : tile.x * original.width) + col * gap,
+          y: bounds.top + (original.flipY ? original.height - tile.y * original.height - tile.height : tile.y * original.height) + row * gap,
+          width: tile.width, height: tile.height, zIndex: zIndex + index,
+          flipX: original.flipX ?? false, flipY: original.flipY ?? false, opacity: original.opacity ?? 1 }
+      })
+      const operation: CanvasOperation = { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) }
+      return { document: this.canvases.apply(location, operation), operation, nodes }
     })
   }
 

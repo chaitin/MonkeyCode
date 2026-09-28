@@ -43,3 +43,23 @@ export async function cropCanvasImage(data: Buffer, node: ImageCanvasNode, selec
   const output = await sharp(image).extract(region).png().toBuffer()
   return { data: output, width: node.width * region.width / width, height: node.height * region.height / height }
 }
+
+export function validateGridLines(lines: unknown): number[] {
+  if (!Array.isArray(lines) || lines.length < 1 || lines.length > 3 || lines.some((value, index) => !unit(value) || value <= 0 || value >= 1 || index > 0 && value - lines[index - 1] < 0.01)) throw new CanvasError('invalid_canvas_image_grid')
+  return [0, ...lines, 1]
+}
+
+export async function sliceCanvasImage(data: Buffer, node: ImageCanvasNode, columns: number[], rows: number[]) {
+  const xs = validateGridLines(columns), ys = validateGridLines(rows)
+  const visible = await cropCanvasImage(data, node, { crop: { x: 0, y: 0, width: 1, height: 1 } })
+  const { width, height } = await sharp(visible.data).metadata()
+  const xPixels = xs.map(value => Math.round(value * width!)), yPixels = ys.map(value => Math.round(value * height!))
+  if (xPixels.some((value, index) => index > 0 && value <= xPixels[index - 1]!) || yPixels.some((value, index) => index > 0 && value <= yPixels[index - 1]!)) throw new CanvasError('invalid_canvas_image_grid')
+  const slices = []
+  for (let row = 0; row < ys.length - 1; row++) for (let col = 0; col < xs.length - 1; col++) {
+    const x = xs[col]!, y = ys[row]!, cellWidth = xs[col + 1]! - x, cellHeight = ys[row + 1]! - y
+    slices.push({ row, col, x, y, width: node.width * cellWidth, height: node.height * cellHeight,
+      data: await sharp(visible.data).extract({ left: xPixels[col]!, top: yPixels[row]!, width: xPixels[col + 1]! - xPixels[col]!, height: yPixels[row + 1]! - yPixels[row]! }).png().toBuffer() })
+  }
+  return slices
+}

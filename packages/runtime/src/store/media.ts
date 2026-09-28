@@ -30,7 +30,7 @@ export class MediaArtifactStore {
     return { sourcePath, mimeType: input.mimeType, size: input.data.length }
   }
 
-  async read(sessionId: string, sourcePath: string): Promise<MediaSource> {
+  async read(sessionId: string, sourcePath: string, options: { allowCanvasSvg?: boolean } = {}): Promise<MediaSource> {
     await this.sessions.prepare(sessionId)
     const session = this.sessions.get(sessionId)
     if (!session?.design || !sourcePath || sourcePath.includes('\0') || isAbsolute(sourcePath)) throw new Error('invalid_media_source')
@@ -42,7 +42,7 @@ export class MediaArtifactStore {
     const path = realpathSync(requested)
     if (!inside(workspace, path)) throw new Error('invalid_media_source')
     const data = readFileSync(path)
-    const mimeType = sniffMime(data)
+    const mimeType = sniffMime(data) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && /^\s*(?:<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(data.subarray(0, 4096).toString('utf8')) && !/<!DOCTYPE/i.test(data.toString('utf8')) ? 'image/svg+xml' : null)
     if (!mimeType) throw new Error('invalid_media_source')
     return { data, mimeType, sourcePath }
   }

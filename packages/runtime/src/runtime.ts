@@ -590,6 +590,11 @@ export class Runtime {
               this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
               return { document: result.document, nodeIds: [result.node.id] }
             }
+            if (params.action === 'grid_slice') {
+              const result = await this.designCanvas.sliceImage(params.sessionId, params.nodeId, params.columns, params.rows)
+              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
+              return { document: result.document, nodeIds: result.nodes.map(node => node.id) }
+            }
             if (params.action === 'erase') {
               const target = await this.designCanvas.imageTarget(params.sessionId, params.nodeId, true)
               const generated = await this.mediaService.eraseRegion(params.sessionId, { source_path: target.sourcePath, points: params.points ?? [], radius: params.radius ?? 0 })

@@ -8,6 +8,8 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
 import { CropSelection } from './CropSelection'
+import { GridSliceSelection } from './GridSliceSelection'
+import { GridSizePicker } from './GridSizePicker'
 import { CanvasNavigation } from './CanvasNavigation'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
 import { nodeBounds, revealRect } from './navigation-geometry'
@@ -22,7 +24,7 @@ import { CanvasHelpMenu } from './CanvasHelpMenu'
 import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 
 interface Point { x: number; y: number }
-type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'erase'
+type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'grid' | 'erase'
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[] }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const angleFromCenter = (node: CanvasNode, point: Point) => Math.atan2(point.y - node.y - node.height / 2, point.x - node.x - node.width / 2) * 180 / Math.PI
@@ -127,6 +129,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
   const [pointer, setPointer] = useState<Point | null>(null)
   const [cropDraft, setCropDraft] = useState({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 })
   const [cropRatio, setCropRatio] = useState<CropRatio>('自定义')
+  const [gridColumns, setGridColumns] = useState([0.5])
+  const [gridRows, setGridRows] = useState([0.5])
   const [eraseSize, setEraseSize] = useState(40)
   const [eraseDraft, setEraseDraft] = useState<Point[]>([])
   const eraseDraftRef = useRef<Point[]>([])
@@ -166,7 +170,15 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
       toast.success('裁切完成，新图片已放到原图旁边')
     }).catch(error => notifyError(error, '图片裁切失败'))
   }, [agentRunning, media, sessionId])
-  useEffect(() => { setTool('select'); setCropDraft({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }); setCropRatio('自定义'); updateEraseDraft([]); setEditingNodeId(compositionMode || isNodeLocked(selectedNode) ? undefined : selected) }, [compositionMode, isNodeLocked, selected, selectedNode, sessionId])
+  const sliceImage = useCallback((node: ImageCanvasNode) => {
+    const state = useDesignCanvas.getState()
+    if (agentRunning || node.locked || state.processing[sessionId]?.[node.id]) return
+    void media(sessionId, { nodeId: node.id, action: 'grid_slice', columns: gridColumns, rows: gridRows }).then(() => {
+      setTool('select')
+      toast.success('宫格切图完成，原图已保留')
+    }).catch(error => notifyError(error, '宫格切图失败'))
+  }, [agentRunning, gridColumns, gridRows, media, sessionId])
+  useEffect(() => { setTool('select'); setCropDraft({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }); setCropRatio('自定义'); setGridColumns([0.5]); setGridRows([0.5]); updateEraseDraft([]); setEditingNodeId(compositionMode || isNodeLocked(selectedNode) ? undefined : selected) }, [compositionMode, isNodeLocked, selected, selectedNode, sessionId])
   useEffect(() => {
     if (!agentRunning) return
     setCompositionMode(false)
@@ -254,6 +266,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
       }
       if (event.key === 'Escape') { setTool('select'); setCompositionMode(false); setEditingHtmlId(undefined); setEditingNodeId(undefined); select(sessionId) }
       if (event.key === 'Enter' && tool === 'crop' && selectedImage) { event.preventDefault(); cropImage(selectedImage, { crop: cropDraft }) }
+      if (event.key === 'Enter' && tool === 'grid' && selectedImage) { event.preventDefault(); sliceImage(selectedImage) }
     }
     const releaseZoomHold = () => {
       zoomHoldRef.current = false
@@ -281,7 +294,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [agentRunning, apply, compositionMode, cropImage, cropDraft, deleteImage, redo, select, selectedImage, selectedNode, sessionId, tool, undo])
+  }, [agentRunning, apply, compositionMode, cropImage, cropDraft, deleteImage, redo, select, selectedImage, selectedNode, sessionId, sliceImage, tool, undo])
 
   const worldPoint = (event: Pick<ReactPointerEvent, 'clientX' | 'clientY'>): Point => {
     const bounds = viewport.current?.getBoundingClientRect()
@@ -488,6 +501,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
   }
   const zoom = (event: WheelEvent) => { event.preventDefault(); if (event.ctrlKey || event.metaKey || zoomHoldRef.current) zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.002)); else { setZoomMode('custom'); setOffset(current => ({ x: current.x - event.deltaX, y: current.y - event.deltaY })) } }
   const imagePointerDown = (event: ReactPointerEvent, node: CanvasNode) => {
+    if (tool === 'grid') { event.stopPropagation(); return }
     if (tool === 'erase' && (node.type !== 'image' || processing?.[node.id])) { event.stopPropagation(); return }
     begin(event, tool === 'crop' && node.type === 'image' ? 'crop' : tool === 'erase' ? 'erase' : 'move', node)
   }
@@ -630,6 +644,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
       {selected === node.id && !nodeLocked && tool === 'select' && <button type="button" aria-label="调整节点尺寸" className="design-canvas-resize" onPointerDown={event => begin(event, 'resize', node)} />}
       {selected === node.id && image && !nodeLocked && tool === 'select' && <button type="button" aria-label="旋转图片容器" className="design-canvas-rotate" onPointerDown={event => begin(event, 'rotate', node)} />}
       {selected === node.id && image && !nodeLocked && tool === 'crop' && <CropSelection node={image} crop={cropDraft} ratio={normalizedRatio} scale={scale} disabled={selectedNodeProcessing} onChange={setCropDraft} />}
+      {selected === node.id && image && !nodeLocked && tool === 'grid' && <GridSliceSelection node={image} columns={gridColumns} rows={gridRows} scale={scale} disabled={selectedNodeProcessing} onChange={(axis, lines) => axis === 'columns' ? setGridColumns(lines) : setGridRows(lines)} />}
       {selected === node.id && image && !nodeLocked && tool === 'erase' && eraseDraft.length > 0 && <svg className="design-canvas-erase-draft" viewBox={`0 0 ${node.width} ${node.height}`} preserveAspectRatio="none" aria-hidden="true">
         {eraseDraft.length === 1 ? <circle cx={eraseDraft[0]!.x * node.width} cy={eraseDraft[0]!.y * node.height} r={eraseSize / 2} /> : <polyline points={eraseDraft.map(point => `${point.x * node.width},${point.y * node.height}`).join(' ')} style={{ strokeWidth: eraseSize }} />}
       </svg>}
@@ -647,8 +662,16 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
         {toolbarNode && !multiSelection && imageToolbarStyle && !editingHtmlId && <div className={'design-canvas-image-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={imageToolbarStyle} aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
-          {editingNodeId === toolbarNode.id && <button type="button" onClick={() => exitEditing()}>退出编辑</button>}
-          {!selectedCanvasImage ? <strong>{toolbarNode.title ?? 'HTML'}</strong> : tool === 'crop' ? <>
+          {tool !== 'grid' && editingNodeId === toolbarNode.id && <button type="button" onClick={() => exitEditing()}>退出编辑</button>}
+          {!selectedCanvasImage ? <strong>{toolbarNode.title ?? 'HTML'}</strong> : tool === 'grid' ? <>
+            <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
+              setGridColumns(Array.from({ length: columns - 1 }, (_, index) => (index + 1) / columns))
+              setGridRows(Array.from({ length: rows - 1 }, (_, index) => (index + 1) / rows))
+            }} />
+            <span className="design-canvas-image-toolbar-divider" />
+            <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>取消</button>
+            <button type="button" className="design-crop-confirm" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => sliceImage(selectedCanvasImage)}>{selectedNodeProcessing ? '切图中…' : '生成切图'}</button>
+          </> : tool === 'crop' ? <>
             <DropdownMenu>
               <DropdownMenuTrigger className="design-crop-ratio-trigger" aria-label="裁剪比例" disabled={selectedNodeProcessing}>{cropRatio}<HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
               <DropdownMenuContent className="design-crop-ratio-menu" align="start" sideOffset={8} onPointerDown={event => event.stopPropagation()}>
@@ -680,14 +703,14 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
             <button type="button" title="复制图片容器，自动修复瑕疵并增强局部细节" disabled={selectedNodeProcessing} onClick={() => splitImage(selectedCanvasImage.id, false, 'repair')}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
             <button type="button" title="复制图片容器，在副本中生成 2K 高清版本" disabled={selectedNodeProcessing} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>高清</span></button>
           </>}
-          <DropdownMenu>
+          {tool !== 'grid' && <DropdownMenu>
             <DropdownMenuTrigger disabled={downloading || selectedNodeProcessing || (toolbarNode.type === 'html' && !toolbarNode.preview)}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '正在导出…' : '下载'}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
               {canDownloadSvg(toolbarNode) && <DropdownMenuItem title="下载原始 SVG 文件（不包含画布上的裁切、旋转等编辑）" onClick={() => void downloadImage(toolbarNode, 'svg')}>SVG 源文件</DropdownMenuItem>}
               {(['png', 'jpg', 'webp'] as const).map(format => <DropdownMenuItem key={format} onClick={() => void downloadImage(toolbarNode, format)}>{format.toUpperCase()}</DropdownMenuItem>)}
             </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
+          </DropdownMenu>}
+          {tool !== 'grid' && <DropdownMenu>
             <DropdownMenuTrigger className="design-container-more" aria-label="更多容器操作" title="更多">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg>
             </DropdownMenuTrigger>
@@ -698,12 +721,13 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
                   <input aria-label="透明度" type="range" min="0" max="1" step="0.05" disabled={selectedNodeProcessing || selectedCanvasImage.locked} value={selectedCanvasImage.opacity ?? 1} onChange={event => setImage({ opacity: Number(event.target.value) })} />
                 </label>
                 <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('crop')}>裁剪</DropdownMenuItem>
+                <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('grid')}>宫格切图</DropdownMenuItem>
                 <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setImage({ flipX: !selectedCanvasImage.flipX })}>翻转</DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>}
               <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>}
         {toolbarNode && editingHtmlId === toolbarNode.id && <div className="design-canvas-editing-toolbar" role="toolbar" aria-label="文字编辑工具" onPointerDown={event => event.stopPropagation()}>
           <span><strong>{toolbarNode.title ?? '文字图层'}</strong><small>正在编辑内容</small></span>

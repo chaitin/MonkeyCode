@@ -98,8 +98,10 @@ export interface CanvasApplyResponse { document: CanvasDocument }
 export interface CanvasMediaRequest {
   sessionId: string
   nodeId: string
-  action: 'remove_background' | 'extract_layers' | 'upscale' | 'repair' | 'crop' | 'erase'
+  action: 'remove_background' | 'extract_layers' | 'upscale' | 'repair' | 'crop' | 'grid_slice' | 'erase'
   crop?: CanvasCrop
+  columns?: number[]
+  rows?: number[]
   mask?: CanvasPoint[]
   points?: CanvasPoint[]
   radius?: number
