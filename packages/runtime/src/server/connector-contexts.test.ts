@@ -31,37 +31,38 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
   const connector = (): AgentConnector => ({ id: connectorId, name: 'Workspace', ownership_type: 'user', user: { id: owner, name: 'Owner' }, authorization_mode: 'independent', authorization_method: 'http_header', capabilities: ['catalog', 'invoke'], credentials: [a, b].slice(0, count).filter(id => id !== a || !revokedA).map(credential) })
   const manifest = () => ({ expert_id: expertId, name: 'Reader', prompt: 'Read only.', version: String(revision), available: count > 0, rules: [], skills: [], connectors: [{ ...connector(), required: true, tool_allowlist: ['read'], tool_denylist: [], credentials: connector().credentials!.map(c => ({ ...c, tools: c.tools.filter(t => t.name === 'read') })) }], issues: count ? [] : [{ connector_id: connectorId, code: 'authorization_required', blocking: true }] })
   const server = createServer(async (req, res) => {
+    // 目录接口现在带分页参数（?page=1&page_size=100），按路径分发，查询串不参与匹配
+    const path = new URL(req.url ?? '/', 'http://fixture').pathname
     let body = ''; for await (const chunk of req) body += chunk
     const input = body ? JSON.parse(body) : undefined
     res.setHeader('Content-Type', 'application/json')
     const json = (value: unknown) => res.end(JSON.stringify(value))
-    if (req.url?.startsWith('/mcp/')) {
+    if (path.startsWith('/mcp/')) {
       assert.equal(req.headers.authorization, 'Bearer invocation-key')
       assert.match(String(req.headers['x-monkeyai-resource-version']), /^[a-f0-9]{64}$/)
-      gatewayPaths.push(req.url)
-      const id = req.url.split('/').at(-1)!
+      gatewayPaths.push(path)
+      const id = path.split('/').at(-1)!
       if (id === a && revokedA) return res.writeHead(403).end('{}')
       if (input?.method === 'initialize') return json({ jsonrpc: '2.0', id: input.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'credential-fixture', version: '1' } } })
       if (input?.method === 'tools/list') return json({ jsonrpc: '2.0', id: input.id, result: { tools: credential(id).tools.map(({ input_schema, ...value }) => ({ ...value, inputSchema: input_schema })) } })
       if (input?.id !== undefined) return json({ jsonrpc: '2.0', id: input.id, result: {} })
       return res.writeHead(202).end()
     }
-    if (req.url === '/v1/chat/completions') {
+    if (path === '/v1/chat/completions') {
       if (Array.isArray(input.tools)) modelRequests.push(input)
       if (!input.stream) return json({ choices: [{ message: { role: 'assistant', content: 'Context test' }, finish_reason: 'stop' }] })
       res.setHeader('Content-Type', 'text/event-stream')
-      // Search returns metadata only. Load this connector's exact IDs and
-      // generation before inspecting the schemas in the next model request.
+      // ToolSearch 只返回清单（每行 “- 名字 (deferred, tool:mcp:server:name): 描述”），没有 schema；
+      // 把这个连接器的能力 ID 交给 ToolLoad，下一次模型请求里才会出现工具 schema。ToolLoad 的结果是一句纯文本，不再触发调用。
       let invocation: { name: string; arguments: string } | undefined
       if (Array.isArray(input.tools)) {
         if (input.messages.at(-1).role === 'user') {
           invocation = { name: 'ToolSearch', arguments: JSON.stringify({ query: connectorName(connectorId), limit: 20 }) }
         } else {
-          const last = input.messages.filter((message: any) => message.role === 'tool').at(-1)
-          let found: { results?: { id: string; name: string }[]; generation?: string } | undefined
-          try { found = JSON.parse(last?.content) } catch { /* ToolLoad returns plain text. */ }
-          const ids = found?.results?.filter(item => item.name.startsWith('mcp__' + connectorName(connectorId) + '__')).map(item => item.id)
-          if (ids?.length) invocation = { name: 'ToolLoad', arguments: JSON.stringify({ ids, generation: found!.generation }) }
+          const last = String(input.messages.filter((message: any) => message.role === 'tool').at(-1)?.content ?? '')
+          const ids = [...last.matchAll(/^- (mcp__\S+) \((?:deferred|already loaded), (tool:mcp:[^)]+)\): /gm)]
+            .filter(([, name]) => name.startsWith('mcp__' + connectorName(connectorId) + '__')).map(([, , id]) => id)
+          if (ids.length) invocation = { name: 'ToolLoad', arguments: JSON.stringify({ ids }) }
         }
       }
       if (invocation) {
@@ -71,11 +72,14 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
       return res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: 'done' }, finish_reason: null }] }) + '\n\ndata: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n')
     }
     assert.equal(req.headers.authorization, 'Bearer access-token')
-    if (req.url === '/api/v1/models') return json({ version: '1', model_gateway: { base_url: url + '/v1', authentication: 'api_key' }, models: [{ id: 'model', model: 'model', display_name: 'Model', protocol: 'openai_chat_completions', ownership_type: 'system', user: { id: owner, name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }] })
-    if (req.url === '/api/v1/connectors') return json({ version: String(revision), connectors: [connector()] })
-    if (req.url === '/api/v1/experts') return json({ version: String(revision), experts: [{ id: expertId, name: 'Reader', version: String(revision), manifest_path: '/api/v1/experts/' + expertId + '/manifest', available: count > 0, issues: manifest().issues }] })
+    if (path === '/api/v1/models') return json({ version: '1', model_gateway: { base_url: url + '/v1', authentication: 'api_key' }, models: [{ id: 'model', model: 'model', display_name: 'Model', protocol: 'openai_chat_completions', ownership_type: 'system', user: { id: owner, name: 'Owner' }, context_window_tokens: 32000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }] })
+    if (path === '/api/v1/connectors') return json({ version: String(revision), connectors: [connector()] })
+    // 规则和技能目录也是会话前置条件（没拉到规则 session/new 会被拒），这里给空目录
+    if (path === '/api/v1/rules') return json({ version: String(revision), rules: [] })
+    if (path === '/api/v1/skills') return json({ version: String(revision), skills: [] })
+    if (path === '/api/v1/experts') return json({ version: String(revision), experts: [{ id: expertId, name: 'Reader', version: String(revision), manifest_path: '/api/v1/experts/' + expertId + '/manifest', available: count > 0, issues: manifest().issues }] })
     if (req.url?.endsWith('/manifest')) return json(manifest())
-    if (req.url === '/api/v1/resources/resolve') {
+    if (path === '/api/v1/resources/resolve') {
       resolutions.push(input)
       const active = Boolean(input.expert_id || input.connector_ids?.includes(connectorId))
       const result = { expert_id: input.expert_id ?? '', prompt: '', version: String(revision), available: true, rules: [], skills: [], connectors: [] as AgentConnector[], issues: [] as any[] }
@@ -96,6 +100,8 @@ test('credential selection reaches real MCP contexts, preserves expert scope, re
   url = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   const api = new AgentApi(url, async () => 'access-token'), resources = new ResourceSync({ userId: owner, profileDir: profile, api })
   const config = new ConfigSync({ api, userId: owner, deviceName: 'fixture', resources, keys: { get: () => ({ id: 'key', api_key: 'invocation-key', key_prefix: 'test', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null }), set: async () => {} } })
+  // 模型目录不随构造自动拉取；和 runtime-harness 一样先刷新一次，否则 session/new 会报 model_unavailable
+  await config.refresh()
   await config.refresh()
   const runtime = new Runtime({ profileDir: profile, engine: new OhmyagentEngine({ bin: binary, profileDir: profile }), local: new LocalConfig(profile, Buffer.alloc(32)), configSync: config, resourceSync: resources })
   const connection = acp.client({ name: 'credential-test' }).connect(runtime.app)

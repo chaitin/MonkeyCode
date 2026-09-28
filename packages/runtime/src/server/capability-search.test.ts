@@ -19,7 +19,8 @@ function reply(res: ServerResponse, calls: Call[] = []): void {
   res.end('data: [DONE]\n\n')
 }
 
-test('the current engine preloads an entry point and loads both capability kinds using each result generation', { timeout: 20000 }, async t => {
+// 引擎已去掉 CapabilitySearch / SkillLoad 的按代加载（ohmyagent 8cf9baa）；现在未预加载的 MCP 工具经 ToolSearch 找到能力 ID，再用 ToolLoad 激活
+test('the current engine preloads an entry point and activates deferred MCP tools through ToolSearch and ToolLoad', { timeout: 20000 }, async t => {
   if (!existsSync(binary)) { assert.notEqual(process.env.MONKEYAI_REQUIRE_ENGINE, '1', 'build the pinned engine first'); t.skip('engine binary unavailable'); return }
   const profile = mkdtempSync(join(tmpdir(), 'monkeyai-capability-search-'))
   const skill = installSkill(profile, '---\nname: review\ndescription: Review workflow\n---\nCAPABILITY_SKILL_BODY')
@@ -44,28 +45,21 @@ test('the current engine preloads an entry point and loads both capability kinds
       if (!Array.isArray(body.tools)) { reply(res); return }
       step++
       const schemas = body.tools.map((tool: any) => tool.function.name)
+      const lastToolResult = () => String(body.messages.filter((message: any) => message.role === 'tool').at(-1)?.content ?? '')
       if (step === 1) {
-        assert.ok(schemas.includes('CapabilitySearch'))
-        assert.ok(schemas.includes('mcp__workspace__gateway'))
-        assert.ok(!schemas.includes('mcp__workspace__review'))
-        reply(res, [{ name: 'CapabilitySearch', arguments: { query: 'review' } }]); return
+        assert.ok(schemas.includes('ToolSearch') && schemas.includes('ToolLoad'), 'deferred tools are reached through search and load')
+        assert.ok(schemas.includes('mcp__workspace__gateway'), 'the preloaded entry point is available at once')
+        assert.ok(!schemas.includes('mcp__workspace__review'), 'other tools of the server stay deferred')
+        reply(res, [{ name: 'ToolSearch', arguments: { query: 'review' } }]); return
       }
       if (step === 2) {
-        const found = JSON.parse(body.messages.filter((message: any) => message.role === 'tool').at(-1).content)
-        assert.equal(found.generation, undefined, 'combined search versions belong to individual results')
-        const tool = found.results.find((item: any) => item.type === 'tool' && item.id === 'tool:mcp:workspace:review')
-        const workflow = found.results.find((item: any) => item.type === 'skill' && item.name === 'review')
-        assert.ok(tool?.generation && workflow?.generation)
-        assert.equal(tool.load_with, 'ToolLoad'); assert.equal(workflow.load_with, 'SkillLoad')
+        assert.match(lastToolResult(), /mcp__workspace__review \(deferred, tool:mcp:workspace:review\)/, 'search lists the deferred tool with its capability id')
         assert.ok(!schemas.includes('mcp__workspace__review'), 'search does not load schemas')
-        reply(res, [
-          { name: tool.load_with, arguments: { ids: [tool.id], generation: tool.generation } },
-          { name: workflow.load_with, arguments: { id: workflow.id, generation: workflow.generation } },
-        ]); return
+        reply(res, [{ name: 'ToolLoad', arguments: { ids: ['tool:mcp:workspace:review'] } }]); return
       }
       if (step === 3) {
-        assert.ok(schemas.includes('mcp__workspace__review'))
-        assert.ok(JSON.stringify(body.messages).includes('CAPABILITY_SKILL_BODY'))
+        assert.match(lastToolResult(), /Loaded for the next model call: mcp__workspace__review/)
+        assert.ok(schemas.includes('mcp__workspace__review'), 'loading activates the schema for the next call')
         reply(res, [{ name: 'mcp__workspace__review', arguments: {} }]); return
       }
       assert.ok(JSON.stringify(body.messages).includes('CAPABILITY_TOOL_RESULT'))

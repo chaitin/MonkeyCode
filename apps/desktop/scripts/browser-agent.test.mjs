@@ -50,14 +50,14 @@ test('the real agent sends trusted call IDs, sees browser images, and records ar
       // requests with tools are agent turns; summaries must not consume steps.
       const agentTurn = Array.isArray(body.tools) && body.tools.length > 0
       if (agentTurn) step++
-      const name = step === 1 ? 'CapabilitySearch' : step === 2 ? 'ToolLoad' : 'mcp__monkeyai_browser__browser_screenshot'
-      let args = step === 1 ? { query: 'browser_screenshot', kinds: ['tool'] } : { tabId }
+      const name = step === 1 ? 'ToolSearch' : step === 2 ? 'ToolLoad' : 'mcp__monkeyai_browser__browser_screenshot'
+      let args = step === 1 ? { query: 'browser_screenshot' } : { tabId }
       if (agentTurn && step === 2) {
-        const result = body.messages.filter(m => m.role === 'tool').flatMap(m => { try { return JSON.parse(m.content).results ?? [] } catch { return [] } }).find(item => item.id === 'tool:mcp:monkeyai_browser:browser_screenshot')
+        // ToolSearch 返回文字清单：每行 “- 名字 (deferred, tool:mcp:server:name): 描述”，把能力 ID 交给 ToolLoad
+        const listing = body.messages.filter(m => m.role === 'tool').map(m => String(m.content)).join('\n')
+        const result = /^- mcp__monkeyai_browser__browser_screenshot \((?:deferred|already loaded), (tool:mcp:monkeyai_browser:browser_screenshot)\): /m.exec(listing)
         assert.ok(result, 'browser screenshot is discoverable')
-        assert.equal(result.type, 'tool')
-        assert.equal(result.load_with, 'ToolLoad')
-        args = { ids: [result.id], generation: result.generation }
+        args = { ids: [result[1]] }
       }
       if (agentTurn && step === 1) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_tabs'), 'the browser entry point is preloaded')
       if (agentTurn && step <= 3) assert.equal(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_screenshot'), step === 3, 'schema appears only after ToolLoad')
@@ -81,7 +81,7 @@ test('the real agent sends trusted call IDs, sees browser images, and records ar
   // Creation synchronously validates the preloaded entry point. The provider
   // assertions below verify its schema and discover the other tools on demand.
   const stopped = new Promise(resolve => { const listener = info => { engine.off('turnStopped', listener); resolve(info) }; engine.on('turnStopped', listener) })
-  await engine.sendMessage(created.sessionId, 'Find browser_screenshot with CapabilitySearch, load it with ToolLoad, then view the shared page and finish.')
+  await engine.sendMessage(created.sessionId, 'Find browser_screenshot with ToolSearch, load it with ToolLoad, then view the shared page and finish.')
   const finished = await stopped
   assert.deepEqual(modelErrors, [], 'the provider fixture must preserve the original assertion failure')
   assert.equal(finished.stopReason, 'complete')
