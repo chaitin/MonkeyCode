@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import logo from '@monkeyai/ui/assets/logo.png'
+import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { useUpdateStatus } from './useUpdateStatus'
@@ -98,7 +98,7 @@ export function UpdateDialog() {
     <Dialog open={open} onOpenChange={next => { if (!next) dismiss() }}>
       <DialogContent showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 shadow-2xl sm:max-w-[540px]">
         <div className="flex shrink-0 items-center gap-4 px-6 pt-6 pb-5">
-          <img src={logo} alt="" className="size-14 shrink-0 rounded-xl" />
+          <BrandLogo alt="" className="size-14 shrink-0 rounded-xl" />
           <div className="min-w-0 space-y-1.5">
             <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
             <DialogDescription className="text-xs">{description}</DialogDescription>

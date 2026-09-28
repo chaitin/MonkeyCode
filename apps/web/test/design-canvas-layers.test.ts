@@ -186,3 +186,66 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { type: 'node.move', nodeId: 'flower', x: 140, y: 130 },
   ] }, '拖动容器时应保留原有图层顺序')
 })
+
+test('clicking outside an editing container exits edit mode', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const nodes = [
+    { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1 },
+    { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2 },
+  ]
+  const selections: any[] = []
+  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
+    load: async () => {}, apply: async () => {}, importImage: async () => {}, media: async () => {}, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  const editing = () => container.querySelector('.design-canvas-node.is-node-editing')
+  assert.equal((editing() as HTMLElement | null)?.textContent?.includes('花朵'), true)
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  const dispatch = (element: Element, type: string, x: number, y: number) => {
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    element.dispatchEvent(event)
+  }
+  selections.length = 0
+  await React.act(async () => dispatch(viewport, 'pointerdown', 500, 400))
+  assert.equal(editing(), null, '点击画布空白处应退出编辑')
+  assert.deepEqual(selections.at(-1), { nodeIds: [], focusedNodeId: undefined }, '点击画布空白处应同时取消选中')
+  const flower = container.querySelector('.design-canvas-node') as HTMLElement
+  flower.setPointerCapture = () => {}
+  await React.act(async () => dispatch(flower, 'pointerdown', 50, 40))
+  assert.equal((editing() as HTMLElement | null)?.textContent?.includes('花朵'), true, '再次点击容器应重新进入编辑')
+  const outside = document.createElement('button')
+  document.body.append(outside)
+  selections.length = 0
+  await React.act(async () => dispatch(outside, 'pointerdown', 1, 1))
+  assert.equal(editing(), null, '点击画布以外应退出编辑')
+  assert.equal(selections.length, 0, '点击画布以外只退出编辑，保留已选容器')
+  await React.act(async () => dispatch(flower, 'pointerdown', 50, 40))
+  const other = [...container.querySelectorAll('.design-canvas-node')].find(node => node.textContent?.includes('另一容器')) as HTMLElement
+  other.setPointerCapture = () => {}
+  await React.act(async () => dispatch(other, 'pointerdown', 720, 20))
+  assert.equal((editing() as HTMLElement).textContent?.includes('另一容器'), true, '点击其他容器应退出当前编辑并进入该容器')
+})

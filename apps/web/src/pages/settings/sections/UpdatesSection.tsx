@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AppInfo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
-import logo from '@monkeyai/ui/assets/logo.png'
+import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { host } from '@/services/host'
 import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
@@ -26,7 +26,7 @@ export function UpdatesSection() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center gap-4 rounded-xl border p-5">
-        <img src={logo} alt="" className="size-12 rounded-xl" />
+        <BrandLogo alt="" className="size-12 rounded-xl" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="font-medium">MonkeyAI</p>
           <p className="text-xs text-muted-foreground">{t('settings.updates.currentVersion', { version: info?.version ?? '—' })}</p>

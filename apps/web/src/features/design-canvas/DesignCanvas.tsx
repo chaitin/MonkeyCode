@@ -342,6 +342,22 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
     setEditingNodeId(node.id)
     setEditingHtmlId(node.type === 'html' ? node.id : undefined)
   }
+  const exitEditing = (clearSelection = true) => {
+    setEditingNodeId(undefined)
+    setEditingHtmlId(undefined)
+    setLayerPanelOpen(false)
+    if (clearSelection) select(sessionId)
+  }
+  useEffect(() => {
+    if (!editingNodeId) return
+    const onPointerDown = (event: PointerEvent) => {
+      const element = event.target instanceof Element ? event.target : null
+      if (element?.closest('.design-canvas, [role="menu"], [data-radix-popper-content-wrapper]')) return
+      exitEditing(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [editingNodeId, sessionId])
   const toggleCompositionNode = (node: CanvasNode) => {
     const nodeIds = selection.nodeIds.includes(node.id) ? selection.nodeIds.filter(id => id !== node.id) : [...selection.nodeIds, node.id]
     select(sessionId, nodeIds, nodeIds.includes(node.id) ? node.id : nodeIds.at(-1))
@@ -351,7 +367,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
   const begin = (event: ReactPointerEvent, kind: Interaction['kind'], node?: CanvasNode) => {
     if (event.button !== 0 && event.button !== 1) return
     const activeTool = spacePanRef.current ? 'hand' : tool
-    if (activeTool !== 'hand' && editingNodeId && node?.id !== editingNodeId && !event.shiftKey && !event.metaKey && !event.ctrlKey) return
+    if (activeTool === 'select' && editingNodeId && !node && !event.shiftKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); exitEditing(); return }
     event.preventDefault(); event.stopPropagation()
     if (activeTool === 'zoom' && kind !== 'resize') { zoomAt(event.clientX, event.clientY, event.altKey ? 0.8 : 1.25); return }
     if (node && isNodeLocked(node) && kind !== 'pan' && event.button !== 1) { select(sessionId, [node.id], node.id); return }
@@ -377,7 +393,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
     if (actualKind === 'pan') setZoomMode('custom')
     const point = actualKind === 'pan' ? { x: event.clientX, y: event.clientY } : worldPoint(event)
     const selectionBase = actualKind === 'marquee' && additive ? selection.nodeIds : []
-    if (node && actualKind !== 'pan') beginEditing(node)
+    if (node && actualKind !== 'pan' && activeTool !== 'hand') beginEditing(node)
     else if (!node && actualKind === 'marquee' && !additive) select(sessionId)
     if (actualKind === 'erase' && node?.type === 'image') updateEraseDraft([imagePoint(node, point)])
     setPointer(actualKind === 'pan' ? null : point)
@@ -566,8 +582,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
     } as CSSProperties
     const editingHtml = node.type === 'html' && editingHtmlId === node.id
     const editingNode = editingNodeId === node.id
-    return <div key={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current) { const target = !compositionMode && event.altKey && !editingNodeId ? passThroughTarget ?? node : node; if (editingNodeId && target.id !== editingNodeId && !spacePanRef.current) { event.preventDefault(); event.stopPropagation(); return } imagePointerDown(event, target) } }}>
-      <div className="design-canvas-node-label" onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (editingNodeId && editingNodeId !== node.id) return; if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
+    return <div key={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current) { const target = !compositionMode && event.altKey && !editingNodeId ? passThroughTarget ?? node : node; imagePointerDown(event, target) } }}>
+      <div className="design-canvas-node-label" onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} onDone={() => setEditingHtmlId(undefined)} />
       </div>
@@ -593,7 +609,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
         {toolbarNode && !multiSelection && imageToolbarStyle && !editingHtmlId && <div className={'design-canvas-image-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={imageToolbarStyle} aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
-          {editingNodeId === toolbarNode.id && <button type="button" onClick={() => { setEditingNodeId(undefined); setEditingHtmlId(undefined); setLayerPanelOpen(false); select(sessionId) }}>退出编辑</button>}
+          {editingNodeId === toolbarNode.id && <button type="button" onClick={() => exitEditing()}>退出编辑</button>}
           {!selectedCanvasImage ? <strong>{toolbarNode.title ?? 'HTML'}</strong> : tool === 'crop' ? <>
             <DropdownMenu>
               <DropdownMenuTrigger className="design-crop-ratio-trigger" aria-label="裁剪比例" disabled={selectedNodeProcessing}>{cropRatio}<HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
@@ -653,7 +669,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
         </div>}
         {toolbarNode && editingHtmlId === toolbarNode.id && <div className="design-canvas-editing-toolbar" role="toolbar" aria-label="文字编辑工具" onPointerDown={event => event.stopPropagation()}>
           <span><strong>{toolbarNode.title ?? '文字图层'}</strong><small>正在编辑内容</small></span>
-          <button type="button" onClick={() => { setEditingNodeId(undefined); setEditingHtmlId(undefined); setLayerPanelOpen(false); select(sessionId) }}>退出编辑</button>
+          <button type="button" onClick={() => exitEditing()}>退出编辑</button>
         </div>}
         {agentRunning && <div className="design-canvas-agent-running" role="status" aria-live="polite"><span className="design-image-processing-spinner" aria-hidden="true" />AI 正在生成，完成后可编辑元素</div>}
         {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? '请选择要合成的图片和文字容器，可点击或框选' : compositionHint}<span>Esc 取消</span></div>}

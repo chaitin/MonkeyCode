@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import type { AccountSummary } from '@monkeyai/host-bridge'
-import logo from '@monkeyai/ui/assets/logo.png'
+import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { AccountPicker } from '@/features/auth/AccountPicker'
@@ -75,7 +75,7 @@ export function LoginPage() {
         }}
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <img src={logo} alt="MonkeyAI" className="size-16" draggable={false} />
+          <BrandLogo alt="MonkeyAI" className="size-16" draggable={false} />
           <div>
             <h1 className="text-lg font-semibold">{t(adding ? 'nav.addAccount' : 'login.title')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t(adding ? 'settings.account.addSwitchHint' : 'login.subtitle')}</p>
