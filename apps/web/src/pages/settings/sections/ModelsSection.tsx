@@ -3,11 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { AiBrain01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { isChatModel } from '@monkeyai/protocol/models'
-import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import type { CatalogModelProtocol } from '@monkeyai/protocol'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { groupResources, resourceCategory } from '@/features/settings/resources'
+import { groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
@@ -18,14 +17,6 @@ import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 const TYPES: Record<CatalogModelProtocol, string> = { anthropic: 'Anthropic', openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', image_generation: 'Image' }
 
-/**
- * 服务商那边的真实型号。显示名是自己起的，可以重复也可以随便改，
- * 上游型号才说明这一条到底在调什么；与显示名相同、或目录只给了资源 ID 时不重复展示。
- */
-function upstreamLabel(model: ModelListing): string {
-  const upstream = upstreamModel(model)
-  return upstream && upstream !== model.id && upstream !== model.display_name ? upstream : ''
-}
 
 export function ModelsSection() {
   const { t } = useTranslation()
@@ -41,7 +32,7 @@ export function ModelsSection() {
   }, [sharingId, config])
   const entries = useMemo(() => (config?.models.all ?? []).map(model => ({
     id: model.id, name: model.display_name, category: resourceCategory(model, userId),
-    search: [upstreamModel(model), TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
+    search: [modelUpstreamLabel(model), TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
@@ -68,7 +59,7 @@ export function ModelsSection() {
             const editable = category === 'mine' && model.source === 'mine' && chat
             const metadata = [
               chat ? TYPES[model.protocol] : t('settings.models.imageModel'),
-              upstreamLabel(model),
+              modelUpstreamLabel(model),
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               chat && model.supports_vision ? t('settings.models.visionTag') : '',
               model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
@@ -102,7 +93,7 @@ export function ModelsSection() {
 function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
-  const upstream = upstreamLabel(model)
+  const upstream = modelUpstreamLabel(model)
   const fields = [
     [t('settings.models.type'), TYPES[model.protocol]],
     ...(upstream ? [[t('settings.models.model'), upstream]] : []),

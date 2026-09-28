@@ -1,10 +1,21 @@
-import type { UserSummary } from '@monkeyai/protocol'
+import type { ModelListing, UserSummary } from '@monkeyai/protocol'
+import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 
 export { resourceCategory, groupResources, RESOURCE_CATEGORIES } from '@monkeyai/protocol/resource-ownership'
 export type { ResourceCategory } from '@monkeyai/protocol'
 
 const resourceNames = new Intl.Collator('zh-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' })
 export const compareResourceNames = (a: { id: string; name: string }, b: { id: string; name: string }) => resourceNames.compare(a.name, b.name) || a.id.localeCompare(b.id)
+
+/**
+ * 服务商那边的真实型号，界面上叫「模型 ID」。显示名是自己起的、可以重复也可以随便改，
+ * 这个才说明一条配置到底在调什么。与显示名相同、或目录只给了资源 ID 时返回空，
+ * 宁可不显示也不把 UUID 当型号露出来。
+ */
+export function modelUpstreamLabel(model: ModelListing): string {
+  const upstream = upstreamModel(model)
+  return upstream && upstream !== model.id && upstream !== model.display_name ? upstream : ''
+}
 
 export function resourceOwnerSummary(user?: UserSummary | null): string {
   return [...new Set([user?.name?.trim(), user?.email?.trim()].filter(Boolean))].join(' · ')

@@ -514,6 +514,35 @@ test('composer models search across sources, retain keyboard selection and open 
   assert.deepEqual(managedSections, ['models'])
 })
 
+test('composer rows tell same-named models apart by owner and model ID, never by resource ID', async t => {
+  const catalog = config()
+  const entry = (id: string, model: string, name: string, owner: string) => ({
+    id, model, display_name: name, protocol: 'openai_responses', source: 'mine', ownership_type: 'user',
+    user: { id: owner, name: owner === 'me' ? 'Me' : 'Colleague' }, ready: true,
+    context_window_tokens: 200000, max_output_tokens: 2000, supports_vision: false, credit_multiplier: 1,
+  })
+  catalog.models.all = [
+    entry('aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-chat@aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-flash', 'me'),
+    entry('bbbbbbbb-2222-4000-8000-000000000002', 'deepseek-v3', 'deepseek-flash', 'other'),
+    entry('cccccccc-3333-4000-8000-000000000003', 'kimi-k2', 'Solo model', 'me'),
+  ]
+  const view = await mount(t, SessionControls, { config: catalog, rememberThinking: async () => {} }, {
+    models: catalog.models.all, modelId: 'aaaaaaaa-1111-4000-8000-000000000001', thinking: { enabled: true, effort: 'high' },
+    onModelChange: () => {}, onThinkingChange: () => {},
+  })
+  // 输入区的芯片只显示名字，重名时的区分放在悬停说明里
+  assert.equal(view.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
+  assert.match(view.querySelector('button')!.title, /^deepseek-flash · Me · deepseek-chat · /)
+  await click(view.querySelector('button')!)
+  const menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
+  const rows = [...menu.querySelectorAll('.composer-menu-model-row')].map(row => row.textContent ?? '')
+  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*Me · deepseek-chat/)
+  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*Colleague · deepseek-v3/)
+  // 不重名的那条不需要任何区分信息
+  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|Me/)
+  for (const text of rows) assert.doesNotMatch(text, /aaaaaaaa|bbbbbbbb|cccccccc|[0-9a-f]{8}-/, 'resource identifiers never reach the composer')
+})
+
 test('existing conversation menus omit expert selection while keeping rules, skills and tools', async t => {
   const { catalog, state } = capabilityFixture()
   const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {} }, {

@@ -22,7 +22,7 @@ import {
 } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
-import { compareResourceNames } from '@/features/settings/resources'
+import { compareResourceNames, modelUpstreamLabel } from '@/features/settings/resources'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 
@@ -59,8 +59,11 @@ export function SessionControls({
   const value = thinkingValue(thinking)
   const depth = (choice: ThinkingChoice) => t('session.thinkingShort.' + choice)
   const duplicate = (model: ModelListing) => models.filter((other) => other.display_name === model.display_name).length > 1
-  const label = (model: ModelListing) => model.display_name + (duplicate(model) ? ' · ' + model.id.slice(0, 8) : '')
-  const currentLabel = current ? label(current) : modelId ? t('session.modelUnavailable') : t('session.selectModel')
+  /** 只有重名时才需要区分；用创建者和模型 ID 说明差别，不露资源 ID */
+  const distinguisher = (model: ModelListing) => (duplicate(model) ? [model.user?.name, modelUpstreamLabel(model)].filter(Boolean).join(' · ') : '')
+  const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : t('session.selectModel')
+  // 输入区的位置紧张，芯片上只留名字，重名时的区分放进悬停说明
+  const currentTitle = [currentLabel, current ? distinguisher(current) : ''].filter(Boolean).join(' · ')
 
   const select = async (model: ModelListing, choice: ThinkingChoice) => {
     if (disabled || selecting) return
@@ -92,8 +95,8 @@ export function SessionControls({
             size="xs"
             disabled={disabled || selecting}
             className="composer-tool composer-model"
-            title={currentLabel + (current ? ' · ' + t('session.thinkingDepth') + ': ' + depth(value) : '')}
-            aria-label={t('session.modelAndThinking') + ': ' + currentLabel + (current ? ' · ' + depth(value) : '')}
+            title={currentTitle + (current ? ' · ' + t('session.thinkingDepth') + ': ' + depth(value) : '')}
+            aria-label={t('session.modelAndThinking') + ': ' + currentTitle + (current ? ' · ' + depth(value) : '')}
           />
         }
       >
@@ -119,7 +122,7 @@ export function SessionControls({
             {visible.map(model => {
               const selected = model.id === modelId
               const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model, gatewayBaseUrl))
-              const detail = [duplicate(model) ? model.user?.name : null, duplicate(model) ? model.id.slice(0, 8) : null].filter(Boolean).join(' · ')
+              const detail = distinguisher(model)
               return (
                 <div className="composer-menu-model-row" key={model.id}>
                   <DropdownMenuItem
