@@ -233,7 +233,7 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {
+          <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             setDesignChatCollapsed(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])

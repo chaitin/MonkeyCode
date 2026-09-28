@@ -100,10 +100,12 @@ interface DesignCanvasProps {
   sessionId: string
   designPath: string
   agentRunning?: boolean
+  allowComposition?: boolean
   onComposeSelection?(selection: { nodeIds: string[]; primaryNodeId: string; compositeMode: CanvasCompositeMode }): Promise<void>
+  onPreview?(nodeId: string): void
 }
 
-export function DesignCanvas({ sessionId, designPath, agentRunning = false, onComposeSelection }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, designPath, agentRunning = false, allowComposition = true, onComposeSelection, onPreview }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
@@ -429,7 +431,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
       ? 'pan'
       : activeTool === 'hand' && node
         ? 'move'
-        : activeTool === 'hand' || !node && activeTool === 'select'
+        : activeTool === 'hand'
           ? 'pan'
           : kind
     if (actualKind === 'pan') setZoomMode('custom')
@@ -655,13 +657,14 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
     <div className="design-canvas-body">
       <div ref={viewport} tabIndex={-1} data-canvas-pattern={appearance.pattern} style={canvasBackgroundVars(appearance) as CSSProperties} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${zoomHold ? ' is-zoom-holding' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDownCapture={event => {
         if (!(event.target as HTMLElement).closest('input, textarea, select, button, iframe, [contenteditable], .is-html-editing')) event.currentTarget.focus()
-      }} onPointerDown={event => begin(event, 'pan')} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+      }} onPointerDown={event => begin(event, 'marquee')} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
         {toolbarNode && !multiSelection && imageToolbarStyle && !editingHtmlId && <div className={'design-canvas-image-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={imageToolbarStyle} aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+          {onPreview && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {tool !== 'grid' && editingNodeId === toolbarNode.id && <button type="button" onClick={() => exitEditing()}>退出编辑</button>}
           {!selectedCanvasImage ? <strong>{toolbarNode.title ?? 'HTML'}</strong> : tool === 'grid' ? <>
             <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
@@ -731,6 +734,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
         </div>}
         {toolbarNode && editingHtmlId === toolbarNode.id && <div className="design-canvas-editing-toolbar" role="toolbar" aria-label="文字编辑工具" onPointerDown={event => event.stopPropagation()}>
           <span><strong>{toolbarNode.title ?? '文字图层'}</strong><small>正在编辑内容</small></span>
+          {onPreview && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           <button type="button" onClick={() => exitEditing()}>退出编辑</button>
         </div>}
         {agentRunning && <div className="design-canvas-agent-running" role="status" aria-live="polite"><span className="design-image-processing-spinner" aria-hidden="true" />AI 正在生成，完成后可编辑元素</div>}
@@ -750,7 +754,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
               <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span><kbd>H</kbd></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <span className="design-global-toolbar-divider" />
+          {allowComposition && <><span className="design-global-toolbar-divider" />
           <div className="design-global-compose-group">
             <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={agentRunning || requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
             <DropdownMenu>
@@ -762,7 +766,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
+          </div></>}
           <span className="design-global-toolbar-divider" />
           <CanvasHelpMenu />
         </div>

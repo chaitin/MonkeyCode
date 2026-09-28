@@ -1,12 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
-import type { HtmlCanvasNode } from '@monkeyai/protocol'
-import { DesignArtifactPreview } from './DesignArtifactPreview'
+import { DesignBrowserSurface } from './DesignBrowserSurface'
 import '@/features/workspace/workspace.css'
 
-export type DesignSurface = 'canvas' | 'browser' | 'preview'
+export type DesignSurface = 'canvas' | 'browser'
 
 export function DesignSessionCanvas({ sessionId, scope, navigation, preview, chatCollapsed = false, onExpandChat, children }: {
   sessionId: string
@@ -18,38 +18,32 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   children: ReactNode
 }) {
   const [surface, setSurface] = useState<DesignSurface>('canvas')
+  const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
+  const showsCanvas = Boolean(preview)
   useEffect(() => {
     setSurface('canvas')
     return () => releaseEmbeddedBrowser(leaseId)
   }, [leaseId])
-  const show = (next: DesignSurface) => {
+  const show = (next: DesignSurface, nodeId?: string) => {
+    if (nodeId) setPreviewNodeId(nodeId)
     if (next === 'browser') claimEmbeddedBrowser(leaseId)
     else releaseEmbeddedBrowser(leaseId)
     setSurface(next)
   }
+  const canvas = isValidElement(children) ? cloneElement(children, { onPreview: (nodeId?: string) => show('browser', nodeId) } as Record<string, unknown>) : children
   return (
     <div className="design-session-canvas">
-      <div className="design-surface-switch" role="tablist" aria-label="设计视图">
-        <button type="button" role="tab" className="is-canvas" aria-selected={surface === 'canvas'} aria-pressed={surface === 'canvas'} aria-label="画布" title="画布" onClick={() => show('canvas')}>
-          <CanvasIcon />
+      <div className="design-surface-switch">
+        <button type="button" aria-pressed="false" aria-label={surface === 'canvas' ? '浏览器' : '画布'} title={surface === 'canvas' ? '浏览器' : '画布'} onClick={() => show(surface === 'canvas' ? 'browser' : 'canvas')}>
+          {surface === 'canvas' ? <GlobeIcon /> : <CanvasIcon />}
+          {surface === 'canvas' ? '浏览器' : '画布'}
         </button>
-        <button type="button" role="tab" aria-selected={surface === 'browser'} aria-pressed={surface === 'browser'} onClick={() => show('browser')}>
-          <GlobeIcon />
-          浏览器
-        </button>
-        {preview && <button type="button" role="tab" aria-selected={surface === 'preview'} aria-pressed={surface === 'preview'} onClick={() => show('preview')}>
-          <PreviewIcon />
-          {preview.deck ? '幻灯片预览' : '原型预览'}
-        </button>}
       </div>
-      <div className="design-surface-pane" hidden={surface !== 'canvas'}>{children}</div>
-      <div className="design-surface-pane is-browser" hidden={surface !== 'browser'}>
-        <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} />
+      <div className="design-surface-pane" hidden={surface !== 'canvas'}>{canvas}</div>
+      <div className={`design-surface-pane ${showsCanvas ? 'is-preview' : 'is-browser'}`} hidden={surface !== 'browser'}>
+        {showsCanvas && preview ? (surface === 'browser' && <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active navigation={navigation} />) : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} />}
       </div>
-      {preview && <div className="design-surface-pane is-preview" hidden={surface !== 'preview'}>
-        {surface === 'preview' && <DesignArtifactPreview scope={scope} {...preview} />}
-      </div>}
       {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
         <ChatIcon />
       </button>}
@@ -83,6 +77,4 @@ function GlobeIcon() {
   )
 }
 
-function PreviewIcon() {
-  return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2.5 6h11" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
-}
+

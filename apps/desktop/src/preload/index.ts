@@ -71,6 +71,8 @@ const host: HostApi = {
     capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
     render: (scope, path, content, width, height) => ipcRenderer.invoke('workspace:html-preview:render', scope, path, content, width, height),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
+    publish: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:publish', scope, path, content),
+    onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
   },
   browser: {
     show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),

@@ -209,6 +209,10 @@ export class DesignCanvasService {
 
   async previewTarget(sessionId: string, nodeId: string, includeNodeIds: string[] = [], compositeMode: CanvasCompositeMode = 'current'): Promise<{ path: string; width: number; height: number; compositeMode?: CanvasCompositeMode; layers?: CanvasPreviewLayer[] }> {
     const location = await this.location(sessionId)
+    if (includeNodeIds.length) {
+      const designType = this.sessions.get(sessionId)?.design?.designType
+      if (designType === 'prototype' || designType === 'slide_deck') throw new Error('canvas_composite_not_allowed')
+    }
     const document = this.wrap(() => this.canvases.get(location))
     const node = document.nodes.find(candidate => candidate.id === nodeId)
     if (!node) throw RequestError.invalidParams({ reason: 'canvas_node_not_found' })
@@ -319,21 +323,28 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
+      const designType = this.sessions.get(sessionId)?.design?.designType
+      const slideIndex = input.slideIndex
+      if (designType === 'slide_deck' && (!Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
+      if (slideIndex !== undefined && this.canvases.get(location).nodes.some(node => node.type === 'html' && node.slideIndex === slideIndex)) throw new Error('duplicate_canvas_slide_index')
       const nodeId = randomUUID()
+      const width = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
+      const height = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
         title: input.title?.trim() || 'HTML',
-        x: input.x ?? 0,
+        x: input.x ?? (slideIndex ? (slideIndex - 1) * (width + 48) : 0),
         y: input.y ?? 0,
-        width: input.width ?? 1440,
-        height: input.height ?? 900,
-        contentWidth: input.width ?? 1440,
-        contentHeight: input.height ?? 900,
+        width,
+        height,
+        contentWidth: width,
+        contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
+        ...(slideIndex === undefined ? {} : { slideIndex }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }

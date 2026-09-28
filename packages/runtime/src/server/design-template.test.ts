@@ -85,6 +85,8 @@ test('selected PPTX template downloads its bundle and requires a presentation ou
   assert.match(rule, /real \.pptx file/)
   assert.match(rule, /bundled slide layouts and assets/)
   assert.match(rule, /one HTML canvas node per slide/)
+  assert.match(rule, /slide_index/)
+  assert.match(rule, /cover is always slide_index 1/)
   assert.match(rule, /supplementary approximations/)
   assert.doesNotMatch(rule, /Create HTML nodes with/)
   assert.equal(f.calls.length, 2)
@@ -180,6 +182,7 @@ test('session creation downloads selected template before injecting task rules',
   const context = JSON.parse(readFileSync(join(path, 'design-context.json'), 'utf8'))
   assert.equal(readFileSync(join(runtime.workspace, context.templateResources.path, 'index.html'), 'utf8'), '<h1>Selected template</h1>')
   assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /Downloaded template resources/)
+  assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /web prototype task, not a poster/)
   assert.equal(f.calls.length, 2)
 })
 
@@ -196,5 +199,6 @@ test('session creation prepares selected PPTX template before the first turn', a
   const context = JSON.parse(readFileSync(join(path, 'design-context.json'), 'utf8'))
   assert.equal(readFileSync(join(runtime.workspace, context.templateResources.path, 'slides.pptx'), 'utf8'), 'deck')
   assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /Save the finished presentation as a \.pptx file/)
+  assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /PPTX task, not a poster/)
   assert.equal(f.calls.length, 2)
 })

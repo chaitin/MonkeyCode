@@ -134,7 +134,7 @@ test('design session persists state and initializes its local workspace', async 
   })
   const client = f.client('design-ui')
   await client.init()
-  const id = await client.newSession({ design: { ...selection, initialArtifactType: 'logo' } })
+  const id = await client.newSession({ design: { ...selection, designType: 'image', initialArtifactType: 'logo' } })
   const page = await client.agent.request('_monkeyai/session/messages', { sessionId: id }) as { session: { expertId?: string; design?: { canvasId?: string; designSessionId: string; localDesignPath: string; provider: { status: string } } } }
   assert.equal(page.session.expertId, BUILTIN_DESIGN_EXPERT_ID)
   const canvasId = page.session.design?.canvasId

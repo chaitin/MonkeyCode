@@ -6,6 +6,7 @@ import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBe
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
+import { PreviewHttp } from './preview-http'
 import { handle, integer, record, text, trustedWindow } from './ipc'
 import { setSessionDeletedListener } from './runtime'
 import { removeBrowserAccount } from './browser/setup'
@@ -41,7 +42,8 @@ const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
 export function setupWorkspaceHost() {
   const browser = new BrowserHost(),
     terminal = new TerminalHost(),
-    previews = new HtmlPreviewHost()
+    previews = new HtmlPreviewHost(),
+    previewHttp = new PreviewHttp()
   const cleanup = () => {
     browser.release()
     terminal.release()
@@ -87,6 +89,14 @@ export function setupWorkspaceHost() {
   }, (event, value, path, content, width, height) => previews.render(ownerOf(event), sessionWorkspace(value), path, content, width, height))
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
+  })
+  handle('workspace:html-preview:publish', (args): [unknown, string, string] => {
+    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
+    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
+  }, (event, value, path, content) => {
+    const workspace = sessionWorkspace(value)
+    ownerOf(event)
+    return previewHttp.publish(`${workspace.accountId}:${workspace.sessionId}`, path, content)
   })
   const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),

@@ -9,6 +9,42 @@ import { MediaArtifactStore } from '../store/media.ts'
 import type { SessionStore } from '../store/sessions.ts'
 import { DesignCanvasService } from './design-canvas.ts'
 
+test('web prototype and slide deck previews cannot create a composite poster', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-composite-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Prototype' })
+  for (const designType of ['prototype', 'slide_deck'] as const) {
+    const sessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design: { canvasId: 'test-canvas', designType } }) } as unknown as SessionStore
+    const canvas = new DesignCanvasService(sessions, canvases)
+    const html = await canvas.createHtml('session', { title: designType, ...(designType === 'slide_deck' ? { slideIndex: 1 } : {}) })
+    await assert.rejects(canvas.previewTarget('session', html.node.id, ['other']), /canvas_composite_not_allowed/)
+    const preview = await canvas.previewTarget('session', html.node.id)
+    assert.equal(preview.path.endsWith('/index.html'), true)
+    assert.equal('layers' in preview, false)
+  }
+  const posterSessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design: { canvasId: 'test-canvas', designType: 'image' } }) } as unknown as SessionStore
+  const poster = new DesignCanvasService(posterSessions, canvases)
+  const html = await poster.createHtml('session', { title: 'poster text' })
+  await assert.rejects(poster.previewTarget('session', html.node.id, ['missing']), (error: Error) => !error.message.includes('canvas_composite_not_allowed'))
+})
+
+test('slide deck html nodes require a unique slide index', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-slide-index-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Deck' })
+  const sessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design: { canvasId: 'test-canvas', designType: 'slide_deck' } }) } as unknown as SessionStore
+  const canvas = new DesignCanvasService(sessions, canvases)
+  await assert.rejects(canvas.createHtml('session', { title: 'Cover' }), /invalid_canvas_slide_index/)
+  const cover = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1 })
+  assert.equal(cover.node.slideIndex, 1)
+  assert.equal(cover.node.x, 0)
+  const second = await canvas.createHtml('session', { title: 'Agenda', slideIndex: 2 })
+  assert.equal(second.node.x, 1920 + 48)
+  await assert.rejects(canvas.createHtml('session', { title: 'Duplicate', slideIndex: 1 }), /duplicate_canvas_slide_index/)
+})
+
 test('grid slices a canvas SVG into aligned independent image nodes beside the source', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-grid-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

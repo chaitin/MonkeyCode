@@ -161,6 +161,11 @@ export class BrowserHost {
         return
       }
       // 页面里的全局快捷键：焦点在这个原生视图里时由宿主转交，不然按了没反应
+      if (input.type === 'keyDown' && !input.meta && !input.control && !input.alt && (input.key === 'ArrowLeft' || input.key === 'ArrowRight')) {
+        owner.webContents.send('workspace:html-preview:turn', input.key === 'ArrowRight' ? 1 : -1)
+        event.preventDefault()
+        return
+      }
       if (forwardHotkey(owner, input)) event.preventDefault()
     })
     return page

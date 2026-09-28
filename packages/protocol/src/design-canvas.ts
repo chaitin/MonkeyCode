@@ -58,6 +58,8 @@ export interface CanvasCrop { x: number; y: number; width: number; height: numbe
 export interface HtmlCanvasNode extends CanvasNodeBase {
   type: 'html'
   entry: string
+  /** PPTX 页序，从 1 开始，与最终 .pptx 一致。封面是 1。只有 slide_deck 使用。 */
+  slideIndex?: number
   preview?: string
   passThrough?: boolean
   contentWidth?: number

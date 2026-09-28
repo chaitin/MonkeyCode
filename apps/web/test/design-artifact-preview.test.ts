@@ -41,7 +41,7 @@ test('web prototype and PPTX categories are selectable design modes', async t =>
   }
 })
 
-test('prototype template plays video only on hover and keeps manual playback in details', async t => {
+test('prototype template plays video on hover and autoplays details without player controls', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
@@ -74,8 +74,10 @@ test('prototype template plays video only on hover and keeps manual playback in 
   await React.act(async () => (container.querySelector('.design-example-card') as HTMLButtonElement).click())
   const detailVideo = container.querySelector<HTMLVideoElement>('.design-example-detail-media video')!
   assert.equal(detailVideo?.getAttribute('src'), item.previewVideoUrl)
-  assert.equal(detailVideo?.controls, true)
-  assert.equal(detailVideo?.autoplay, false)
+  assert.equal(detailVideo?.controls, false)
+  assert.equal(detailVideo?.autoplay, true)
+  assert.equal(detailVideo?.muted, true)
+  assert.equal(detailVideo?.loop, true)
   await React.act(async () => detailVideo.dispatchEvent(new window.Event('error')))
   assert.ok(container.querySelector('.design-example-detail-media img'), 'broken video falls back to poster')
   await render('slide_deck')
@@ -87,7 +89,8 @@ test('design preview is a separate surface and releases its renderer when leavin
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
-    '@/features/workspace/BrowserPane': { BrowserPane: () => null },
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }) },
+    './DesignBrowserSurface': { DesignBrowserSurface: () => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': 'true' }) },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
     './DesignArtifactPreview': { DesignArtifactPreview: () => React.createElement('div', { 'data-testid': 'preview-renderer' }) },
   })
@@ -100,12 +103,39 @@ test('design preview is a separate surface and releases its renderer when leavin
     sessionId: 'session', scope, navigation: null, preview: { designPath: '.monkeyai/design/1', nodes, deck: false },
   }, React.createElement('div', { 'data-testid': 'canvas' }))))
   assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
-  const previewTab = [...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent?.includes('原型预览')) as HTMLButtonElement
-  await React.act(async () => previewTab.click())
-  assert.ok(container.querySelector('[data-testid="preview-renderer"]'))
-  assert.ok(container.querySelector('[data-testid="canvas"]'), 'switching views preserves the canvas')
-  await React.act(async () => (container.querySelector('[aria-label="画布"]') as HTMLButtonElement).click())
-  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null, 'leaving preview unmounts its isolated native view')
+  assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
+  const toggle = container.querySelector('.design-surface-switch button') as HTMLButtonElement
+  assert.equal(toggle.textContent, '浏览器')
+  await React.act(async () => toggle.click())
+  assert.equal(container.querySelector('[data-testid="embedded-browser"]')?.getAttribute('data-active'), 'true')
+  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+  assert.equal(toggle.textContent, '画布')
+  await React.act(async () => toggle.click())
+  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+})
+
+test('deck preview follows the slide footer, not a misleading title number', async () => {
+  const loader = createSourceLoader({})
+  const { deckSlideOrder, slideFooterPage } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  assert.equal(slideFooterPage('<h1>01 Cover</h1><span>09</span> / <span>11</span>').page, 9)
+  assert.equal(slideFooterPage('<h1>COMPLIANCE, ENFORCED</h1>'), undefined)
+  const { slideMarker } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  assert.equal(slideMarker('<section data-label="01 Cover"><h1>Compliance, enforced.</h1></section>').page, 1)
+  const { assignSlidePages } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  const pages = assignSlidePages(['cover', 'second', 'last'], { cover: undefined, second: { page: 2, total: 11 }, last: { page: 11, total: 11 } })
+  assert.equal(pages.cover, 1)
+  assert.equal(pages.second, 2)
+  assert.equal(pages.last, 11)
+  const placed = [
+    { id: 'right', title: '结尾', x: 1200, y: 0, width: 400, height: 225, zIndex: 0 },
+    { id: 'left', title: '开头', x: 0, y: 0, width: 400, height: 225, zIndex: 1 },
+    { id: 'below', title: '下一行', x: 0, y: 400, width: 400, height: 225, zIndex: 2 },
+  ]
+  assert.deepEqual(deckSlideOrder(placed).map((node: { id: string }) => node.id), ['left', 'right', 'below'])
+  assert.deepEqual(deckSlideOrder([
+    { id: 'later', slideIndex: 2, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
+    { id: 'cover', slideIndex: 1, x: 900, y: 0, width: 1, height: 1, zIndex: 1 },
+  ]).map((node: { id: string }) => node.id), ['cover', 'later'])
 })
 
 test('HTML slide preview is labeled as supplementary and loads bounded artifact assets', async t => {
@@ -129,6 +159,11 @@ test('HTML slide preview is labeled as supplementary and loads bounded artifact 
     scope, designPath: '.monkeyai/design/1', nodes, deck: true, revision: 1,
   })))
   assert.match(container.textContent ?? '', /HTML 辅助预览，不代表最终 PPTX/)
-  assert.match(container.querySelector('[data-testid="html-preview"]')?.textContent ?? '', /data:image\/png;base64,AA==/)
+  assert.equal(container.querySelectorAll('.design-artifact-preview-pages button').length, nodes.length)
+  assert.equal(container.querySelector('.design-artifact-preview-pages button')?.textContent, `1${nodes[0]?.title}`)
+  const preview = container.querySelector('[data-testid="html-preview"]')?.textContent ?? ''
+  assert.match(preview, /data:image\/png;base64,AA==/)
+  assert.match(preview, /data-monkeyai-fit/)
+  assert.match(preview, /window.innerWidth/)
   assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/assets/photo.png'])
 })

@@ -124,10 +124,12 @@ function parseNode(value: unknown): CanvasNode {
   if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
   if (value.contentWidth !== undefined) positive(value.contentWidth, 'invalid_canvas_html_content_width')
   if (value.contentHeight !== undefined) positive(value.contentHeight, 'invalid_canvas_html_content_height')
+  if (value.slideIndex !== undefined && (!Number.isSafeInteger(value.slideIndex) || value.slideIndex < 1)) fail('invalid_canvas_slide_index')
   return {
     ...base,
     type: 'html',
     entry: value.entry,
+    ...(value.slideIndex === undefined ? {} : { slideIndex: value.slideIndex }),
     ...(value.preview === undefined ? {} : { preview: value.preview }),
     ...(value.passThrough === undefined ? {} : { passThrough: value.passThrough }),
     ...(value.contentWidth === undefined ? {} : { contentWidth: value.contentWidth }),

@@ -51,6 +51,11 @@ export class HtmlPreviewHost {
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && !input.meta && !input.control && !input.alt && (input.key === 'ArrowLeft' || input.key === 'ArrowRight')) {
+        owner.webContents.send('workspace:html-preview:turn', input.key === 'ArrowRight' ? 1 : -1)
+        event.preventDefault()
+        return
+      }
       if (forwardHotkey(owner, input)) event.preventDefault()
     })
     view.webContents.on('will-navigate', event => event.preventDefault())

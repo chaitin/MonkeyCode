@@ -222,7 +222,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
       {selectedItem && <DialogContent className="design-example-dialog">
         <div className="design-example-detail-media">
           {(detail ?? selectedItem).previewVideoUrl && !detailVideoFailed
-            ? <video key={selectedItem.ref.id} controls playsInline preload="metadata" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} onError={() => setDetailVideoFailed(true)} />
+            ? <video key={selectedItem.ref.id} className="design-example-motion" autoPlay muted loop playsInline preload="auto" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setDetailVideoFailed(true)} />
             : (detail ?? selectedItem).previewUrl
               ? <img src={(detail ?? selectedItem).previewUrl} alt={(detail ?? selectedItem).name} />
               : <TemplatePreview item={detail ?? selectedItem} index={0} />}
@@ -284,6 +284,19 @@ function structuredPromptText(value: unknown, depth = 0): string {
     if (!rendered) return ''
     return item && typeof item === 'object' ? `${'  '.repeat(depth)}${label}:\n${rendered}` : `${'  '.repeat(depth)}${label}: ${rendered}`
   }).filter(Boolean).join('\n')
+}
+
+function startMutedPlayback(node: HTMLVideoElement | null) {
+  if (!node) return
+  node.defaultMuted = true
+  node.muted = true
+  if (!node.paused) return
+  try {
+    const playback = node.play?.()
+    if (playback && typeof playback.catch === 'function') void playback.catch(() => {})
+  } catch {
+    // 测试环境和部分宿主没有媒体播放实现，自动播放属性仍然生效。
+  }
 }
 
 function TemplatePreview({ item, index, playOnHover = false }: { item: DesignCatalogItem; index: number; playOnHover?: boolean }) {

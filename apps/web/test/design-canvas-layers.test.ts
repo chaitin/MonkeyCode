@@ -252,3 +252,63 @@ test('clicking outside an editing container exits edit mode', async (t) => {
   await React.act(async () => dispatch(other, 'pointerdown', 720, 20))
   assert.equal((editing() as HTMLElement).textContent?.includes('另一容器'), true, '点击其他容器应退出当前编辑并进入该容器')
 })
+
+test('select tool drags a marquee on empty canvas; hand and middle button pan', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const selections: string[][] = []
+  const state: any = { documents: { s: { nodes: [], updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: [] } },
+    load: async () => {}, select: (_id: string, nodeIds: string[] = []) => { selections.push(nodeIds) } }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  viewport.hasPointerCapture = () => false
+  const world = () => (container.querySelector('.design-canvas-world') as HTMLElement).style.transform
+  const initial = world()
+  const dispatch = async (type: string, x: number, y: number, button = 0) => React.act(async () => {
+    const event = new window.MouseEvent(type, { bubbles: true, button, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    viewport.dispatchEvent(event)
+  })
+  await dispatch('pointerdown', 20, 20)
+  await dispatch('pointermove', 90, 80)
+  assert.ok(container.querySelector('.design-canvas-marquee'), '选择工具拖动空白处应框选')
+  assert.equal(world(), initial, '框选时画布不应平移')
+  await dispatch('pointerup', 90, 80)
+  assert.deepEqual(selections.at(-1), [])
+  const hand = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('移动') && node.textContent?.includes('H'))!
+  await React.act(async () => hand.click())
+  await dispatch('pointerdown', 20, 20)
+  await dispatch('pointermove', 90, 80)
+  assert.notEqual(world(), initial, '移动工具仍可平移画布')
+  await dispatch('pointerup', 90, 80)
+  const select = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('选择') && node.textContent?.includes('V'))!
+  await React.act(async () => select.click())
+  const moved = world()
+  await dispatch('pointerdown', 20, 20, 1)
+  await dispatch('pointermove', 90, 80, 1)
+  assert.notEqual(world(), moved, '中键仍可临时平移画布')
+  await dispatch('pointerup', 90, 80, 1)
+})
