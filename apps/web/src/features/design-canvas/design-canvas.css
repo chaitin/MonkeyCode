@@ -98,17 +98,6 @@
 .design-session-body.is-docking[data-dock-preview='left']::after { left: 8px; }
 .design-session-body.is-docking[data-dock-preview='right']::after { right: 8px; }
 
-/* Dragging previews the real conversation panel, not only its drop target. */
-.design-session-body.is-docking > .design-session-chat {
-  position: fixed;
-  z-index: 5;
-  top: var(--design-chat-dock-preview-top);
-  left: calc(var(--design-chat-dock-preview-x) - var(--design-chat-dock-preview-width) / 2);
-  width: var(--design-chat-dock-preview-width);
-  height: var(--design-chat-dock-preview-height);
-  max-height: var(--design-chat-dock-preview-height);
-  pointer-events: none;
-}
 
 .design-session-canvas,
 .design-session-chat {
@@ -211,7 +200,7 @@
   height: 52px;
   flex-shrink: 0;
   margin: 0;
-  padding-left: 52px;
+  padding-left: 68px !important;
   border: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
   border-radius: 0;
@@ -220,11 +209,26 @@
 }
 
 /* 必须相对对话栏定位。会话区也是定位包含块，抓手会跑到画布左上角，盖住视图切换。 */
+body.is-chat-dragging iframe,
+body.is-chat-dragging webview {
+  pointer-events: none !important;
+}
+
+.design-chat-drag-shield {
+  position: fixed;
+  z-index: 2147483646;
+  inset: 0;
+  cursor: grabbing;
+  touch-action: none;
+}
+
 .design-chat-dock {
   position: absolute;
-  z-index: 6;
+  z-index: 8;
   top: 10px;
   left: 10px;
+  width: 32px;
+  height: 32px;
 }
 
 .design-chat-dock-button,
@@ -263,9 +267,7 @@
 }
 
 .design-chat-dock-handle {
-  position: absolute;
-  top: 0;
-  left: 10px;
+  position: relative;
   width: 32px;
   height: 32px;
   padding: 0;
@@ -277,17 +279,6 @@
 .design-chat-dock-handle.is-dragging {
   cursor: grabbing;
   box-shadow: 0 8px 20px rgb(0 0 0 / 0.16);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .design-chat-dock-handle:not(.is-dragging) {
-    animation: design-chat-dock-in 140ms ease-out;
-  }
-}
-
-@keyframes design-chat-dock-in {
-  from { opacity: 0; transform: translateX(-4px); }
-  to { opacity: 1; transform: translateX(0); }
 }
 
 .design-session-chat[hidden] {

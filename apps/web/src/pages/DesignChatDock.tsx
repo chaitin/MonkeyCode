@@ -1,75 +1,144 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DesignChatSide } from '@/shared/prefs/store'
 
-// 六个点就是唯一的拖动入口：按住后对话栏立即跟随指针，松手停到对应一侧。
+interface DragSession {
+  pointerId: number
+  offsetX: number
+  offsetY: number
+  width: number
+  height: number
+}
+
+// 六个点固定在对话栏左上角。按住后整块对话栏跟着指针走，松手停到对应一侧。
 export function DesignChatDock({ side, onSideChange }: {
   side: DesignChatSide
   onSideChange(side: DesignChatSide): void
 }) {
-  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
-  const handleRef = useRef<HTMLButtonElement>(null)
-  const pointerRef = useRef<number | null>(null)
+  const dragRef = useRef<DragSession | null>(null)
   const previewRef = useRef<DesignChatSide>(side)
+  const sideRef = useRef(side)
+  const onSideChangeRef = useRef(onSideChange)
+  const stopDragRef = useRef<(() => void) | null>(null)
+  sideRef.current = side
+  onSideChangeRef.current = onSideChange
 
-  useEffect(() => () => clearDockPreview(rootRef.current), [])
+  useEffect(() => () => stopDragRef.current?.(), [])
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return
+    // A missed pointerup used to leave the previous drag permanently active until refresh.
+    stopDragRef.current?.()
+    const chat = chatOf(event.currentTarget)
+    const body = event.currentTarget.closest('.design-session-body')
+    if (!chat || !(body instanceof HTMLElement)) return
     event.preventDefault()
-    pointerRef.current = event.pointerId
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    const body = event.currentTarget.closest('.design-session-body')
-    const preview = sideFromPointer(body, event.clientX, side)
-    previewRef.current = preview
-    paintDockPreview(body, preview, event.clientX)
-    setDrag({ x: event.clientX, y: event.clientY })
-  }
+    event.stopPropagation()
+    const rect = chat.getBoundingClientRect()
+    const drag = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+    }
+    const shield = document.createElement('div')
+    shield.className = 'design-chat-drag-shield'
+    document.body.append(shield)
+    document.body.classList.add('is-chat-dragging')
+    dragRef.current = drag
+    previewRef.current = moveChat(chat, body, event.clientX, event.clientY, drag, side)
+    setDragging(true)
+    try { event.currentTarget.setPointerCapture?.(event.pointerId) } catch { /* synthetic test events have no capture */ }
 
-  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (pointerRef.current !== event.pointerId) return
-    const body = event.currentTarget.closest('.design-session-body')
-    const preview = sideFromPointer(body, event.clientX, side)
-    previewRef.current = preview
-    paintDockPreview(body, preview, event.clientX)
-    setDrag({ x: event.clientX, y: event.clientY })
-  }
-
-  const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (pointerRef.current !== event.pointerId) return
-    pointerRef.current = null
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    const body = event.currentTarget.closest('.design-session-body')
-    const next = previewRef.current
-    clearDockPreview(body)
-    setDrag(null)
-    if (next !== side) onSideChange(next)
+    let settled = false
+    const finish = (commit: boolean) => {
+      if (settled) return
+      settled = true
+      dragRef.current = null
+      stopDragRef.current = null
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', end, true)
+      window.removeEventListener('mouseup', endMouse, true)
+      window.removeEventListener('blur', endBlur)
+      shield.remove()
+      document.body.classList.remove('is-chat-dragging')
+      const nextSide = previewRef.current
+      clearDockPreview(rootRef.current)
+      clearChatPlacement(chatOf(rootRef.current))
+      setDragging(false)
+      if (commit && nextSide !== sideRef.current) onSideChangeRef.current(nextSide)
+    }
+    const samePointer = (next: PointerEvent) => dragRef.current?.pointerId === next.pointerId
+    const move = (next: PointerEvent) => {
+      const current = dragRef.current
+      const activeChat = chatOf(rootRef.current)
+      const activeBody = rootRef.current?.closest('.design-session-body')
+      if (!current || !samePointer(next) || !activeChat || !(activeBody instanceof HTMLElement)) return
+      next.preventDefault()
+      previewRef.current = moveChat(activeChat, activeBody, next.clientX, next.clientY, current, sideRef.current)
+    }
+    const end = (next: PointerEvent) => {
+      if (!samePointer(next)) return
+      finish(true)
+    }
+    const endMouse = (next: MouseEvent) => {
+      if (next.buttons !== 0) return
+      finish(true)
+    }
+    const endBlur = () => finish(true)
+    stopDragRef.current = () => finish(false)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', end, true)
+    window.addEventListener('pointercancel', end, true)
+    window.addEventListener('mouseup', endMouse, true)
+    window.addEventListener('blur', endBlur)
   }
 
   return (
     <div ref={rootRef} className="design-chat-dock">
       <button
-        ref={handleRef}
         id="design-chat-dock-handle"
         type="button"
-        className={'design-chat-dock-handle' + (drag ? ' is-dragging' : '')}
+        className={'design-chat-dock-handle' + (dragging ? ' is-dragging' : '')}
         aria-label="拖动对话栏到左侧或右侧"
         title="拖到左侧或右侧"
-        style={drag ? { position: 'fixed', left: drag.x, top: drag.y, zIndex: 80, transform: 'translate(-50%, -50%)' } : undefined}
         onKeyDown={event => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
           event.preventDefault()
           onSideChange(event.key === 'ArrowLeft' ? 'left' : 'right')
         }}
         onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
       >
         <GripIcon />
       </button>
     </div>
   )
+}
+
+function chatOf(node: Element | null) {
+  const chat = node?.closest('.design-session-chat')
+  return chat instanceof HTMLElement ? chat : null
+}
+
+function moveChat(chat: HTMLElement, body: HTMLElement, x: number, y: number, drag: DragSession, fallback: DesignChatSide) {
+  const preview = sideFromPointer(body, x, fallback)
+  chat.style.position = 'fixed'
+  chat.style.zIndex = '2147483645'
+  chat.style.left = `${x - drag.offsetX}px`
+  chat.style.top = `${y - drag.offsetY}px`
+  chat.style.width = `${drag.width}px`
+  chat.style.height = `${drag.height}px`
+  chat.style.maxHeight = `${drag.height}px`
+  paintDockPreview(body, preview, x)
+  return preview
+}
+
+function clearChatPlacement(chat: HTMLElement | null) {
+  if (!chat) return
+  for (const property of ['position', 'z-index', 'left', 'top', 'width', 'height', 'max-height']) chat.style.removeProperty(property)
 }
 
 function sideFromPointer(body: Element | null, x: number, fallback: DesignChatSide): DesignChatSide {
