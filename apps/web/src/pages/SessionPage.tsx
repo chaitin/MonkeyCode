@@ -73,7 +73,6 @@ export function SessionPage() {
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
   // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
   const reuseMessage = useCallback((message: ViewMessage) => {
     const text = message.parts.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n\n')
@@ -208,14 +207,13 @@ export function SessionPage() {
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
-      <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} />
+      <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} />
       {view.design ? <div className="design-session-body">
         <div className="design-session-canvas"><DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onComposeSelection={async ({ nodeIds, primaryNodeId, compositeMode }) => {
-          setDesignChatCollapsed(false)
           const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
           await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
         }} /></div>
-        <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>{conversation}</div>
+        <div id="design-session-chat" className="design-session-chat">{conversation}</div>
       </div> : conversation}
     </div>
   )

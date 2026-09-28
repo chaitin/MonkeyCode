@@ -356,6 +356,12 @@
   overflow-y: auto;
 }
 
+.design-global-layers-hint {
+  padding: 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
 .design-global-layer-row {
   display: flex;
   min-width: 0;
@@ -576,25 +582,8 @@
   background: transparent;
 }
 
-.design-canvas-node.is-pass-through:not(.is-node-editing):not(.is-html-editing) {
-  pointer-events: none;
-}
-
-.design-canvas-viewport.is-composing .design-canvas-node.is-pass-through {
-  pointer-events: auto;
-}
-
 .design-canvas-node:not(.is-html-editing) .design-canvas-node-content iframe {
   pointer-events: none;
-}
-
-.design-canvas-node.is-pass-through:not(.is-html-editing) .design-canvas-node-content {
-  pointer-events: none;
-}
-
-.design-canvas-node.is-pass-through .design-canvas-node-label,
-.design-canvas-node.is-pass-through.is-selected .design-canvas-resize {
-  pointer-events: auto;
 }
 
 .design-canvas-node.is-node-editing {

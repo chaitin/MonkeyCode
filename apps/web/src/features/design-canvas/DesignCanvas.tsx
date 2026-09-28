@@ -492,7 +492,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
   const passThroughImage = (node: CanvasNode): ImageCanvasNode | undefined => {
     if (node.type !== 'html' || !node.passThrough) return undefined
     return document?.nodes
-      .filter((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && !candidate.hidden && candidate.x < node.x + node.width && candidate.x + candidate.width > node.x && candidate.y < node.y + node.height && candidate.y + candidate.height > node.y)
+      .filter((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && !candidate.hidden && candidate.zIndex < node.zIndex && candidate.x < node.x + node.width && candidate.x + candidate.width > node.x && candidate.y < node.y + node.height && candidate.y + candidate.height > node.y)
       .sort((a, b) => Math.abs(a.x - node.x) + Math.abs(a.y - node.y) - Math.abs(b.x - node.x) - Math.abs(b.y - node.y))[0]
   }
 
@@ -523,7 +523,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
     } as CSSProperties
     const editingHtml = node.type === 'html' && editingHtmlId === node.id
     const editingNode = editingNodeId === node.id
-    return <div key={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current) { const target = compositionMode || editingNodeId === node.id ? node : passThroughTarget ?? node; if (editingNodeId && target.id !== editingNodeId && !spacePanRef.current) { event.preventDefault(); event.stopPropagation(); return } imagePointerDown(event, target) } }}>
+    return <div key={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current) { const target = !compositionMode && event.altKey && !editingNodeId ? passThroughTarget ?? node : node; if (editingNodeId && target.id !== editingNodeId && !spacePanRef.current) { event.preventDefault(); event.stopPropagation(); return } imagePointerDown(event, target) } }}>
       <div className="design-canvas-node-label" onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (editingNodeId && editingNodeId !== node.id) return; if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} onDone={() => setEditingHtmlId(undefined)} />
@@ -541,7 +541,9 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
 
   return <section className="design-canvas" aria-label="设计画布" tabIndex={-1}>
     <div className="design-canvas-body">
-      <div ref={viewport} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDown={event => begin(event, 'pan')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+      <div ref={viewport} tabIndex={-1} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDownCapture={event => {
+        if (!(event.target as HTMLElement).closest('input, textarea, select, button, iframe, [contenteditable], .is-html-editing')) event.currentTarget.focus()
+      }} onPointerDown={event => begin(event, 'pan')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}
@@ -637,6 +639,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, onCo
                   </span>
                 </div>)}
               </div>
+              {nodes.some(node => passThroughImage(node)) && <div className="design-global-layers-hint">Alt + 点击上层容器，可选择下方图片</div>}
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="design-global-toolbar-divider" />
