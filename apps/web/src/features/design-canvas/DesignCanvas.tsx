@@ -126,6 +126,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
   const zoomHoldRef = useRef(false)
   const zoomByRef = useRef<(clientX: number, clientY: number, factor: number) => void>(() => {})
   const [interaction, setInteraction] = useState<Interaction | null>(null)
+  const interactionRef = useRef<Interaction | null>(null)
+  const finishRef = useRef<(event: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>) => void>(() => {})
   const [pointer, setPointer] = useState<Point | null>(null)
   const [cropDraft, setCropDraft] = useState({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 })
   const [cropRatio, setCropRatio] = useState<CropRatio>('自定义')
@@ -153,6 +155,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
   const isNodeLocked = useCallback((node: CanvasNode | undefined) => Boolean(node && (agentRunning || node.locked || processing?.[node.id])), [agentRunning, processing])
   useEffect(() => {
     if (interaction?.node && isNodeLocked(interaction.node)) {
+      interactionRef.current = null
       setInteraction(null)
       setPointer(null)
       eraseDraftRef.current = []
@@ -420,9 +423,6 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
       select(sessionId, nodeIds, nodeIds.includes(node.id) ? node.id : selection.focusedNodeId === node.id ? nodeIds.at(-1) : selection.focusedNodeId)
       return
     }
-    // Capture on the stable viewport rather than the node: the node is re-rendered
-    // on every move while showing the live preview.
-    viewport.current?.setPointerCapture(event.pointerId)
     // In hand mode, dragging a node should move that node; dragging empty canvas still pans.
     // Holding Space and the middle mouse button remain dedicated to canvas panning.
     const actualKind = spacePanRef.current || event.button === 1
@@ -435,8 +435,16 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     if (actualKind === 'pan') setZoomMode('custom')
     const point = actualKind === 'pan' ? { x: event.clientX, y: event.clientY } : worldPoint(event)
     const selectionBase = actualKind === 'marquee' && additive ? selection.nodeIds : []
+    const fromLabel = event.target instanceof Element && Boolean(event.target.closest('.design-canvas-node-label'))
+    // Clicking an HTML container enters content edit. The iframe then owns the pointer;
+    // arming a move here makes the container chase the cursor after it leaves the frame.
+    const enterHtmlEdit = Boolean(node?.type === 'html' && actualKind === 'move' && activeTool !== 'hand' && !fromLabel)
     if (node && actualKind !== 'pan' && activeTool !== 'hand') beginEditing(node)
     else if (!node && actualKind === 'marquee' && !additive) select(sessionId)
+    if (enterHtmlEdit) { interactionRef.current = null; setInteraction(null); setPointer(null); return }
+    // Capture on the stable viewport rather than the node: the node is re-rendered
+    // on every move while showing the live preview.
+    viewport.current?.setPointerCapture(event.pointerId)
     if (actualKind === 'erase' && node?.type === 'image') updateEraseDraft([imagePoint(node, point)])
     setPointer(actualKind === 'pan' ? null : point)
     const origin = actualKind === 'pan' ? offset
@@ -444,61 +452,89 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
         : actualKind === 'rotate' ? { x: node!.type === 'image' ? node!.rotation ?? 0 : 0, y: angleFromCenter(node!, point) }
           : actualKind === 'marquee' ? point
             : { x: node!.width, y: node!.height }
-    setInteraction({ kind: actualKind, pointerId: event.pointerId, start: point, origin, node, selectionBase })
+    const nextInteraction: Interaction = { kind: actualKind, pointerId: event.pointerId, start: point, origin, node, selectionBase }
+    interactionRef.current = nextInteraction
+    setInteraction(nextInteraction)
+  }
+  const releaseGesture = (pointerId: number) => {
+    if (interactionRef.current?.pointerId !== pointerId) return
+    interactionRef.current = null
+    if (viewport.current?.hasPointerCapture(pointerId)) viewport.current.releasePointerCapture(pointerId)
+    setInteraction(null)
+    setPointer(null)
+    updateEraseDraft([])
   }
   const move = (event: ReactPointerEvent) => {
-    if (!interaction) return
+    const current = interactionRef.current
+    if (!current || current.pointerId !== event.pointerId) return
+    // pointerup inside the editing iframe never reaches the viewport. A later move with
+    // the button already up must not keep translating the container.
+    if (event.buttons === 0) { releaseGesture(event.pointerId); return }
     event.preventDefault()
-    if (interaction.pointerId !== event.pointerId) return
-    if (interaction.kind === 'pan') { setOffset({ x: interaction.origin.x + event.clientX - interaction.start.x, y: interaction.origin.y + event.clientY - interaction.start.y }); return }
+    if (current.kind === 'pan') { setOffset({ x: current.origin.x + event.clientX - current.start.x, y: current.origin.y + event.clientY - current.start.y }); return }
     const point = worldPoint(event)
-    if (interaction.kind === 'erase' && interaction.node?.type === 'image') {
-      const next = imagePoint(interaction.node, point), previous = eraseDraftRef.current.at(-1)
-      if (!previous || eraseDraftRef.current.length < 512 && Math.hypot((next.x - previous.x) * interaction.node.width, (next.y - previous.y) * interaction.node.height) >= 2 / scale) updateEraseDraft([...eraseDraftRef.current, next])
+    if (current.kind === 'erase' && current.node?.type === 'image') {
+      const next = imagePoint(current.node, point), previous = eraseDraftRef.current.at(-1)
+      if (!previous || eraseDraftRef.current.length < 512 && Math.hypot((next.x - previous.x) * current.node.width, (next.y - previous.y) * current.node.height) >= 2 / scale) updateEraseDraft([...eraseDraftRef.current, next])
     }
     setPointer(point)
   }
-  const finish = (event: ReactPointerEvent) => {
-    if (!interaction || interaction.pointerId !== event.pointerId) return
+  const finish = (event: Pick<ReactPointerEvent, 'pointerId' | 'clientX' | 'clientY'>) => {
+    const current = interactionRef.current
+    if (!current || current.pointerId !== event.pointerId) return
+    interactionRef.current = null
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId)
-    const point = interaction.kind === 'pan' ? null : worldPoint(event), preview = interaction.node && point ? effectiveNode(interaction.node, interaction, point) : undefined
+    const point = current.kind === 'pan' ? null : worldPoint(event), preview = current.node && point ? effectiveNode(current.node, current, point) : undefined
     setInteraction(null); setPointer(null)
-    if (interaction.kind === 'marquee' && point) {
-      const left = Math.min(interaction.start.x, point.x), top = Math.min(interaction.start.y, point.y)
-      const right = Math.max(interaction.start.x, point.x), bottom = Math.max(interaction.start.y, point.y)
+    if (current.kind === 'marquee' && point) {
+      const left = Math.min(current.start.x, point.x), top = Math.min(current.start.y, point.y)
+      const right = Math.max(current.start.x, point.x), bottom = Math.max(current.start.y, point.y)
       const hits = (document?.nodes ?? []).filter(node => !node.hidden && node.x < right && node.x + node.width > left && node.y < bottom && node.y + node.height > top).map(node => node.id)
-      const nodeIds = [...new Set([...(interaction.selectionBase ?? []), ...hits])]
+      const nodeIds = [...new Set([...(current.selectionBase ?? []), ...hits])]
       select(sessionId, nodeIds, hits.at(-1) ?? (selection.focusedNodeId && nodeIds.includes(selection.focusedNodeId) ? selection.focusedNodeId : nodeIds.at(-1)))
       return
     }
-    if (interaction.kind === 'erase' && interaction.node?.type === 'image') {
-      const end = imagePoint(interaction.node, worldPoint(event)), last = eraseDraftRef.current.at(-1)
+    if (current.kind === 'erase' && current.node?.type === 'image') {
+      const end = imagePoint(current.node, worldPoint(event)), last = eraseDraftRef.current.at(-1)
       const points = eraseDraftRef.current.length < 512 && last && Math.hypot(end.x - last.x, end.y - last.y) > 0.0001 ? [...eraseDraftRef.current, end] : eraseDraftRef.current
       updateEraseDraft([])
-      const radius = Math.min(0.5, eraseSize / (2 * Math.min(interaction.node.width, interaction.node.height)))
-      void erase(sessionId, interaction.node.id, points, radius)
+      const radius = Math.min(0.5, eraseSize / (2 * Math.min(current.node.width, current.node.height)))
+      void erase(sessionId, current.node.id, points, radius)
         .then(() => toast.success('已生成智能消除副本，原图保持不变'))
         .catch(error => notifyError(error, '智能消除失败'))
       return
     }
     if (!preview || !point) return
     const members = [preview]
-    if (interaction.kind === 'move' || interaction.kind === 'resize') {
-      const operations: Exclude<CanvasOperation, { type: 'node.batch' }>[] = members.map(node => interaction.kind === 'move'
+    if (current.kind === 'move' || current.kind === 'resize') {
+      const operations: Exclude<CanvasOperation, { type: 'node.batch' }>[] = members.map(node => current.kind === 'move'
         ? { type: 'node.move', nodeId: node.id, x: preview.x, y: preview.y }
         : { type: 'node.resize', nodeId: node.id, width: preview.width, height: preview.height })
       void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, '更新图层容器失败'))
     }
-    if (interaction.kind === 'rotate' && preview.type === 'image') {
+    if (current.kind === 'rotate' && preview.type === 'image') {
       void apply(sessionId, { type: 'node.update', nodeId: preview.id, patch: { type: 'image', rotation: preview.rotation ?? 0 } }).catch(error => notifyError(error, '旋转图片容器失败'))
     }
-    if (interaction.kind === 'crop' && preview.type === 'image') {
-      const start = imagePoint(preview, interaction.start), end = imagePoint(preview, point)
+    if (current.kind === 'crop' && preview.type === 'image') {
+      const start = imagePoint(preview, current.start), end = imagePoint(preview, point)
       const x1 = Math.min(start.x, end.x), y1 = Math.min(start.y, end.y)
       const x2 = Math.max(start.x, end.x), y2 = Math.max(start.y, end.y)
       if (x2 - x1 > 0.02 && y2 - y1 > 0.02) setCropDraft(fitCrop({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }, x2 - x1, y2 - y1, normalizedRatio))
     }
   }
+  finishRef.current = finish
+  useEffect(() => {
+    if (!interaction) return
+    // Releasing over the editor panel (portaled outside the viewport) must end the gesture.
+    // Otherwise the container keeps following the pointer after the mouse leaves the edit box.
+    const end = (event: PointerEvent) => finishRef.current(event)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    return () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+  }, [interaction])
   const zoom = (event: WheelEvent) => { event.preventDefault(); if (event.ctrlKey || event.metaKey || zoomHoldRef.current) zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.002)); else { setZoomMode('custom'); setOffset(current => ({ x: current.x - event.deltaX, y: current.y - event.deltaY })) } }
   const imagePointerDown = (event: ReactPointerEvent, node: CanvasNode) => {
     if (tool === 'grid') { event.stopPropagation(); return }
@@ -660,7 +696,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
           // do not interpret them as clicking empty canvas and close the editor.
           if ((event.target as HTMLElement).closest('iframe, .is-html-editing')) return
           begin(event, 'marquee')
-        }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+        }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (interactionRef.current?.pointerId === event.pointerId) interactionRef.current = null; if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}
@@ -773,7 +809,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
           <span className="design-global-toolbar-divider" />
           <CanvasHelpMenu />
         </div>
-        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} />
+        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} focusedNodeId={selected} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} />
         {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">拖动框选保留区域</div>}
         {tool === 'erase' && selectedCanvasImage && !interaction && <div className="design-canvas-crop-hint">在图片上涂抹要消除的区域</div>}
         {toolbarNode && layerPanelStyle && <div className={'design-canvas-layer-panel' + (layerPanelOpen ? ' is-open' : '')} style={layerPanelStyle} onPointerDown={event => event.stopPropagation()} onMouseEnter={() => setLayerPanelOpen(true)} onMouseLeave={() => setLayerPanelOpen(false)}>

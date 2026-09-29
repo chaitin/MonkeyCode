@@ -27,6 +27,34 @@ export function fitView(rects: Rect[], size: { width: number; height: number }):
   return { offset: { x: size.width / 2 - (content.x + content.width / 2) * scale, y: size.height / 2 - (content.y + content.height / 2) * scale }, scale }
 }
 
+function primaryRect(rects: Rect[], preferred?: Rect): Rect {
+  if (preferred && preferred.width > 0 && preferred.height > 0) return preferred
+  return rects.reduce((best, rect) => rect.x < best.x - 0.5 || (Math.abs(rect.x - best.x) <= 0.5 && rect.y < best.y) ? rect : best)
+}
+
+/** Slides are laid out as one horizontal strip. Fitting that strip pins zoom at the 1% floor. */
+function isHorizontalStrip(rects: Rect[]): boolean {
+  if (rects.length < 2) return false
+  const sorted = [...rects].sort((a, b) => a.x - b.x || a.y - b.y)
+  const sample = sorted[0]
+  if (!sample || sample.width < 1 || sample.height < 1) return false
+  return sorted.every((rect, index) => {
+    if (Math.abs(rect.width - sample.width) > sample.width * 0.15 || Math.abs(rect.height - sample.height) > sample.height * 0.15) return false
+    if (index === 0) return true
+    const previous = sorted[index - 1]
+    if (!previous) return false
+    const gap = rect.x - (previous.x + previous.width)
+    return Math.abs(rect.y - previous.y) <= sample.height * 0.35 && gap >= -sample.width * 0.05 && gap <= sample.width
+  })
+}
+
+export function fitSessionView(rects: Rect[], size: { width: number; height: number }, preferred?: Rect): { offset: Point; scale: number } {
+  if (rects.length === 0) return fitView(rects, size)
+  const full = fitView(rects, size)
+  if (!isHorizontalStrip(rects) && full.scale > 0.05) return full
+  return fitView([primaryRect(rects, preferred)], size)
+}
+
 export function revealRect(rect: Rect, size: { width: number; height: number }, offset: Point, scale: number, padding = 48): Point {
   const paddingX = Math.min(padding, size.width / 4)
   const paddingY = Math.min(padding, size.height / 4)
