@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, BulbIcon, Comment01Icon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 
 type HelpPanel = 'tutorial' | 'feedback' | 'wish' | 'shortcuts'
+
+/** 设置与反馈弹窗属于别的 feature，features 之间不许互相 import，打开动作由页面层传进来 */
+export interface CanvasHelpMenuProps {
+  onOpenSettings(section: 'diagnostics' | 'shortcuts'): void
+  onOpenFeedback(category: 'bug' | 'feature'): void
+}
 
 const items: Array<{ id: HelpPanel; label: string; icon: typeof BulbIcon }> = [
   { id: 'tutorial', label: '教程', icon: BulbIcon },
@@ -26,8 +31,7 @@ const canvasShortcuts = [
   [undoShortcut, '撤销，Shift 重做'],
 ]
 
-export function CanvasHelpMenu() {
-  const { show } = useSettingsDialog()
+export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedback }: CanvasHelpMenuProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<HelpPanel | null>(null)
 
@@ -73,10 +77,14 @@ export function CanvasHelpMenu() {
         <li>在画布列表里可以拖动或用箭头调整图层上下顺序，合成图片会生成新的图片容器。</li>
       </ol>}
       {panel === 'feedback' && <div className="design-help-panel-body">
-        <p>遇到问题可以导出诊断信息，方便定位。</p>
+        <p>遇到问题可以直接提交反馈，附上截图更容易定位；也可以导出诊断信息。</p>
+        <button type="button" onClick={() => { setPanel(null); showFeedback('bug') }}>提交反馈</button>
         <button type="button" onClick={() => { setPanel(null); show('diagnostics') }}>打开诊断</button>
       </div>}
-      {panel === 'wish' && <p>功能许愿还没有在线入口。可以在当前对话里直接说你想要的能力。</p>}
+      {panel === 'wish' && <div className="design-help-panel-body">
+        <p>想要什么能力可以告诉我们，也可以在当前对话里直接说。</p>
+        <button type="button" onClick={() => { setPanel(null); showFeedback('feature') }}>提交许愿</button>
+      </div>}
       {panel === 'shortcuts' && <div className="design-help-panel-body">
         <ul>{canvasShortcuts.map(([key, label]) => <li key={key}><kbd>{key}</kbd><span>{label}</span></li>)}</ul>
         <button type="button" onClick={() => { setPanel(null); show('shortcuts') }}>应用快捷键</button>

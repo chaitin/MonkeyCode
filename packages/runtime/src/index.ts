@@ -18,6 +18,7 @@ import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { open, seal } from './crypto.ts'
 import { AgentApi } from './server/api.ts'
 import { BillingClient } from './server/billing-client.ts'
+import { FeedbackClient } from './server/feedback-client.ts'
 import { readJson, writeJson } from './store/files.ts'
 import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
@@ -74,14 +75,16 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
   const l = new LocalConfig(profileDir, dataKey, { ephemeralKey: Boolean(init.ephemeralDataKey) })
   local = l
   let billing: BillingClient | undefined
+  let feedback: FeedbackClient | undefined
   if (init.serverUrl && init.userId) {
     const api = new AgentApi(init.serverUrl, token)
     billing = new BillingClient(api, init.userId)
+    feedback = new FeedbackClient(api, { clientVersion: init.clientVersion, platform: init.platform })
     resourceSync = new ResourceSync({ profileDir, api, log, userId: init.userId })
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
-    browserHost, billing,
+    browserHost, billing, feedback,
     onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
   })
   configSync?.start()
@@ -126,7 +129,7 @@ if (args.stdio) {
       ? (JSON.parse(open(dataKey, { ciphertext: Buffer.from(stored.ciphertext, 'base64'), nonce: Buffer.from(stored.nonce, 'base64') })) as GatewayKey | null)
       : null
     await setup(
-      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey, ephemeralDataKey: ephemeral },
+      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey, ephemeralDataKey: ephemeral, clientVersion: process.env.MONKEYAI_CLIENT_VERSION ?? 'stdio', platform: 'other' },
       async () => process.env.MONKEYAI_ACCESS_TOKEN ?? null,
       async (key) => {
         // stdio 没有系统密钥库宿主；显式提供数据密钥时才持久化调用凭证，否则明确说明没有保存。

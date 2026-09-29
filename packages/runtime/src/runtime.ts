@@ -13,6 +13,7 @@ import type { SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@m
 import type { BrowserRuntimeHost, BrowserSessionState } from '@monkeyai/protocol/browser'
 import { HostResources } from './server/host-resources.ts'
 import type { BillingClient } from './server/billing-client.ts'
+import type { FeedbackClient } from './server/feedback-client.ts'
 import type { Engine } from './engines/types.ts'
 import * as config from './engines/ohmyagent/config.ts'
 import type { ConfigSync } from './sync/config-sync.ts'
@@ -85,6 +86,8 @@ function bounded<T>(task: Promise<T>, ms: number): Promise<T | undefined> {
 
 export interface RuntimeOptions {
   billing?: BillingClient
+  /** 用户反馈上传；本地 profile 没有 */
+  feedback?: FeedbackClient
   browserHost?: BrowserRuntimeHost
   engine: Engine
   profileDir: string
@@ -102,6 +105,7 @@ export interface RuntimeOptions {
 
 export class Runtime {
   private readonly billing?: BillingClient
+  private readonly feedback?: FeedbackClient
   readonly app: AgentApp
   readonly profileDir: string
   private readonly engine: Engine
@@ -133,6 +137,7 @@ export class Runtime {
 
   constructor(opts: RuntimeOptions) {
     this.billing = opts.billing
+    this.feedback = opts.feedback
     this.engine = opts.engine
     this.profileDir = opts.profileDir
     this.configSync = opts.configSync ?? null
@@ -309,6 +314,7 @@ export class Runtime {
     for (const probe of this.mcpProbes) probe.abort(new Error('runtime is shutting down'))
     this.closing = true
     this.billing?.stop()
+    this.feedback?.stop()
     this.closeBrowserSubscription?.()
     this.configSync?.stop()
     // 会话收尾并发进行并设总预算：引擎假死时不能拖过宿主的强杀时限
@@ -691,6 +697,7 @@ export class Runtime {
         // 设置页：模型操作走服务端，其余本机配置由 LocalConfig 保存。
         .onRequest(...spec(M.billingAccount), ({ params }) => this.billing?.overview(params.refresh) ?? { data: null, error: 'unsupported' as const })
         .onRequest(...spec(M.billingEntries), ({ params }) => this.billing?.entries(params) ?? { data: null, error: 'unsupported' as const })
+        .onRequest(...spec(M.feedbackSubmit), ({ params }) => this.feedback?.submit(params) ?? { data: null, error: 'unsupported' as const })
         .onRequest(
           ...spec(M.configGet),
           () => this.configView(),

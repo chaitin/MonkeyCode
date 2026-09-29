@@ -2,6 +2,8 @@
 export const PROTOCOL_VERSION = '0.1.0'
 export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, OpenEnum, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
 export { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
+export type { FeedbackCategory, FeedbackPlatform, FeedbackImageType, FeedbackSubmitRequest, FeedbackAttachment, FeedbackSubmission, FeedbackIssue, FeedbackResult } from './feedback'
+export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK_CONTENT_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MIN, FEEDBACK_RATING_MAX, FEEDBACK_IDEMPOTENCY_KEY, parseFeedbackImage } from './feedback.ts'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { DESIGN_TYPES, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_PHASE_TRANSITIONS, canTransitionDesign } from './design.ts'

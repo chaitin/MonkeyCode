@@ -66,7 +66,7 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
-import { BillingEntry } from '@/features/billing/BillingEntry'
+import { FeedbackEntry } from '@/features/feedback/FeedbackEntry'
 import { UpdateAction } from '@/features/updates/UpdateAction'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
@@ -89,7 +89,7 @@ export function AppSidebar() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { isOpen: settingsOpen, section: settingsSection, show: openSettings } = useSettingsDialog()
+  const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
   const showUpdate = useUpdateDialog((s) => s.show)
   const sessions = useSessions((s) => s.sessions)
   const ready = useSessions((s) => s.ready)
@@ -573,9 +573,10 @@ export function AppSidebar() {
           </div>
         )}
         <SidebarMenu>
-          <BillingEntry onOpen={() => openSettings('billing')} active={settingsOpen && settingsSection === 'billing'} />
+          {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
+          <FeedbackEntry />
           <SidebarMenuItem className="sidebar-settings">
-            <SidebarMenuButton isActive={settingsOpen && settingsSection !== 'billing'} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
+            <SidebarMenuButton isActive={settingsOpen} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} />
               <span>{t('nav.settings')}</span>
             </SidebarMenuButton>

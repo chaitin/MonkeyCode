@@ -77,7 +77,8 @@ async function start(account: Account): Promise<void> {
   const dataKey = getDataKey(account.id), gatewayKey = getGatewayKey(account.id)
   const browser = await activateBrowserRuntime(account.id)
   if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, gatewayKey, ...(browser ? { browser } : {}) }
+  // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, gatewayKey, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', ...(browser ? { browser } : {}) }
   const args = ['--profile-dir', profile, ...(bin ? ['--engine-bin', bin] : [])]
   const proc = utilityProcess.fork(runtimeEntry, args, {
     serviceName: 'monkeyai-runtime',

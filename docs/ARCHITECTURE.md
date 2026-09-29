@@ -126,6 +126,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | client → runtime | `_monkeyai/session/messages` `_monkeyai/session/outline` `_monkeyai/session/tool_output` | 按记录边界游标向前或向后读一页；整会话的用户轮次与定位游标；工具输出超过 `TOOL_OUTPUT_PREVIEW_CHARS` 时按需读全文 |
 | client → runtime | `_monkeyai/session/task` | 会话的后台命令：get 读引擎里的实时输出，cancel 停止；子代理用标准 `session/cancel` 停止 |
 | client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |
+| client → runtime | `_monkeyai/feedback/submit` | 用户反馈：分类、正文、评分和最多 3 张截图（dataUrl）。runtime 按服务端同样的上限校验后解成字节，补上宿主给的客户端版本与平台，以 multipart 经 OAuth 提交 `/api/v1/feedback`；返回 `{data, error}` |
 | client → runtime | `_monkeyai/session/*`（rename、flags、model、thinking、compact、resources、skills、files、question） | 会话内的标题、置顶与归档、模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
@@ -137,6 +138,8 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 宿主凭据（access token、网关密钥）不走 ACP，走 main 与运行时之间的 HostLink。【目标】`_monkeyai/schedule/*` 定时任务。
 
 积分的权威在服务端。`BillingClient` 只查询 `/api/v1/billing/account`、`/api/v1/billing/entries` 与设置中的计费开关、方式，按当前 runtime 身份工作，不接受调用方指定用户或服务器。账户短缓存与计费设置 ETag 独立于资源配置同步，关停时终止请求。ACP 返回 `{data, error}`，只公开校验后的字段和明确的错误类别；renderer 不接触凭据、不自行计算扣费、不按缓存余额拦截会话。详见 [积分接入方案](CREDITS-INTEGRATION-PLAN.md)。
+
+用户反馈同样走 runtime：`FeedbackClient` 以当前身份提交 `/api/v1/feedback`，客户端版本与平台由宿主在 `HostInit` 里给定（未打包为 `dev`，stdio 为 `stdio`），调用方不能指定。图片以 dataUrl 跨 ACP，协议层与 runtime 都按服务端的上限（4 类分类、正文 5000 字、评分 1–5、3 张图、单张 5 MiB、合计 15 MiB）先行拦截；幂等键由 renderer 生成，同一份内容的重试沿用同一个键，内容一变就换新。错误只映射为 `unsupported`（旧服务端没有接口）、`unauthorized`、`invalid`、`conflict`、`unavailable`、`invalid_response` 六类，不透传服务端正文。入口在侧栏底部与设计画布的帮助菜单。入口只是"请求打开"：草稿里还没有截图时，弹窗组件先经主进程 `webContents.capturePage()` 抓一张发起请求窗口的当前画面（PNG 超过单张上限时改 JPEG），挂到草稿上再真正弹出；已有截图的草稿是接着写，不再抓。草稿放在 store 里，关闭不丢，提交成功或用户清空才清。
 
 专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
 

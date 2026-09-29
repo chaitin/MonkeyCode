@@ -52,6 +52,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.attachmentHostOutdated]: 'errors.codes.attachment_host_outdated',
   [ErrorCode.logsOpenFailed]: 'errors.codes.logs_open_failed',
   [ErrorCode.resourceRevisionConflict]: 'errors.codes.resource_revision_conflict',
+  [ErrorCode.captureFailed]: 'errors.codes.capture_failed',
 }
 
 /** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */

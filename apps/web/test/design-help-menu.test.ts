@@ -9,10 +9,10 @@ test('canvas help button opens the guide menu', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const opened: string[] = []
+  const feedback: string[] = []
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, className, ...rest }: any) => React.createElement('button', { type: 'button', className, onClick, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
-    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => opened.push(section) }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': {
@@ -27,7 +27,8 @@ test('canvas help button opens the guide menu', async (t) => {
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(CanvasHelpMenu)))
+  // 设置与反馈弹窗由页面层传进来，帮助菜单自己不 import 别的 feature
+  await React.act(async () => root.render(React.createElement(CanvasHelpMenu, { onOpenSettings: (section: string) => opened.push(section), onOpenFeedback: (category: string) => feedback.push(category) })))
   assert.equal(container.querySelector('[aria-label="帮助指南"]')?.textContent, '?')
   assert.deepEqual([...container.querySelectorAll('.design-help-menu-item')].map(item => item.textContent), ['教程', '反馈', '功能许愿', '快捷键'])
   const shortcuts = [...container.querySelectorAll('button')].find(item => item.textContent === '快捷键')!
@@ -37,11 +38,25 @@ test('canvas help button opens the guide menu', async (t) => {
   await React.act(async () => appShortcuts.click())
   assert.deepEqual(opened, ['shortcuts'])
 
-  const feedback = [...container.querySelectorAll('button')].find(item => item.textContent === '反馈')!
-  await React.act(async () => feedback.click())
+  const feedbackItem = [...container.querySelectorAll('button')].find(item => item.textContent === '反馈')!
+  await React.act(async () => feedbackItem.click())
+  assert.match(container.querySelector('.design-help-panel')?.textContent ?? '', /提交反馈/)
   assert.match(container.querySelector('.design-help-panel')?.textContent ?? '', /打开诊断/)
   const outside = document.createElement('div')
   document.body.append(outside)
   await React.act(async () => outside.dispatchEvent(new window.Event('pointerdown', { bubbles: true })))
   assert.equal(container.querySelector('.design-help-panel'), null)
+
+  // 反馈和功能许愿都打开同一个反馈弹窗，只是预选的分类不同
+  await React.act(async () => feedbackItem.click())
+  const submit = [...container.querySelectorAll('button')].find(item => item.textContent === '提交反馈')!
+  await React.act(async () => submit.click())
+  assert.deepEqual(feedback, ['bug'])
+  assert.equal(container.querySelector('.design-help-panel'), null)
+  const wish = [...container.querySelectorAll('button')].find(item => item.textContent === '功能许愿')!
+  await React.act(async () => wish.click())
+  const wishSubmit = [...container.querySelectorAll('button')].find(item => item.textContent === '提交许愿')!
+  await React.act(async () => wishSubmit.click())
+  assert.deepEqual(feedback, ['bug', 'feature'])
+  assert.deepEqual(opened, ['shortcuts'], 'the feedback panel no longer detours through the settings dialog')
 })

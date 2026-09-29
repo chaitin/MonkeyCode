@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
 import type { PortLike } from './acp/message-port.ts'
-import type { GatewayKey } from '@monkeyai/protocol'
+import { FEEDBACK_PLATFORMS, type FeedbackPlatform, type GatewayKey } from '@monkeyai/protocol'
 import type { BrowserHostDescriptor, BrowserHostRequest, BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 
 // 运行时与宿主（Electron 主进程）之间的 parentPort 消息协议。运行时不 import Electron。
-//   宿主 → 运行时：{type:'init', serverUrl, deviceName, dataKey}   启动参数与 profile 数据密钥（不走环境变量）
+//   宿主 → 运行时：{type:'init', serverUrl, deviceName, dataKey, clientVersion, platform}   启动参数与 profile 数据密钥（不走环境变量）
 //                  {type:'token', id, accessToken}                对 token/request 的回复
 //                  {type:'acp'} + ports[0]                        一条 ACP 通道
 //                  {type:'logout'}                                退出登录前：撤销这台设备的调用密钥
@@ -22,6 +22,10 @@ export interface HostInit {
   /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：不允许写任何加密文件 */
   ephemeralDataKey?: boolean
   browser?: BrowserHostDescriptor
+  /** 宿主应用版本，随反馈等上报进服务端的 client_version；未打包为 dev，stdio 模式为 stdio */
+  clientVersion: string
+  /** 宿主平台，取值与服务端一致 */
+  platform: FeedbackPlatform
 }
 
 interface ParentPort {
@@ -56,6 +60,8 @@ export class HostLink extends EventEmitter {
             dataKey: msg.dataKey ?? '',
             gatewayKey: msg.gatewayKey ?? null,
             browser: msg.browser,
+            clientVersion: typeof msg.clientVersion === 'string' && msg.clientVersion ? msg.clientVersion : 'unknown',
+            platform: (FEEDBACK_PLATFORMS as readonly string[]).includes(msg.platform ?? '') ? msg.platform! : 'desktop',
           }
           this.browserDescriptor = msg.browser ?? null
           this.emit('init', this.init)

@@ -117,6 +117,8 @@ export function requestTimeout(method: string): number | null {
     method === '_monkeyai/session/compact' ||
     // 批量删除逐个等引擎收尾
     method === '_monkeyai/sessions/delete' ||
+    // 反馈最多带 15 MiB 截图，慢网络下上传超过 30 秒
+    method === '_monkeyai/feedback/submit' ||
     method.startsWith('_monkeyai/resources/') ||
     method.startsWith('_monkeyai/session/resources')
   )

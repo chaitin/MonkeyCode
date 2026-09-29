@@ -19,6 +19,7 @@ import {
 import { ErrorCode } from '@monkeyai/protocol'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
 import { fetchRemoteImage, saveImage } from './images'
+import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
@@ -307,6 +308,8 @@ function onReady(): void {
   handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
   handle('attachments:preview', raw, (_event, uri) => previewAttachment(uri))
   handle('images:fetch', raw, (_event, url) => fetchRemoteImage(url))
+  // 反馈截图：只抓发起请求的窗口自己的画面，页面在调用前已把反馈弹窗收起
+  handle('feedback:capture', none, async (event) => encodeCapture(await trustedWindow(event).webContents.capturePage()))
   // 右键菜单的条目由页面自己画（见 apps/web 的 EditContextMenu），落到剪贴板和撤销栈的动作仍走原生
   handle('edit:command', (args: unknown[]): [ReturnType<typeof editCommand>] => [editCommand(args[0])], (event, command) => {
     trustedWindow(event).webContents[command]()

@@ -33,6 +33,12 @@ export interface FileAttachment {
 /** 发送前的本地附件预览：图片读成 data URL；不是图片、太大或读不到时给出原因 */
 export type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailable'; reason: 'unsupported' | 'too_large' | 'missing' }
 
+/** 反馈用的窗口截图；主进程按反馈的单张上限决定用 PNG 还是 JPEG */
+export interface WindowCapture {
+  mimeType: 'image/png' | 'image/jpeg'
+  data: Uint8Array
+}
+
 export interface AppInfo {
   name: string
   version: string
@@ -212,6 +218,8 @@ export interface HostApi {
   previewAttachment(uri: string): Promise<AttachmentPreview>
   /** 用户点击后抓取回复里的远程图片：只接受 http(s)，按 Content-Type 判定，有大小与时间上限；浏览器版不支持 */
   fetchRemoteImage(url: string): Promise<AttachmentPreview>
+  /** 抓取当前窗口的画面作为反馈截图，按设备像素；调用方先把自己的弹窗收起。浏览器版 reject */
+  captureWindow(): Promise<WindowCapture>
   /** 把查看器里的图片保存到用户选的位置；取消时 saved 为 false。浏览器版触发下载 */
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
   /**
@@ -392,6 +400,7 @@ export function createBrowserHost(): HostApi {
     resolvePastedFiles: unsupported,
     previewAttachment: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
     fetchRemoteImage: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
+    captureWindow: unsupported,
     saveImage: async (dataUrl, name) => {
       const anchor = document.createElement('a')
       anchor.href = dataUrl

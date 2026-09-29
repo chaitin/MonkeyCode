@@ -1,6 +1,7 @@
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
 import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
+import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
 import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
 import type { LocalMcpServer } from './mcp'
@@ -162,6 +163,37 @@ function billingEntriesParams(value: unknown): CreditEntriesQuery {
   return out
 }
 
+/** 只挑选白名单字段，上限与服务端一致；正文和图片至少给一项。图片只查 dataUrl 形状和字节数，真实格式由运行时和服务端解码时验证。 */
+function feedbackSubmitParams(value: unknown): FeedbackSubmitRequest {
+  const input = shape<FeedbackSubmitRequest>({ category: FEEDBACK_CATEGORIES, content: 'string?', rating: 'number?', images: 'string[]?', idempotencyKey: 'string?' })(value)
+  const out: FeedbackSubmitRequest = { category: input.category }
+  if (input.content !== undefined) {
+    if ([...input.content].length > FEEDBACK_CONTENT_MAX) throw new InvalidParams('invalid_content')
+    out.content = input.content
+  }
+  if (input.rating !== undefined) {
+    if (!Number.isInteger(input.rating) || input.rating < FEEDBACK_RATING_MIN || input.rating > FEEDBACK_RATING_MAX) throw new InvalidParams('invalid_rating')
+    out.rating = input.rating
+  }
+  if (input.images !== undefined) {
+    if (input.images.length > FEEDBACK_IMAGES_MAX) throw new InvalidParams('too_many_images')
+    let total = 0
+    for (const image of input.images) {
+      const parsed = parseFeedbackImage(image)
+      if (!parsed || parsed.byteSize > FEEDBACK_IMAGE_BYTES_MAX) throw new InvalidParams('invalid_images')
+      total += parsed.byteSize
+    }
+    if (total > FEEDBACK_IMAGES_TOTAL_BYTES_MAX) throw new InvalidParams('invalid_images')
+    out.images = input.images
+  }
+  if (!out.content?.trim() && !out.images?.length) throw new InvalidParams('empty_feedback')
+  if (input.idempotencyKey !== undefined) {
+    if (!FEEDBACK_IDEMPOTENCY_KEY.test(input.idempotencyKey)) throw new InvalidParams('invalid_idempotencyKey')
+    out.idempotencyKey = input.idempotencyKey
+  }
+  return out
+}
+
 /** 会话 id 与文件夹二选一；查询去空后有长度上限，条数范围 1–200 */
 function workspaceSearchParams(value: unknown): WorkspaceSearchRequest {
   const input = shape<WorkspaceSearchRequest>({ sessionId: 'string?', cwd: 'string?', query: 'string', limit: 'number?' })(value)
@@ -191,6 +223,8 @@ export const MONKEYAI_METHODS = {
   // ---------- 当前账号积分（只读） ----------
   billingAccount: request<{ refresh?: boolean }>('_monkeyai/billing/account', '当前用户的积分与计费状态', shape({ refresh: 'boolean?' })),
   billingEntries: request<CreditEntriesQuery>('_monkeyai/billing/entries', '当前用户的积分消费与退款记录', billingEntriesParams),
+  // ---------- 用户反馈 ----------
+  feedbackSubmit: request<FeedbackSubmitRequest>('_monkeyai/feedback/submit', '以当前账号提交一条反馈：分类、正文、评分和最多 3 张截图；运行时补上客户端版本与平台后经 OAuth 上传', feedbackSubmitParams),
   // ---------- 项目与会话 ----------
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),

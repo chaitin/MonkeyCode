@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRad
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, Folder01Icon, MagicWand01Icon, Layers01Icon, Download01Icon, SparklesIcon, Eraser01Icon, RepairIcon } from '@hugeicons/core-free-icons'
 import { CanvasAssetSidebar, canvasLayers, type AssetPanelMode } from './CanvasAssetSidebar'
-import { CanvasHelpMenu } from './CanvasHelpMenu'
+import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 
 interface Point { x: number; y: number }
@@ -94,7 +94,7 @@ function effectiveNode(node: CanvasNode, interaction: Interaction | null, point:
   return node
 }
 
-interface DesignCanvasProps {
+interface DesignCanvasProps extends CanvasHelpMenuProps {
   sessionId: string
   designPath: string
   agentRunning?: boolean
@@ -103,7 +103,7 @@ interface DesignCanvasProps {
   onPreview?(nodeId: string): void
 }
 
-export function DesignCanvas({ sessionId, designPath, agentRunning = false, allowComposition = true, onComposeSelection, onPreview }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, designPath, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
@@ -830,7 +830,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
             </DropdownMenu>
           </div></>}
           <span className="design-global-toolbar-divider" />
-          <CanvasHelpMenu />
+          <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} />
         </div>
         <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} focusedNodeId={selected} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} />
         {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">拖动框选保留区域</div>}

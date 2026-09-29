@@ -1,0 +1,115 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+// 反馈弹窗的三条约定：草稿里没有截图时打开前先自动截取当前页面、关掉再打开草稿还在且不再截图、缩略图能点开放大。
+
+const until = async (check: () => boolean, label: string) => {
+  for (let i = 0; i < 50 && !check(); i++) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  assert.ok(check(), label)
+}
+
+test('opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer', { timeout: 20000 }, async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  // 组件里 new File 与 FileReader 都要落在 jsdom 这一边，不然 FileReader 认不出 Node 的 File
+  const previous = { File: globalThis.File, FileReader: (globalThis as { FileReader?: unknown }).FileReader }
+  Object.assign(globalThis, { File: window.File, FileReader: window.FileReader })
+  let captures = 0
+  let shot = new Uint8Array([137, 80, 78, 71])
+  const submitted: unknown[] = []
+  const pass = ({ children }: any) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    sonner: { toast: { success() {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/lib/utils': { cn: (...parts: unknown[]) => parts.filter(Boolean).join(' ') },
+    '@monkeyai/ui/components/button': { Button: ({ children, variant, size, ...props }: any) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/label': { Label: ({ children, ...props }: any) => React.createElement('label', props, children) },
+    '@monkeyai/ui/components/textarea': { Textarea: (props: any) => React.createElement('textarea', props) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/dialog': {
+      Dialog: ({ open, children }: any) => open ? React.createElement('div', { 'data-dialog': 'open' }, children) : null,
+      DialogContent: ({ children, closeLabel, showCloseButton, ...props }: any) => React.createElement('div', props, children),
+      DialogHeader: pass, DialogFooter: pass,
+      DialogTitle: ({ children }: any) => React.createElement('h2', null, children),
+      DialogDescription: ({ children }: any) => React.createElement('p', null, children),
+    },
+    '@monkeyai/ui/components/select': {
+      Select: ({ value, items, onValueChange, disabled }: any) => React.createElement('select', { value, disabled, onChange: (event: any) => onValueChange(event.target.value) }, items.map((item: any) => React.createElement('option', { key: item.value, value: item.value }, item.label))),
+      SelectTrigger: () => null, SelectContent: () => null, SelectItem: () => null, SelectValue: () => null,
+    },
+    '@/shared/ui/ZoomViewer': { ZoomViewer: ({ title, children }: any) => React.createElement('div', { 'data-zoom': title }, children) },
+    '@/services/host': { host: { kind: 'electron', captureWindow: async () => { captures++; return { mimeType: 'image/png', data: shot } } } },
+    '@/services/feedback': { submitFeedback: async (input: unknown) => { submitted.push(input); return { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } },
+  })
+  const { useFeedbackDialog } = loader.load(loader.source('features/feedback/dialog-store.ts'))
+  const { FeedbackDialog } = loader.load(loader.source('features/feedback/FeedbackDialog.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    Object.assign(globalThis, previous)
+    dom.close()
+  })
+  await React.act(async () => root.render(React.createElement(FeedbackDialog)))
+  assert.equal(container.querySelector('[data-dialog]'), null, 'nothing shows before an entry asks for it')
+
+  // 侧栏点了"反馈"：先抓屏，再弹出，截图已经挂在草稿上
+  await React.act(async () => useFeedbackDialog.getState().show('bug'))
+  await until(() => container.querySelector('[data-dialog]') !== null, 'the dialog opens after the capture')
+  assert.equal(captures, 1)
+  await until(() => container.querySelectorAll('img').length === 1, 'the capture is attached as a thumbnail')
+  assert.equal(container.querySelector('img')?.getAttribute('alt'), 'screenshot-1.png')
+  assert.match(container.querySelector('img')?.getAttribute('src') ?? '', /^data:image\/png;base64,/)
+
+  // 输入正文，关闭，再打开：正文和截图都还在，草稿里已经有截图就不会再截（页面水印会变，靠字节去重拦不住）
+  const textarea = container.querySelector('textarea')!
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
+  await React.act(async () => {
+    setValue.call(textarea, '画布拖图片会卡住')
+    textarea.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  assert.equal(useFeedbackDialog.getState().draft.content, '画布拖图片会卡住')
+  // 弹窗每次打开都是新元素，按钮要现查
+  const closeDialog = () => React.act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'feedback.close')!.click())
+  await closeDialog()
+  assert.equal(container.querySelector('[data-dialog]'), null)
+  shot = new Uint8Array([137, 80, 78, 71, 1])
+  await React.act(async () => useFeedbackDialog.getState().show())
+  await until(() => container.querySelector('[data-dialog]') !== null, 'the dialog reopens')
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+  assert.equal(captures, 1, 'a draft that already has a screenshot is resumed, not re-captured')
+  assert.equal(container.querySelectorAll('img').length, 1)
+  assert.equal(container.querySelector('textarea')?.value, '画布拖图片会卡住')
+
+  // 删掉截图再打开：没有截图了，重新截当前页面；缩略图点开放大
+  const remove = container.querySelector('button[aria-label="feedback.images.remove name=screenshot-1.png"]') as HTMLButtonElement
+  await React.act(async () => remove.click())
+  assert.equal(container.querySelectorAll('img').length, 0)
+  await closeDialog()
+  await React.act(async () => useFeedbackDialog.getState().show())
+  await until(() => container.querySelectorAll('img').length === 1, 'an empty screenshot list is filled again on open')
+  assert.equal(captures, 2)
+  const thumb = container.querySelector('button[aria-label="feedback.images.view name=screenshot-1.png"]') as HTMLButtonElement
+  await React.act(async () => thumb.click())
+  assert.equal(container.querySelector('[data-zoom]')?.getAttribute('data-zoom'), 'screenshot-1.png')
+
+  // 提交：正文、截图和幂等键一起走，成功后草稿清空、弹窗关闭
+  const submit = [...container.querySelectorAll('button')].find(button => button.textContent === 'feedback.submit')!
+  await React.act(async () => submit.click())
+  await until(() => submitted.length === 1, 'submitted once')
+  const input = submitted[0] as { category: string; content: string; images: string[]; idempotencyKey: string }
+  assert.equal(input.category, 'bug')
+  assert.equal(input.content, '画布拖图片会卡住')
+  assert.equal(input.images.length, 1)
+  assert.match(input.images[0]!, /^data:image\/png;base64,/)
+  assert.match(input.idempotencyKey, /^[A-Za-z0-9_-]{1,128}$/)
+  await until(() => container.querySelector('[data-dialog]') === null, 'closed after sending')
+  assert.deepEqual([useFeedbackDialog.getState().draft.content, useFeedbackDialog.getState().draft.images.length], ['', 0])
+})
