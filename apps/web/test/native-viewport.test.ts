@@ -59,4 +59,16 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   popup.style.pointerEvents = ''
   popup.setAttribute('inert', '')
   assert.equal(nativeViewportObscured(viewport), true, 'a closing popup can be inert while its exit animation remains visible')
+  popup.remove()
+  const sidebar = document.createElement('div')
+  sidebar.setAttribute('data-slot', 'sidebar-container')
+  document.body.append(sidebar)
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 72, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false, 'an icon rail that only touches the preview does not cover it')
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 504, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false, 'a one-pixel border does not count as the sidebar covering the preview')
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 540, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), true, 'a hover-expanded sidebar paints over the native preview')
+  sidebar.style.display = 'none'
+  assert.equal(nativeViewportObscured(viewport), false)
 })

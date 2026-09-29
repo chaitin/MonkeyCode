@@ -200,7 +200,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
               title={item.description || item.name}
               onClick={() => openDetail(item)}
             >
-              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype'} />
+              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck'} />
               <span className="design-example-name">{item.name}</span>
             </button>
           })}
@@ -310,7 +310,7 @@ function TemplatePreview({ item, index, playOnHover = false }: { item: DesignCat
       ? <img src={item.previewUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
       : <span className="design-example-mock" aria-hidden="true"><i /><i /><i /></span>}
     {playOnHover && hovered && item.previewVideoUrl && !videoFailed &&
-      <video aria-hidden="true" muted autoPlay loop playsInline preload="none" poster={item.previewUrl} src={item.previewVideoUrl} onError={() => setVideoFailed(true)} />}
+      <video aria-hidden="true" muted autoPlay loop playsInline preload="auto" poster={item.previewUrl} src={item.previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setVideoFailed(true)} />}
   </span>
 }
 

@@ -217,7 +217,7 @@
 .design-examples[data-design-type="prototype"] .design-example-preview { aspect-ratio: 3 / 2; }
 .design-examples[data-design-type="slide_deck"] .design-example-preview { aspect-ratio: 16 / 9; }
 .design-examples:is([data-design-type="prototype"], [data-design-type="slide_deck"]) .design-example-preview { background: var(--muted); }
-.design-examples[data-design-type="prototype"] .design-example-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.design-examples:is([data-design-type="prototype"], [data-design-type="slide_deck"]) .design-example-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .design-examples[data-design-type="prototype"] .design-example-card.is-loading { aspect-ratio: 3 / 2; }
 .design-examples[data-design-type="slide_deck"] .design-example-card.is-loading { aspect-ratio: 16 / 9; }
 @keyframes design-example-loading { to { background-position-x: -220%; } }

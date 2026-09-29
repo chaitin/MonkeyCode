@@ -240,9 +240,6 @@ export function SessionPage() {
           }} />
         </DesignSessionCanvas>
         <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>
-          <button type="button" className="design-chat-hide" title="收起对话" aria-label="收起对话" onClick={() => setDesignChatCollapsed(true)}>
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
           <DesignChatDock side={designChatSide} onSideChange={side => updatePrefs({ designChatSide: side })} />{sessionHeader}{conversation}
         </div>
       </div> : conversation}

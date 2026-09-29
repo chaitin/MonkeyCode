@@ -80,6 +80,8 @@ const host: HostApi = {
     capture: sessionId => ipcRenderer.invoke('workspace:browser:capture', sessionId),
     navigate: (sessionId, url) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url),
     action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
+    chromeProfile: () => ipcRenderer.invoke('workspace:browser:chrome-profile'),
+    importChromeCookies: (scope, url) => ipcRenderer.invoke('workspace:browser:import-chrome-cookies', scope, url),
     onState: listener => subscribe('workspace:browser:state', listener),
     onFocusAddress: listener => subscribe('workspace:browser:focus-address', listener),
   },

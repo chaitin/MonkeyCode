@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { connect } from '@/services/acp'
 import { host } from '@/services/host'
-import { loadImagePreview } from '@/entities/image-preview/preview'
 import { useCanvasBrowserNavigation } from './CanvasBrowserPreview'
+import { SlidePageThumb } from './SlidePageThumb'
 import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-order'
 
 /** 幻灯片列表在左，顶部用内置浏览器地址栏，不再使用上一页/下一页工具条。 */
-export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation }: {
+export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas }: {
   scope: WorkspaceScope
   designPath: string
   nodes: HtmlCanvasNode[]
@@ -19,6 +19,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   deck: boolean
   active: boolean
   navigation: { id: number; url: string } | null
+  onShowCanvas?(): void
 }) {
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
   useEffect(() => {
@@ -39,17 +40,23 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   useEffect(() => { if (focusedNodeId) setChosenId(focusedNodeId) }, [focusedNodeId])
   const node = slides.find(item => item.id === chosenId) ?? slides.find(item => item.id === focusedNodeId) ?? slides.at(0)
   const index = node ? slides.findIndex(item => item.id === node.id) : -1
+  const slidesRef = useRef(slides)
+  const cursor = useRef(index)
+  slidesRef.current = slides
+  cursor.current = index
   const step = (delta: number) => {
-    const next = slides[index + delta]
-    if (next) setChosenId(next.id)
+    const next = slidesRef.current[cursor.current + delta]
+    if (!next) return
+    cursor.current += delta
+    setChosenId(next.id)
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!deck || event.altKey || event.metaKey || event.ctrlKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (!deck || event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable]')) return
       event.preventDefault()
-      step(event.key === 'ArrowRight' ? 1 : -1)
+      step(event.key === 'ArrowLeft' ? -1 : 1)
     }
     window.addEventListener('keydown', onKey)
     const stop = host.htmlPreview.onPageTurn?.(delta => { if (deck) step(delta) })
@@ -57,32 +64,19 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       window.removeEventListener('keydown', onKey)
       stop?.()
     }
-  }, [deck, index, slides])
+  }, [deck])
   const published = useCanvasBrowserNavigation(scope, { designPath, nodes: slides, focusedNodeId: node?.id, revision, deck }, active)
-  return <div className="design-artifact-preview-body">
-    {deck && <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
-      {slides.map((item, pageIndex) => <li key={item.id}>
-        <button type="button" className={item.id === node?.id ? 'is-current' : undefined} aria-current={item.id === node?.id ? 'true' : undefined} onClick={() => setChosenId(item.id)}>
-          <span>{footerPages[item.id] ?? pageIndex + 1}</span>
-          <span className="design-artifact-preview-page-card">
-            {item.preview && <SlideThumb sessionId={scope.sessionId} path={`${designPath}/${item.preview}`} />}
-            <small>{item.title || `幻灯片 ${pageIndex + 1}`}</small>
-          </span>
-        </button>
-      </li>)}
-    </ol>}
-    <BrowserPane scope={scope} active={active} navigation={published ?? navigation} />
-  </div>
+  const pages = deck ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
+    {slides.map((item, pageIndex) => <li key={item.id}>
+      <button type="button" className={item.id === node?.id ? 'is-current' : undefined} aria-current={item.id === node?.id ? 'true' : undefined} onClick={() => setChosenId(item.id)}>
+        <span>{footerPages[item.id] ?? pageIndex + 1}</span>
+        <span className="design-artifact-preview-page-card">
+          <SlidePageThumb sessionId={scope.sessionId} designPath={designPath} node={item} revision={revision} />
+          <small>{item.title || `幻灯片 ${pageIndex + 1}`}</small>
+        </span>
+      </button>
+    </li>)}
+  </ol> : undefined
+  return <BrowserPane scope={scope} active={active} navigation={published ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} />
 }
 
-function SlideThumb({ sessionId, path }: { sessionId: string; path: string }) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    let active = true
-    void loadImagePreview({ kind: 'workspace', sessionId, path }).then(preview => {
-      if (active && preview.kind === 'image') setUrl(preview.url)
-    }).catch(() => {})
-    return () => { active = false }
-  }, [sessionId, path])
-  return url ? <img src={url} alt="" /> : null
-}

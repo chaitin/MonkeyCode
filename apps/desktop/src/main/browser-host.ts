@@ -4,6 +4,8 @@ import { app, Notification, shell, WebContentsView, session, type BrowserWindow,
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { forwardHotkey } from './hotkeys'
+import { chromeProfileSummary, readChromeCookies } from './chrome-login'
+import { previewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 
@@ -161,8 +163,9 @@ export class BrowserHost {
         return
       }
       // 页面里的全局快捷键：焦点在这个原生视图里时由宿主转交，不然按了没反应
-      if (input.type === 'keyDown' && !input.meta && !input.control && !input.alt && (input.key === 'ArrowLeft' || input.key === 'ArrowRight')) {
-        owner.webContents.send('workspace:html-preview:turn', input.key === 'ArrowRight' ? 1 : -1)
+      const turn = previewPageTurn(input)
+      if (turn) {
+        owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
         return
       }
@@ -190,7 +193,9 @@ export class BrowserHost {
       height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))),
     })
     page.visible = bounds.width > 0 && bounds.height > 0
-    page.view.setVisible(page.visible && page.state.url !== 'about:blank' && !page.state.error)
+    const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error
+    page.view.setVisible(visible)
+    if (visible) page.view.webContents.focus()
     return { ...page.state }
   }
 
@@ -238,8 +243,28 @@ export class BrowserHost {
       if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward()
     } else if (action === 'reload') contents.reload()
     else if (action === 'stop') contents.stop()
-    else throw new Error(ErrorCode.invalidBrowserAction)
+    else if (action === 'download') {
+      const url = contents.getURL()
+      if (url && url !== 'about:blank') contents.downloadURL(url)
+    } else throw new Error(ErrorCode.invalidBrowserAction)
     return { ...page.state }
+  }
+
+  chromeProfile() {
+    return chromeProfileSummary()
+  }
+
+  async importChromeCookies(owner: BrowserWindow, scope: WorkspaceScope, pageUrl: string): Promise<{ imported: number }> {
+    const page = this.ensure(owner, scope)
+    const cookies = await readChromeCookies(pageUrl)
+    const partition = session.fromPartition('persist:monkeyai-browser-' + scope.accountId)
+    let imported = 0
+    for (const cookie of cookies) {
+      await partition.cookies.set(cookie)
+      imported += 1
+    }
+    if (imported > 0 && !page.view.webContents.isDestroyed()) page.view.webContents.reload()
+    return { imported }
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {

@@ -1,13 +1,32 @@
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"]'
+/** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
+const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
+const SIDEBAR_OVERLAP = 8
+
+function hidden(style: CSSStyleDeclaration): boolean {
+  return style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none'
+}
+
+function overlaps(bounds: DOMRect, rect: DOMRect, minimum: number): boolean {
+  const width = Math.min(bounds.right, rect.right) - Math.max(bounds.left, rect.left)
+  const height = Math.min(bounds.bottom, rect.bottom) - Math.max(bounds.top, rect.top)
+  return width > minimum && height > minimum
+}
 
 /** 所有矩形都使用页面 CSS 坐标；菜单在聊天栏内时不遮挡右侧原生视图。 */
 export function nativeViewportObscured(viewport: HTMLElement, bounds = viewport.getBoundingClientRect()): boolean {
   const document = viewport.ownerDocument
+  const coveredBySidebar = [...document.querySelectorAll<HTMLElement>(SIDEBARS)].some(element => {
+    if (element.contains(viewport)) return false
+    if (hidden(getComputedStyle(element))) return false
+    return [...element.getClientRects()].some(rect => overlaps(bounds, rect, SIDEBAR_OVERLAP))
+  })
+  if (coveredBySidebar) return true
   return [...document.querySelectorAll<HTMLElement>(OVERLAYS)].some(element => {
     // 预览也可能处于弹窗内部，其祖先弹窗不构成遮挡。
     if (element.contains(viewport)) return false
     const style = getComputedStyle(element)
-    if (style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none') return false
+    if (hidden(style)) return false
     return [...element.getClientRects()].some(rect => {
       const left = Math.max(bounds.left, rect.left), right = Math.min(bounds.right, rect.right)
       const top = Math.max(bounds.top, rect.top), bottom = Math.min(bounds.bottom, rect.bottom)

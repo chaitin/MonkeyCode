@@ -194,20 +194,26 @@
   display: none;
 }
 
-.design-surface-pane.is-browser:not([hidden]) {
+.design-surface-pane.is-browser:not([hidden]),
+.design-surface-pane.is-preview:not([hidden]) {
   display: flex;
-  flex-direction: column;
-  padding-top: 62px;
-}
-
-.design-surface-pane.is-browser .workspace-browser {
   flex: 1;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 
-.design-surface-pane.is-preview:not([hidden]) {
-  display: flex;
-  padding-top: 62px;
+.design-surface-pane.is-browser .workspace-browser,
+.design-surface-pane.is-preview .workspace-browser {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.design-session-canvas:has(.design-surface-pane.is-browser:not([hidden])) .design-surface-switch,
+.design-session-canvas:has(.design-surface-pane.is-preview:not([hidden])) .design-surface-switch {
+  display: none;
 }
 
 .design-artifact-preview {
@@ -277,6 +283,132 @@
   border-right: 1px solid var(--border);
   background: var(--background);
 }
+.design-browser-stage {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.design-browser-stage > .workspace-browser-viewport {
+  flex: 1;
+  min-width: 0;
+}
+.design-browser-chrome {
+  flex: none;
+  width: 100%;
+  background: var(--background);
+  color: var(--foreground);
+}
+.design-browser-tabs,
+.design-browser-nav,
+.design-browser-login {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.design-browser-tabs {
+  height: 48px;
+  padding: 0 12px;
+}
+.design-browser-canvas,
+.design-browser-globe,
+.design-browser-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.design-browser-canvas {
+  padding: 0 10px 0 8px;
+  background: color-mix(in oklab, var(--muted) 70%, white);
+}
+.design-browser-globe {
+  width: 32px;
+  color: var(--muted-foreground);
+}
+.design-browser-tab {
+  max-width: 240px;
+  padding: 0 12px;
+  background: color-mix(in oklab, var(--muted) 78%, white);
+  cursor: default;
+}
+.design-browser-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.design-browser-nav {
+  position: relative;
+  height: 40px;
+  padding: 0 8px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.design-browser-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.design-browser-nav-group.is-end { margin-left: auto; }
+.design-browser-address {
+  position: absolute;
+  left: 132px;
+  right: 196px;
+  width: auto;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.design-browser-address:focus {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--muted) 55%, white);
+}
+.design-browser-more {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.design-browser-login {
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.design-browser-login-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted) 80%, white);
+  color: var(--muted-foreground);
+}
+.design-browser-login > span:nth-child(2) {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.design-browser-login strong { font-size: 13px; font-weight: 600; }
+.design-browser-login small { color: var(--muted-foreground); font-size: 12px; }
+.design-browser-login-import {
+  border-radius: 999px;
+}
 .design-artifact-preview-pages li + li { margin-top: 10px; }
 .design-artifact-preview-pages button {
   display: grid;
@@ -292,6 +424,8 @@
   cursor: pointer;
 }
 .design-artifact-preview-page-card {
+  position: relative;
+  container-type: size;
   display: grid;
   min-width: 0;
   aspect-ratio: 16 / 9;
@@ -306,6 +440,27 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.design-artifact-preview-page-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.design-artifact-preview-page-frame iframe {
+  width: var(--slide-w, 1200px);
+  height: var(--slide-h, 675px);
+  border: 0;
+  pointer-events: none;
+  transform-origin: top left;
+  transform: scale(min(calc(100cqw / var(--slide-w, 1200px)), calc(100cqh / var(--slide-h, 675px))));
+}
+.design-artifact-preview-page-card:has(img, iframe) small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 .design-artifact-preview-page-card small {
   max-width: 100%;
@@ -494,20 +649,19 @@ body.is-chat-dragging webview {
   transform: translateY(-50%);
 }
 
-.design-session-body.is-chat-left .design-chat-reveal { right: auto; left: 12px; }
-
-.design-chat-hide {
-  position: absolute;
-  z-index: 7;
-  top: 50%;
-  left: 8px;
-  width: 28px;
-  height: 28px;
-  transform: translateY(-50%);
+/* 内置浏览器是原生视图，会盖住画布右缘的展开按钮。收起对话时让出这条边，切到浏览器后仍能点开。 */
+.design-session-body.is-chat-collapsed .design-surface-pane.is-preview:not([hidden]),
+.design-session-body.is-chat-collapsed .design-surface-pane.is-browser:not([hidden]) {
+  padding-right: 56px;
 }
 
-.design-session-body.is-chat-left .design-chat-hide { left: auto; right: 8px; }
-.design-session-body.is-chat-left .design-chat-hide svg { transform: scaleX(-1); }
+.design-session-body.is-chat-left.is-chat-collapsed .design-surface-pane.is-preview:not([hidden]),
+.design-session-body.is-chat-left.is-chat-collapsed .design-surface-pane.is-browser:not([hidden]) {
+  padding-right: 0;
+  padding-left: 56px;
+}
+
+.design-session-body.is-chat-left .design-chat-reveal { right: auto; left: 12px; }
 
 .design-canvas {
   position: relative;
@@ -1853,6 +2007,7 @@ body.is-chat-dragging webview {
 .html-element-editor-font-option > span:last-child { overflow: hidden; color: var(--muted-foreground); font-size: 10px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .html-element-editor textarea { min-height: 74px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.45; }
 .html-element-editor-row { margin-top: 9px; }
+.html-element-editor-font-row { margin-bottom: 8px; }
 .html-element-editor-colors,
 .html-element-editor-image-tools { display: flex; gap: 8px; margin-top: 7px; }
 .html-element-editor-image-tools button,

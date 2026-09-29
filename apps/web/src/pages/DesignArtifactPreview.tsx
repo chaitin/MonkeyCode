@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { loadImagePreview } from '@/entities/image-preview/preview'
 import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
@@ -8,6 +7,7 @@ import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { HtmlPreview } from '@/features/workspace/HtmlPreview'
 import { host } from '@/services/host'
 import { fitSlidePreview } from './fit-slide-preview'
+import { SlidePageThumb } from './SlidePageThumb'
 
 export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId, revision, deck }: {
   scope: WorkspaceScope
@@ -31,11 +31,11 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey || event.metaKey || event.ctrlKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+      if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable]')) return
       event.preventDefault()
-      step(event.key === 'ArrowRight' ? 1 : -1)
+      step(event.key === 'ArrowLeft' ? -1 : 1)
     }
     window.addEventListener('keydown', onKey)
     const stop = host.htmlPreview.onPageTurn?.(delta => step(delta))
@@ -80,7 +80,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
         <button type="button" className={item.id === node?.id ? 'is-current' : undefined} aria-current={item.id === node?.id ? 'true' : undefined} onClick={() => setChosenId(item.id)}>
           <span>{pageIndex + 1}</span>
           <span className="design-artifact-preview-page-card">
-            {item.preview && <SlideThumb sessionId={scope.sessionId} path={`${designPath}/${item.preview}`} />}
+            <SlidePageThumb sessionId={scope.sessionId} designPath={designPath} node={item} revision={revision} />
             <small>{item.title || `幻灯片 ${pageIndex + 1}`}</small>
           </span>
         </button>
@@ -96,14 +96,3 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
   </div>
 }
 
-function SlideThumb({ sessionId, path }: { sessionId: string; path: string }) {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    let active = true
-    void loadImagePreview({ kind: 'workspace', sessionId, path }).then(preview => {
-      if (active && preview.kind === 'image') setUrl(preview.url)
-    }).catch(() => {})
-    return () => { active = false }
-  }, [sessionId, path])
-  return url ? <img src={url} alt="" /> : null
-}

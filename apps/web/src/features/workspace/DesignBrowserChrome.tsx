@@ -1,0 +1,113 @@
+import type { RefObject } from 'react'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { Input } from '@monkeyai/ui/components/input'
+import type { BrowserState } from '@monkeyai/host-bridge'
+
+export function DesignBrowserChrome({ state, url, addressRef, onUrl, onNavigate, onAction, onShowCanvas, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
+  state: BrowserState | null
+  url: string
+  addressRef: RefObject<HTMLInputElement | null>
+  onUrl(value: string): void
+  onNavigate(): void
+  onAction(action: 'back' | 'forward' | 'reload' | 'stop' | 'download'): void
+  onShowCanvas(): void
+  onCapture(): void
+  onOpenExternal(): void
+  onCopy(): void
+  bookmarked: boolean
+  chromeOffer?: string
+  importing: boolean
+  onImportChrome(): void
+  onDismissChrome(): void
+}) {
+  const title = state?.title || '新标签页'
+  const canLeave = Boolean(state?.url && state.url !== 'about:blank')
+  return <div className="design-browser-chrome">
+    <div className="design-browser-tabs">
+      <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
+        <CanvasIcon />
+        画布
+      </button>
+      <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
+        <HugeiconsIcon icon={Globe02Icon} size={16} />
+      </button>
+      <div className="design-browser-tab" title={title}>
+        <HugeiconsIcon icon={SparklesIcon} size={14} />
+        <span>{title}</span>
+      </div>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="新建标签" title="新建标签" onClick={() => { addressRef.current?.focus(); addressRef.current?.select() }}>
+        <HugeiconsIcon icon={Add01Icon} size={16} />
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="标签页" title="标签页" />}>
+          <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={() => addressRef.current?.focus()}>{title}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+    <form className="design-browser-nav" onSubmit={event => { event.preventDefault(); onNavigate() }}>
+      <span className="design-browser-nav-group">
+        <IconButton label="后退" disabled={!state?.canGoBack} onClick={() => onAction('back')} icon={ArrowLeft01Icon} />
+        <IconButton label="前进" disabled={!state?.canGoForward} onClick={() => onAction('forward')} icon={ArrowRight01Icon} />
+        <IconButton label={state?.loading ? '停止加载' : '刷新'} onClick={() => onAction(state?.loading ? 'stop' : 'reload')} icon={state?.loading ? Cancel01Icon : RefreshIcon} />
+      </span>
+      <Input
+        ref={addressRef}
+        className="design-browser-address"
+        value={url}
+        onChange={event => onUrl(event.target.value)}
+        placeholder="网址或 localhost 地址"
+        aria-label="网址或 localhost 地址"
+        onFocus={event => event.currentTarget.select()}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            onUrl(state?.url === 'about:blank' ? '' : (state?.url ?? ''))
+            addressRef.current?.blur()
+          }
+        }}
+      />
+      <span className="design-browser-nav-group is-end">
+        <IconButton label={bookmarked ? '已复制链接' : '复制链接'} disabled={!canLeave} pressed={bookmarked} onClick={onCopy} icon={Bookmark02Icon} />
+        <IconButton label="截图" disabled={!canLeave} onClick={onCapture} icon={Camera01Icon} />
+        <IconButton label="在系统浏览器中打开" disabled={!canLeave} onClick={onOpenExternal} icon={LinkSquare01Icon} />
+        <IconButton label="下载" disabled={!canLeave} onClick={() => onAction('download')} icon={Download04Icon} />
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="design-browser-more" aria-label="更多" title="更多" />}>
+            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={!canLeave} onClick={onCopy}>复制链接</DropdownMenuItem>
+            <DropdownMenuItem disabled={!canLeave} onClick={onOpenExternal}>在系统浏览器中打开</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onAction('reload')}>刷新</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </form>
+    {chromeOffer && <div className="design-browser-login">
+      <span className="design-browser-login-icon" aria-hidden="true"><HugeiconsIcon icon={Shield01Icon} size={16} /></span>
+      <span>
+        <strong>从 Chrome 导入登录状态</strong>
+        <small>检测到可导入的 Chrome Profile，可将 Cookie 复制到 Browser。</small>
+      </span>
+      <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canLeave} onClick={onImportChrome}>{importing ? '导入中…' : '导入'}</Button>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="关闭" title="关闭" onClick={onDismissChrome}>
+        <HugeiconsIcon icon={Cancel01Icon} size={14} />
+      </Button>
+    </div>}
+  </div>
+}
+
+function IconButton({ label, icon, disabled, pressed, onClick }: { label: string; icon: typeof ArrowLeft01Icon; disabled?: boolean; pressed?: boolean; onClick(): void }) {
+  return <Button type="button" variant="ghost" size="icon-xs" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <HugeiconsIcon icon={icon} size={15} />
+  </Button>
+}
+
+function CanvasIcon() {
+  return <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+}

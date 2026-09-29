@@ -37,7 +37,7 @@ const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds)
 const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
 const previewSize = (value: unknown) => integer(value, ErrorCode.invalidPreviewBounds, 64, 4096)
-const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
+const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', 'download']
 
 export function setupWorkspaceHost() {
   const browser = new BrowserHost(),
@@ -96,7 +96,7 @@ export function setupWorkspaceHost() {
   }, (event, value, path, content) => {
     const workspace = sessionWorkspace(value)
     ownerOf(event)
-    return previewHttp.publish(`${workspace.accountId}:${workspace.sessionId}`, path, content)
+    return previewHttp.publish(`${workspace.accountId}:${workspace.sessionId}`, path, content, workspace.cwd)
   })
   const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
@@ -126,6 +126,11 @@ export function setupWorkspaceHost() {
   }, (event, value, action) => {
     const { owner, scope } = browserScope(event, value)
     return browser.action(owner, scope, action)
+  })
+  handle('workspace:browser:chrome-profile', (): [] => [], () => browser.chromeProfile())
+  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, url) => {
+    const { owner, scope } = browserScope(event, value)
+    return browser.importChromeCookies(owner, scope, url)
   })
   handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], (event, id, cols, rows, attachmentId) => {
     const owner = ownerOf(event),

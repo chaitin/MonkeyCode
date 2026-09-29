@@ -41,7 +41,7 @@ test('web prototype and PPTX categories are selectable design modes', async t =>
   }
 })
 
-test('prototype template plays video on hover and autoplays details without player controls', async t => {
+test('prototype and PPTX templates play preview video on hover and autoplay details', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
@@ -54,6 +54,7 @@ test('prototype template plays video on hover and autoplays details without play
     '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector({ designCatalogDetail: async () => item }) },
   })
   const { DesignExamples } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  Object.defineProperty(window.HTMLMediaElement.prototype, 'play', { configurable: true, value: () => Promise.resolve() })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -61,16 +62,18 @@ test('prototype template plays video on hover and autoplays details without play
   const render = async (designType: string) => React.act(async () => root.render(React.createElement(DesignExamples, {
     value: { designType, templateRef: null }, catalog: { templates: [item] }, loading: false, onChange: () => {}, onUse: () => {},
   })))
-  await render('prototype')
-  const preview = container.querySelector('.design-example-preview')!
-  assert.equal(preview.querySelector('video'), null)
-  await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
-  const hoverVideo = preview.querySelector('video')!
-  assert.equal(hoverVideo?.getAttribute('src'), item.previewVideoUrl)
-  assert.equal(hoverVideo?.muted, true)
-  assert.equal(hoverVideo?.loop, true)
-  await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })))
-  assert.equal(preview.querySelector('video'), null)
+  for (const designType of ['prototype', 'slide_deck']) {
+    await render(designType)
+    const preview = container.querySelector('.design-example-preview')!
+    assert.equal(preview.querySelector('video'), null)
+    await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
+    const hoverVideo = preview.querySelector('video')
+    assert.equal(hoverVideo?.getAttribute('src'), item.previewVideoUrl, `${designType} cards play the catalog preview`)
+    assert.equal(hoverVideo?.muted, true)
+    assert.equal(hoverVideo?.loop, true)
+    await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })))
+    assert.equal(preview.querySelector('video'), null)
+  }
   await React.act(async () => (container.querySelector('.design-example-card') as HTMLButtonElement).click())
   const detailVideo = container.querySelector<HTMLVideoElement>('.design-example-detail-media video')!
   assert.equal(detailVideo?.getAttribute('src'), item.previewVideoUrl)
@@ -80,9 +83,6 @@ test('prototype template plays video on hover and autoplays details without play
   assert.equal(detailVideo?.loop, true)
   await React.act(async () => detailVideo.dispatchEvent(new window.Event('error')))
   assert.ok(container.querySelector('.design-example-detail-media img'), 'broken video falls back to poster')
-  await render('slide_deck')
-  await React.act(async () => container.querySelector('.design-example-preview')!.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
-  assert.equal(container.querySelector('.design-example-preview video'), null, 'hover playback is limited to webpage prototypes')
 })
 
 test('design preview is a separate surface and releases its renderer when leaving', async t => {
@@ -165,5 +165,7 @@ test('HTML slide preview is labeled as supplementary and loads bounded artifact 
   assert.match(preview, /data:image\/png;base64,AA==/)
   assert.match(preview, /data-monkeyai-fit/)
   assert.match(preview, /window.innerWidth/)
-  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/assets/photo.png'])
+  assert.deepEqual(requested.filter(path => path.endsWith('index.html')), ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/index.html'])
+  assert.deepEqual(requested.filter(path => path.endsWith('photo.png')), ['.monkeyai/design/1/artifacts/page/assets/photo.png', '.monkeyai/design/1/artifacts/page/assets/photo.png'])
+  assert.equal(container.querySelector('.design-artifact-preview-pages iframe')?.getAttribute('srcdoc')?.includes('data:image/png;base64,AA=='), true)
 })

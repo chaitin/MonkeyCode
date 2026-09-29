@@ -7,7 +7,7 @@ description: 在 MonkeyAI 本地画布中执行新建设计、样例图仿制、
 
 先读取画布上下文和当前任务规则，再判断本轮是继续当前产物还是开始新产物，然后选择一条 route：
 
-- `create`：创建新的通用 HTML 或图片节点。`designType=prototype` 的网页原型只创建可交互 HTML 节点；`designType=slide_deck` 的 PPTX 必须另行生成真实 `.pptx`，并为每一页调用 `canvas_create_html` 时传入与 `.pptx` 一致的 `slide_index`（从 1 开始，封面是 1）。画布 HTML 只是独立预览，不能代替 PPTX。这两种任务都不得选择 `poster`，不得传 `include_node_ids`，不得生成「合成海报」。
+- `create`：创建新的通用 HTML 或图片节点。网页原型预览必须按模板技能里的资源渲染页面，禁止把 `preview.mp4` 当成主视觉，也禁止 `controls` 和播放器控制条。`designType=prototype` 的网页原型只创建可交互 HTML 节点。`designType=slide_deck` 的 PPTX 不得进入本工作流，必须交回 `codex-ppt` 生成真实 `.pptx`；选了模板也只是该技能的起点。若已按宿主要求为预览调用 `canvas_create_html`，每一页必须传入与 `.pptx` 一致的 `slide_index`（从 1 开始，封面是 1）。画布 HTML 只是独立预览，不能代替 PPTX。这两种任务都不得选择 `poster`，不得传 `include_node_ids`，不得生成「合成海报」。
 - `reference`：用户给出样例图并要求照着制作；先提取风格和识别类型，再匹配内置类型流程或使用模型兜底，并始终分离无字底图与真实文字。
 - `logo`：用户指定风格或要求按样例图设计时直接生成一个 Logo；否则每批从 OhMyInspire 的 Logo 二级分类免费池随机抽四个未使用模版；接口失败或可用池不足四个时退回六个无模版方向。位图成立后才矢量化精修。
 - `poster`：创建先定表达和版式、再生成无字底图并叠加真实文字的分层海报。
@@ -15,7 +15,7 @@ description: 在 MonkeyAI 本地画布中执行新建设计、样例图仿制、
 
 ## 长对话中的产物路由
 
-- 首轮先读取 `DESIGN_TASK.md` 或 `design-context.json`：`designType=image` 是能力范围。`initialArtifactType=image` 是直接图片生成，不得进入本工作流的任何 route，交回 `image-generation` 技能。`initialArtifactType=logo` 才是用户选定的 Logo 产物。选择 Logo 必须走 `logo` route，用户指定风格或样例图时优先直接设计，否则优先走四模版一批流程，目录实际不可用时退回六方向；即使提示词描述的是标牌、图标或插画，也不能静默走单图 `create`。首轮粘贴的插画或标牌描述只作为 Logo 视觉线索，不能覆盖分类选择；缺少品牌名等会改变 Logo 构形的资料时先问。用户未指定方向时不用一张栅格图代替四模版或六方向探索；要求按参考图设计时直接遵循参考而不搜索模版，route 仍为 logo。
+- 首轮先读取 `DESIGN_TASK.md` 或 `design-context.json`：`designType=slide_deck` 不得进入本工作流，交回 `codex-ppt`。`designType=image` 是能力范围。`initialArtifactType=image` 是直接图片生成，不得进入本工作流的任何 route，交回 `image-generation` 技能。`initialArtifactType=logo` 才是用户选定的 Logo 产物。选择 Logo 必须走 `logo` route，用户指定风格或样例图时优先直接设计，否则优先走四模版一批流程，目录实际不可用时退回六方向；即使提示词描述的是标牌、图标或插画，也不能静默走单图 `create`。首轮粘贴的插画或标牌描述只作为 Logo 视觉线索，不能覆盖分类选择；缺少品牌名等会改变 Logo 构形的资料时先问。用户未指定方向时不用一张栅格图代替四模版或六方向探索；要求按参考图设计时直接遵循参考而不搜索模版，route 仍为 logo。
 - 后续每轮重新判断：仅修改当前产物时保持原 route；明确出现新的产物名称或交付目标时切换 route，并以当前轮意图为准。
 - `poster` 只服务海报、宣传图、活动主视觉等明确的单幅传播产物；网页原型、PPTX、贺卡、邀请函、菜单都不能套用 poster。`designType` 为 `prototype` 或 `slide_deck` 时即使文案像海报，也不得选择 `poster`。
 - `logo` 服务 Logo、品牌标志、字标、Monogram 和品牌符号任务；用户指定风格或提供样例图要求照其设计时，直接按用户方向生成并审看一张位图，不搜索 OhMyInspire、不强制四案。否则调用 `design_catalog_logo_batch` 从 Logo 二级分类免费池随机取四个未使用模版与完整提示词，生成四张位图供选择或换批；接口实际失败或可用完整提示词不足四份时，自动按品牌简报探索六个无模版位图方向供选案/换批，不虚构模版。直接路径在位图质量成立后、探索路径在用户选中且位图成立后，才用 `media_vectorize_image` 转为真实 SVG 路径并重建字标；位图不得作为最终矢量交付。

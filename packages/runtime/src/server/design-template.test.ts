@@ -82,6 +82,8 @@ test('selected PPTX template downloads its bundle and requires a presentation ou
   assert.equal(readFileSync(join(f.cwd, prepared.path, 'slides.pptx'), 'utf8'), 'presentation')
   const state = initializeDesignTask(f.cwd, 'deck-session', deck, false, undefined, prepared)
   const rule = readFileSync(join(f.cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(rule, /load the `codex-ppt` skill with Skill/)
+  assert.match(rule, /template does not replace/)
   assert.match(rule, /real \.pptx file/)
   assert.match(rule, /bundled slide layouts and assets/)
   assert.match(rule, /one HTML canvas node per slide/)

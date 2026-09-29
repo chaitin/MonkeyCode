@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionFilePreview } from '@monkeyai/protocol'
-import { hydrateHtmlAssets } from '../src/entities/design-canvas/html-artifact.ts'
+import { canvasFrameDocument, hydrateHtmlAssets, presentPrototypeMedia } from '../src/entities/design-canvas/html-artifact.ts'
 import { compositePreview } from '../src/entities/design-canvas/composite-preview.ts'
 
 const image = (path: string, value: string): SessionFilePreview => ({ path, kind: 'image', imageUrl: `data:image/png;base64,${value}` })
@@ -28,6 +28,31 @@ test('does not read remote, absolute, data, or parent artifact references', asyn
   const result = await hydrateHtmlAssets('.monkeyai/design/canvas/artifacts/node/index.html', content, async path => { reads++; return image(path, 'X') })
   assert.equal(reads, 0)
   assert.equal(result, content)
+})
+
+test('prototype preview strips video controls without changing template playback', () => {
+  const source = '<head><title>Mind</title></head><video class="bust-v" muted playsinline src="https://cdn.example/figure.mp4"></video>'
+  const kept = presentPrototypeMedia(source)
+  assert.match(kept, /src="https:\/\/cdn\.example\/figure\.mp4"/)
+  assert.match(kept, /\bmuted\b/)
+  assert.doesNotMatch(kept.match(/<video\b[^>]*>/i)?.[0] ?? '', /\bautoplay\b/i)
+  const result = presentPrototypeMedia('<head></head><video controls src="preview.mp4"></video>')
+  const video = result.match(/<video\b[^>]*>/i)?.[0] ?? ''
+  assert.doesNotMatch(video, /\scontrols\b/i)
+  assert.doesNotMatch(video, /\bautoplay\b/i)
+  assert.equal(presentPrototypeMedia(result), result)
+})
+
+test('canvas container lets a prototype page run and treats it as having no pointer', () => {
+  const page = '<head><title>Mind</title></head><video class="bust-v" muted playsinline src="https://cdn.example/figure.mp4"></video>'
+  const framed = canvasFrameDocument(page)
+  assert.match(framed, /script-src 'unsafe-inline'/)
+  assert.match(framed, /data-canvas-presentation/)
+  assert.match(framed, /canvasArmed/)
+  assert.doesNotMatch(framed, /data-canvas-layer-reset/)
+  const overlay = canvasFrameDocument(page, true)
+  assert.doesNotMatch(overlay, /script-src/)
+  assert.match(overlay, /data-canvas-layer-reset/)
 })
 
 test('isolates poster HTML while composing it over image layers', async () => {

@@ -5,7 +5,7 @@ import { connect } from '@/services/acp'
 import { notifyError } from '@/shared/notify-error'
 import { toast } from 'sonner'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
-import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
+import { canvasFrameDocument, hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
 import { CropSelection } from './CropSelection'
 import { GridSliceSelection } from './GridSliceSelection'
@@ -39,10 +39,7 @@ function imagePoint(node: ImageCanvasNode, point: Point): Point {
   }
 }
 
-function secureHtml(content: string): string {
-  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;"><style data-canvas-layer-reset>html,body{background:transparent!important}</style>`
-  return /<head[\s>]/i.test(content) ? content.replace(/<head([^>]*)>/i, `<head$1>${policy}`) : policy + content
-}
+
 
 function NodeContent({ sessionId, designPath, node, revision, editing, onDone }: { sessionId: string; designPath: string; node: CanvasNode; revision: number; editing?: boolean; onDone(): void }) {
   const [data, setData] = useState<(SessionFilePreview & { rawContent?: string })>()
@@ -76,9 +73,10 @@ function NodeContent({ sessionId, designPath, node, revision, editing, onDone }:
       transform: `scale(${node.width / contentWidth}, ${node.height / contentHeight})`,
       transformOrigin: 'top left',
     }
+    const html = canvasFrameDocument(data.content ?? '', node.passThrough === true)
     return editing
-      ? <HtmlElementEditor sessionId={sessionId} nodeId={node.id} content={secureHtml(data.content ?? '')} rawContent={data.rawContent ?? data.content ?? ''} frameStyle={frameStyle} onDone={onDone} />
-      : <iframe title={node.title ?? node.id} tabIndex={-1} sandbox="allow-same-origin" srcDoc={secureHtml(data.content ?? '')} style={frameStyle} onLoad={event => installBundledFonts(event.currentTarget.contentDocument!)} />
+      ? <HtmlElementEditor sessionId={sessionId} nodeId={node.id} content={html} rawContent={data.rawContent ?? data.content ?? ''} frameStyle={frameStyle} onDone={onDone} />
+      : <iframe title={node.title ?? node.id} tabIndex={-1} sandbox={node.passThrough ? 'allow-same-origin' : 'allow-scripts'} allow="autoplay" srcDoc={html} style={frameStyle} onLoad={event => { const doc = event.currentTarget.contentDocument; if (doc) installBundledFonts(doc) }} />
   }
   return <div className="design-canvas-node-state">内容不可用</div>
 }
@@ -396,7 +394,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     if (!editingNodeId) return
     const onPointerDown = (event: PointerEvent) => {
       const element = event.target instanceof Element ? event.target : null
-      if (element?.closest('.design-canvas, [role="menu"], [data-radix-popper-content-wrapper]')) return
+      if (element?.closest('.design-canvas, .html-element-editor, [role="menu"], [data-radix-popper-content-wrapper]')) return
       exitEditing(false)
     }
     window.addEventListener('pointerdown', onPointerDown, true)
@@ -657,7 +655,12 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     <div className="design-canvas-body">
       <div ref={viewport} tabIndex={-1} data-canvas-pattern={appearance.pattern} style={canvasBackgroundVars(appearance) as CSSProperties} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${zoomHold ? ' is-zoom-holding' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDownCapture={event => {
         if (!(event.target as HTMLElement).closest('input, textarea, select, button, iframe, [contenteditable], .is-html-editing')) event.currentTarget.focus()
-      }} onPointerDown={event => begin(event, 'marquee')} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+      }} onPointerDown={event => {
+          // Pointer events from the editing iframe reach the canvas viewport as well;
+          // do not interpret them as clicking empty canvas and close the editor.
+          if ((event.target as HTMLElement).closest('iframe, .is-html-editing')) return
+          begin(event, 'marquee')
+        }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}

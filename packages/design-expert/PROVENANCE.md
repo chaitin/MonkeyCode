@@ -13,6 +13,7 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 | `rules/canvas-contract.md` | MonkeyAI `docs/DESIGN-CANVAS-ARCHITECTURE.md` | MonkeyAI 专属 Host/OMA 权责和 Canvas MCP 边界，非 OpenDesign 运行时内容。 |
 | `rules/artifact-contract.md` | 同上；`apps/daemon/src/prompts/core-slim.ts` | 按 MonkeyAI create/write/commit 协议重写交付完整性原则。 |
 | `rules/design-quality-gates.md` | `core-slim.ts`；`craft/*.md`；`specs/current/critique-theater.md` | 压缩为持续生效的最低质量门槛。 |
+| `skills/codex-ppt/` | 用户已安装的 `codex-ppt` 技能，上游 [ningzimu/codex-ppt-skill](https://github.com/ningzimu/codex-ppt-skill) | 原样内置，供 `designType=slide_deck` 在创作前用 Skill 加载。安装副本未见许可证文件，发布前需核对使用边界。 |
 | `skills/canvas-workflow/SKILL.md` | `plugins/_official/scenarios/od-new-generation/`、`od-design-refine/`；MonkeyAI 架构文档 | 重写新建、样例图仿制、Logo、海报与精修任务的执行边界和工具约束；未迁移插件 Runtime。 |
 | `skills/canvas-workflow/workflow.json` | 同上；OMA `internal/skills/workflow.go` | 将发现、参考图分析与类型路由、方向、生成、评审、修改提取为 OMA Workflow v2 的 `create`/`reference`/`logo`/`poster`/`refine` routes。 |
 | `skills/reference-image-style/SKILL.md` | MonkeyAI 产品设计决策 | 为样例图仿制提取可执行的风格证据、内容结构和图片类型；要求区分底图内容与独立文字层。 |

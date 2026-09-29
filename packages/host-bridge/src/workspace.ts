@@ -30,13 +30,19 @@ export interface BrowserState extends WorkspaceScope {
   canGoForward: boolean
   error?: string
 }
-export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop'
+export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'download'
+export interface ChromeProfileOffer {
+  available: boolean
+  name?: string
+}
 export interface BrowserHost {
   show(scope: WorkspaceScope, bounds: BrowserBounds): Promise<BrowserState>
   hide(scope: WorkspaceScope): Promise<void>
   capture(scope: WorkspaceScope): Promise<string>
   navigate(scope: WorkspaceScope, url: string): Promise<BrowserState>
   action(scope: WorkspaceScope, action: BrowserAction): Promise<BrowserState>
+  chromeProfile?(): Promise<ChromeProfileOffer>
+  importChromeCookies?(scope: WorkspaceScope, url: string): Promise<{ imported: number }>
   onState(listener: (state: BrowserState) => void): () => void
   onFocusAddress(listener: (scope: WorkspaceScope) => void): () => void
 }

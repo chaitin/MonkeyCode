@@ -29,6 +29,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(expert.skills.some(skill => skill.name === 'logo-design'))
   const sourceExpert = builtinDesignExpert(fileURLToPath(new URL('../../../design-expert/', import.meta.url)))
   assert.ok(sourceExpert.skills.some(skill => skill.name === 'image-generation' && skill.invokable))
+  assert.ok(sourceExpert.skills.some(skill => skill.name === 'codex-ppt' && skill.invokable))
   assert.ok(expert.skills.some(skill => skill.name === 'greeting-card-design'))
   assert.ok(expert.skills.some(skill => skill.name === 'craft-typography' && !skill.invokable))
   const manifest = JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }
@@ -95,7 +96,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const artifactContract = readFileSync(join(expert.path, 'rules', 'artifact-contract.md'), 'utf8')
   assert.match(artifactContract, /返回的 `node\.id`/)
   const source = builtinDesignExpert()
-  assert.equal(source.bundle.version, '1.5.0')
+  assert.equal(source.bundle.version, '1.6.0')
   assert.deepEqual(source.bundle.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   assert.match(source.digest, /^[a-f0-9]{64}$/)
   const publishedBundle = JSON.parse(readFileSync(join(expert.path, 'bundle.json'), 'utf8')) as { version: string }

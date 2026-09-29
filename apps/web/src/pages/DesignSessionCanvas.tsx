@@ -42,7 +42,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
       </div>
       <div className="design-surface-pane" hidden={surface !== 'canvas'}>{canvas}</div>
       <div className={`design-surface-pane ${showsCanvas ? 'is-preview' : 'is-browser'}`} hidden={surface !== 'browser'}>
-        {showsCanvas && preview ? (surface === 'browser' && <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active navigation={navigation} />) : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} />}
+        {showsCanvas && preview ? (surface === 'browser' && <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active navigation={navigation} onShowCanvas={() => show('canvas')} />) : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} variant="design" onShowCanvas={() => show('canvas')} />}
       </div>
       {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
         <ChatIcon />
