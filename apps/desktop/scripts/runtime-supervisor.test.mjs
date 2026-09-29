@@ -37,8 +37,8 @@ function fixture(t, { killExits = true } = {}) {
     crash(code = 1) { this.emit('exit', code) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
-  const window = { webContents }
+  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
+  const window = { isDestroyed: () => false, webContents }
   const electron = {
     app: { isPackaged: false, getAppPath: () => '/app', on: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },

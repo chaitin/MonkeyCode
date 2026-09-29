@@ -14,6 +14,18 @@ export function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
   return owner
 }
 
+/**
+ * 渲染进程还活着的窗口才能收 send。渲染进程崩溃或被杀后 BrowserWindow 和 WebContents 都不算销毁，只有主 frame 没了：
+ * 往那里 send 不抛错，只会在日志里留一条 Electron 的 "Render frame was disposed"，页面什么也收不到。
+ */
+export function rendererAlive(win: BrowserWindow): boolean {
+  return !win.isDestroyed() && !win.webContents.isDestroyed() && !win.webContents.mainFrame.isDestroyed()
+}
+
+export function liveWindows(): BrowserWindow[] {
+  return BrowserWindow.getAllWindows().filter(rendererAlive)
+}
+
 export function handle<A extends unknown[], R>(channel: string, validate: Validate<A>, handler: (event: IpcMainInvokeEvent, ...args: A) => R): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     trustedWindow(event)

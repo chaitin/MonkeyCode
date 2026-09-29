@@ -5,7 +5,7 @@ import { autoUpdater } from 'electron-updater'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
-import { flag, handle, none, text } from './ipc'
+import { flag, handle, liveWindows, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -28,8 +28,8 @@ export interface UpdaterHandle {
 export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
   const broadcast = (status: UpdateStatus) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      try { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('update:state', status) } catch {}
+    for (const win of liveWindows()) {
+      try { win.webContents.send('update:state', status) } catch {}
     }
     onStatus(status)
   }

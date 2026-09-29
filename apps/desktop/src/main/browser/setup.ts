@@ -1,10 +1,10 @@
 import { existsSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
+import { app, clipboard, dialog, shell } from 'electron'
 import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostRequest, type BrowserHostStatus, type BrowserScope } from '@monkeyai/protocol/browser'
 import { currentAccount, isLoggedIn, profileDir } from '../accounts'
-import { handle, integer, none, record, text, trustedWindow } from '../ipc'
+import { handle, integer, liveWindows, none, record, text, trustedWindow } from '../ipc'
 import { resourcesDir } from '../paths'
 import { onPrefsChanged, readPrefs } from '../prefs'
 import { NativeBrowserBridge } from './native-bridge'
@@ -81,7 +81,7 @@ export function setupBrowserControl(): void {
   const publish = (sessionId?: string) => {
     statusVersion++
     const state = status()
-    for (const owner of BrowserWindow.getAllWindows()) if (!owner.isDestroyed()) owner.webContents.send('browser-control:state', state)
+    for (const owner of liveWindows()) owner.webContents.send('browser-control:state', state)
     notifyRuntime(sessionId, currentService.hostDescriptor)
   }
   const start = async () => {

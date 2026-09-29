@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron'
+import { app, MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron'
 import runtimeEntry from '@monkeyai/runtime?modulePath'
 import { currentAccount, ensureAccessToken, getDataKey, getGatewayKey, saveGatewayKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook } from './accounts'
-import { handle, text } from './ipc'
+import { handle, liveWindows, text } from './ipc'
 import { runtimeOutputLogger } from './logging'
 import { resourcesDir } from './paths'
 import { runtimeDebugArguments } from './runtime-debug'
@@ -139,7 +139,7 @@ async function start(account: Account): Promise<void> {
     settleReadyWaiters(new Error(ErrorCode.runtimeExited))
     if (isCircuitOpen(restart, Date.now())) console.error(`[main] runtime exited ${restart.failures} times in a row; pausing restarts`)
     // 意外退出：MessagePort 对端没了页面察觉不到，主动告诉它通道已死，页面会重连并触发重启
-    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('acp:closed')
+    for (const win of liveWindows()) win.webContents.send('acp:closed')
   })
 }
 

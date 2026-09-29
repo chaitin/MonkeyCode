@@ -4,6 +4,7 @@ import {
   app,
   autoUpdater as nativeAutoUpdater,
   BrowserWindow,
+  crashReporter,
   Menu,
   nativeImage,
   nativeTheme,
@@ -19,7 +20,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
 import { fetchRemoteImage, saveImage } from './images'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
-import { handle, integer, none, trustedWindow } from './ipc'
+import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
 import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
@@ -31,6 +32,7 @@ import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
+import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
 import { resolveLocale } from './locale'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
@@ -82,6 +84,8 @@ function showMainWindow(): void {
     createWindow()
     return
   }
+  // 渲染进程没了而自动恢复已经停手（连续崩溃）：用户主动唤起窗口就再给一次机会，否则唤起的还是一片白
+  if (!mainWindow.webContents.isDestroyed() && !rendererAlive(mainWindow)) mainWindow.webContents.reload()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
@@ -153,7 +157,37 @@ function createWindow(): void {
   })
   // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
   win.webContents.on('will-frame-navigate', preventPreviewNavigation)
+  watchRenderer(win)
   void win.loadURL(webDevUrl ?? WEB_URL)
+}
+
+/**
+ * 渲染进程没了（崩溃、OOM、被杀）时 BrowserWindow 和 WebContents 都还在，窗口只剩一片白，而且永远不会自己好：
+ * 关窗只是收进托盘，窗口不会重建，之后每次唤起看到的都是这个死壳。这里记下原因并按策略恢复。
+ * 页面加载失败和假死本身不改变 frame，只记日志，方便和同一时刻的其它异常对上。
+ */
+function watchRenderer(win: BrowserWindow): void {
+  let recovery = initialRecoveryState()
+  win.webContents.on('render-process-gone', (_event, details) => {
+    writeLog('error', 'main', `renderer process gone: ${details.reason} (exit code ${details.exitCode})`)
+    if (quitting || win.isDestroyed() || win.webContents.isDestroyed()) return
+    recovery = recordRendererCrash(recovery, Date.now())
+    const action = recoveryAction(recovery)
+    if (action === 'stop') {
+      writeLog('error', 'main', `renderer crashed ${recovery.crashes} times in a row; giving up automatic recovery until the window is shown again`)
+      return
+    }
+    // 原地重载保留当前页面；紧接着又崩就退回首页，不再恢复上次会话（那一页的内容可能就是原因）
+    writeLog('info', 'main', action === 'reload' ? 'reloading renderer' : 'reloading renderer at the home page')
+    if (action === 'reload') win.webContents.reload()
+    else void win.loadURL(webDevUrl ?? WEB_URL)
+  })
+  win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+    // -3 是 ERR_ABORTED：导航被新的导航或我们自己的拦截取消，不是失败
+    if (isMainFrame && code !== -3) writeLog('error', 'main', `main window failed to load ${url}: ${description} (${code})`)
+  })
+  win.on('unresponsive', () => writeLog('warn', 'main', 'renderer is unresponsive'))
+  win.on('responsive', () => writeLog('info', 'main', 'renderer is responsive again'))
 }
 
 /** 托盘菜单按当前语言和更新状态生成；语言在设置页改了、更新状态变了都要重建 */
@@ -212,6 +246,13 @@ if (process.env.MONKEYAI_USER_DATA) {
 }
 // 应用名和数据目录定好之后再开文件日志：日志目录跟着应用名走，之后的 console 输出都进文件
 setupLogging()
+// 崩溃转储只留在本机（userData/Crashpad），不上传：渲染进程再消失时能从 dump 和 main.log 里分清是 OOM 还是崩溃
+crashReporter.start({ uploadToServer: false })
+// GPU、运行时这类子进程没了也记一笔：渲染进程白屏往往不是孤立事件，要能和同一时刻的其它崩溃对上
+app.on('child-process-gone', (_event, details) => {
+  const name = details.name ?? details.serviceName
+  writeLog(details.reason === 'clean-exit' ? 'info' : 'error', 'main', `${details.type} process${name ? ` ${name}` : ''} gone: ${details.reason} (exit code ${details.exitCode})`)
+})
 
 // 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时。
 // 拿不到锁的实例只退出，不注册协议、不拉起运行时；quit 是异步的，ready 可能先到。
