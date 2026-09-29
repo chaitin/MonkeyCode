@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ending/thanks</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; top:360px; left:200px; right:200px; text-align:center; font-size:80px; font-weight:700; }
+.action { position:absolute; top:520px; left:360px; right:360px; text-align:center; font-size:32px; line-height:1.45; }
+.contact { position:absolute; top:680px; left:360px; right:360px; text-align:center; font-size:22px; color:var(--muted); }
+.rule { position:absolute; top:640px; left:860px; width:200px; height:2px; background:var(--accent); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="ending/thanks" data-role="ending">
+<h1>{{title}}</h1>
+<p class="action">{{action}}</p>
+<div class="rule"></div>
+<p class="contact">{{contact}}</p>
+</main>
+</body>
+</html>

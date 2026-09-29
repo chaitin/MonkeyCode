@@ -1,0 +1,6602 @@
+[
+  {
+    "id": "prepared/content/black-gold/1571",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1571.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1572",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1572.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1573",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1573.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1574",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1574.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1575",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1575.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1576",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1576.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1577",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1577.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1578",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1578.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1579",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1579.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/black-gold/1580",
+    "role": "content",
+    "style": "black-gold",
+    "file": "content/black-gold/1580.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1531",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1531.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1532",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1532.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1533",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1533.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1534",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1534.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1535",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1535.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1536",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1536.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1537",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1537.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1538",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1538.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1539",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1539.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/business/1540",
+    "role": "content",
+    "style": "business",
+    "file": "content/business/1540.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1521",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1521.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1522",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1522.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1523",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1523.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1524",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1524.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1525",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1525.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1526",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1526.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1527",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1527.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1528",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1528.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1529",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1529.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/cartoon/1530",
+    "role": "content",
+    "style": "cartoon",
+    "file": "content/cartoon/1530.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1511",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1511.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1512",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1512.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1513",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1513.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1514",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1514.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1515",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1515.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1516",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1516.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1517",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1517.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1518",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1518.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1519",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1519.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1520",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1520.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1621",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1621.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1622",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1622.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1623",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1623.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1624",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1624.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1625",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1625.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1626",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1626.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1627",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1627.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1628",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1628.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1629",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1629.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1630",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1630.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1631",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1631.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1632",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1632.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1633",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1633.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1634",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1634.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1635",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1635.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1636",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1636.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1637",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1637.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1638",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1638.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/chinese/1639",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1639.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/chinese/1640",
+    "role": "content",
+    "style": "chinese",
+    "file": "content/chinese/1640.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1641",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1641.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1642",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1642.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1643",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1643.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1644",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1644.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1645",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1645.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1646",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1646.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1647",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1647.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1648",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1648.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1649",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1649.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1650",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1650.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1651",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1651.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1652",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1652.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1653",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1653.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1654",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1654.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1655",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1655.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1656",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1656.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1657",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1657.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/educational/1658",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1658.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1659",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1659.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1660",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1660.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1661",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1661.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1662",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1662.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1663",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1663.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1664",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1664.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1665",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1665.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1666",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1666.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1667",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1667.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1668",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1668.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1669",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1669.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/educational/1670",
+    "role": "content",
+    "style": "educational",
+    "file": "content/educational/1670.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1561",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1561.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1562",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1562.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1563",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1563.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1564",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1564.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1565",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1565.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1566",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1566.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1567",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1567.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1568",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1568.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1569",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1569.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/flat/1570",
+    "role": "content",
+    "style": "flat",
+    "file": "content/flat/1570.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1541",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1541.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1542",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1542.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1543",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1543.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1544",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1544.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1545",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1545.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1546",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1546.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1547",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1547.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1548",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1548.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1549",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1549.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/geometric/1550",
+    "role": "content",
+    "style": "geometric",
+    "file": "content/geometric/1550.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1551",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1551.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1552",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1552.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1553",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1553.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1554",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1554.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1555",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1555.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1556",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1556.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1557",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1557.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1558",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1558.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1559",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1559.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/literary/1560",
+    "role": "content",
+    "style": "literary",
+    "file": "content/literary/1560.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1501",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1501.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1502",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1502.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1503",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1503.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1504",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1504.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1505",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1505.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1506",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1506.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1507",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1507.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1508",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1508.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1509",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1509.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1510",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1510.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1591",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1591.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1592",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1592.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1593",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1593.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1594",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1594.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1595",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1595.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1596",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1596.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1597",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1597.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1598",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1598.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1599",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1599.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1600",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1600.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1601",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1601.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1602",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1602.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1603",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1603.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1604",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1604.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1605",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1605.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1606",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1606.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1607",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1607.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1608",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1608.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1609",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1609.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1610",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1610.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1611",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1611.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1612",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1612.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1613",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1613.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1614",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1614.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1615",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1615.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1616",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1616.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1617",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1617.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/minimalist/1618",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1618.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1619",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1619.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/minimalist/1620",
+    "role": "content",
+    "style": "minimalist",
+    "file": "content/minimalist/1620.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1581",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1581.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1582",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1582.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1583",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1583.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1584",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1584.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1585",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1585.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1586",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1586.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1587",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1587.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1588",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1588.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1589",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1589.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1590",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1590.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/content/tech/1671",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1671.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1672",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1672.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1673",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1673.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1674",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1674.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1675",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1675.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1676",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1676.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1677",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1677.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1678",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1678.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1679",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1679.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1680",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1680.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1681",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1681.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1682",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1682.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1683",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1683.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1684",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1684.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1685",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1685.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1686",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1686.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1687",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1687.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1688",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1688.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1689",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1689.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/content/tech/1690",
+    "role": "content",
+    "style": "tech",
+    "file": "content/tech/1690.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": true
+  },
+  {
+    "id": "prepared/cover/black-gold/031",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/031.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/032",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/032.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/033",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/033.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/034",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/034.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/035",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/035.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/077",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/077.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/078",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/078.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/079",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/079.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/080",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/080.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/081",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/081.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/082",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/082.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/083",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/083.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/084",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/084.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/085",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/085.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/086",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/086.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/158",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/158.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/159",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/159.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/black-gold/160",
+    "role": "cover",
+    "style": "black-gold",
+    "file": "cover/black-gold/160.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/041",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/041.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/042",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/042.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/043",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/043.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/044",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/044.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/045",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/045.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/057",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/057.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/058",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/058.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/059",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/059.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/060",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/060.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/061",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/061.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/062",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/062.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/063",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/063.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/064",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/064.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/065",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/065.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/business/066",
+    "role": "cover",
+    "style": "business",
+    "file": "cover/business/066.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/011",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/011.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/012",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/012.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/013",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/013.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/014",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/014.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/015",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/015.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/107",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/107.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/108",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/108.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/109",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/109.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/110",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/110.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/111",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/111.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/112",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/112.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/113",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/113.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/114",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/114.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/115",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/115.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/116",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/116.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/143",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/143.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/144",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/144.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/cartoon/145",
+    "role": "cover",
+    "style": "cartoon",
+    "file": "cover/cartoon/145.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/006",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/006.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/007",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/007.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/008",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/008.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/009",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/009.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/010",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/010.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/097",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/097.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/098",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/098.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/099",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/099.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/100",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/100.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/101",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/101.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/102",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/102.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/103",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/103.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/104",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/104.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/105",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/105.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/106",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/106.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/140",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/140.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/141",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/141.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/chinese/142",
+    "role": "cover",
+    "style": "chinese",
+    "file": "cover/chinese/142.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/026",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/026.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/027",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/027.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/028",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/028.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/029",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/029.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/030",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/030.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/067",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/067.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/068",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/068.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/069",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/069.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/070",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/070.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/071",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/071.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/072",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/072.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/073",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/073.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/074",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/074.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/075",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/075.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/076",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/076.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/152",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/152.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/153",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/153.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/flat/154",
+    "role": "cover",
+    "style": "flat",
+    "file": "cover/flat/154.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/geometric/149",
+    "role": "cover",
+    "style": "geometric",
+    "file": "cover/geometric/149.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/geometric/150",
+    "role": "cover",
+    "style": "geometric",
+    "file": "cover/geometric/150.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/geometric/151",
+    "role": "cover",
+    "style": "geometric",
+    "file": "cover/geometric/151.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/016",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/016.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/017",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/017.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/018",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/018.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/019",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/019.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/020",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/020.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/146",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/146.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/147",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/147.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/hand-drawn/148",
+    "role": "cover",
+    "style": "hand-drawn",
+    "file": "cover/hand-drawn/148.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/021",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/021.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/022",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/022.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/023",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/023.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/024",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/024.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/025",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/025.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/155",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/155.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/156",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/156.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/literary/157",
+    "role": "cover",
+    "style": "literary",
+    "file": "cover/literary/157.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/001",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/001.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/002",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/002.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/003",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/003.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/004",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/004.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/005",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/005.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/087",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/087.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/088",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/088.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/089",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/089.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/090",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/090.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/091",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/091.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/092",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/092.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/093",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/093.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/094",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/094.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/095",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/095.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/096",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/096.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/137",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/137.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/138",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/138.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/minimalist/139",
+    "role": "cover",
+    "style": "minimalist",
+    "file": "cover/minimalist/139.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/036",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/036.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/037",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/037.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/038",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/038.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/039",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/039.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/040",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/040.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/046",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/046.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/047",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/047.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/048",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/048.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/049",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/049.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/050",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/050.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/051",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/051.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/052",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/052.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/053",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/053.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/054",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/054.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/055",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/055.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/cover/tech/056",
+    "role": "cover",
+    "style": "tech",
+    "file": "cover/tech/056.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/black-gold/2022",
+    "role": "content",
+    "style": "black-gold",
+    "file": "decorative/black-gold/2022.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/black-gold/2023",
+    "role": "content",
+    "style": "black-gold",
+    "file": "decorative/black-gold/2023.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/black-gold/2024",
+    "role": "content",
+    "style": "black-gold",
+    "file": "decorative/black-gold/2024.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/business/2028",
+    "role": "content",
+    "style": "business",
+    "file": "decorative/business/2028.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/business/2029",
+    "role": "content",
+    "style": "business",
+    "file": "decorative/business/2029.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/business/2030",
+    "role": "content",
+    "style": "business",
+    "file": "decorative/business/2030.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/cartoon/2007",
+    "role": "content",
+    "style": "cartoon",
+    "file": "decorative/cartoon/2007.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/cartoon/2008",
+    "role": "content",
+    "style": "cartoon",
+    "file": "decorative/cartoon/2008.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/cartoon/2009",
+    "role": "content",
+    "style": "cartoon",
+    "file": "decorative/cartoon/2009.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/chinese/2004",
+    "role": "content",
+    "style": "chinese",
+    "file": "decorative/chinese/2004.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/chinese/2005",
+    "role": "content",
+    "style": "chinese",
+    "file": "decorative/chinese/2005.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/chinese/2006",
+    "role": "content",
+    "style": "chinese",
+    "file": "decorative/chinese/2006.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/flat/2019",
+    "role": "content",
+    "style": "flat",
+    "file": "decorative/flat/2019.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/flat/2020",
+    "role": "content",
+    "style": "flat",
+    "file": "decorative/flat/2020.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/flat/2021",
+    "role": "content",
+    "style": "flat",
+    "file": "decorative/flat/2021.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/geometric/2013",
+    "role": "content",
+    "style": "geometric",
+    "file": "decorative/geometric/2013.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/geometric/2014",
+    "role": "content",
+    "style": "geometric",
+    "file": "decorative/geometric/2014.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/geometric/2015",
+    "role": "content",
+    "style": "geometric",
+    "file": "decorative/geometric/2015.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/hand-drawn/2010",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "decorative/hand-drawn/2010.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/hand-drawn/2011",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "decorative/hand-drawn/2011.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/hand-drawn/2012",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "decorative/hand-drawn/2012.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/literary/2016",
+    "role": "content",
+    "style": "literary",
+    "file": "decorative/literary/2016.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/literary/2017",
+    "role": "content",
+    "style": "literary",
+    "file": "decorative/literary/2017.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/literary/2018",
+    "role": "content",
+    "style": "literary",
+    "file": "decorative/literary/2018.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/minimalist/2001",
+    "role": "content",
+    "style": "minimalist",
+    "file": "decorative/minimalist/2001.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/minimalist/2002",
+    "role": "content",
+    "style": "minimalist",
+    "file": "decorative/minimalist/2002.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/minimalist/2003",
+    "role": "content",
+    "style": "minimalist",
+    "file": "decorative/minimalist/2003.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/tech/2025",
+    "role": "content",
+    "style": "tech",
+    "file": "decorative/tech/2025.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/tech/2026",
+    "role": "content",
+    "style": "tech",
+    "file": "decorative/tech/2026.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/decorative/tech/2027",
+    "role": "content",
+    "style": "tech",
+    "file": "decorative/tech/2027.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1015",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1015.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1016",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1016.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1089",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1089.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1090",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1090.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1091",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1091.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1092",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1092.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1093",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1093.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1094",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1094.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1095",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1095.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1096",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1096.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1097",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1097.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/black-gold/1098",
+    "role": "ending",
+    "style": "black-gold",
+    "file": "ending/black-gold/1098.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1007",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1007.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1008",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1008.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1049",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1049.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1050",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1050.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1051",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1051.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1052",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1052.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1053",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1053.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1054",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1054.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1055",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1055.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1056",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1056.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1057",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1057.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/business/1058",
+    "role": "ending",
+    "style": "business",
+    "file": "ending/business/1058.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1005",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1005.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1006",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1006.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1039",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1039.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1040",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1040.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1041",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1041.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1042",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1042.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1043",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1043.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1044",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1044.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1045",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1045.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1046",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1046.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1047",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1047.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/cartoon/1048",
+    "role": "ending",
+    "style": "cartoon",
+    "file": "ending/cartoon/1048.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1003",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1003.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1004",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1004.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1029",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1029.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1030",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1030.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1031",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1031.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1032",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1032.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1033",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1033.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1034",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1034.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1035",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1035.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1036",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1036.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1037",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1037.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/chinese/1038",
+    "role": "ending",
+    "style": "chinese",
+    "file": "ending/chinese/1038.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1013",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1013.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1014",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1014.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1079",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1079.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1080",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1080.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1081",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1081.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1082",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1082.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1083",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1083.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1084",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1084.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1085",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1085.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1086",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1086.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1087",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1087.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/flat/1088",
+    "role": "ending",
+    "style": "flat",
+    "file": "ending/flat/1088.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1009",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1009.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1010",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1010.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1059",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1059.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1060",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1060.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1061",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1061.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1062",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1062.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1063",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1063.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1064",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1064.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1065",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1065.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1066",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1066.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1067",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1067.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/geometric/1068",
+    "role": "ending",
+    "style": "geometric",
+    "file": "ending/geometric/1068.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1011",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1011.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1012",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1012.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1069",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1069.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1070",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1070.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1071",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1071.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1072",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1072.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1073",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1073.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1074",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1074.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1075",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1075.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1076",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1076.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1077",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1077.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/literary/1078",
+    "role": "ending",
+    "style": "literary",
+    "file": "ending/literary/1078.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1001",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1001.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1002",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1002.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1019",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1019.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1020",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1020.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1021",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1021.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1022",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1022.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1023",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1023.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1024",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1024.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1025",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1025.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1026",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1026.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1027",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1027.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/minimalist/1028",
+    "role": "ending",
+    "style": "minimalist",
+    "file": "ending/minimalist/1028.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1017",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1017.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1018",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1018.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1099",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1099.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1100",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1100.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1101",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1101.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1102",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1102.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1103",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1103.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1104",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1104.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1105",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1105.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1106",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1106.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1107",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1107.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/ending/tech/1108",
+    "role": "ending",
+    "style": "tech",
+    "file": "ending/tech/1108.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/black-gold/2515",
+    "role": "content",
+    "style": "black-gold",
+    "file": "functional/black-gold/2515.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/black-gold/2516",
+    "role": "content",
+    "style": "black-gold",
+    "file": "functional/black-gold/2516.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/business/2507",
+    "role": "content",
+    "style": "business",
+    "file": "functional/business/2507.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/business/2508",
+    "role": "content",
+    "style": "business",
+    "file": "functional/business/2508.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/cartoon/2505",
+    "role": "content",
+    "style": "cartoon",
+    "file": "functional/cartoon/2505.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/cartoon/2506",
+    "role": "content",
+    "style": "cartoon",
+    "file": "functional/cartoon/2506.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/chinese/2503",
+    "role": "content",
+    "style": "chinese",
+    "file": "functional/chinese/2503.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/chinese/2504",
+    "role": "content",
+    "style": "chinese",
+    "file": "functional/chinese/2504.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/flat/2513",
+    "role": "content",
+    "style": "flat",
+    "file": "functional/flat/2513.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/flat/2514",
+    "role": "content",
+    "style": "flat",
+    "file": "functional/flat/2514.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/geometric/2509",
+    "role": "content",
+    "style": "geometric",
+    "file": "functional/geometric/2509.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/geometric/2510",
+    "role": "content",
+    "style": "geometric",
+    "file": "functional/geometric/2510.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/literary/2511",
+    "role": "content",
+    "style": "literary",
+    "file": "functional/literary/2511.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/literary/2512",
+    "role": "content",
+    "style": "literary",
+    "file": "functional/literary/2512.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/minimalist/2501",
+    "role": "content",
+    "style": "minimalist",
+    "file": "functional/minimalist/2501.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/minimalist/2502",
+    "role": "content",
+    "style": "minimalist",
+    "file": "functional/minimalist/2502.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/tech/2517",
+    "role": "content",
+    "style": "tech",
+    "file": "functional/tech/2517.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/functional/tech/2518",
+    "role": "content",
+    "style": "tech",
+    "file": "functional/tech/2518.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/black-gold/3022",
+    "role": "content",
+    "style": "black-gold",
+    "file": "title/black-gold/3022.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/black-gold/3023",
+    "role": "content",
+    "style": "black-gold",
+    "file": "title/black-gold/3023.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/black-gold/3024",
+    "role": "content",
+    "style": "black-gold",
+    "file": "title/black-gold/3024.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/cartoon/3007",
+    "role": "content",
+    "style": "cartoon",
+    "file": "title/cartoon/3007.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/cartoon/3008",
+    "role": "content",
+    "style": "cartoon",
+    "file": "title/cartoon/3008.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/cartoon/3009",
+    "role": "content",
+    "style": "cartoon",
+    "file": "title/cartoon/3009.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/chinese/3004",
+    "role": "content",
+    "style": "chinese",
+    "file": "title/chinese/3004.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/chinese/3005",
+    "role": "content",
+    "style": "chinese",
+    "file": "title/chinese/3005.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/chinese/3006",
+    "role": "content",
+    "style": "chinese",
+    "file": "title/chinese/3006.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/flat/3019",
+    "role": "content",
+    "style": "flat",
+    "file": "title/flat/3019.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/flat/3020",
+    "role": "content",
+    "style": "flat",
+    "file": "title/flat/3020.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/flat/3021",
+    "role": "content",
+    "style": "flat",
+    "file": "title/flat/3021.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/geometric/3013",
+    "role": "content",
+    "style": "geometric",
+    "file": "title/geometric/3013.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/geometric/3014",
+    "role": "content",
+    "style": "geometric",
+    "file": "title/geometric/3014.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/geometric/3015",
+    "role": "content",
+    "style": "geometric",
+    "file": "title/geometric/3015.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/hand-drawn/3010",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "title/hand-drawn/3010.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/hand-drawn/3011",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "title/hand-drawn/3011.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/hand-drawn/3012",
+    "role": "content",
+    "style": "hand-drawn",
+    "file": "title/hand-drawn/3012.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/literary/3016",
+    "role": "content",
+    "style": "literary",
+    "file": "title/literary/3016.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/literary/3017",
+    "role": "content",
+    "style": "literary",
+    "file": "title/literary/3017.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/literary/3018",
+    "role": "content",
+    "style": "literary",
+    "file": "title/literary/3018.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/minimalist/3001",
+    "role": "content",
+    "style": "minimalist",
+    "file": "title/minimalist/3001.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/minimalist/3002",
+    "role": "content",
+    "style": "minimalist",
+    "file": "title/minimalist/3002.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/minimalist/3003",
+    "role": "content",
+    "style": "minimalist",
+    "file": "title/minimalist/3003.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/tech/3025",
+    "role": "content",
+    "style": "tech",
+    "file": "title/tech/3025.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/tech/3026",
+    "role": "content",
+    "style": "tech",
+    "file": "title/tech/3026.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/title/tech/3027",
+    "role": "content",
+    "style": "tech",
+    "file": "title/tech/3027.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/black-gold/3515",
+    "role": "toc",
+    "style": "black-gold",
+    "file": "toc/black-gold/3515.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/black-gold/3516",
+    "role": "toc",
+    "style": "black-gold",
+    "file": "toc/black-gold/3516.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3507",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3507.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3508",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3508.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3543",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3543.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3544",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3544.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3545",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3545.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3546",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3546.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3547",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3547.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3548",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3548.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3549",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3549.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/business/3550",
+    "role": "toc",
+    "style": "business",
+    "file": "toc/business/3550.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3505",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3505.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3506",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3506.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3535",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3535.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3536",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3536.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3537",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3537.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3538",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3538.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3539",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3539.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3540",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3540.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3541",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3541.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/cartoon/3542",
+    "role": "toc",
+    "style": "cartoon",
+    "file": "toc/cartoon/3542.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3503",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3503.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3504",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3504.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3527",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3527.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3528",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3528.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3529",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3529.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3530",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3530.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3531",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3531.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3532",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3532.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3533",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3533.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/chinese/3534",
+    "role": "toc",
+    "style": "chinese",
+    "file": "toc/chinese/3534.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3513",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3513.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3514",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3514.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3567",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3567.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3568",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3568.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3569",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3569.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3570",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3570.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3571",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3571.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3572",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3572.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3573",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3573.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/flat/3574",
+    "role": "toc",
+    "style": "flat",
+    "file": "toc/flat/3574.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3509",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3509.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3510",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3510.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3551",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3551.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3552",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3552.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3553",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3553.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3554",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3554.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3555",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3555.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3556",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3556.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3557",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3557.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/geometric/3558",
+    "role": "toc",
+    "style": "geometric",
+    "file": "toc/geometric/3558.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3511",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3511.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3512",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3512.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3559",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3559.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3560",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3560.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3561",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3561.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3562",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3562.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3563",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3563.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3564",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3564.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3565",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3565.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/literary/3566",
+    "role": "toc",
+    "style": "literary",
+    "file": "toc/literary/3566.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3501",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3501.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3502",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3502.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3519",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3519.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3520",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3520.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3521",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3521.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3522",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3522.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3523",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3523.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3524",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3524.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3525",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3525.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/minimalist/3526",
+    "role": "toc",
+    "style": "minimalist",
+    "file": "toc/minimalist/3526.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3517",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3517.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3518",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3518.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3575",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3575.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3576",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3576.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3577",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3577.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3578",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3578.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3579",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3579.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3580",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3580.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3581",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3581.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3582",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3582.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3583",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3583.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/toc/tech/3584",
+    "role": "toc",
+    "style": "tech",
+    "file": "toc/tech/3584.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/515",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/515.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/516",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/516.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/554",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/554.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/555",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/555.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/556",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/556.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/557",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/557.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/black-gold/558",
+    "role": "transition",
+    "style": "black-gold",
+    "file": "transition/black-gold/558.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/507",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/507.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/508",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/508.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/534",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/534.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/535",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/535.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/536",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/536.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/537",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/537.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/business/538",
+    "role": "transition",
+    "style": "business",
+    "file": "transition/business/538.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/505",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/505.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/506",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/506.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/529",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/529.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/530",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/530.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/531",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/531.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/532",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/532.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/cartoon/533",
+    "role": "transition",
+    "style": "cartoon",
+    "file": "transition/cartoon/533.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/503",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/503.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/504",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/504.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/524",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/524.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/525",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/525.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/526",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/526.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/527",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/527.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/chinese/528",
+    "role": "transition",
+    "style": "chinese",
+    "file": "transition/chinese/528.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/513",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/513.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/514",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/514.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/549",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/549.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/550",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/550.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/551",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/551.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/552",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/552.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/flat/553",
+    "role": "transition",
+    "style": "flat",
+    "file": "transition/flat/553.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/509",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/509.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/510",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/510.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/539",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/539.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/540",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/540.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/541",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/541.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/542",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/542.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/geometric/543",
+    "role": "transition",
+    "style": "geometric",
+    "file": "transition/geometric/543.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/511",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/511.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/512",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/512.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/544",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/544.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/545",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/545.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/546",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/546.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/547",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/547.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/literary/548",
+    "role": "transition",
+    "style": "literary",
+    "file": "transition/literary/548.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/501",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/501.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/502",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/502.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/519",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/519.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/520",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/520.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/521",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/521.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/522",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/522.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/minimalist/523",
+    "role": "transition",
+    "style": "minimalist",
+    "file": "transition/minimalist/523.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/517",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/517.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/518",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/518.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/559",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/559.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/560",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/560.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/561",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/561.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/562",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/562.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  },
+  {
+    "id": "prepared/transition/tech/563",
+    "role": "transition",
+    "style": "tech",
+    "file": "transition/tech/563.html",
+    "size": 1440,
+    "height": 810,
+    "editable": true,
+    "requires_asset_review": false
+  }
+]

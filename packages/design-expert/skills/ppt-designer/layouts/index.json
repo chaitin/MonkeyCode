@@ -1,0 +1,262 @@
+[
+  {
+    "id": "cover/centered-rule",
+    "role": "cover",
+    "file": "layouts/cover/centered-rule.html",
+    "slots": [
+      "kicker",
+      "title",
+      "subtitle"
+    ],
+    "note": "标题居中，上下细线"
+  },
+  {
+    "id": "cover/left-block",
+    "role": "cover",
+    "file": "layouts/cover/left-block.html",
+    "slots": [
+      "kicker",
+      "title",
+      "subtitle"
+    ],
+    "note": "左文右纯色块，右侧不放正文"
+  },
+  {
+    "id": "cover/giant-number",
+    "role": "cover",
+    "file": "layouts/cover/giant-number.html",
+    "slots": [
+      "number",
+      "title",
+      "subtitle"
+    ],
+    "note": "左侧巨号，右侧标题"
+  },
+  {
+    "id": "cover/corner-marks",
+    "role": "cover",
+    "file": "layouts/cover/corner-marks.html",
+    "slots": [
+      "title",
+      "subtitle"
+    ],
+    "note": "四角短线，中间大留白"
+  },
+  {
+    "id": "toc/side-chapters",
+    "role": "toc",
+    "file": "layouts/toc/side-chapters.html",
+    "slots": [
+      "title",
+      "chapter_1",
+      "chapter_2",
+      "chapter_3",
+      "chapter_4",
+      "chapter_5",
+      "chapter_6"
+    ],
+    "note": "左标题，右章列表"
+  },
+  {
+    "id": "toc/two-column",
+    "role": "toc",
+    "file": "layouts/toc/two-column.html",
+    "slots": [
+      "title",
+      "chapter_1",
+      "chapter_2",
+      "chapter_3",
+      "chapter_4",
+      "chapter_5",
+      "chapter_6"
+    ],
+    "note": "章节分成两列"
+  },
+  {
+    "id": "transition/centered-line",
+    "role": "transition",
+    "file": "layouts/transition/centered-line.html",
+    "slots": [
+      "kicker",
+      "sentence"
+    ],
+    "note": "章号在上，一句子结论居中"
+  },
+  {
+    "id": "transition/number-sentence",
+    "role": "transition",
+    "file": "layouts/transition/number-sentence.html",
+    "slots": [
+      "number",
+      "sentence"
+    ],
+    "note": "左大章号，右一句话"
+  },
+  {
+    "id": "content/quote-list",
+    "role": "content",
+    "file": "layouts/content/quote-list.html",
+    "slots": [
+      "title",
+      "quote",
+      "source",
+      "point_1",
+      "point_2",
+      "point_3",
+      "point_4"
+    ],
+    "note": "左引文，右编号列表"
+  },
+  {
+    "id": "content/text-evidence",
+    "role": "content",
+    "file": "layouts/content/text-evidence.html",
+    "slots": [
+      "title",
+      "paragraph_1",
+      "paragraph_2",
+      "evidence",
+      "source"
+    ],
+    "note": "左两段正文，右一条证据"
+  },
+  {
+    "id": "content/dominant-number",
+    "role": "content",
+    "file": "layouts/content/dominant-number.html",
+    "slots": [
+      "title",
+      "number",
+      "unit",
+      "note",
+      "support_1",
+      "support_2"
+    ],
+    "note": "一个主数字占左半，右侧两条辅助"
+  },
+  {
+    "id": "content/metric-rows",
+    "role": "content",
+    "file": "layouts/content/metric-rows.html",
+    "slots": [
+      "title",
+      "label_1",
+      "value_1",
+      "note_1",
+      "label_2",
+      "value_2",
+      "note_2",
+      "label_3",
+      "value_3",
+      "note_3",
+      "label_4",
+      "value_4",
+      "note_4"
+    ],
+    "note": "四行指标，不是四张卡片"
+  },
+  {
+    "id": "content/steps",
+    "role": "content",
+    "file": "layouts/content/steps.html",
+    "slots": [
+      "title",
+      "step_1",
+      "step_2",
+      "step_3",
+      "step_4"
+    ],
+    "note": "一条横线串四个步骤"
+  },
+  {
+    "id": "content/timeline",
+    "role": "content",
+    "file": "layouts/content/timeline.html",
+    "slots": [
+      "title",
+      "year_1",
+      "event_1",
+      "year_2",
+      "event_2",
+      "year_3",
+      "event_3",
+      "year_4",
+      "event_4"
+    ],
+    "note": "左侧竖轴，事件挂在右侧"
+  },
+  {
+    "id": "content/comparison",
+    "role": "content",
+    "file": "layouts/content/comparison.html",
+    "slots": [
+      "title",
+      "left_label",
+      "right_label",
+      "left_1",
+      "left_2",
+      "left_3",
+      "right_1",
+      "right_2",
+      "right_3"
+    ],
+    "note": "左右对照，中间一条分隔"
+  },
+  {
+    "id": "content/table",
+    "role": "content",
+    "file": "layouts/content/table.html",
+    "slots": [
+      "title",
+      "head_1",
+      "head_2",
+      "head_3",
+      "cell_11",
+      "cell_12",
+      "cell_13",
+      "cell_21",
+      "cell_22",
+      "cell_23",
+      "cell_31",
+      "cell_32",
+      "cell_33"
+    ],
+    "note": "真实表格，不是卡片"
+  },
+  {
+    "id": "content/statement",
+    "role": "content",
+    "file": "layouts/content/statement.html",
+    "slots": [
+      "kicker",
+      "sentence",
+      "word_1",
+      "word_2",
+      "word_3"
+    ],
+    "note": "一句话撑满页面，底部三个词"
+  },
+  {
+    "id": "ending/thanks",
+    "role": "ending",
+    "file": "layouts/ending/thanks.html",
+    "slots": [
+      "title",
+      "action",
+      "contact"
+    ],
+    "note": "居中致谢，一行联系方式"
+  },
+  {
+    "id": "ending/split-contact",
+    "role": "ending",
+    "file": "layouts/ending/split-contact.html",
+    "slots": [
+      "sentence",
+      "name",
+      "detail_1",
+      "detail_2"
+    ],
+    "note": "左结论，右联系方式"
+  }
+]

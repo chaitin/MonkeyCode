@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>toc/two-column</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; top:72px; left:100px; font-size:42px; font-weight:700; }
+.columns { position:absolute; top:200px; left:100px; right:100px; display:flex; gap:80px; }
+ol { width:820px; list-style:none; padding:0; }
+li { padding:28px 0; border-top:2px solid var(--ink); font-size:32px; line-height:1.35; }
+li span { display:block; margin-bottom:8px; color:var(--accent); font-size:18px; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="toc/two-column" data-role="toc">
+<h1>{{title}}</h1>
+<div class="columns">
+  <ol>
+    <li><span>01</span>{{chapter_1}}</li>
+    <li><span>02</span>{{chapter_2}}</li>
+    <li><span>03</span>{{chapter_3}}</li>
+  </ol>
+  <ol>
+    <li><span>04</span>{{chapter_4}}</li>
+    <li><span>05</span>{{chapter_5}}</li>
+    <li><span>06</span>{{chapter_6}}</li>
+  </ol>
+</div>
+</main>
+</body>
+</html>

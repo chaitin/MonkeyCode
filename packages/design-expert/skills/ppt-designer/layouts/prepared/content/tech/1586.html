@@ -1,0 +1,215 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden}.absolute{position:absolute;}
+.bg-blue-500{background-color:#3b82f6;}
+.bg-gradient-to-br{background-image:linear-gradient(135deg,#f8fafc,#e2e8f0);}
+.bg-green-500{background-color:#22c55e;}
+.bg-red-500{background-color:#ef4444;}
+.border{border:1px solid currentColor;}
+.border-blue-500{border-color:#3b82f6;}
+.border-green-500{border-color:#22c55e;}
+.border-red-500{border-color:#ef4444;}
+.bottom-10{bottom:40px;}
+.bottom-6{bottom:24px;}
+.flex{display:flex;}
+.font-bold{font-weight:700;}
+.font-mono{font-family:monospace;}
+.gap-3{gap:12px;}
+.gap-8{gap:32px;}
+.h-3{height:12px;}
+.h-4{height:16px;}
+.h-96{height:96;}
+.h-\[700px\]{height:700px;}
+.h-\[720px\]{height:720px;}
+.h-\[810px\]{height:810px;}
+.h-full{height:100%;}
+.items-center{align-items:center;}
+.justify-between{justify-content:between;}
+.justify-center{justify-content:center;}
+.left-0{left:0;}
+.left-1\/2{left:50%;}
+.left-6{left:24px;}
+.max-w-4xl{max-width:4xl;}
+.max-w-5xl{max-width:5xl;}
+.mb-1{margin-bottom:4px;}
+.min-w-\[130px\]{min-width:130px;}
+.mt-1{margin-top:4px;}
+.mx-auto{margin-left:auto;margin-right:auto;}
+.my-\[20px\]{margin-top:20px;margin-bottom:20px;}
+.overflow-hidden{overflow:hidden;}
+.p-12{padding:48px;}
+.p-3{padding:12px;}
+.p-6{padding:24px;}
+.relative{position:relative;}
+.right-0{right:0;}
+.rounded{border-radius:0.25rem;}
+.rounded-full{border-radius:9999px;}
+.rounded-lg{border-radius:0.5rem;}
+.shadow-2xl{box-shadow:0 8px 24px rgba(15,23,42,.14);}
+.text-\[14px\]{font-size:14px;}
+.text-\[16px\]{font-size:16px;}
+.text-\[22px\]{font-size:22px;}
+.text-\[42px\]{font-size:42px;}
+.text-blue-400{color:#60a5fa;}
+.text-blue-500{color:#3b82f6;}
+.text-center{text-align:center;}
+.text-cyan-400{color:#22d3ee;}
+.text-gray-400{color:#9ca3af;}
+.text-green-500{color:#22c55e;}
+.text-red-400{color:#f87171;}
+.text-red-500{color:#ef4444;}
+.text-yellow-400{color:#facc15;}
+.top-0{top:0;}
+.top-1\/2{top:50%;}
+.top-12{top:48px;}
+.top-6{top:24px;}
+.transform{transform:translateZ(0);}
+.w-3{width:12px;}
+.w-4{width:16px;}
+.w-\[1350px\]{width:1350px;}
+.w-\[1440px\]{width:1440px;}
+.w-\[700px\]{width:700px;}
+.w-full{width:100%;}
+.z-10{z-index:10;}
+</style></head><body><main data-ppt-slide data-layout="prepared-content-tech-1586" style="width:1440px;height:810px;transform:scale(1.3333333333);transform-origin:top left;position:relative;overflow:hidden"><!-- Template: 科技风格-变体6 (Content #1578) -->
+    <div class="w-[1440px] h-[810px] shadow-2xl relative overflow-hidden bg-gradient-to-br from-slate-950 via-purple-950 to-slate-950">
+        
+        <!-- 雷达扫描背景 -->
+        <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
+            <svg class="w-[700px] h-[700px]" viewBox="0 0 600 600">
+                <!-- 同心圆 -->
+                <circle cx="300" cy="300" r="250" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.3"/>
+                <circle cx="300" cy="300" r="200" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.4"/>
+                <circle cx="300" cy="300" r="150" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.5"/>
+                <circle cx="300" cy="300" r="100" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.6"/>
+                <circle cx="300" cy="300" r="50" fill="none" stroke="#00ffff" stroke-width="2" opacity="0.7"/>
+                
+                <!-- 十字线 -->
+                <line x1="50" y1="300" x2="550" y2="300" stroke="#00ffff" stroke-width="1" opacity="0.3"/>
+                <line x1="300" y1="50" x2="300" y2="550" stroke="#00ffff" stroke-width="1" opacity="0.3"/>
+                
+                <!-- 对角线 -->
+                <line x1="121" y1="121" x2="479" y2="479" stroke="#00ffff" stroke-width="1" opacity="0.2"/>
+                <line x1="479" y1="121" x2="121" y2="479" stroke="#00ffff" stroke-width="1" opacity="0.2"/>
+                
+                <!-- 扫描扇形 (旋转动画) -->
+                <g style="transform-origin: center; animation: rotate 4s linear infinite;">
+                    <path d="M 300 300 L 300 50 A 250 250 0 0 1 477 123 Z" 
+                          fill="url(#scanGradient)" opacity="0.4"/>
+                </g>
+                
+                <defs>
+                    <linearGradient id="scanGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" style="stop-color:#00ffff;stop-opacity:0" />
+                        <stop offset="100%" style="stop-color:#00ffff;stop-opacity:0.6" />
+                    </linearGradient>
+                </defs>
+            </svg>
+        </div>
+        
+        <style>
+            @keyframes rotate {
+                from { transform: rotate(0deg); }
+                to { transform: rotate(360deg); }
+            }
+        </style>
+        
+        <div class="w-full h-full flex items-center justify-center relative">
+            <!-- 内容区域 -->
+            <div class="w-[1350px] h-[720px] mx-auto my-[20px] p-12 flex items-center justify-center relative">
+                <!-- 标题 -->
+                <h2 class="absolute top-12 left-1/2 transform -translate-x-1/2 text-[42px] font-bold text-cyan-400 z-10">
+                    威胁检测雷达
+                </h2>
+                
+                <!-- 雷达目标点 -->
+                <div class="relative w-full max-w-4xl h-96">
+                    <!-- 目标1 - 左上 -->
+                    <div class="absolute" style="top: 5%; left: 5%;">
+                        <div class="relative">
+                            <div class="w-4 h-4 bg-red-500 rounded-full animate-ping"></div>
+                            <div class="w-4 h-4 bg-red-500 rounded-full absolute top-0"></div>
+                            <div class="absolute top-6 left-6 bg-black/90 border border-red-500 p-3 rounded min-w-[130px]">
+                                <p class="text-red-400 font-bold text-[16px] mb-1">高危威胁</p>
+                                <p class="text-gray-400 text-[14px]">DDoS Attack</p>
+                                <p class="text-red-500 text-[14px] mt-1">距离: 2.3km</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 目标2 - 右上 -->
+                    <div class="absolute" style="top: 0%; right: 5%;">
+                        <div class="relative">
+                            <div class="w-3 h-3 bg-yellow-500 rounded-full animate-pulse"></div>
+                            <div class="absolute top-6 right-0 bg-black/90 border border-yellow-500 p-3 rounded min-w-[130px]">
+                                <p class="text-yellow-400 font-bold text-[16px] mb-1">中危警告</p>
+                                <p class="text-gray-400 text-[14px]">SQL Injection</p>
+                                <p class="text-yellow-500 text-[14px] mt-1">距离: 5.7km</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 目标3 - 左下 -->
+                    <div class="absolute" style="bottom: 5%; left: 5%;">
+                        <div class="relative">
+                            <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+                            <div class="absolute bottom-6 left-0 bg-black/90 border border-green-500 p-3 rounded min-w-[130px]">
+                                <p class="text-green-400 font-bold text-[16px] mb-1">低危提示</p>
+                                <p class="text-gray-400 text-[14px]">Port Scan</p>
+                                <p class="text-green-500 text-[14px] mt-1">距离: 8.1km</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 目标4 - 右下 -->
+                    <div class="absolute" style="bottom: 5%; right: 5%;">
+                        <div class="relative">
+                            <div class="w-3 h-3 bg-blue-500 rounded-full"></div>
+                            <div class="absolute bottom-6 right-0 bg-black/90 border border-blue-500 p-3 rounded min-w-[130px]">
+                                <p class="text-blue-400 font-bold text-[16px] mb-1">已识别</p>
+                                <p class="text-gray-400 text-[14px]">Known User</p>
+                                <p class="text-blue-500 text-[14px] mt-1">距离: 1.2km</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 底部状态栏 -->
+                <div class="absolute bottom-10 left-1/2 transform -translate-x-1/2 w-full max-w-5xl">
+                    <div class="bg-slate-900/80 border border-cyan-500/30 rounded-lg p-6">
+                        <div class="flex justify-between items-center">
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
+                                <span class="text-green-400 font-mono text-[16px]">SYSTEM ONLINE</span>
+                            </div>
+                            
+                            <div class="flex gap-8">
+                                <div class="text-center">
+                                    <p class="text-red-400 text-[22px] font-bold">3</p>
+                                    <p class="text-gray-400 text-[14px]">威胁</p>
+                                </div>
+                                <div class="text-center">
+                                    <p class="text-yellow-400 text-[22px] font-bold">7</p>
+                                    <p class="text-gray-400 text-[14px]">警告</p>
+                                </div>
+                                <div class="text-center">
+                                    <p class="text-cyan-400 text-[22px] font-bold">245</p>
+                                    <p class="text-gray-400 text-[14px]">监控中</p>
+                                </div>
+                                <div class="text-center">
+                                    <p class="text-green-400 text-[22px] font-bold">99.7%</p>
+                                    <p class="text-gray-400 text-[14px]">检测率</p>
+                                </div>
+                            </div>
+                            
+                            <div class="font-mono text-cyan-400 text-[16px]">
+                                <span id="radar-time"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        
+    </div>
+</main></body></html>

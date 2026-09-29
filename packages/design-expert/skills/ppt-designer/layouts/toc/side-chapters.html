@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>toc/side-chapters</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.side { position:absolute; left:0; top:0; width:620px; height:1080px; background:var(--ink); color:var(--bg); padding:140px 72px; }
+.side h1 { font-size:64px; line-height:1.15; font-weight:700; }
+ol { position:absolute; left:740px; top:160px; width:1000px; list-style:none; padding:0; }
+li { display:flex; gap:28px; align-items:baseline; padding:22px 0; border-bottom:1px solid var(--line); font-size:32px; }
+li span { color:var(--accent); font-size:22px; width:48px; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="toc/side-chapters" data-role="toc">
+<div class="side"><h1>{{title}}</h1></div>
+<ol>
+  <li><span>01</span>{{chapter_1}}</li>
+  <li><span>02</span>{{chapter_2}}</li>
+  <li><span>03</span>{{chapter_3}}</li>
+  <li><span>04</span>{{chapter_4}}</li>
+  <li><span>05</span>{{chapter_5}}</li>
+  <li><span>06</span>{{chapter_6}}</li>
+</ol>
+</main>
+</body>
+</html>

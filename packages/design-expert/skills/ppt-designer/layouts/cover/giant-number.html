@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>cover/giant-number</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.num { position:absolute; left:80px; top:250px; font-size:280px; line-height:0.85; font-weight:700; color:var(--accent); }
+.copy { position:absolute; left:760px; top:360px; width:1000px; }
+h1 { font-size:72px; line-height:1.15; font-weight:700; }
+.sub { margin-top:32px; font-size:28px; line-height:1.5; color:var(--muted); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="cover/giant-number" data-role="cover">
+<p class="num">{{number}}</p>
+<div class="copy">
+  <h1>{{title}}</h1>
+  <p class="sub">{{subtitle}}</p>
+</div>
+</main>
+</body>
+</html>

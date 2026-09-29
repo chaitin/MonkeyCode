@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/table</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; left:100px; top:64px; font-size:42px; font-weight:700; }
+table { position:absolute; left:100px; top:190px; width:1720px; border-collapse:collapse; }
+th, td { text-align:left; padding:28px 24px; border-bottom:1px solid var(--line); font-size:26px; line-height:1.35; }
+th { font-size:20px; color:var(--accent); font-weight:700; border-bottom:2px solid var(--ink); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/table" data-role="content">
+<h1>{{title}}</h1>
+<table>
+  <thead><tr><th>{{head_1}}</th><th>{{head_2}}</th><th>{{head_3}}</th></tr></thead>
+  <tbody>
+    <tr><td>{{cell_11}}</td><td>{{cell_12}}</td><td>{{cell_13}}</td></tr>
+    <tr><td>{{cell_21}}</td><td>{{cell_22}}</td><td>{{cell_23}}</td></tr>
+    <tr><td>{{cell_31}}</td><td>{{cell_32}}</td><td>{{cell_33}}</td></tr>
+  </tbody>
+</table>
+</main>
+</body>
+</html>

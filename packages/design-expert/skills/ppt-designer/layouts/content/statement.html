@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/statement</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.kicker { position:absolute; left:120px; top:160px; letter-spacing:0.2em; color:var(--accent); font-size:20px; }
+h1 { position:absolute; left:120px; top:280px; width:1500px; font-size:72px; line-height:1.25; font-weight:700; }
+.words { position:absolute; left:120px; bottom:120px; display:flex; gap:64px; }
+.words p { font-size:28px; padding-top:12px; border-top:2px solid var(--ink); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/statement" data-role="content">
+<p class="kicker">{{kicker}}</p>
+<h1>{{sentence}}</h1>
+<div class="words"><p>{{word_1}}</p><p>{{word_2}}</p><p>{{word_3}}</p></div>
+</main>
+</body>
+</html>

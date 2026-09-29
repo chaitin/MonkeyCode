@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>cover/corner-marks</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.mark { position:absolute; width:72px; height:72px; border-color:var(--ink); border-style:solid; }
+.tl { top:72px; left:72px; border-width:3px 0 0 3px; }
+.tr { top:72px; right:72px; border-width:3px 3px 0 0; }
+.bl { bottom:72px; left:72px; border-width:0 0 3px 3px; }
+.br { bottom:72px; right:72px; border-width:0 3px 3px 0; }
+h1 { position:absolute; top:390px; left:240px; right:240px; text-align:center; font-size:80px; line-height:1.15; font-weight:700; }
+.sub { position:absolute; top:640px; left:420px; right:420px; text-align:center; font-size:28px; color:var(--muted); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="cover/corner-marks" data-role="cover">
+<div class="mark tl"></div><div class="mark tr"></div><div class="mark bl"></div><div class="mark br"></div>
+<h1>{{title}}</h1>
+<p class="sub">{{subtitle}}</p>
+</main>
+</body>
+</html>

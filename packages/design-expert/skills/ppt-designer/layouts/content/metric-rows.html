@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/metric-rows</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; left:100px; top:72px; font-size:44px; font-weight:700; }
+.rows { position:absolute; left:100px; right:100px; top:200px; }
+.row { display:flex; align-items:baseline; gap:32px; padding:28px 0; border-bottom:1px solid var(--line); }
+.label { width:280px; font-size:24px; color:var(--muted); }
+.value { width:360px; font-size:42px; font-weight:700; color:var(--accent); }
+.note { flex:1; font-size:24px; line-height:1.4; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/metric-rows" data-role="content">
+<h1>{{title}}</h1>
+<div class="rows">
+  <div class="row"><p class="label">{{label_1}}</p><p class="value">{{value_1}}</p><p class="note">{{note_1}}</p></div>
+  <div class="row"><p class="label">{{label_2}}</p><p class="value">{{value_2}}</p><p class="note">{{note_2}}</p></div>
+  <div class="row"><p class="label">{{label_3}}</p><p class="value">{{value_3}}</p><p class="note">{{note_3}}</p></div>
+  <div class="row"><p class="label">{{label_4}}</p><p class="value">{{value_4}}</p><p class="note">{{note_4}}</p></div>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden}.bg-gradient-to-br{background-image:linear-gradient(135deg,#f8fafc,#e2e8f0);}
+.bg-slate-800{background-color:#1e293b;}
+.border{border:1px solid currentColor;}
+.border-slate-700{border-color:#334155;}
+.flex{display:flex;}
+.flex-1{flex:1 1 0%;}
+.flex-col{flex-direction:column;}
+.font-bold{font-weight:700;}
+.font-mono{font-family:monospace;}
+.gap-6{gap:24px;}
+.grid{display:grid;}
+.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr));}
+.h-\[720px\]{height:720px;}
+.h-\[810px\]{height:810px;}
+.items-center{align-items:center;}
+.mb-1{margin-bottom:4px;}
+.mb-2{margin-bottom:8px;}
+.mb-3{margin-bottom:12px;}
+.mb-4{margin-bottom:16px;}
+.ml-4{margin-left:16px;}
+.ml-8{margin-left:32px;}
+.mr-2{margin-right:8px;}
+.mx-auto{margin-left:auto;margin-right:auto;}
+.my-\[20px\]{margin-top:20px;margin-bottom:20px;}
+.overflow-hidden{overflow:hidden;}
+.p-3{padding:12px;}
+.p-4{padding:16px;}
+.p-5{padding:20px;}
+.pb-6{padding-bottom:24px;}
+.pt-5{padding-top:20px;}
+.px-4{padding-left:16px;padding-right:16px;}
+.py-2{padding-top:8px;padding-bottom:8px;}
+.relative{position:relative;}
+.rounded-lg{border-radius:0.5rem;}
+.rounded-xl{border-radius:0.75rem;}
+.shadow-2xl{box-shadow:0 8px 24px rgba(15,23,42,.14);}
+.text-\[12px\]{font-size:12px;}
+.text-\[13px\]{font-size:13px;}
+.text-\[14px\]{font-size:14px;}
+.text-\[16px\]{font-size:16px;}
+.text-\[18px\]{font-size:18px;}
+.text-\[20px\]{font-size:20px;}
+.text-\[42px\]{font-size:42px;}
+.text-center{text-align:center;}
+.text-slate-300{color:#cbd5e1;}
+.text-slate-400{color:#94a3b8;}
+.text-slate-500{color:#64748b;}
+.text-white{color:#fff;}
+.w-8{width:32px;}
+.w-\[1350px\]{width:1350px;}
+.w-\[1440px\]{width:1440px;}
+</style></head><body><main data-ppt-slide data-layout="prepared-content-educational-1664" style="width:1440px;height:810px;transform:scale(1.3333333333);transform-origin:top left;position:relative;overflow:hidden"><!-- Template: 教育风格-变体24 (Content #1664) - Python循环·for语句 -->
+<div class="w-[1440px] h-[810px] shadow-2xl relative overflow-hidden bg-gradient-to-br from-[#1a1a2e] to-[#16213e]">
+    
+    <!-- 内容填充区域 -->
+    <div class="w-[1350px] h-[720px] mx-auto my-[20px] flex flex-col">
+        
+        <!-- 标题区 -->
+        <div class="text-center pt-5 pb-6">
+            <h1 class="text-[42px] font-bold text-emerald-400 mb-2 font-mono">for 循环</h1>
+            <p class="text-[18px] text-slate-400 font-mono">重复执行代码的魔法</p>
+        </div>
+        
+        <!-- 主内容区 -->
+        <div class="grid grid-cols-2 gap-6 px-4 flex-1">
+            
+            <!-- 左侧：代码示例 -->
+            <div class="space-y-5">
+                <div class="bg-slate-900/50 rounded-xl border border-slate-700 overflow-hidden">
+                    <div class="bg-slate-800 px-4 py-2 border-b border-slate-700">
+                        <span class="text-[12px] text-emerald-400 font-mono">基本语法</span>
+                    </div>
+                    <div class="p-5 font-mono text-[14px] space-y-1">
+                        <div class="flex"><span class="text-slate-500 w-8">1</span><span><span class="text-pink-400">for</span> <span class="text-sky-300">i</span> <span class="text-pink-400">in</span> <span class="text-violet-400">range</span>(<span class="text-amber-400">5</span>):</span></div>
+                        <div class="flex"><span class="text-slate-500 w-8">2</span><span class="ml-8"><span class="text-emerald-400">print</span>(<span class="text-sky-300">i</span>)</span></div>
+                    </div>
+                </div>
+                <div class="bg-emerald-900/20 border border-emerald-500/30 rounded-xl p-5">
+                    <h3 class="text-[18px] font-bold text-emerald-400 mb-3 font-mono">运行结果</h3>
+                    <div class="bg-slate-900/50 rounded-lg p-4 font-mono text-emerald-300 text-[14px] space-y-0.5">
+                        <div>0</div><div>1</div><div>2</div><div>3</div><div>4</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 右侧：说明区 -->
+            <div class="space-y-5">
+                <div class="bg-slate-800/50 rounded-xl border border-slate-700 p-5">
+                    <h3 class="text-[20px] font-bold text-white mb-4">理解 range() 函数</h3>
+                    <div class="space-y-3 text-[14px]">
+                        <div class="bg-slate-900/50 rounded-lg p-3">
+                            <p class="text-sky-400 font-mono mb-1">range(5)</p>
+                            <p class="text-slate-300">生成0,1,2,3,4 (从0开始，不包括5)</p>
+                        </div>
+                        <div class="bg-slate-900/50 rounded-lg p-3">
+                            <p class="text-sky-400 font-mono mb-1">range(1, 6)</p>
+                            <p class="text-slate-300">生成1,2,3,4,5 (从1到5)</p>
+                        </div>
+                        <div class="bg-slate-900/50 rounded-lg p-3">
+                            <p class="text-sky-400 font-mono mb-1">range(0, 10, 2)</p>
+                            <p class="text-slate-300">生成0,2,4,6,8 (步长为2)</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-sky-500/10 border border-sky-500/30 rounded-xl p-5">
+                    <h3 class="text-[16px] font-bold text-sky-400 mb-3 flex items-center font-mono">
+                        <span class="text-[18px] mr-2">💡</span>实战案例
+                    </h3>
+                    <div class="bg-slate-900/50 rounded-lg p-4 font-mono text-[13px] space-y-1">
+                        <div class="text-slate-500"># 打印9的乘法表</div>
+                        <div><span class="text-pink-400">for</span> <span class="text-sky-300">i</span> <span class="text-pink-400">in</span> <span class="text-violet-400">range</span>(<span class="text-amber-400">1</span>, <span class="text-amber-400">10</span>):</div>
+                        <div class="ml-4"><span class="text-emerald-400">print</span>(<span class="text-emerald-400">f"9 x {"{"}i{"}"} = {"{"}9*i{"}"}"</span>)</div>
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+        
+    </div>
+    
+</div>
+</main></body></html>

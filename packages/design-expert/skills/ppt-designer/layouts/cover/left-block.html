@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>cover/left-block</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.panel { position:absolute; top:0; right:0; width:640px; height:1080px; background:var(--accent); }
+.copy { position:absolute; top:280px; left:120px; width:980px; }
+.kicker { font-size:22px; letter-spacing:0.18em; color:var(--accent); }
+h1 { margin-top:28px; font-size:78px; line-height:1.12; font-weight:700; }
+.sub { margin-top:36px; font-size:30px; line-height:1.5; color:var(--muted); width:820px; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="cover/left-block" data-role="cover">
+<div class="panel"></div>
+<div class="copy">
+  <p class="kicker">{{kicker}}</p>
+  <h1>{{title}}</h1>
+  <p class="sub">{{subtitle}}</p>
+</div>
+</main>
+</body>
+</html>

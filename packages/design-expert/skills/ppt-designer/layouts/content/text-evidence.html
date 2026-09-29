@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/text-evidence</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.main { position:absolute; left:100px; top:120px; width:1080px; }
+h1 { font-size:52px; line-height:1.2; font-weight:700; }
+p.body { margin-top:36px; font-size:28px; line-height:1.55; }
+.evidence { position:absolute; right:80px; top:220px; width:560px; padding-top:24px; border-top:4px solid var(--accent); }
+.evidence h2 { font-size:22px; color:var(--accent); font-weight:700; }
+.evidence p { margin-top:18px; font-size:26px; line-height:1.45; }
+.evidence .source { margin-top:28px; font-size:18px; color:var(--muted); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/text-evidence" data-role="content">
+<div class="main">
+  <h1>{{title}}</h1>
+  <p class="body">{{paragraph_1}}</p>
+  <p class="body">{{paragraph_2}}</p>
+</div>
+<aside class="evidence">
+  <h2>证据</h2>
+  <p>{{evidence}}</p>
+  <p class="source">{{source}}</p>
+</aside>
+</main>
+</body>
+</html>
