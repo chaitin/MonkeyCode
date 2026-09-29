@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { BROWSER_ID, BROWSER_TOOL_NAMES, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge.ts'
+import type { BrowserResearchResult } from './research.ts'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
 import type { BrowserUploadLease } from './uploads.ts'
@@ -41,9 +42,10 @@ export class BrowserService extends EventEmitter {
   private revision = 0
   private mcp: BrowserMcpServer
   private expiry: ReturnType<typeof setInterval>
+  private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
 
-  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore) {
-    super(); this.bridge = bridge; this.storeFor = storeFor
+  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) {
+    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
     bridge.on('event', (connectionId, event) => { void this.onEvent(connectionId, event).catch(error => {
       const reason = error instanceof BrowserControlError ? error.code : 'invalid_bridge_message'
@@ -329,7 +331,7 @@ export class BrowserService extends EventEmitter {
   private changed(sessionId?: string): void { this.revision++; this.emit('changed', sessionId) }
   private assertRunnable(scope: BrowserScope, target: Target | undefined, name: BrowserToolName): BrowserSessionRegistration {
     const registration = this.registered(scope)
-    if (!registration.enabled || registration.mode === 'plan' || !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')
+    if (!registration.enabled || registration.mode === 'plan' || name !== 'browser_research' && !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')
     if (registration.stopped) throw new BrowserControlError('cancelled')
     if (name === 'browser_screenshot' && !registration.supportsImages) throw new BrowserControlError('model_vision_unavailable')
     if (!target) return registration
@@ -370,15 +372,15 @@ export class BrowserService extends EventEmitter {
       const record: BrowserOperationRecord = { operation, hash, epoch: epoch.runtimeEpoch, generation: epoch.engineGeneration }
       rejected = { store, record }
       // browser_open_tab creates its own tab; everything else names one it listed.
-      const opening = name === 'browser_open_tab'
-      if (name !== 'browser_tabs' && !opening) await this.attach(scope, String(args.tabId))
-      const target = name === 'browser_tabs' || opening ? undefined : this.target(scope, String(args.tabId))
+      const opening = name === 'browser_open_tab', researching = name === 'browser_research'
+      if (name !== 'browser_tabs' && !opening && !researching) await this.attach(scope, String(args.tabId))
+      const target = name === 'browser_tabs' || opening || researching ? undefined : this.target(scope, String(args.tabId))
       operation.grantRevision = target?.tab.revision
       this.assertRunnable(scope, target, name)
       if (args.frameId !== undefined && !this.connections.get(target!.tab.connectionId)?.tools.includes('browser_frames')) throw new BrowserControlError('unsupported_capability')
       if (name === 'browser_close_tab' && !target?.tab.createdByAgent) throw new BrowserControlError('tab_close_not_owned')
       if (target && target.queued >= 16) throw new BrowserControlError('browser_busy')
-      const timeout = ['browser_navigate', 'browser_open_tab'].includes(name) ? 30_000 : name === 'browser_wait' ? Number(args.timeoutMs ?? 10_000) : 10_000
+      const timeout = ['browser_navigate', 'browser_open_tab', 'browser_research'].includes(name) ? 30_000 : name === 'browser_wait' ? Number(args.timeoutMs ?? 10_000) : 10_000
       const deadline = Date.now() + timeout
       const run = async () => {
         let dispatched = false
@@ -393,6 +395,14 @@ export class BrowserService extends EventEmitter {
           this.assertRunnable(scope, target, name)
           if (target && operation.grantRevision !== target.tab.revision) throw new BrowserControlError('stale_grant')
           store.save(record)
+          if (researching) {
+            dispatched = true
+            if (!this.research) throw new BrowserControlError('browser_research_unavailable')
+            operation.data = await this.research(scope, args.queries as string[], combined)
+            operation.outcome = 'succeeded'; operation.endedAt = Date.now()
+            store.save(record)
+            return this.encode(operation)
+          }
           if (opening) {
             dispatched = true
             const tab = await this.createOpenedTab(scope, String(args.url))
