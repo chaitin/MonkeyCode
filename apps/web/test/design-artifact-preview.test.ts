@@ -114,6 +114,40 @@ test('design preview is a separate surface and releases its renderer when leavin
   assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
 })
 
+test('image slide browser preview publishes relative assets without inlining them', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requested: string[] = []
+  const published: string[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
+      requested.push(path)
+      if (path.endsWith('index.html')) return { kind: 'html', content: '<img src="assets/slide.png">' }
+      return { kind: 'image', imageUrl: `data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}` }
+    } }) },
+    '@/services/host': { host: { htmlPreview: { publish: async (_scope: unknown, _path: string, content: string) => {
+      published.push(content)
+      return 'http://127.0.0.1:1234/preview'
+    } } } },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview() {
+    const navigation = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: true }, true)
+    return React.createElement('span', null, navigation?.url)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview)))
+  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html'])
+  assert.equal(published.length, 1)
+  assert.match(published[0]!, /src="assets\/slide.png"/)
+  assert.doesNotMatch(published[0]!, /data:image\/png/)
+  assert.match(published[0]!, /data-monkeyai-fit/)
+  assert.match(container.textContent ?? '', /127\.0\.0\.1/)
+})
+
 test('deck preview follows the slide footer, not a misleading title number', async () => {
   const loader = createSourceLoader({})
   const { deckSlideOrder, slideFooterPage } = loader.load(loader.source('pages/deck-slide-order.ts'))
@@ -138,7 +172,7 @@ test('deck preview follows the slide footer, not a misleading title number', asy
   ]).map((node: { id: string }) => node.id), ['cover', 'later'])
 })
 
-test('HTML slide preview is labeled as supplementary and loads bounded artifact assets', async t => {
+test('HTML slide preview identifies editable PPTX source and loads bounded artifact assets', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: string[] = []
@@ -158,7 +192,7 @@ test('HTML slide preview is labeled as supplementary and loads bounded artifact 
   await React.act(async () => root.render(React.createElement(DesignArtifactPreview, {
     scope, designPath: '.monkeyai/design/1', nodes, deck: true, revision: 1,
   })))
-  assert.match(container.textContent ?? '', /HTML 辅助预览，不代表最终 PPTX/)
+  assert.match(container.textContent ?? '', /可编辑 PPTX 的 HTML 页面来源/)
   assert.equal(container.querySelectorAll('.design-artifact-preview-pages button').length, nodes.length)
   assert.equal(container.querySelector('.design-artifact-preview-pages button')?.textContent, `1${nodes[0]?.title}`)
   const preview = container.querySelector('[data-testid="html-preview"]')?.textContent ?? ''

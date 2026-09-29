@@ -542,8 +542,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     begin(event, tool === 'crop' && node.type === 'image' ? 'crop' : tool === 'erase' ? 'erase' : 'move', node)
   }
   const setImage = (patch: Partial<Pick<ImageCanvasNode, 'rotation' | 'flipX' | 'flipY' | 'opacity'>> & { crop?: ImageCanvasNode['crop'] | null; mask?: ImageCanvasNode['mask'] | null }) => selectedImage && !isNodeLocked(selectedImage) && void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', ...patch } })
-  const nodes = useMemo(() => document?.nodes.map(node => effectiveNode(node, interaction, pointer)).filter(node => !node.hidden) ?? [], [document, interaction, pointer])
-  const navigationNodes = useMemo(() => document?.nodes ?? [], [document])
+  const nodes = useMemo(() => document?.nodes.map(node => effectiveNode(node, interaction, pointer)).filter(node => !node.hidden && !(node.type === 'html' && node.draft)) ?? [], [document, interaction, pointer])
+  const navigationNodes = useMemo(() => document?.nodes.filter(node => !(node.type === 'html' && node.draft)) ?? [], [document])
   const selectedNodes = nodes.filter(node => selection.nodeIds.includes(node.id))
   const multiSelection = selectedNodes.length > 1
   const compositeNode = selectedNodes.find((node): node is HtmlCanvasNode => node.id === selected && node.type === 'html')

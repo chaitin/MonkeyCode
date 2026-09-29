@@ -11,6 +11,7 @@
       "canvas_create_html",
       "canvas_add_artifact_asset",
       "canvas_commit_html",
+      "canvas_prepare_pptx",
       "canvas_capture_preview",
       "design_jury_submit",
       "canvas_create_image",

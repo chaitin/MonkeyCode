@@ -73,7 +73,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       </div>}
       <button type="button" disabled={!path} onClick={() => setRefresh(value => value + 1)}>刷新</button>
     </div>
-    {deck && <p className="design-artifact-preview-note">此处是 HTML 辅助预览，不代表最终 PPTX 文件的实际渲染效果。</p>}
+    {deck && <p className="design-artifact-preview-note">此处展示可编辑 PPTX 的 HTML 页面来源；导出后仍需检查 Office 中的字体和排版。</p>}
     <div className="design-artifact-preview-body">
     {deck && <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
       {nodes.map((item, pageIndex) => <li key={item.id}>
@@ -87,7 +87,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       </li>)}
     </ol>}
     <div className={`design-artifact-preview-stage${deck ? ' is-deck' : ''}${viewport === 'mobile' && !deck ? ' is-mobile' : ''}`}>
-      {!path ? <p role="status">{deck ? '等待生成幻灯片 HTML 辅助预览' : '等待生成网页原型'}</p>
+      {!path ? <p role="status">{deck ? '等待生成幻灯片 HTML 页面' : '等待生成网页原型'}</p>
         : error ? <p role="alert">预览加载失败，请检查页面文件。</p>
           : page?.path !== path ? <p role="status">正在加载预览…</p>
             : <div className="design-artifact-preview-frame"><HtmlPreview key={`${path}:${revision}:${refresh}`} scope={scope} path={path} content={deck ? fitSlidePreview(page.content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : page.content} /></div>}

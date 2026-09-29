@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join, relative, sep } from 'node:path'
+import { existsSync, lstatSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
@@ -326,9 +327,12 @@ export class DesignCanvasService {
   async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
-      const designType = this.sessions.get(sessionId)?.design?.designType
+      const design = this.sessions.get(sessionId)?.design
+      const designType = design?.designType
+      if (designType === 'prototype' && !design?.styleDecision && !design?.styleRef
+        && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError('prototype_style_choice_required')
       const slideIndex = input.slideIndex
-      if (designType === 'slide_deck' && (!Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
+      if (designType === 'slide_deck' && (typeof slideIndex !== 'number' || !Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
       if (slideIndex !== undefined && this.canvases.get(location).nodes.some(node => node.type === 'html' && node.slideIndex === slideIndex)) throw new Error('duplicate_canvas_slide_index')
       const nodeId = randomUUID()
       const width = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
@@ -344,7 +348,7 @@ export class DesignCanvasService {
         contentWidth: width,
         contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
-        ...(slideIndex === undefined ? {} : { slideIndex }),
+        ...(slideIndex === undefined ? {} : { slideIndex, draft: true }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }
@@ -456,6 +460,27 @@ export class DesignCanvasService {
     })
   }
 
+  async preparePptx(sessionId: string): Promise<{ manifestPath: string; slideCount: number }> {
+    const location = await this.location(sessionId)
+    if (this.sessions.get(sessionId)?.design?.designType !== 'slide_deck') throw new CanvasError('not_a_slide_deck')
+    return this.wrap(() => {
+      const slides = this.canvases.get(location).nodes
+        .filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined && !node.hidden)
+        .sort((a, b) => a.slideIndex! - b.slideIndex!)
+      if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new CanvasError('invalid_pptx_slide_order')
+      if (slides.some(node => node.draft)) throw new CanvasError('pptx_slide_not_committed')
+      const items = slides.map((node, index) => {
+        const artifactPath = join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id)
+        const file = join(artifactPath, 'index.html')
+        if (!existsSync(file) || !lstatSync(file).isFile()) throw new CanvasError('pptx_slide_not_committed')
+        return { slide_index: index + 1, artifact_path: artifactPath }
+      })
+      const manifestPath = join(location.workspace, '.monkeyai/design', location.canvasId, 'slide-manifest.json')
+      writeFileSync(manifestPath, JSON.stringify({ workspace: location.workspace, slides: items }, null, 2))
+      return { manifestPath, slideCount: slides.length }
+    })
+  }
+
   async commitHtml(sessionId: string, nodeId: string): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
@@ -463,7 +488,7 @@ export class DesignCanvasService {
       const node = this.canvases.get(location).nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
-      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, preview: null } })
+      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, draft: false, preview: null } })
       return { operation, document: this.canvases.apply(location, operation) }
     })
   }

@@ -18,7 +18,7 @@ export type DesignType = (typeof DESIGN_TYPES)[number]
 export type DesignTaskPhase = 'BRIEFING' | 'DESIGNING' | 'DESIGN_REVIEW' | 'READY_TO_GENERATE' | 'GENERATING_APPLICATION' | 'APPLICATION'
 
 export interface DesignResourceRef {
-  kind: 'template' | 'design-system'
+  kind: 'template' | 'design-system' | 'style'
   id: string
   version: string
   digest: string
@@ -33,6 +33,10 @@ export interface DesignCatalogItem {
   previewWidth?: number
   previewHeight?: number
   examplePrompt?: string
+  category?: string
+  context?: string
+  colors?: string[]
+  capabilities?: string[]
 }
 
 export interface DesignCatalogRequest {
@@ -40,6 +44,8 @@ export interface DesignCatalogRequest {
   query?: string
   mode?: string
   category?: string
+  resource?: 'style' | 'design-system'
+  context?: string
 }
 
 export interface DesignCatalogDetailRequest {
@@ -49,6 +55,7 @@ export interface DesignCatalogDetailRequest {
 export interface DesignCatalog {
   templates: DesignCatalogItem[]
   designSystems: DesignCatalogItem[]
+  styles?: DesignCatalogItem[]
   /** Whether the full OhMyInspire MCP catalog is available to the agent. */
   ohMyInspireMcpConnected: boolean
   error?: string
@@ -63,6 +70,8 @@ export interface DesignTaskSelection {
   templateRef: DesignResourceRef | null
   /** The client always sends an explicit object or null. */
   designSystemRef: DesignResourceRef | null
+  /** Optional for older clients and non-prototype tasks. */
+  styleRef?: DesignResourceRef | null
   mediaModelId: string | null
 }
 
@@ -74,6 +83,8 @@ export interface DesignSnapshotState {
 }
 
 export interface DesignTaskState extends DesignTaskSelection {
+  /** First prototype generation is gated until the user selects a style or explicitly delegates the choice. */
+  styleDecision?: 'selected' | 'skipped'
   phase: DesignTaskPhase
   designSessionId: string
   /** Local canvas identity is independent from the agent session. Missing on legacy sessions. */

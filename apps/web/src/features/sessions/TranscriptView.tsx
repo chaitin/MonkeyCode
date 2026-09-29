@@ -244,7 +244,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.question && !(view.design?.designType === 'prototype' && view.question.questions.some(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`))) && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
@@ -307,22 +307,41 @@ interface MessageRowProps {
   onReuseMessage?: ReuseMessage
 }
 
+const PREFERENCE_MARKERS = ['\n\n本次设计偏好：', '\n\n设计偏好：', '\n\nDesign preferences: ']
+const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-xs leading-4 text-foreground'
+
+function splitDesignPreference(text: string) {
+  const preferenceMarker = PREFERENCE_MARKERS.find(marker => text.includes(marker))
+  if (!preferenceMarker) return { body: text, preference: '' }
+  const marker = text.indexOf(preferenceMarker)
+  return { body: text.slice(0, marker), preference: text.slice(marker + preferenceMarker.length).trim() }
+}
+
 function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
-  return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
-    <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground${pending ? ' opacity-70' : ''}`}>
-      {template && <div className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs" role="group" aria-label={t('design.template')}>
-        {template.previewUrl && <img src={template.previewUrl} alt="" className="h-10 w-8 shrink-0 rounded object-cover" />}
+  const visible = visibleUserParts(parts)
+  const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
+  const bubbleParts = visible.filter(part => part.type !== 'text' || splitDesignPreference(part.text).body)
+  return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end" data-message-id={id} data-role="user">
+    {(template || preference) && <div className="flex max-w-full flex-wrap justify-end gap-1">
+      {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
+        {template.previewUrl && <img src={template.previewUrl} alt="" className="h-6 w-5 shrink-0 rounded object-cover" />}
         <span className="min-w-0 truncate">{template.name}</span>
       </div>}
-      {visibleUserParts(parts).map((part, partIndex) =>
+      {preference && <div className={contextChipClass} role="note" aria-label={t('design.preference.header')} title={preference}>
+        <span className="shrink-0 font-medium text-muted-foreground">{t('design.preference.header').replace(/[：: ]+$/, '')}</span>
+        <span className="min-w-0 truncate">{preference}</span>
+      </div>}
+    </div>}
+    {bubbleParts.length > 0 && <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground${pending ? ' opacity-70' : ''}`}>
+      {bubbleParts.map((part, partIndex) =>
         part.type === 'canvas_node' ? (
           <span key={partIndex} title={part.title} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs">
             <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
             <span className="truncate">{part.title}</span>
           </span>
         ) : part.type === 'text' ? (
-          <span key={partIndex}>{mentionSegments(part.text).map((segment, segmentIndex) => segment.type === 'text'
+          <span key={partIndex}>{mentionSegments(splitDesignPreference(part.text).body).map((segment, segmentIndex) => segment.type === 'text'
             ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
             : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>
         ) : part.type === 'file' && isImageFile(part.name) ? (
@@ -335,7 +354,7 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           </span>
         ) : null,
       )}
-    </div>
+    </div>}
     {children}
   </div>
 }

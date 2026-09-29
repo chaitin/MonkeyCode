@@ -29,7 +29,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(expert.skills.some(skill => skill.name === 'logo-design'))
   const sourceExpert = builtinDesignExpert(fileURLToPath(new URL('../../../design-expert/', import.meta.url)))
   assert.ok(sourceExpert.skills.some(skill => skill.name === 'image-generation' && skill.invokable))
-  assert.ok(sourceExpert.skills.some(skill => skill.name === 'codex-ppt' && skill.invokable))
+  assert.ok(sourceExpert.skills.some(skill => skill.name === 'ppt-designer' && skill.invokable))
   assert.ok(expert.skills.some(skill => skill.name === 'greeting-card-design'))
   assert.ok(expert.skills.some(skill => skill.name === 'craft-typography' && !skill.invokable))
   const manifest = JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }

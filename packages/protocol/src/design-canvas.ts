@@ -5,6 +5,7 @@ export const DESIGN_CANVAS_TOOLS = [
   'canvas_create_html',
   'canvas_add_artifact_asset',
   'canvas_commit_html',
+  'canvas_prepare_pptx',
   'canvas_capture_preview',
   'design_jury_submit',
   'canvas_create_image',
@@ -60,6 +61,8 @@ export interface HtmlCanvasNode extends CanvasNodeBase {
   entry: string
   /** PPTX 页序，从 1 开始，与最终 .pptx 一致。封面是 1。只有 slide_deck 使用。 */
   slideIndex?: number
+  /** 页面创建后、HTML 首次提交前的草稿状态。 */
+  draft?: boolean
   preview?: string
   passThrough?: boolean
   contentWidth?: number
@@ -81,7 +84,7 @@ export interface CanvasNodeCommonPatch {
 
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null })
-  | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; preview?: string | null; passThrough?: boolean })
+  | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; draft?: boolean; preview?: string | null; passThrough?: boolean })
 
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }

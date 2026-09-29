@@ -1,0 +1,1346 @@
+[
+  {
+    "id": "deck-academic-research",
+    "context": "deck",
+    "slug": "academic-research",
+    "title": "Academic research",
+    "description": "Evidence-led slides, disciplined figures, and rigorous explanatory flow.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-academic-research-v1.webp",
+      "alt": "Academic research deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-bento",
+    "context": "deck",
+    "slug": "bento",
+    "title": "Bento modular",
+    "description": "Calm reusable modules with obvious grouping and rhythm.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-bento-v1.webp",
+      "alt": "Bento modular deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-bold-storytelling",
+    "context": "deck",
+    "slug": "bold-storytelling",
+    "title": "Bold storytelling",
+    "description": "Expressive shapes and lively compositions for memorable beats.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-bold-storytelling-v1.webp",
+      "alt": "Bold storytelling deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-cinematic-dark",
+    "context": "deck",
+    "slug": "cinematic-dark",
+    "title": "Cinematic dark",
+    "description": "Image-led narrative with rich contrast and dramatic pacing.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-cinematic-dark-v1.webp",
+      "alt": "Cinematic dark deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-clay-3d",
+    "context": "deck",
+    "slug": "clay-3d",
+    "title": "Clay 3D",
+    "description": "Tactile rounded objects with a warm, playful dimensionality.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-clay-3d-v1.webp",
+      "alt": "Clay 3D deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-data-briefing",
+    "context": "deck",
+    "slug": "data-briefing",
+    "title": "Data briefing",
+    "description": "Dense but legible systems for metrics, diagrams, and decisions.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-data-briefing-v1.webp",
+      "alt": "Data briefing deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-editorial-narrative",
+    "context": "deck",
+    "slug": "editorial-narrative",
+    "title": "Editorial narrative",
+    "description": "Warm paper, confident hierarchy, and paced storytelling.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-editorial-narrative-v1.webp",
+      "alt": "Editorial narrative deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-education-lesson",
+    "context": "deck",
+    "slug": "education-lesson",
+    "title": "Education lesson",
+    "description": "Friendly concept sequences that make learning easy to follow.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-education-lesson-v1.webp",
+      "alt": "Education lesson deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-experimental-grid",
+    "context": "deck",
+    "slug": "experimental-grid",
+    "title": "Experimental grid",
+    "description": "High contrast, assertive type, and unconventional pacing.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-experimental-grid-v1.webp",
+      "alt": "Experimental grid deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-formal-corporate",
+    "context": "deck",
+    "slug": "formal-corporate",
+    "title": "Formal corporate",
+    "description": "Executive structure, credible claims, and clear charts.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-formal-corporate-v1.webp",
+      "alt": "Formal corporate deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-mono-terminal",
+    "context": "deck",
+    "slug": "mono-terminal",
+    "title": "Monochrome terminal",
+    "description": "Off-white grids, command-line precision, and green status signals.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-mono-terminal-v1.webp",
+      "alt": "Monochrome terminal deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-neon-cyber",
+    "context": "deck",
+    "slug": "neon-cyber",
+    "title": "Neon cyber",
+    "description": "Cyan and magenta signal lines on a controlled dark grid.",
+    "variant": "utility",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-neon-cyber-v1.webp",
+      "alt": "Neon cyber deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-organic-natural",
+    "context": "deck",
+    "slug": "organic-natural",
+    "title": "Organic natural",
+    "description": "Earthy color, tactile material cues, and sustainable storytelling.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-organic-natural-v1.webp",
+      "alt": "Organic natural deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-photojournal",
+    "context": "deck",
+    "slug": "photojournal",
+    "title": "Photojournal",
+    "description": "Documentary imagery, captions, and evidence-led storytelling.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-photojournal-v1.webp",
+      "alt": "Photojournal deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-pixel-arcade",
+    "context": "deck",
+    "slug": "pixel-arcade",
+    "title": "Pixel arcade",
+    "description": "Intentional 8-bit geometry and high-contrast playful forms.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-pixel-arcade-v1.webp",
+      "alt": "Pixel arcade deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-premium-pitch",
+    "context": "deck",
+    "slug": "premium-pitch",
+    "title": "Premium pitch",
+    "description": "Restrained color, elegant type, and polished product framing.",
+    "variant": "luxury",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-premium-pitch-v1.webp",
+      "alt": "Premium pitch deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-product-keynote",
+    "context": "deck",
+    "slug": "product-keynote",
+    "title": "Product keynote",
+    "description": "Quiet layouts, generous space, and one idea per slide.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-product-keynote-v1.webp",
+      "alt": "Product keynote deck style preview."
+    },
+    "recommended": true
+  },
+  {
+    "id": "deck-retro-pop",
+    "context": "deck",
+    "slug": "retro-pop",
+    "title": "Retro pop",
+    "description": "Bright color, playful patterns, and energetic cultural beats.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-retro-pop-v1.webp",
+      "alt": "Retro pop deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-sketchbook",
+    "context": "deck",
+    "slug": "sketchbook",
+    "title": "Sketchbook",
+    "description": "Hand-drawn notes, marker diagrams, and tactile workshop energy.",
+    "variant": "human",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-sketchbook-v1.webp",
+      "alt": "Sketchbook deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-skeuomorphic",
+    "context": "deck",
+    "slug": "skeuomorphic",
+    "title": "Skeuomorphic",
+    "description": "Paper, panels, and physical material cues with gentle depth.",
+    "variant": "human",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-skeuomorphic-v1.webp",
+      "alt": "Skeuomorphic deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-soft-glass",
+    "context": "deck",
+    "slug": "soft-glass",
+    "title": "Soft glass",
+    "description": "Frosted layers, soft blur, and a spacious contemporary feel.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-soft-glass-v1.webp",
+      "alt": "Soft glass deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-soft-gradient",
+    "context": "deck",
+    "slug": "soft-gradient",
+    "title": "Soft gradient",
+    "description": "Airy pastel depth and calm, optimistic geometry.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-soft-gradient-v1.webp",
+      "alt": "Soft gradient deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-swiss-minimal",
+    "context": "deck",
+    "slug": "swiss-minimal",
+    "title": "Swiss minimal",
+    "description": "Strict alignment, strong contrast, and disciplined whitespace.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-swiss-minimal-v1.webp",
+      "alt": "Swiss minimal deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-tech-futurist",
+    "context": "deck",
+    "slug": "tech-futurist",
+    "title": "Tech futurist",
+    "description": "Electric systems and polished technical vision without sci-fi clutter.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-tech-futurist-v1.webp",
+      "alt": "Tech futurist deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "deck-warm-workshop",
+    "context": "deck",
+    "slug": "warm-workshop",
+    "title": "Warm workshop",
+    "description": "Friendly typography and accessible, people-first storytelling.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/deck-warm-workshop-v1.webp",
+      "alt": "Warm workshop deck style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-academic-paper",
+    "context": "document",
+    "slug": "academic-paper",
+    "title": "Academic paper",
+    "description": "Journal rigor, research figures, and evidence-led reading flow.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-academic-paper-v1.webp",
+      "alt": "Academic paper document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-creator-eguide",
+    "context": "document",
+    "slug": "creator-eguide",
+    "title": "Creator e-guide",
+    "description": "Warm, guided pages that make step-by-step learning approachable.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-creator-eguide-v1.webp",
+      "alt": "Creator e-guide document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-data-briefing",
+    "context": "document",
+    "slug": "data-briefing",
+    "title": "Data briefing",
+    "description": "Focused metrics, concise decisions, and clear visual evidence.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-data-briefing-v1.webp",
+      "alt": "Data briefing document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-docs-reference",
+    "context": "document",
+    "slug": "docs-reference",
+    "title": "Docs reference",
+    "description": "Clear navigation, structured examples, and practical technical guidance.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-docs-reference-v1.webp",
+      "alt": "Docs reference document style preview."
+    },
+    "recommended": true
+  },
+  {
+    "id": "document-editorial-article",
+    "context": "document",
+    "slug": "editorial-article",
+    "title": "Editorial article",
+    "description": "Magazine pacing, expressive imagery, and confident reading rhythm.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-editorial-article-v1.webp",
+      "alt": "Editorial article document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-formal-report",
+    "context": "document",
+    "slug": "formal-report",
+    "title": "Formal report",
+    "description": "Executive structure, credible analysis, and disciplined presentation.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-formal-report-v1.webp",
+      "alt": "Formal report document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-legal-policy",
+    "context": "document",
+    "slug": "legal-policy",
+    "title": "Legal policy",
+    "description": "Formal sections, clauses, and trustworthy scan-first hierarchy.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-legal-policy-v1.webp",
+      "alt": "Legal policy document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-lesson-workbook",
+    "context": "document",
+    "slug": "lesson-workbook",
+    "title": "Lesson workbook",
+    "description": "Exercises, visual guidance, and generous space to learn by doing.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-lesson-workbook-v1.webp",
+      "alt": "Lesson workbook document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-monochrome-manual",
+    "context": "document",
+    "slug": "monochrome-manual",
+    "title": "Monochrome manual",
+    "description": "Technical diagrams, precise steps, and robust documentation craft.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-monochrome-manual-v1.webp",
+      "alt": "Monochrome manual document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-research-notebook",
+    "context": "document",
+    "slug": "research-notebook",
+    "title": "Research notebook",
+    "description": "Evidence-led notes, annotations, and considered findings.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-research-notebook-v1.webp",
+      "alt": "Research notebook document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "document-swiss-minimal",
+    "context": "document",
+    "slug": "swiss-minimal",
+    "title": "Swiss minimal",
+    "description": "Strict grid, sharp contrast, and deliberate whitespace.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/document-swiss-minimal-v1.webp",
+      "alt": "Swiss minimal document style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-black-white-film",
+    "context": "image",
+    "slug": "black-white-film",
+    "title": "Black & white film",
+    "description": "Grainy monochrome, timeless contrast, and observational texture.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-black-white-film-v1.webp",
+      "alt": "Black & white film image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-chrome-3d",
+    "context": "image",
+    "slug": "chrome-3d",
+    "title": "Chrome 3D",
+    "description": "Reflective liquid metal, controlled light, and futuristic studio polish.",
+    "variant": "luxury",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-chrome-3d-v1.webp",
+      "alt": "Chrome 3D image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-illustration-soft",
+    "context": "image",
+    "slug": "illustration-soft",
+    "title": "Soft illustration",
+    "description": "Gentle organic forms, friendly color, and reassuring warmth.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-illustration-soft-v1.webp",
+      "alt": "Soft illustration image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-cinematic",
+    "context": "image",
+    "slug": "image-cinematic",
+    "title": "Cinematic image",
+    "description": "Dramatic scale, luminous detail, and film-like atmosphere.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-cinematic-v1.webp",
+      "alt": "Cinematic image image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-clay-3d",
+    "context": "image",
+    "slug": "image-clay-3d",
+    "title": "Clay 3D image",
+    "description": "Tactile everyday forms, gentle shadows, and playful dimensionality.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-clay-3d-v1.webp",
+      "alt": "Clay 3D image image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-neo-brutalist",
+    "context": "image",
+    "slug": "image-neo-brutalist",
+    "title": "Neo-brutalist image",
+    "description": "Raw texture, bold frames, and unapologetic graphic contrast.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-neo-brutalist-v1.webp",
+      "alt": "Neo-brutalist image image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-organic-natural",
+    "context": "image",
+    "slug": "image-organic-natural",
+    "title": "Organic natural image",
+    "description": "Botanical still life, natural material, and soft daylight.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-organic-natural-v1.webp",
+      "alt": "Organic natural image image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-pixel-arcade",
+    "context": "image",
+    "slug": "image-pixel-arcade",
+    "title": "Pixel arcade",
+    "description": "Intentional pixel craft, saturated glow, and playful game energy.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-pixel-arcade-v1.webp",
+      "alt": "Pixel arcade image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-image-surreal-collage",
+    "context": "image",
+    "slug": "image-surreal-collage",
+    "title": "Surreal collage",
+    "description": "Impossible spaces, cut-paper texture, and artful visual surprise.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-image-surreal-collage-v1.webp",
+      "alt": "Surreal collage image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-ink-line",
+    "context": "image",
+    "slug": "ink-line",
+    "title": "Ink line",
+    "description": "Confident black ink, sparse washes, and expressive editorial drawing.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-ink-line-v1.webp",
+      "alt": "Ink line image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-photo-editorial",
+    "context": "image",
+    "slug": "photo-editorial",
+    "title": "Editorial photo",
+    "description": "Art-directed photography, tactile still life, and quiet sophistication.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-photo-editorial-v1.webp",
+      "alt": "Editorial photo image style preview."
+    },
+    "recommended": true
+  },
+  {
+    "id": "image-poster-bold-typography",
+    "context": "image",
+    "slug": "poster-bold-typography",
+    "title": "Bold typography poster",
+    "description": "High-contrast graphic forms with loud, kinetic visual energy.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-bold-typography-v1.webp",
+      "alt": "Bold typography poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-cinematic-dark",
+    "context": "image",
+    "slug": "poster-cinematic-dark",
+    "title": "Cinematic dark poster",
+    "description": "Moody contrast, dramatic framing, and prestige-film atmosphere.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-cinematic-dark-v1.webp",
+      "alt": "Cinematic dark poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-clay-3d",
+    "context": "image",
+    "slug": "poster-clay-3d",
+    "title": "Clay 3D poster",
+    "description": "Soft sculptural forms with playful depth and studio light.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-clay-3d-v1.webp",
+      "alt": "Clay 3D poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-editorial-newsprint",
+    "context": "image",
+    "slug": "poster-editorial-newsprint",
+    "title": "Editorial newsprint",
+    "description": "Tactile paper, urban imagery, and confident print contrast.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-editorial-newsprint-v1.webp",
+      "alt": "Editorial newsprint image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-neon-cyber",
+    "context": "image",
+    "slug": "poster-neon-cyber",
+    "title": "Neon cyber poster",
+    "description": "Electric signal lines, controlled glitches, and dark-grid energy.",
+    "variant": "utility",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-neon-cyber-v1.webp",
+      "alt": "Neon cyber poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-organic-natural",
+    "context": "image",
+    "slug": "poster-organic-natural",
+    "title": "Organic natural poster",
+    "description": "Botanical forms, earthy material cues, and a calmer rhythm.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-organic-natural-v1.webp",
+      "alt": "Organic natural poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-retro-pop",
+    "context": "image",
+    "slug": "poster-retro-pop",
+    "title": "Retro pop poster",
+    "description": "Playful color, printed texture, and upbeat cultural energy.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-retro-pop-v1.webp",
+      "alt": "Retro pop poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-poster-swiss-minimal",
+    "context": "image",
+    "slug": "poster-swiss-minimal",
+    "title": "Swiss minimal poster",
+    "description": "Gallery-like typography, modular grids, and one decisive accent.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-poster-swiss-minimal-v1.webp",
+      "alt": "Swiss minimal poster image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-product-photography",
+    "context": "image",
+    "slug": "product-photography",
+    "title": "Product photography",
+    "description": "Studio still life that makes material, silhouette, and detail tangible.",
+    "variant": "luxury",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-product-photography-v1.webp",
+      "alt": "Product photography image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-risograph-print",
+    "context": "image",
+    "slug": "risograph-print",
+    "title": "Risograph print",
+    "description": "Two-color overprint, halftone texture, and graphic imperfection.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-risograph-print-v1.webp",
+      "alt": "Risograph print image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "image-watercolor",
+    "context": "image",
+    "slug": "watercolor",
+    "title": "Watercolor",
+    "description": "Layered washes, paper fibers, and refined painterly softness.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/image-watercolor-v1.webp",
+      "alt": "Watercolor image style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-aurora-dark",
+    "context": "prototype",
+    "slug": "aurora-dark",
+    "title": "Aurora dark",
+    "description": "Near-black surfaces with quiet luminous gradients and premium depth.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-aurora-dark-v1.webp",
+      "alt": "Aurora dark prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-brand-landing",
+    "context": "prototype",
+    "slug": "brand-landing",
+    "title": "Brand landing",
+    "description": "Image-led hero storytelling with an unmistakable conversion path.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-brand-landing-v1.webp",
+      "alt": "Brand landing prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-cinematic-dark",
+    "context": "prototype",
+    "slug": "cinematic-dark",
+    "title": "Cinematic dark",
+    "description": "Immersive dark imagery with quiet navigation and dramatic contrast.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-cinematic-dark-v1.webp",
+      "alt": "Cinematic dark prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-content-led-product",
+    "context": "prototype",
+    "slug": "content-led-product",
+    "title": "Content-led product",
+    "description": "Editorial rhythm, expressive type, and immersive content surfaces.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-content-led-product-v1.webp",
+      "alt": "Content-led product prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-dense-utility",
+    "context": "prototype",
+    "slug": "dense-utility",
+    "title": "Dense utility",
+    "description": "Compact navigation and information-rich expert workflows.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-dense-utility-v1.webp",
+      "alt": "Dense utility prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-editorial-print",
+    "context": "prototype",
+    "slug": "editorial-print",
+    "title": "Editorial print",
+    "description": "Warm paper, serif rhythm, and magazine-like reading flow.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-editorial-print-v1.webp",
+      "alt": "Editorial print prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-experimental-interface",
+    "context": "prototype",
+    "slug": "experimental-interface",
+    "title": "Experimental interface",
+    "description": "Graphic contrast, raw structure, and unconventional interaction cues.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-experimental-interface-v1.webp",
+      "alt": "Experimental interface prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-expressive-consumer",
+    "context": "prototype",
+    "slug": "expressive-consumer",
+    "title": "Expressive consumer",
+    "description": "Friendly color, rounded interactions, and moments of delight.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-expressive-consumer-v1.webp",
+      "alt": "Expressive consumer prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-friendly-service",
+    "context": "prototype",
+    "slug": "friendly-service",
+    "title": "Friendly service",
+    "description": "Comfortable density, reassuring language, and welcoming surfaces.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-friendly-service-v1.webp",
+      "alt": "Friendly service prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-isometric",
+    "context": "prototype",
+    "slug": "isometric",
+    "title": "Isometric",
+    "description": "Spatial system maps and dimensional cards for complex product flows.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-isometric-v1.webp",
+      "alt": "Isometric prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-marketplace",
+    "context": "prototype",
+    "slug": "marketplace",
+    "title": "Marketplace",
+    "description": "Visual product grids with easy browsing, comparison, and trust.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-marketplace-v1.webp",
+      "alt": "Marketplace prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-mobile-native",
+    "context": "prototype",
+    "slug": "mobile-native",
+    "title": "Mobile-native",
+    "description": "Touch-first cards, concise task flows, and clear thumb reach.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-mobile-native-v1.webp",
+      "alt": "Mobile-native prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-monochrome-terminal",
+    "context": "prototype",
+    "slug": "monochrome-terminal",
+    "title": "Monochrome terminal",
+    "description": "Dense commands, reliable status, and technical precision.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-monochrome-terminal-v1.webp",
+      "alt": "Monochrome terminal prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-neo-brutalist",
+    "context": "prototype",
+    "slug": "neo-brutalist",
+    "title": "Neo-brutalist",
+    "description": "Bold outlines, chunky controls, and direct energetic interactions.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-neo-brutalist-v1.webp",
+      "alt": "Neo-brutalist prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-organic-natural",
+    "context": "prototype",
+    "slug": "organic-natural",
+    "title": "Organic natural",
+    "description": "Sustainable material cues, gentle curves, and warm earth tones.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-organic-natural-v1.webp",
+      "alt": "Organic natural prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-paper-craft",
+    "context": "prototype",
+    "slug": "paper-craft",
+    "title": "Paper craft",
+    "description": "Tactile cut-paper layers, warm shadows, and calm navigation.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-paper-craft-v1.webp",
+      "alt": "Paper craft prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-photojournal",
+    "context": "prototype",
+    "slug": "photojournal",
+    "title": "Photojournal",
+    "description": "Photography-forward evidence and concise supporting context.",
+    "variant": "editorial",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-photojournal-v1.webp",
+      "alt": "Photojournal prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-premium-commerce",
+    "context": "prototype",
+    "slug": "premium-commerce",
+    "title": "Premium commerce",
+    "description": "Image-led layouts, refined details, and deliberate restraint.",
+    "variant": "luxury",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-premium-commerce-v1.webp",
+      "alt": "Premium commerce prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-quiet-saas",
+    "context": "prototype",
+    "slug": "quiet-saas",
+    "title": "Quiet SaaS",
+    "description": "Precise spacing, calm controls, and focused product hierarchy.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-quiet-saas-v1.webp",
+      "alt": "Quiet SaaS prototype style preview."
+    },
+    "recommended": true
+  },
+  {
+    "id": "prototype-retro-pop",
+    "context": "prototype",
+    "slug": "retro-pop",
+    "title": "Retro pop",
+    "description": "Tangerine, mustard, sky blue, and a bright consumer energy.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-retro-pop-v1.webp",
+      "alt": "Retro pop prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-social-community",
+    "context": "prototype",
+    "slug": "social-community",
+    "title": "Social community",
+    "description": "Colorful participation cues and approachable discovery.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-social-community-v1.webp",
+      "alt": "Social community prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-soft-glass",
+    "context": "prototype",
+    "slug": "soft-glass",
+    "title": "Soft glass",
+    "description": "Frosted panels, pale gradients, and soft controlled depth.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-soft-glass-v1.webp",
+      "alt": "Soft glass prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-spatial-3d",
+    "context": "prototype",
+    "slug": "spatial-3d",
+    "title": "Spatial 3D",
+    "description": "Dimensional cards and floating objects that clarify hierarchy.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-spatial-3d-v1.webp",
+      "alt": "Spatial 3D prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-swiss-minimal",
+    "context": "prototype",
+    "slug": "swiss-minimal",
+    "title": "Swiss minimal",
+    "description": "Precise grid, red geometric accents, and disciplined whitespace.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-swiss-minimal-v1.webp",
+      "alt": "Swiss minimal prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-tech-futurist",
+    "context": "prototype",
+    "slug": "tech-futurist",
+    "title": "Tech futurist",
+    "description": "Credible AI and data surfaces with cyan and violet signals.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-tech-futurist-v1.webp",
+      "alt": "Tech futurist prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "prototype-y2k-chrome",
+    "context": "prototype",
+    "slug": "y2k-chrome",
+    "title": "Y2K chrome",
+    "description": "Glossy chrome, translucent layers, and electric early-web optimism.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/prototype-y2k-chrome-v1.webp",
+      "alt": "Y2K chrome prototype style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-chrome-3d",
+    "context": "video",
+    "slug": "chrome-3d",
+    "title": "Chrome 3D",
+    "description": "Liquid metal, studio reflections, and slow dimensional motion.",
+    "variant": "luxury",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-chrome-3d-v1.webp",
+      "alt": "Chrome 3D video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-data-drift",
+    "context": "video",
+    "slug": "data-drift",
+    "title": "Data Drift",
+    "description": "Fluid information graphics that turn data into movement.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-data-drift-v1.webp",
+      "alt": "Data Drift video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-deconstructed",
+    "context": "video",
+    "slug": "deconstructed",
+    "title": "Deconstructed",
+    "description": "Fragmented collage, exposed grids, and energetic editorial cuts.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-deconstructed-v1.webp",
+      "alt": "Deconstructed video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-folk-frequency",
+    "context": "video",
+    "slug": "folk-frequency",
+    "title": "Folk Frequency",
+    "description": "Handcrafted texture, rhythmic motifs, and warm visual storytelling.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-folk-frequency-v1.webp",
+      "alt": "Folk Frequency video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-kinetic-type",
+    "context": "video",
+    "slug": "kinetic-type",
+    "title": "Kinetic type",
+    "description": "Rhythmic type-like forms and bold transitions that carry the message.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-kinetic-type-v1.webp",
+      "alt": "Kinetic type video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-maximalist-type",
+    "context": "video",
+    "slug": "maximalist-type",
+    "title": "Maximalist Type",
+    "description": "Saturated layered forms and exuberant kinetic composition.",
+    "variant": "playful",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-maximalist-type-v1.webp",
+      "alt": "Maximalist Type video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-paper-stopmotion",
+    "context": "video",
+    "slug": "paper-stopmotion",
+    "title": "Paper stop motion",
+    "description": "Hand-cut layers and physical frame-by-frame charm.",
+    "variant": "human",
+    "category": "editorial",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-paper-stopmotion-v1.webp",
+      "alt": "Paper stop motion video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-product-demo",
+    "context": "video",
+    "slug": "product-demo",
+    "title": "Product demo",
+    "description": "Crisp UI reveals and feature motion that explain value clearly.",
+    "variant": "utility",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-product-demo-v1.webp",
+      "alt": "Product demo video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-shadow-cut",
+    "context": "video",
+    "slug": "shadow-cut",
+    "title": "Shadow Cut",
+    "description": "Hard-edged silhouettes, theatrical contrast, and graphic depth.",
+    "variant": "brutalist",
+    "category": "creative",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-shadow-cut-v1.webp",
+      "alt": "Shadow Cut video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-soft-signal",
+    "context": "video",
+    "slug": "soft-signal",
+    "title": "Soft Signal",
+    "description": "Translucent gradients, slow ripples, and calm contemporary motion.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-soft-signal-v1.webp",
+      "alt": "Soft Signal video style preview."
+    },
+    "recommended": false
+  },
+  {
+    "id": "video-swiss-pulse",
+    "context": "video",
+    "slug": "swiss-pulse",
+    "title": "Swiss Pulse",
+    "description": "Precise modernist motion, bold forms, and controlled momentum.",
+    "variant": "minimal",
+    "category": "minimal",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-swiss-pulse-v1.webp",
+      "alt": "Swiss Pulse video style preview."
+    },
+    "recommended": true
+  },
+  {
+    "id": "video-velvet-standard",
+    "context": "video",
+    "slug": "velvet-standard",
+    "title": "Velvet Standard",
+    "description": "Luxurious pace, rich material, and cinematic golden light.",
+    "variant": "luxury",
+    "category": "business",
+    "preview": {
+      "url": "https://repo-assets.open-design.ai/style-catalog/v1/video-velvet-standard-v1.webp",
+      "alt": "Velvet Standard video style preview."
+    },
+    "recommended": false
+  }
+]

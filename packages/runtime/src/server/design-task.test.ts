@@ -102,6 +102,24 @@ test('design selection must be explicit, user-owned, and supported', () => {
   assert.throws(() => designSelection({ ...selection, designTypeSource: 'agent' }))
   assert.throws(() => designSelection({ ...selection, designType: 'mobile' }))
   assert.throws(() => designSelection({ designType: 'prototype', designTypeSource: 'user' }))
+  const styleRef = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  assert.deepEqual(designSelection({ ...selection, styleRef })?.styleRef, styleRef)
+  assert.throws(() => designSelection({ ...selection, styleRef: { ...styleRef, kind: 'template' } }))
+})
+
+test('prototype style decision is recorded in the session before generation', async t => {
+  const f = await startRuntime(t)
+  const client = f.client('style-decision-ui')
+  await client.init()
+  const sessionId = await client.newSession({ design: selection })
+  const ref = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  await assert.rejects(client.agent.request(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected' }), /style_ref_required|Invalid params/)
+  const selected = await client.agent.request<{ design: { styleDecision: string; styleRef: { id: string } } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.design.styleDecision, 'selected')
+  assert.equal(selected.design.styleRef.id, ref.id)
+  const skipped = await client.agent.request<{ design: { styleDecision: string; styleRef: null } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'skipped' })
+  assert.equal(skipped.design.styleDecision, 'skipped')
+  assert.equal(skipped.design.styleRef, null)
 })
 
 test('sending from a design session attaches the selected canvas image', async (t) => {

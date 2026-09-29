@@ -19,7 +19,7 @@ export function useCanvasBrowserNavigation(scope: WorkspaceScope, preview: { des
       const read = (assetPath: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: assetPath })
       const result = await read(path)
       if (result.kind !== 'html' || typeof result.content !== 'string') throw new Error('HTML preview unavailable')
-      const content = await hydrateHtmlAssets(path, result.content, read)
+      const content = preview.deck ? result.content : await hydrateHtmlAssets(path, result.content, read)
       const page = preview.deck ? fitSlidePreview(content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : content
       return host.htmlPreview.publish(scope, path, page)
     }).then(url => { if (current) setNavigation(previous => ({ id: (previous?.id ?? 0) + 1, url })) }).catch(() => {})

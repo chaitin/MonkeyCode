@@ -533,6 +533,10 @@ export class Runtime {
           ({ params }) => this.sessions.designAction(params.sessionId, params.action),
         )
         .onRequest(
+          ...spec(M.sessionDesignStyleDecision),
+          ({ params }) => this.sessions.designStyleDecision(params.sessionId, params.decision, params.styleRef),
+        )
+        .onRequest(
           ...spec(M.designCatalog),
           ({ params }) => this.designCatalog(params),
         )

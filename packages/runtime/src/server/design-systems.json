@@ -1,0 +1,3189 @@
+[
+  {
+    "id": "agentic",
+    "name": "Agentic",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Agentic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#0b1020",
+      "#131b2f",
+      "#182343",
+      "#f8fafc",
+      "#cbd5e1",
+      "#8ea0b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "airbnb",
+    "name": "Airbnb",
+    "category": "E-Commerce & Retail",
+    "description": "Bundled OpenDesign package for Airbnb, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#222222",
+      "#3f3f3f",
+      "#6a6a6a",
+      "#929292"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "airtable",
+    "name": "Airtable",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Airtable, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#181d26",
+      "#333333",
+      "#e0e2e6",
+      "#eef0f3",
+      "#1b61c9"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "ant",
+    "name": "Ant",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Ant, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f8fa",
+      "#fff1f0",
+      "#1f1f1f",
+      "#4b5563",
+      "#697386"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "apple",
+    "name": "Apple",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Apple, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f7",
+      "#fbfbfd",
+      "#1d1d1f",
+      "#424245",
+      "#6e6e73"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "application",
+    "name": "Application",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Application, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f6f7f9",
+      "#ffffff",
+      "#eef4ff",
+      "#172033",
+      "#3b4658",
+      "#6b7689"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "arc",
+    "name": "Arc Browser",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Arc Browser, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fdf3ec",
+      "#ffffff",
+      "#fff4ea",
+      "#1a1a1f",
+      "#54545a",
+      "#8c8c93"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "artistic",
+    "name": "Artistic",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Artistic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "atelier-zero",
+    "name": "Atelier Zero",
+    "category": "Editorial · Studio",
+    "description": "Bundled OpenDesign package for Atelier Zero, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#eeeeee",
+      "#111111",
+      "#3a3a3a",
+      "#707070"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "bento",
+    "name": "Bento",
+    "category": "Layout & Structure",
+    "description": "Bundled OpenDesign package for Bento, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": [
+      "deck-bento"
+    ]
+  },
+  {
+    "id": "binance",
+    "name": "Binance.US",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Binance.US, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f5",
+      "#1e2026",
+      "#32313a",
+      "#848e9c",
+      "#777e90"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "bmw",
+    "name": "BMW",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for BMW, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f5",
+      "#262626",
+      "#757575",
+      "#bbbbbb",
+      "#e0e0e0"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "bmw-m",
+    "name": "BMW M",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for BMW M, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f8fa",
+      "#ffffff",
+      "#eef3f8",
+      "#111827",
+      "#334155",
+      "#64748b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "bold",
+    "name": "Bold",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Bold, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#eeeeee",
+      "#111111",
+      "#3a3a3a",
+      "#707070"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "brutalism",
+    "name": "Brutalism",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Brutalism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f1e8",
+      "#ffffff",
+      "#ffef5a",
+      "#000000",
+      "#222222",
+      "#555555"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "bugatti",
+    "name": "Bugatti",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for Bugatti, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#07111f",
+      "#101d2f",
+      "#16283f",
+      "#f7fbff",
+      "#d6e0ee",
+      "#8fa1b7"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cafe",
+    "name": "Cafe",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Cafe, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cal",
+    "name": "Cal.com",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Cal.com, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#242424",
+      "#111111",
+      "#898989",
+      "#0099ff",
+      "#16a34a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "canva",
+    "name": "Canva",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Canva, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f4f5f7",
+      "#0e1318",
+      "#3c4043",
+      "#5f6368",
+      "#9aa0a6"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cisco",
+    "name": "Cisco",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for Cisco, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#0f1720",
+      "#1b2530",
+      "#243447",
+      "#ffffff",
+      "#e8ebf1",
+      "#9e9ea2"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "claude",
+    "name": "Claude (Anthropic)",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Claude (Anthropic), derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f4ed",
+      "#faf9f5",
+      "#e8e6dc",
+      "#141413",
+      "#3d3d3a",
+      "#5e5d59"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "clay",
+    "name": "Clay",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Clay, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7eee6",
+      "#fff8f1",
+      "#ead6c7",
+      "#2b211c",
+      "#5a4b43",
+      "#8a7a70"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "claymorphism",
+    "name": "Claymorphism",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Claymorphism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7eee6",
+      "#fff8f1",
+      "#ead6c7",
+      "#2b211c",
+      "#5a4b43",
+      "#8a7a70"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "clean",
+    "name": "Clean",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Clean, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#eeeeee",
+      "#111111",
+      "#3a3a3a",
+      "#707070"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "clickhouse",
+    "name": "ClickHouse",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for ClickHouse, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#141414",
+      "#ffffff",
+      "#a0a0a0",
+      "#585858",
+      "#343434"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cloudflare-kumo",
+    "name": "Cloudflare Kumo UI",
+    "category": "Developer Tools",
+    "description": "Cloudflare's component system for modern web apps, with semantic light and dark tokens, compact typography, layered neutral surfaces, accessible controls, and chart-ready color guidance.",
+    "surface": "web",
+    "colors": [
+      "#ffffff"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Cohere, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#fafafa",
+      "#000000",
+      "#212121",
+      "#93939f",
+      "#d9d9dd"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "coinbase",
+    "name": "Coinbase",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Coinbase, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#eef0f3",
+      "#0a0b0d",
+      "#5b616e",
+      "#0052ff",
+      "#578bfa"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "colorful",
+    "name": "Colorful",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Colorful, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "composio",
+    "name": "Composio",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for Composio, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b14",
+      "#121626",
+      "#1b2140",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "contemporary",
+    "name": "Contemporary",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Contemporary, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "corporate",
+    "name": "Corporate",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Corporate, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cosmic",
+    "name": "Cosmic",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Cosmic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#070711",
+      "#111126",
+      "#1e1540",
+      "#f8f7ff",
+      "#d6ccff",
+      "#9d8ad4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "creative",
+    "name": "Creative",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Creative, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Cursor, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f2f1ed",
+      "#e6e5e0",
+      "#ebeae5",
+      "#26251e",
+      "#f54e00",
+      "#ffffff"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "dashboard",
+    "name": "Dashboard",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Dashboard, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f4f7fb",
+      "#ffffff",
+      "#eef6ff",
+      "#111827",
+      "#334155",
+      "#64748b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "default",
+    "name": "Neutral Modern",
+    "category": "Starter",
+    "description": "Bundled OpenDesign package for Neutral Modern, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fafafa",
+      "#ffffff",
+      "#111111",
+      "#6b6b6b",
+      "#e5e5e5",
+      "#2f6feb"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "discord",
+    "name": "Discord",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Discord, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#313338",
+      "#2b2d31",
+      "#1e1f22",
+      "#dbdee1",
+      "#f2f3f5",
+      "#949ba4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "dithered",
+    "name": "Dithered",
+    "category": "Retro & Nostalgic",
+    "description": "Bundled OpenDesign package for Dithered, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff4cf",
+      "#fffaf0",
+      "#ffdca8",
+      "#2a1810",
+      "#593625",
+      "#8a6652"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "doodle",
+    "name": "Doodle",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Doodle, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "dramatic",
+    "name": "Dramatic",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Dramatic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b12",
+      "#121722",
+      "#1b2233",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "duolingo",
+    "name": "Duolingo",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Duolingo, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#3c3c3c",
+      "#777777",
+      "#afafaf",
+      "#e5e5e5"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "editorial",
+    "name": "Editorial",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Editorial, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf7f0",
+      "#fffdf8",
+      "#f1e6d6",
+      "#1f1a16",
+      "#4b4038",
+      "#7d7168"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "elegant",
+    "name": "Elegant",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Elegant, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "elevenlabs",
+    "name": "ElevenLabs",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for ElevenLabs, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f5",
+      "#f5f2ef",
+      "#000000",
+      "#4e4e4e",
+      "#777169"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "energetic",
+    "name": "Energetic",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Energetic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "enterprise",
+    "name": "Enterprise",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Enterprise, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f8fafc",
+      "#ffffff",
+      "#eef2f7",
+      "#0f172a",
+      "#334155",
+      "#64748b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "expo",
+    "name": "Expo",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Expo, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f7f9",
+      "#eef2ff",
+      "#0b0d12",
+      "#353945",
+      "#6b7280"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "expressive",
+    "name": "Expressive",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Expressive, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf8ff",
+      "#ffffff",
+      "#efe8ff",
+      "#1f1730",
+      "#4d425f",
+      "#776b88"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "fantasy",
+    "name": "Fantasy",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Fantasy, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#070711",
+      "#111126",
+      "#1e1540",
+      "#f8f7ff",
+      "#d6ccff",
+      "#9d8ad4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "ferrari",
+    "name": "Ferrari",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for Ferrari, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#0b0b0b",
+      "#171717",
+      "#23130f",
+      "#fffaf0",
+      "#e8dcc8",
+      "#a89f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "figma",
+    "name": "Figma",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Figma, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#000000",
+      "#16a34a",
+      "#eab308",
+      "#dc2626"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "flat",
+    "name": "Flat",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Flat, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "framer",
+    "name": "Framer",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Framer, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#090909",
+      "#ffffff",
+      "#a6a6a6",
+      "#0099ff",
+      "#16a34a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "friendly",
+    "name": "Friendly",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Friendly, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "futuristic",
+    "name": "Futuristic",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Futuristic, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b12",
+      "#121722",
+      "#1b2233",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for GitHub, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f8fa",
+      "#1f2328",
+      "#656d76",
+      "#d0d7de",
+      "#d8dee4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "glassmorphism",
+    "name": "Glassmorphism",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Glassmorphism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#eef6ff",
+      "#102033",
+      "#34465f",
+      "#60708a",
+      "#4f8cff",
+      "#ffffff"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "gradient",
+    "name": "Gradient",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Gradient, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f3ff",
+      "#ffffff",
+      "#efe7ff",
+      "#191225",
+      "#443856",
+      "#746985"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "hashicorp",
+    "name": "HashiCorp",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for HashiCorp, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#15181e",
+      "#0d0e12",
+      "#efeff1",
+      "#d5d7db",
+      "#b2b6bd",
+      "#656a76"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "hud",
+    "name": "HUD Design System",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for HUD Design System, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b12",
+      "#121722",
+      "#1b2233",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Hugging Face, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fafafa",
+      "#ffffff",
+      "#fff4cc",
+      "#0d1117",
+      "#374151",
+      "#6b7280"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "ibm",
+    "name": "IBM",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for IBM, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f4f4f4",
+      "#edf5ff",
+      "#161616",
+      "#525252",
+      "#6f6f6f"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "intercom",
+    "name": "Intercom",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Intercom, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#faf9f6",
+      "#ffffff",
+      "#111111",
+      "#7b7b78",
+      "#9c9fa5",
+      "#dedbd6"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "kami",
+    "name": "kami (紙 / 纸)",
+    "category": "Editorial & Print",
+    "description": "Bundled OpenDesign package for kami (紙 / 纸), derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f4ed",
+      "#faf9f5",
+      "#e8e6dc",
+      "#141413",
+      "#3d3d3a",
+      "#504e49"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "kraken",
+    "name": "Kraken",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Kraken, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#0b1020",
+      "#121a33",
+      "#1b2450",
+      "#f8fafc",
+      "#cbd5e1",
+      "#8b95aa"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "lamborghini",
+    "name": "Lamborghini",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for Lamborghini, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#050505",
+      "#141414",
+      "#211b0b",
+      "#f8f4e6",
+      "#d8ceb0",
+      "#9b927d"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "levels",
+    "name": "Levels",
+    "category": "Layout & Structure",
+    "description": "Bundled OpenDesign package for Levels, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf7ef",
+      "#ffffff",
+      "#eef7ed",
+      "#1f2a24",
+      "#435147",
+      "#788276"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "linear-app",
+    "name": "Linear",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Linear, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#08090a",
+      "#191a1b",
+      "#f7f8f8",
+      "#d0d6e0",
+      "#8a8f98",
+      "#62666d"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "lingo",
+    "name": "Lingo",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Lingo, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf9ff",
+      "#ffffff",
+      "#f1ecff",
+      "#1d1b2a",
+      "#4f4863",
+      "#786f8f"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "loom",
+    "name": "Loom Design System",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Loom Design System, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f8",
+      "#1f1f23",
+      "#6b6d76",
+      "#9b9ca3",
+      "#e4e4e7"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "lovable",
+    "name": "Lovable",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Lovable, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f4ed",
+      "#1c1c1c",
+      "#5f5f5d",
+      "#eceae4",
+      "#ff4d8d",
+      "#ffffff"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "luxury",
+    "name": "Luxury",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Luxury, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#080706",
+      "#151310",
+      "#241e14",
+      "#fff8ea",
+      "#d8cdb7",
+      "#9f927c"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mastercard",
+    "name": "Mastercard",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Mastercard, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f3f0ee",
+      "#fcfbfa",
+      "#f7e8de",
+      "#141413",
+      "#262627",
+      "#696969"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "material",
+    "name": "Material",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Material, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f8fafd",
+      "#ffffff",
+      "#e8f0fe",
+      "#202124",
+      "#3c4043",
+      "#5f6368"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "meta",
+    "name": "Meta (Store)",
+    "category": "E-Commerce & Retail",
+    "description": "Bundled OpenDesign package for Meta (Store), derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f8fa",
+      "#f2f0e6",
+      "#1c2b33",
+      "#5d6c7b",
+      "#65676b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "minimal",
+    "name": "Minimal",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Minimal, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#fafafa",
+      "#f5f5f5",
+      "#111111",
+      "#3a3a3a",
+      "#777777"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for MiniMax, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#fafafa",
+      "#f0f0f0",
+      "#222222",
+      "#18181b",
+      "#45515e"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mintlify",
+    "name": "Mintlify",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Mintlify, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#fafafa",
+      "#0d0d0d",
+      "#333333",
+      "#666666",
+      "#888888"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "miro",
+    "name": "Miro",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Miro, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff7c2",
+      "#ffffff",
+      "#fff3a3",
+      "#050038",
+      "#322b6b",
+      "#605a8a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mission-control",
+    "name": "Mission Control Design System",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Mission Control Design System, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b12",
+      "#121722",
+      "#1b2233",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mistral-ai",
+    "name": "Mistral AI",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Mistral AI, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fffaeb",
+      "#fff0c2",
+      "#1f1f1f",
+      "#3d3d3d",
+      "#f0e8c8",
+      "#fa520f"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "modern",
+    "name": "Modern",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Modern, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f8fc",
+      "#ffffff",
+      "#eef1ff",
+      "#111827",
+      "#374151",
+      "#6b7280"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mongodb",
+    "name": "MongoDB",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for MongoDB, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#001e2b",
+      "#1c2d38",
+      "#ffffff",
+      "#e8edeb",
+      "#b8c4c2",
+      "#5c6c75"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "mono",
+    "name": "Mono",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Mono, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f7f7f7",
+      "#eeeeee",
+      "#111111",
+      "#3a3a3a",
+      "#707070"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "neobrutalism",
+    "name": "Neobrutalism",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Neobrutalism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff4cf",
+      "#fffaf0",
+      "#ffdca8",
+      "#2a1810",
+      "#593625",
+      "#8a6652"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "neon",
+    "name": "Neon",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Neon, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#070711",
+      "#111126",
+      "#1e1540",
+      "#f8f7ff",
+      "#d6ccff",
+      "#9d8ad4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "neumorphism",
+    "name": "Neumorphism",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Neumorphism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7eee6",
+      "#fff8f1",
+      "#ead6c7",
+      "#2b211c",
+      "#5a4b43",
+      "#8a7a70"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "nike",
+    "name": "Nike",
+    "category": "E-Commerce & Retail",
+    "description": "Bundled OpenDesign package for Nike, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f5",
+      "#fafafa",
+      "#111111",
+      "#707072",
+      "#9e9ea0"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Notion, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f5f4",
+      "#31302e",
+      "#615d59",
+      "#a39e98",
+      "#0075de"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for NVIDIA, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#1a1a1a",
+      "#ffffff",
+      "#a7a7a7",
+      "#757575",
+      "#898989"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Ollama, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#fafafa",
+      "#000000",
+      "#262626",
+      "#737373",
+      "#a3a3a3"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for OpenAI, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f5f5f5",
+      "#fafafa",
+      "#0d0d0d",
+      "#1a1a1a",
+      "#6e6e6e"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "opencode-ai",
+    "name": "OpenCode",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for OpenCode, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#201d1d",
+      "#302c2c",
+      "#fdfcfc",
+      "#c8c6c4",
+      "#9a9898",
+      "#6e6e73"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "pacman",
+    "name": "Pacman",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Pacman, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#050505",
+      "#101014",
+      "#1f1b08",
+      "#fff7d6",
+      "#f6e79c",
+      "#b9a85d"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "paper",
+    "name": "Paper",
+    "category": "Retro & Nostalgic",
+    "description": "Bundled OpenDesign package for Paper, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#faf3df",
+      "#fffaf0",
+      "#efe0bd",
+      "#211b12",
+      "#504737",
+      "#7c7160"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity AI",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Perplexity AI, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#0f0f10",
+      "#19191a",
+      "#f0f0f0",
+      "#9b9b9b",
+      "#5c5c5e",
+      "#2e2e30"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "perspective",
+    "name": "Perspective",
+    "category": "Layout & Structure",
+    "description": "Bundled OpenDesign package for Perspective, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "pinterest",
+    "name": "Pinterest",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Pinterest, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f6f3",
+      "#e5e5e0",
+      "#211922",
+      "#000000",
+      "#62625b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "playstation",
+    "name": "PlayStation",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for PlayStation, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#ffffff",
+      "#f5f7fa",
+      "#cccccc",
+      "#f3f3f3",
+      "#0070cc"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "posthog",
+    "name": "PostHog",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for PostHog, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fdfdf8",
+      "#eeefe9",
+      "#e5e7e0",
+      "#4d4f46",
+      "#23251d",
+      "#65675e"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "premium",
+    "name": "Premium",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Premium, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#faf8f4",
+      "#ffffff",
+      "#f0e7d8",
+      "#1c1b19",
+      "#4b4740",
+      "#746d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "professional",
+    "name": "Professional",
+    "category": "Professional & Corporate",
+    "description": "Bundled OpenDesign package for Professional, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "publication",
+    "name": "Publication",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Publication, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f6f6",
+      "#fff2f0",
+      "#0b0b0b",
+      "#333333",
+      "#666666"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "raycast",
+    "name": "Raycast",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Raycast, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#07080a",
+      "#101111",
+      "#f9f9f9",
+      "#cecece",
+      "#9c9c9d",
+      "#6a6b6c"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "refined",
+    "name": "Refined",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Refined, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "renault",
+    "name": "Renault",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for Renault, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f4ef",
+      "#ffffff",
+      "#fff4bf",
+      "#111111",
+      "#3f3f3f",
+      "#6f6b63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "replicate",
+    "name": "Replicate",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Replicate, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f8f8f8",
+      "#202020",
+      "#4e4e4e",
+      "#646464",
+      "#8d8d8d"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "resend",
+    "name": "Resend",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Resend, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#f0f0f0",
+      "#a1a4a5",
+      "#5c5c5c",
+      "#464a4d",
+      "#ff801f"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "retro",
+    "name": "Retro",
+    "category": "Retro & Nostalgic",
+    "description": "Bundled OpenDesign package for Retro, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff4cf",
+      "#fffaf0",
+      "#ffdca8",
+      "#2a1810",
+      "#593625",
+      "#8a6652"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "revolut",
+    "name": "Revolut",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Revolut, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7f8fb",
+      "#ffffff",
+      "#eef4ff",
+      "#111827",
+      "#334155",
+      "#64748b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "runwayml",
+    "name": "Runway",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Runway, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#1a1a1a",
+      "#030303",
+      "#ffffff",
+      "#e9ecf2",
+      "#767d88"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "sanity",
+    "name": "Sanity",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for Sanity, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f8f8f7",
+      "#ffffff",
+      "#fff1ef",
+      "#171717",
+      "#3f3f46",
+      "#71717a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "sentry",
+    "name": "Sentry",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for Sentry, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#1f1633",
+      "#150f23",
+      "#ffffff",
+      "#e5e7eb",
+      "#9d96b3",
+      "#362d59"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "shadcn",
+    "name": "Shadcn",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Shadcn, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#111827",
+      "#64748b",
+      "#e5e7eb",
+      "#000000",
+      "#16a34a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "shopify",
+    "name": "Shopify",
+    "category": "E-Commerce & Retail",
+    "description": "Bundled OpenDesign package for Shopify, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#02090a",
+      "#061a1c",
+      "#ffffff",
+      "#a1a1aa",
+      "#71717a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "simple",
+    "name": "Simple",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Simple, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f8ff",
+      "#ffffff",
+      "#eaf1ff",
+      "#101828",
+      "#344054",
+      "#667085"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "skeumorphism",
+    "name": "Skeumorphism",
+    "category": "Morphism & Effects",
+    "description": "Bundled OpenDesign package for Skeumorphism, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f7eee6",
+      "#fff8f1",
+      "#ead6c7",
+      "#2b211c",
+      "#5a4b43",
+      "#8a7a70"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "slack",
+    "name": "Slack",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Slack, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f8f8f8",
+      "#1d1c1d",
+      "#616061",
+      "#dddddd",
+      "#f1f1f1"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "sleek",
+    "name": "Sleek",
+    "category": "Modern & Minimal",
+    "description": "Bundled OpenDesign package for Sleek, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#090b12",
+      "#121722",
+      "#1b2233",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "spacex",
+    "name": "SpaceX",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for SpaceX, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#000000",
+      "#f0f0fa",
+      "#ffffff",
+      "#d8d8e6",
+      "#16a34a",
+      "#eab308"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "spacious",
+    "name": "Spacious",
+    "category": "Layout & Structure",
+    "description": "Bundled OpenDesign package for Spacious, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#faf3df",
+      "#fffaf0",
+      "#efe0bd",
+      "#211b12",
+      "#504737",
+      "#7c7160"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "spotify",
+    "name": "Spotify",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Spotify, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#121212",
+      "#181818",
+      "#1f1f1f",
+      "#ffffff",
+      "#fdfdfd",
+      "#b3b3b3"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "starbucks",
+    "name": "Starbucks",
+    "category": "E-Commerce & Retail",
+    "description": "Bundled OpenDesign package for Starbucks, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f2f0eb",
+      "#ffffff",
+      "#edebe9",
+      "#33433d",
+      "#d6dbde",
+      "#e7e7e7"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "storytelling",
+    "name": "Storytelling",
+    "category": "Creative & Artistic",
+    "description": "Bundled OpenDesign package for Storytelling, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "stripe",
+    "name": "Stripe",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Stripe, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f6f9fc",
+      "#061b31",
+      "#273951",
+      "#64748d",
+      "#e5edf5"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "supabase",
+    "name": "Supabase",
+    "category": "Backend & Data",
+    "description": "Bundled OpenDesign package for Supabase, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#171717",
+      "#1c1c1c",
+      "#fafafa",
+      "#b4b4b4",
+      "#898989",
+      "#4d4d4d"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "superhuman",
+    "name": "Superhuman",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Superhuman, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#e9e5dd",
+      "#292827",
+      "#6f6c69",
+      "#dcd7d3",
+      "#cbb7fb"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "tesla",
+    "name": "Tesla",
+    "category": "Automotive",
+    "description": "Bundled OpenDesign package for Tesla, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f4f4f4",
+      "#171a20",
+      "#393c41",
+      "#5c5e62",
+      "#8e8e8e"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "tetris",
+    "name": "Tetris",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Tetris, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#050816",
+      "#10162a",
+      "#17203a",
+      "#f8fafc",
+      "#cbd5e1",
+      "#94a3b8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "theverge",
+    "name": "The Verge",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for The Verge, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#050505",
+      "#111111",
+      "#211022",
+      "#ffffff",
+      "#e5e7eb",
+      "#9ca3af"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "together-ai",
+    "name": "Together AI",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for Together AI, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#000000",
+      "#666666",
+      "#ebebeb",
+      "#010120",
+      "#16a34a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "tom-modern",
+    "name": "Tom Modern Design",
+    "category": "Starter",
+    "description": "Editorial-technical design system. Neutral canvas, single vermillion accent, sharp corners, Geist typography, hard shadows, structured composition.",
+    "surface": "web",
+    "colors": [
+      "#fafafa",
+      "#ffffff",
+      "#27272a",
+      "#52525b",
+      "#71717a",
+      "#969696"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "totality-festival",
+    "name": "Totality Festival",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Totality Festival, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#070711",
+      "#111126",
+      "#1e1540",
+      "#f8f7ff",
+      "#d6ccff",
+      "#9d8ad4"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "trading-terminal",
+    "name": "Trading Terminal Design System",
+    "category": "Themed & Unique",
+    "description": "Bundled OpenDesign package for Trading Terminal Design System, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#070b12",
+      "#101826",
+      "#162238",
+      "#f8fafc",
+      "#cbd5e1",
+      "#8492a6"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "uber",
+    "name": "Uber",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Uber, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f8f8f8",
+      "#000000",
+      "#4b4b4b",
+      "#afafaf",
+      "#e2e2e2"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "urdu",
+    "name": "Urdu Modern (Indus Script System)",
+    "category": "Editorial / Personal / Publication",
+    "description": "Bundled OpenDesign package for Urdu Modern (Indus Script System), derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f3faf4",
+      "#ffffff",
+      "#e5f5e7",
+      "#15261a",
+      "#38513e",
+      "#6b7d70"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Vercel, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#171717",
+      "#4d4d4d",
+      "#666666",
+      "#808080",
+      "#0070f3"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "vibrant",
+    "name": "Vibrant",
+    "category": "Bold & Expressive",
+    "description": "Bundled OpenDesign package for Vibrant, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff8d7",
+      "#ffffff",
+      "#ffef9f",
+      "#1d1836",
+      "#4c426c",
+      "#796f91"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "vintage",
+    "name": "Vintage",
+    "category": "Retro & Nostalgic",
+    "description": "Bundled OpenDesign package for Vintage, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#faf3df",
+      "#fffaf0",
+      "#efe0bd",
+      "#211b12",
+      "#504737",
+      "#7c7160"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "vodafone",
+    "name": "Vodafone",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Vodafone, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f4f4f4",
+      "#fff1f1",
+      "#1f1f1f",
+      "#4a4d4e",
+      "#6f7375"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "voltagent",
+    "name": "VoltAgent",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for VoltAgent, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#07110c",
+      "#101c16",
+      "#14281e",
+      "#f4fff8",
+      "#c8dfd0",
+      "#8ba493"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "warm-editorial",
+    "name": "Warm Editorial",
+    "category": "Starter",
+    "description": "Bundled OpenDesign package for Warm Editorial, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fbf6ee",
+      "#fffdf8",
+      "#f1e3cf",
+      "#201914",
+      "#4c4037",
+      "#7a6d63"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "warp",
+    "name": "Warp",
+    "category": "Developer Tools",
+    "description": "Bundled OpenDesign package for Warp, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#161412",
+      "#1f1d1b",
+      "#faf9f6",
+      "#afaeac",
+      "#868584",
+      "#666469"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "webex",
+    "name": "Webex",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Webex, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f6f8fb",
+      "#ffffff",
+      "#eef8f6",
+      "#0f172a",
+      "#334155",
+      "#64748b"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "webflow",
+    "name": "Webflow",
+    "category": "Design & Creative",
+    "description": "Bundled OpenDesign package for Webflow, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#080808",
+      "#363636",
+      "#5a5a5a",
+      "#ababab",
+      "#d8d8d8"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "wechat",
+    "name": "WeChat Design System",
+    "category": "Social & Messaging",
+    "description": "Bundled OpenDesign package for WeChat Design System, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ededed",
+      "#f7f7f7",
+      "#1a1a1a",
+      "#888888",
+      "#e0e0e0",
+      "#07c160"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "wired",
+    "name": "WIRED",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for WIRED, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#f2f2f2",
+      "#fff0f0",
+      "#000000",
+      "#333333",
+      "#666666"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "wise",
+    "name": "Wise",
+    "category": "Fintech & Crypto",
+    "description": "Bundled OpenDesign package for Wise, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#ffffff",
+      "#e8ebe6",
+      "#0e0f0c",
+      "#868685",
+      "#9fe870",
+      "#163300"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "x-ai",
+    "name": "xAI",
+    "category": "AI & LLM",
+    "description": "Bundled OpenDesign package for xAI, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#1f2228",
+      "#ffffff",
+      "#16a34a",
+      "#eab308",
+      "#dc2626"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "xiaohongshu",
+    "name": "Xiaohongshu",
+    "category": "Media & Consumer",
+    "description": "Bundled OpenDesign package for Xiaohongshu, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#f5f5f5",
+      "#ffffff",
+      "#fafafa",
+      "#ff2442",
+      "#ff2e4d",
+      "#e6203a"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  },
+  {
+    "id": "zapier",
+    "name": "Zapier",
+    "category": "Productivity & SaaS",
+    "description": "Bundled OpenDesign package for Zapier, derived from curated DESIGN.md, tokens.css, and components.html fixtures.",
+    "surface": "web",
+    "colors": [
+      "#fff7ed",
+      "#ffffff",
+      "#ffedd5",
+      "#2d2a26",
+      "#574f45",
+      "#7c6f64"
+    ],
+    "capabilities": [
+      "design-guidance",
+      "design-tokens",
+      "components"
+    ],
+    "relatedStyleIds": []
+  }
+]

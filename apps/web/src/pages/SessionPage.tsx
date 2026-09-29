@@ -11,6 +11,9 @@ import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { DesignResourcePicker, DesignStyleSuggestions } from '@/features/sessions/DesignResourcePicker'
+import { DesignNextStep } from '@/features/sessions/DesignNextStep'
+import type { DesignCatalogItem, HtmlCanvasNode } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
@@ -39,7 +42,7 @@ const EMPTY_MODELS: ModelListing[] = []
 // 工作区面板由这里接给头部和成果摘要，sessions 与 workspace 两个 feature 互不 import。
 // 对话大纲导航轨浮在消息流左侧，在正文容器里找消息行做跳转与跟随。
 export function SessionPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const settingsDialog = useSettingsDialog()
   const accountId = useAuth((s) => s.account?.id)
@@ -61,6 +64,9 @@ export function SessionPage() {
   const acknowledge = useSessions((s) => s.acknowledge)
   const showSubagentList = useSessions((s) => s.showSubagentList)
   const send = useSessions((s) => s.send)
+  const designStyleDecision = useSessions((s) => s.designStyleDecision)
+  const answerQuestion = useSessions((s) => s.answerQuestion)
+  const dismissQuestion = useSessions((s) => s.dismissQuestion)
   const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
   const setMode = useSessions((s) => s.setMode)
@@ -78,6 +84,24 @@ export function SessionPage() {
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
+  const [style, setStyle] = useState<DesignCatalogItem | null>(null)
+  const [designSystem, setDesignSystem] = useState<DesignCatalogItem | null>(null)
+  const [styleSkipped, setStyleSkipped] = useState(false)
+  const preferencesKey = `design-preferences:${accountId ?? ''}:${id}`
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? '{}') as { style?: DesignCatalogItem | null; designSystem?: DesignCatalogItem | null; skipped?: boolean }
+      setStyle(saved.style ?? null)
+      setDesignSystem(saved.designSystem ?? null)
+      setStyleSkipped(Boolean(saved.skipped))
+    } catch { setStyle(null); setDesignSystem(null); setStyleSkipped(false) }
+  }, [preferencesKey])
+  const savePreferences = (nextStyle: DesignCatalogItem | null, nextSystem: DesignCatalogItem | null, skipped: boolean) => {
+    setStyle(nextStyle)
+    setDesignSystem(nextSystem)
+    setStyleSkipped(skipped)
+    try { localStorage.setItem(preferencesKey, JSON.stringify({ style: nextStyle, designSystem: nextSystem, skipped })) } catch { /* Storage may be unavailable. */ }
+  }
   const designChatSide = usePrefs(s => s.designChatSide)
   const updatePrefs = usePrefs(s => s.update)
   // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
@@ -132,14 +156,52 @@ export function SessionPage() {
                   ? 'interrupted'
                   : undefined
 
+  const isPrototype = view.design?.designType === 'prototype'
+  const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
+  const styleQuestion = view.question?.questions.find(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`) && !q.multiSelect)
+  const showStyleCard = isPrototype && view.status !== 'interrupted' && view.status !== 'error' && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
+    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || Boolean(styleQuestion))
+  const initialRequest = view.messages.find(message => message.role === 'user')?.parts.filter(part => part.type === 'text').map(part => part.text).join(' ') ?? ''
+  const chooseCardStyle = (item: DesignCatalogItem | null) => {
+    if (!item) return
+    void (async () => {
+      await designStyleDecision(view.id, 'selected', item.ref)
+      savePreferences(item, designSystem, true)
+      if (styleQuestion) {
+        answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
+      } else {
+        await send(view.id, t('design.preference.selected', { name: item.name, description: item.description }), [])
+      }
+    })().catch(error => toast.error(String(error)))
+  }
+  const preferenceText = (chosenStyle: DesignCatalogItem | null, chosenSystem: DesignCatalogItem | null) =>
+    `${chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''}${chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''}`
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
         <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
+        {showStyleCard && <div className="design-style-card" role="group" aria-label={t('design.styleCard.ariaLabel')}>
+          <strong>{t('design.styleCard.title')}</strong><span>{t('design.styleCard.hint')}</span>
+          <DesignStyleSuggestions request={initialRequest} onSelect={chooseCardStyle} />
+          <div className="design-style-card-actions">
+            <button type="button" onClick={() => { void (async () => {
+              await designStyleDecision(view.id, 'skipped')
+              savePreferences(null, designSystem, true)
+              if (styleQuestion) dismissQuestion(view.id)
+              else await send(view.id, t('design.preference.skipped'), [])
+            })().catch(error => toast.error(String(error))) }}>{t('design.styleCard.skip')}</button>
+          </div>
+        </div>}
 
           <div className="chat-column shrink-0 pb-4 pt-2">
+            {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
+              nodes={canvasDocument?.nodes ?? []}
+              skillCommands={skillCommands}
+              disabled={!ready}
+              onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}
+            />}
             <ConversationComposer
               ref={composerRef}
               queueEditingIds={view.queue?.editingIds}
@@ -148,6 +210,10 @@ export function SessionPage() {
                 <span>已选择 {selectedCanvasNodes.length} 个画布对象</span>
                 <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
               </div> : undefined}
+              designControls={isPrototype ? <>
+                <DesignResourcePicker resource="style" selected={style ?? (view.design?.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready} onSelect={item => savePreferences(item, designSystem, Boolean(item) || styleSkipped)} />
+                <DesignResourcePicker resource="design-system" selected={designSystem ?? (view.design?.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready} onSelect={item => savePreferences(style, item, styleSkipped)} />
+              </> : undefined}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
@@ -169,7 +235,10 @@ export function SessionPage() {
                   const node = nodes.get(nodeId)
                   return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
                 })
-                await send(view.id, text, files, view.design ? selected : undefined)
+                if (isPrototype && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
+                else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
+                const preferences = isPrototype ? preferenceText(style, designSystem) : ''
+                await send(view.id, preferences ? `${text}\n\n本次设计偏好：${preferences}` : text, files, view.design ? selected : undefined)
               }}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
@@ -228,7 +297,7 @@ export function SessionPage() {
         <DesignSessionCanvas sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
           preview={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? {
             designPath: view.design.localDesignPath,
-            nodes: canvasDocument?.nodes.filter(node => node.type === 'html') ?? [],
+            nodes: canvasDocument?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && !node.hidden && !node.draft) ?? [],
             focusedNodeId: canvasSelection?.focusedNodeId,
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',

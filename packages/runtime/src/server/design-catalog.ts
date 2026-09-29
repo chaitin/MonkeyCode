@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { DESIGN_TYPES, type DesignCatalog, type DesignCatalogItem, type DesignCatalogRequest, type DesignResourceRef, type DesignType } from '@monkeyai/protocol'
 import type { EngineMcpServer } from '../engines/types.ts'
+import visualStyles from './design-styles.json' with { type: 'json' }
+import bundledSystems from './design-systems.json' with { type: 'json' }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -19,11 +21,18 @@ export async function loadDesignCatalog(
   const headers = { Accept: 'application/json' }
   const mode = typeof params.mode === 'string' && params.mode.trim() ? params.mode.trim() : designType === 'prototype' ? 'prototype' : ''
   const category = typeof params.category === 'string' ? params.category.trim() : ''
+  const styles = params.resource === 'style' ? searchStyles(query, category, params.context ?? 'prototype') : undefined
+  if (params.resource === 'style') return { templates: [], designSystems: [], styles, ohMyInspireMcpConnected: hasOhMyInspireMcp(servers) }
   const templateQuery = new URLSearchParams({ page: '1', page_size: '20' })
   const systemQuery = new URLSearchParams({ page: '1', page_size: '100' })
   if (mode) templateQuery.set('mode', mode)
   if (category) templateQuery.set('category', category)
   if (query) templateQuery.set('q', query)
+  if (query) systemQuery.set('q', query)
+  if (category) systemQuery.set('category', category)
+  if (params.resource === 'design-system') return {
+    templates: [], designSystems: searchBundledSystems(query, category), ohMyInspireMcpConnected: hasOhMyInspireMcp(servers),
+  }
   try {
     const [templates, designSystems] = await Promise.all([
       searchApi(getJSON, `${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/templates?${templateQuery}`, headers, 'template'),
@@ -33,6 +42,34 @@ export async function loadDesignCatalog(
   } catch (error) {
     return { templates: [], designSystems: [], ohMyInspireMcpConnected: hasOhMyInspireMcp(servers), error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+function searchBundledSystems(query: string, category: string): DesignCatalogItem[] {
+  const normalized = query.toLocaleLowerCase()
+  return bundledSystems.filter(system => (!category || system.category === category)
+    && (!normalized || `${system.name} ${system.description} ${system.category}`.toLocaleLowerCase().includes(normalized)))
+    .map(system => {
+      const digest = `sha256:${createHash('sha256').update(JSON.stringify(system)).digest('hex')}`
+      return {
+        ref: { kind: 'design-system' as const, id: system.id, version: `catalog-${digest.slice(7, 19)}`, digest },
+        name: system.name, description: system.description, category: system.category,
+        colors: system.colors, capabilities: system.capabilities,
+      }
+    })
+}
+
+function searchStyles(query: string, category: string, context: string): DesignCatalogItem[] {
+  const normalized = query.toLocaleLowerCase()
+  return visualStyles.filter(style => style.context === context && (!category || style.category === category)
+    && (!normalized || `${style.title} ${style.description} ${style.category}`.toLocaleLowerCase().includes(normalized)))
+    .map(style => {
+      const digest = `sha256:${createHash('sha256').update(JSON.stringify(style)).digest('hex')}`
+      return {
+        ref: { kind: 'style' as const, id: style.id, version: `catalog-${digest.slice(7, 19)}`, digest },
+        name: style.title, description: style.description, category: style.category, context: style.context,
+        previewUrl: `/design-styles/${style.id}.webp`,
+      }
+    })
 }
 
 export async function loadLogoCatalogPool(getJSON: CatalogGet = fetchCatalog): Promise<DesignCatalogItem[]> {
@@ -102,6 +139,9 @@ function catalogItem(value: unknown, kind: DesignResourceRef['kind']): DesignCat
     description: isPromptTemplate ? '' : localizedDescription(value) || rawDescription,
     ...preview,
     examplePrompt: explicitPrompt || rawDescription || undefined,
+    category: typeof value.category === 'string' ? value.category : undefined,
+    colors: Array.isArray(value.colors) ? value.colors.filter((color): color is string => typeof color === 'string') : undefined,
+    capabilities: Array.isArray(value.capabilities) ? value.capabilities.filter((capability): capability is string => typeof capability === 'string') : undefined,
   }
 }
 

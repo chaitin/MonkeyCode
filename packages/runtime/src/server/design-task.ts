@@ -8,7 +8,7 @@ import { templateInstructions, type PreparedDesignTemplate } from './design-temp
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
+export function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
   if (value === null) return null
   if (!isRecord(value) || value.kind !== kind || typeof value.id !== 'string' || !value.id || typeof value.version !== 'string' || !value.version || typeof value.digest !== 'string' || !value.digest)
     throw RequestError.invalidParams({ reason: `invalid_${kind.replace('-', '_')}_ref` })
@@ -30,6 +30,7 @@ export function designSelection(value: unknown): DesignTaskSelection | undefined
     ...(typeof value.initialArtifactType === 'string' && value.initialArtifactType.trim() ? { initialArtifactType: value.initialArtifactType.trim() } : {}),
     templateRef: resourceRef(value.templateRef, 'template'),
     designSystemRef: resourceRef(value.designSystemRef, 'design-system'),
+    ...(Object.hasOwn(value, 'styleRef') ? { styleRef: resourceRef(value.styleRef, 'style') } : {}),
     mediaModelId: value.mediaModelId === null ? null : value.mediaModelId,
   }
 }
@@ -45,6 +46,7 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
   canvasStore.create(cwd, { id: canvasId, title: 'Untitled design' })
   const state: DesignTaskState = {
     ...selection,
+    ...(selection.styleRef ? { styleDecision: 'selected' as const } : {}),
     phase: 'BRIEFING',
     designSessionId: sessionId,
     canvasId,
@@ -64,6 +66,8 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     templateRef: state.templateRef,
     ...(template ? { templateResources: template } : {}),
     designSystemRef: state.designSystemRef,
+    styleRef: state.styleRef ?? null,
+    styleDecision: state.styleDecision ?? null,
     mediaModelId: state.mediaModelId,
     agentToolAllowlist: DESIGN_AGENT_TOOL_ALLOWLIST,
     canvasToolAllowlist: DESIGN_CANVAS_TOOLS,
@@ -75,12 +79,14 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
 - On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
 - If the requested artifact has no dedicated workflow, preserve its name and use the closest supported create workflow only after telling the user that it is a fallback.
 - Template reference: ${state.templateRef ? `\`${state.templateRef.id}\` at \`${state.templateRef.version}\`` : 'none; this does not prevent the logo workflow from searching the catalog when the user has not specified a direction; do not require a manual template selection'}.
+- Visual style reference: ${state.styleRef ? `\`${state.styleRef.id}\` at \`${state.styleRef.version}\`` : 'none'}.
 - Design System reference: ${state.designSystemRef ? `\`${state.designSystemRef.id}\` at \`${state.designSystemRef.version}\`` : 'none'}.
+- For a web prototype, first gather the essential requirements (purpose, audience, core pages and interactions). Ask only questions whose answers would materially affect the result. If no style was selected in task creation, after requirements are sufficiently clear, say exactly "请先选择一个设计风格" in your reply to reveal the in-chat card and STOP this turn. Do not create HTML, generate images, or continue work until the user chooses a style or explicitly delegates the visual direction via the card. If the request already describes a style in words, the user can delegate the catalog choice and you must honor their described direction. The Host rejects the first HTML node until the user's decision is recorded; never ask after building a prototype. The catalog design-system entry provides metadata and a palette only, not imported component code or a token package; do not claim to have imported those assets. A design system is optional and never blocks creation. Once the user selects or skips, summarize the brief and proceed. Never suggest a template unless explicitly requested.
 - Media tools automatically use the current default media model from client settings. Do not pass a \`model\` argument; changing the default takes effect on the next tool call.
 - The canvas document at \`${state.localDesignPath}/canvas.json\` is Host-owned. Never edit it directly.
-- ${state.designType === 'slide_deck' ? 'For slide decks, before creating any slide or presentation file, load the `codex-ppt` skill with Skill and follow it to create a real .pptx file in the workspace as the deliverable. Do not load `canvas-workflow` to author the deck. If a template bundle was downloaded, read it first and use its layouts, styles, assets, and any included .pptx as the starting point inside `codex-ppt`; a template does not replace that skill. Also create one HTML canvas node per slide as an approximate preview. For each slide, including the cover, call canvas_create_html with slide_index set to the 1-based position in the finished .pptx. The cover is always slide_index 1, even when its layout has no page footer. Indexes must be unique and contiguous from 1. slide_index is the only page order: do not encode order only in titles, footers, data-label, or canvas coordinates. Then import workspace images with canvas_add_artifact_asset, write only to the returned artifact_path, and call canvas_commit_html. These HTML nodes power the separate slide preview and are an approximation, never a substitute for or an exact rendering of the .pptx file.' : 'Create HTML nodes with `canvas_create_html`, import workspace images with `canvas_add_artifact_asset`, write only to its returned `artifact_path`, then call `canvas_commit_html`.'}
+- ${state.designType === 'slide_deck' ? 'For slide decks, before creating any slide or presentation file, load the `ppt-designer` skill with Skill and follow it to create a real .pptx file in the workspace as the deliverable. Do not load `canvas-workflow` to author the deck. If a template bundle was downloaded, read it first and use its layouts, styles, assets, and any included .pptx as the starting point inside `ppt-designer`; a template does not replace that skill. Before asking the user to approve a sample slide, create a real HTML slide with canvas_create_html and a unique 1-based slide_index, write the returned artifact_path/index.html, import any independent visual assets with canvas_add_artifact_asset, then call canvas_commit_html and canvas_capture_preview for that node. An empty HTML node, a local file path, or a chat description is not an approved sample. After approval, create and commit each remaining HTML slide as soon as it is ready, so users see pages incrementally. The cover is slide_index 1 and slide_index is the sole page order. These committed HTML artifacts are the authoritative input for editable PPTX export; Media MCP may produce separate illustration assets but must not generate entire image-based slides or text.' : 'Create HTML nodes with `canvas_create_html`, import workspace images with `canvas_add_artifact_asset`, write only to its returned `artifact_path`, then call `canvas_commit_html`.'}
 - A webpage prototype preview is the page itself, not a video player. Never set \`controls\`. Do not use the catalog preview.mp4 as the hero or background; use the media URLs specified by the template skill. Follow that skill's playback rules instead of adding a play button.
-- ${state.designType === 'slide_deck' ? 'This session is a PPTX task, not a poster. Load the `codex-ppt` skill with Skill and follow it. Do not load `canvas-workflow` or stay on its `create` route. A selected template does not replace `codex-ppt`. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : state.designType === 'prototype' ? 'This session is a web prototype task, not a poster. Load `canvas-workflow` and stay on its `create` route. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : 'Poster layering and `include_node_ids` are only for an explicit poster task on the `poster` route.'}
+- ${state.designType === 'slide_deck' ? 'This session is a PPTX task, not a poster. Load the `ppt-designer` skill with Skill and follow it. Do not load `canvas-workflow` or stay on its `create` route. A selected template does not replace `ppt-designer`. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : state.designType === 'prototype' ? 'This session is a web prototype task, not a poster. Load `canvas-workflow` and stay on its `create` route. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : 'Poster layering and `include_node_ids` are only for an explicit poster task on the `poster` route.'}
 - Add workspace images with \`canvas_create_image\`; do not copy files into the canvas asset store yourself.
 - Move, resize, update, reorder, or delete nodes only through Canvas tools: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
 - The Host owns previews, reviews, history, snapshots, checkpoints, and releases.
