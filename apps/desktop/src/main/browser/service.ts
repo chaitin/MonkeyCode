@@ -19,6 +19,7 @@ const RECOVERY: Record<string, string> = {
   origin_not_granted: 'The tab left the web, so it can no longer be read or controlled.',
   browser_disconnected: 'Ask the user to reconnect the MonkeyAI browser extension.',
   model_vision_unavailable: 'Use browser_snapshot, or select a model that supports images.',
+  browser_research_unavailable: 'Use WebSearch/WebFetch, or provide local source material. Hidden browser research requires an online desktop host.',
   unsupported_capability: 'This browser connection does not support that tool. Check the tools returned for this tab by browser_tabs, or update the browser extension.',
 }
 function id(value: unknown): string { if (typeof value !== 'string' || !BROWSER_ID.test(value)) throw new BrowserControlError('invalid_browser_identity'); return value }

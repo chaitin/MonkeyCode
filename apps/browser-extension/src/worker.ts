@@ -1,4 +1,4 @@
-import { BROWSER_ID, BROWSER_NATIVE_HOST, BROWSER_PROTOCOL_VERSION, BROWSER_TOOL_NAMES, BrowserControlError, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, browserToolAccess, parseBrowserTool, type BrowserBridgeMessage, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserListedTab, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
+import { BROWSER_ID, BROWSER_NATIVE_HOST, BROWSER_PROTOCOL_VERSION, BROWSER_EXTENSION_TOOL_NAMES, BrowserControlError, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, browserToolAccess, parseBrowserTool, type BrowserBridgeMessage, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserListedTab, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserPageController, type Cdp } from './page'
 import { BrowserDownloads } from './downloads'
 
@@ -285,7 +285,7 @@ async function connect(): Promise<void> {
         }
       } catch { disconnect('invalid_bridge_message') }
     })
-    event({ kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, minProtocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_TOOL_NAMES, installationId, browser: navigator.userAgent.includes('Edg/') ? 'Microsoft Edge' : 'Google Chrome', version: chrome.runtime.getManifest().version })
+    event({ kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, minProtocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_EXTENSION_TOOL_NAMES, installationId, browser: navigator.userAgent.includes('Edg/') ? 'Microsoft Edge' : 'Google Chrome', version: chrome.runtime.getManifest().version })
   } catch { disconnect('desktop_unavailable') }
 }
 
