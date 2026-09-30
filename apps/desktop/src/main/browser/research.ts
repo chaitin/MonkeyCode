@@ -12,7 +12,8 @@ export interface BrowserResearchResult {
   hits: BrowserResearchHit[]
 }
 
-const SEARCH_ENDPOINT = 'https://html.duckduckgo.com/html/?q='
+const SEARCH_ENDPOINT = 'https://www.bing.com/search?q='
+const SEARCH_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const MAX_HITS = 10
 const PAGE_TIMEOUT_MS = 15_000
 
@@ -48,11 +49,19 @@ function waitForLoad(contents: WebContents, signal: AbortSignal): Promise<void> 
 }
 
 async function readResults(contents: WebContents): Promise<BrowserResearchHit[]> {
-  const value = await contents.executeJavaScript(`(() => Array.from(document.querySelectorAll('.result')).slice(0, ${MAX_HITS}).map(node => {
-    const link = node.querySelector('a.result__a')
-    const snippet = node.querySelector('.result__snippet')
-    return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
-  }).filter(item => /^https?:\\/\\//.test(String(item.url))))()`, true)
+  const value = await contents.executeJavaScript(`(() => {
+    const bing = Array.from(document.querySelectorAll('li.b_algo')).slice(0, ${MAX_HITS}).map(node => {
+      const link = node.querySelector('h2 a')
+      const snippet = node.querySelector('.b_caption p')
+      return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
+    })
+    const duck = Array.from(document.querySelectorAll('.result')).slice(0, ${MAX_HITS}).map(node => {
+      const link = node.querySelector('a.result__a')
+      const snippet = node.querySelector('.result__snippet')
+      return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
+    })
+    return (bing.length ? bing : duck).filter(item => /^https?:\\/\\//.test(String(item.url)))
+  })()`, true)
   if (!Array.isArray(value)) return []
   return value.flatMap(item => {
     if (!item || typeof item !== 'object') return []
@@ -87,6 +96,7 @@ export class BrowserResearch {
     view.setVisible(false)
     this.active.add(view)
     try {
+      view.webContents.setUserAgent(SEARCH_USER_AGENT)
       const loading = waitForLoad(view.webContents, signal)
       await view.webContents.loadURL(searchUrl(query))
       await loading
