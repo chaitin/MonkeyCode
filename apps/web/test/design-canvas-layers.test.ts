@@ -354,20 +354,31 @@ test('leaving an editing container does not drag it', async (t) => {
     Object.defineProperty(event, 'pointerId', { value: 1 })
     element.dispatchEvent(event)
   }
-  await React.act(async () => dispatch(node, 'pointerdown', 80, 60))
-  assert.ok(node.classList.contains('is-html-editing'), '点击容器应进入内容编辑')
   const left = node.style.left
   const top = node.style.top
+  await React.act(async () => dispatch(node, 'pointerdown', 80, 60))
+  assert.equal(node.classList.contains('is-html-editing'), false, '按下容器时先不进入内容编辑')
+  await React.act(async () => dispatch(viewport, 'pointermove', 96, 78, 1))
+  assert.notEqual(node.style.left, left, '拖动 PPT/HTML 容器应移动')
+  await React.act(async () => dispatch(viewport, 'pointerup', 96, 78, 0))
+  assert.equal(node.classList.contains('is-html-editing'), false, '拖动后不应进入内容编辑')
+  assert.equal(operations.some(op => op.type === 'node.batch' || op.type === 'node.move'), true, '拖动应写入移动')
+  operations.length = 0
+  await React.act(async () => dispatch(node, 'pointerdown', 80, 60))
+  await React.act(async () => dispatch(viewport, 'pointerup', 81, 61, 0))
+  assert.ok(node.classList.contains('is-html-editing'), '单击容器应进入内容编辑')
+  const editedLeft = node.style.left
+  const editedTop = node.style.top
   await React.act(async () => dispatch(viewport, 'pointermove', 360, 280, 1))
-  assert.equal(node.style.left, left, '按住离开编辑框也不应拖动容器')
-  assert.equal(node.style.top, top)
+  assert.equal(node.style.left, editedLeft, '进入编辑后离开编辑框不应拖动容器')
+  assert.equal(node.style.top, editedTop)
   await React.act(async () => dispatch(viewport, 'pointerup', 360, 280, 0))
   await React.act(async () => dispatch(viewport, 'pointermove', 420, 320, 0))
-  assert.equal(node.style.left, left, '松开后离开编辑框不应让容器跟着鼠标')
-  assert.equal(node.style.top, top)
+  assert.equal(node.style.left, editedLeft, '松开后离开编辑框不应让容器跟着鼠标')
+  assert.equal(node.style.top, editedTop)
   assert.equal(operations.some(op => op.type === 'node.batch' || op.type === 'node.move'), false, '误跟随后不能写入移动')
   const label = node.querySelector('.design-canvas-node-label') as HTMLElement
   await React.act(async () => dispatch(label, 'pointerdown', 48, 20, 1))
   await React.act(async () => dispatch(viewport, 'pointermove', 148, 80, 1))
-  assert.notEqual(node.style.left, left, '标题仍可拖动容器')
+  assert.notEqual(node.style.left, editedLeft, '标题仍可拖动容器')
 })

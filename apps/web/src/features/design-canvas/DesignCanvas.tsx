@@ -25,7 +25,7 @@ import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/wor
 
 interface Point { x: number; y: number }
 type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'grid' | 'erase'
-interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[] }
+interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[]; clientStart?: Point }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const angleFromCenter = (node: CanvasNode, point: Point) => Math.atan2(point.y - node.y - node.height / 2, point.x - node.x - node.width / 2) * 180 / Math.PI
 const normalizeAngle = (angle: number) => (angle % 360 + 360) % 360
@@ -436,23 +436,24 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     const point = actualKind === 'pan' ? { x: event.clientX, y: event.clientY } : worldPoint(event)
     const selectionBase = actualKind === 'marquee' && additive ? selection.nodeIds : []
     const fromLabel = event.target instanceof Element && Boolean(event.target.closest('.design-canvas-node-label'))
-    // Clicking an HTML container enters content edit. The iframe then owns the pointer;
-    // arming a move here makes the container chase the cursor after it leaves the frame.
-    const enterHtmlEdit = Boolean(node?.type === 'html' && actualKind === 'move' && activeTool !== 'hand' && !fromLabel)
-    if (node && actualKind !== 'pan' && activeTool !== 'hand') beginEditing(node)
+    // A press on an HTML page may be a click into content edit or a drag of the container.
+    // Do not enter edit or start moving until the pointer actually travels.
+    const htmlBodyPress = Boolean(node?.type === 'html' && actualKind === 'move' && activeTool !== 'hand' && !fromLabel)
+    const gestureKind = htmlBodyPress ? 'html-press' : actualKind
+    if (node && actualKind !== 'pan' && activeTool !== 'hand' && !htmlBodyPress) beginEditing(node)
     else if (!node && actualKind === 'marquee' && !additive) select(sessionId)
-    if (enterHtmlEdit) { interactionRef.current = null; setInteraction(null); setPointer(null); return }
+    if (htmlBodyPress && node) select(sessionId, [node.id], node.id)
     // Capture on the stable viewport rather than the node: the node is re-rendered
     // on every move while showing the live preview.
     viewport.current?.setPointerCapture(event.pointerId)
     if (actualKind === 'erase' && node?.type === 'image') updateEraseDraft([imagePoint(node, point)])
-    setPointer(actualKind === 'pan' ? null : point)
+    setPointer(gestureKind === 'pan' || gestureKind === 'html-press' ? null : point)
     const origin = actualKind === 'pan' ? offset
       : actualKind === 'move' ? { x: node!.x, y: node!.y }
         : actualKind === 'rotate' ? { x: node!.type === 'image' ? node!.rotation ?? 0 : 0, y: angleFromCenter(node!, point) }
           : actualKind === 'marquee' ? point
             : { x: node!.width, y: node!.height }
-    const nextInteraction: Interaction = { kind: actualKind, pointerId: event.pointerId, start: point, origin, node, selectionBase }
+    const nextInteraction: Interaction = { kind: gestureKind, pointerId: event.pointerId, start: point, origin, node, selectionBase, clientStart: htmlBodyPress ? { x: event.clientX, y: event.clientY } : undefined }
     interactionRef.current = nextInteraction
     setInteraction(nextInteraction)
   }
@@ -470,6 +471,15 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     // pointerup inside the editing iframe never reaches the viewport. A later move with
     // the button already up must not keep translating the container.
     if (event.buttons === 0) { releaseGesture(event.pointerId); return }
+    if (current.kind === 'html-press') {
+      const client = current.clientStart
+      if (!client || Math.hypot(event.clientX - client.x, event.clientY - client.y) < 4) return
+      const promoted: Interaction = { ...current, kind: 'move' }
+      interactionRef.current = promoted
+      setInteraction(promoted)
+      setPointer(worldPoint(event))
+      return
+    }
     event.preventDefault()
     if (current.kind === 'pan') { setOffset({ x: current.origin.x + event.clientX - current.start.x, y: current.origin.y + event.clientY - current.start.y }); return }
     const point = worldPoint(event)
@@ -486,6 +496,11 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId)
     const point = current.kind === 'pan' ? null : worldPoint(event), preview = current.node && point ? effectiveNode(current.node, current, point) : undefined
     setInteraction(null); setPointer(null)
+    if (current.kind === 'html-press') {
+      if (current.node?.type === 'html' && editingHtmlId === current.node.id && current.node.slideIndex !== undefined) forwardSlideClick(current.node.id, event.clientX, event.clientY)
+      else if (current.node) beginEditing(current.node)
+      return
+    }
     if (current.kind === 'marquee' && point) {
       const left = Math.min(current.start.x, point.x), top = Math.min(current.start.y, point.y)
       const right = Math.max(current.start.x, point.x), bottom = Math.max(current.start.y, point.y)
@@ -536,6 +551,13 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     }
   }, [interaction])
   const zoom = (event: WheelEvent) => { event.preventDefault(); if (event.ctrlKey || event.metaKey || zoomHoldRef.current) zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.002)); else { setZoomMode('custom'); setOffset(current => ({ x: current.x - event.deltaX, y: current.y - event.deltaY })) } }
+  const forwardSlideClick = (nodeId: string, clientX: number, clientY: number) => {
+    const frame = viewport.current?.querySelector(`[data-canvas-node="${nodeId}"] iframe`)
+    if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument) return
+    const rect = frame.getBoundingClientRect()
+    const target = frame.contentDocument.elementFromPoint(clientX - rect.left, clientY - rect.top)
+    target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: clientX - rect.left, clientY: clientY - rect.top }))
+  }
   const imagePointerDown = (event: ReactPointerEvent, node: CanvasNode) => {
     if (tool === 'grid') { event.stopPropagation(); return }
     if (tool === 'erase' && (node.type !== 'image' || processing?.[node.id])) { event.stopPropagation(); return }
@@ -670,7 +692,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     } as CSSProperties
     const editingHtml = node.type === 'html' && editingHtmlId === node.id
     const editingNode = editingNodeId === node.id
-    return <div key={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current) imagePointerDown(event, node) }}>
+    const slide = node.type === 'html' && node.slideIndex !== undefined
+    return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }}>
       <div className="design-canvas-node-label" onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} onDone={() => setEditingHtmlId(undefined)} />

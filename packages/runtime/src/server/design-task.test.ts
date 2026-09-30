@@ -122,6 +122,26 @@ test('prototype style decision is recorded in the session before generation', as
   assert.equal(skipped.design.styleRef, null)
 })
 
+test('slide deck style decision is recorded and bound into the task file', async t => {
+  const f = await startRuntime(t)
+  const client = f.client('slide-style-decision')
+  await client.init()
+  const sessionId = await client.newSession({ design: { ...selection, designType: 'slide_deck' } })
+  const ref = { kind: 'style', id: 'deck-bento', version: 'catalog-v1', digest: 'sha256:' + 'b'.repeat(64) }
+  const selected = await client.agent.request<{ design: { styleDecision: string; styleRef: { id: string }; localDesignPath: string } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.design.styleDecision, 'selected')
+  assert.equal(selected.design.styleRef.id, 'deck-bento')
+  const task = readFileSync(join(f.workspace, selected.design.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /Visual style reference: `deck-bento`/)
+  assert.match(task, /call Skill with the exact name `ppt-designer`/)
+  assert.match(task, /do not use Bash, find, grep, Glob, ToolSearch/)
+  assert.match(task, /Never infer, search for, or construct `skill_root` yourself/)
+  assert.match(task, /binding for every later page/)
+  const context = JSON.parse(readFileSync(join(f.workspace, selected.design.localDesignPath, 'design-context.json'), 'utf8'))
+  assert.equal(context.styleDecision, 'selected')
+  assert.equal(context.styleRef.id, 'deck-bento')
+})
+
 test('sending from a design session attaches the selected canvas image', async (t) => {
   const f = await startRuntime(t)
   const client = f.client('selected-image-ui')

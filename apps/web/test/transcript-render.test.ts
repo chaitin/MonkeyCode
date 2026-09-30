@@ -35,7 +35,9 @@ test('prototype style question is not rendered as a second question card', async
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
   })
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
-  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { emptyView, userMessageBody } = loader.load(loader.source('features/sessions/transcript.ts'))
+  assert.equal(userMessageBody('已选择设计风格「Bold storytelling」：Expressive shapes.'), '')
+  assert.equal(userMessageBody('Selected design style “Bold storytelling”: Expressive shapes.'), '')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -43,7 +45,7 @@ test('prototype style question is not rendered as a second question card', async
   const view = {
     ...emptyView('s', '/w'),
     design: { designType: 'prototype' },
-    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。' }] }],
+    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。' }] }],
     question: { requestId: 'q', questions: [{ header: '视觉风格', question: '请选择落地页的视觉风格', options: [{ label: '自然花艺', description: '奶油白' }], multiSelect: false }], resolve: () => {} },
   } as SessionView
   useSessions.setState({ views: { s: view } })
@@ -57,6 +59,13 @@ test('prototype style question is not rendered as a second question card', async
   assert.equal(note?.compareDocumentPosition(message.querySelector('.bg-primary')!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   assert.equal(message.textContent?.includes('设计花卉网站'), true)
   assert.equal(message.querySelector('.bg-primary')?.textContent?.includes('本次设计偏好'), false)
+  const bubble = message.querySelector('.bg-primary')!
+  for (const label of ['首屏', 'brief.pdf']) {
+    const chip = message.querySelector(`[aria-label="${label}"]`)
+    assert.equal(chip?.classList.contains('message-context-chip'), true)
+    assert.equal(bubble.contains(chip), false)
+    assert.equal(chip?.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  }
 })
 
 test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {

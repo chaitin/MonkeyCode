@@ -289,12 +289,18 @@
   min-width: 0;
   min-height: 0;
 }
+.design-browser-stage.is-letterbox,
+.design-browser-stage.is-letterbox > .workspace-browser-viewport {
+  background: #111;
+}
 .design-browser-stage > .workspace-browser-viewport {
   flex: 1;
   min-width: 0;
 }
 .design-browser-chrome {
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: 100%;
   background: var(--background);
   color: var(--foreground);
@@ -303,6 +309,7 @@
 .design-browser-nav,
 .design-browser-login {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -312,6 +319,37 @@
   height: 48px;
   padding: 0 12px;
 }
+.design-browser-tab-list {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.design-browser-tab-list::-webkit-scrollbar { display: none; }
+.design-browser-canvas,
+.design-browser-globe,
+.design-browser-tab-add { flex: none; }
+.design-browser-tab-add {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.design-browser-tab-add:hover { background: var(--muted); }
+.design-browser-tab-add svg { pointer-events: none; }
+.design-browser-chrome { position: relative; z-index: 3; }
 .design-browser-canvas,
 .design-browser-globe,
 .design-browser-tab {
@@ -337,16 +375,51 @@
   color: var(--muted-foreground);
 }
 .design-browser-tab {
+  flex: none;
   max-width: 240px;
-  padding: 0 12px;
-  background: color-mix(in oklab, var(--muted) 78%, white);
+  gap: 2px;
+  padding: 0 4px 0 10px;
+  background: color-mix(in oklab, var(--muted) 42%, transparent);
+  color: var(--muted-foreground);
   cursor: default;
 }
-.design-browser-tab span {
+.design-browser-tab.is-active {
+  background: color-mix(in oklab, var(--muted) 78%, white);
+  color: var(--foreground);
+}
+.design-browser-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.design-browser-tab-main span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.design-browser-tab-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.design-browser-tab-close:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .design-browser-nav {
   position: relative;
   height: 40px;
@@ -1743,7 +1816,8 @@ body.is-chat-dragging webview {
   background: transparent;
 }
 
-.design-canvas-node:not(.is-html-editing) .design-canvas-node-content iframe {
+.design-canvas-node:not(.is-html-editing) .design-canvas-node-content iframe,
+.design-canvas-node.is-slide .design-canvas-node-content iframe {
   pointer-events: none;
 }
 

@@ -10,7 +10,7 @@ export type { BrowserControlHost } from './browser-control'
 export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export type { KeyStroke } from './hotkeys'
-export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 import { ErrorCode } from '@monkeyai/protocol'
 
 export type HostKind = 'electron' | 'browser'
@@ -403,7 +403,7 @@ export function createBrowserHost(): HostApi {
     setHotkeys: async () => {},
     onHotkey: () => () => {},
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, render: unsupported, revoke: async () => {}, publish: unsupported },
-    browser: { show: unsupported, hide: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {} },
+    browser: { show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },

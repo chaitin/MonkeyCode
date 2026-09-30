@@ -12,7 +12,7 @@
 
 样张批准的是颜色、字体、圆角、线条和装饰语言，不是 DOM 结构。禁止把样张的 `grid`、列数和卡片数量复制到后续页。默认失败形态是：每页标题在上，下面三张等宽圆角卡片。看到这个骨架连续出现，先改构图再提交。
 
-每一页的区域位置来自 `scripts/pick_layout.mjs` 随机抽中的 `layouts/*.html`，不是从下表现编。下表只用来核对抽中的排版有没有选错角色：
+每一页的区域位置来自 `scripts/pick_layout.mjs --style`。`--style` 由 `design-branches.md` 决定，全套不变。不是从下表现编，也不是把样张结构复制过去。下表只用来核对抽中的排版有没有选错角色：
 
 | 角色 | 骨架 | 不要做成 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@
 
 调用 `canvas_prepare_pptx`，由 Host 按当前画布已提交节点的 `slide_index` 生成 `slide-manifest.json` 并返回 `manifest_path`。不要手写清单。导出器拒绝不连续页码和工作区外路径。所有图片必须已导入对应 Artifact；禁止远程图片资源。
 
-执行 `node {skill_root}/scripts/export_editable_pptx.mjs <manifest> <workspace>/presentation.pptx`。依赖 `playwright` 浏览器驱动和 Chromium：开发环境可设置 `MONKEYAI_PPT_CHROMIUM` 为已安装 Chromium/Chrome 的执行文件路径；否则预先安装 Playwright Chromium。缺少依赖或浏览器时报 blocker，不换成图片版 PPTX。最终发布环境需要随产品提供并验证浏览器运行时，而不是让用户自己安装。
+桌面版导出必须由 Electron Host 执行，不要求用户安装 `playwright`、Chromium 或 Chrome。Host 应复用已有的 `HtmlPreviewHost` 离屏 `BrowserWindow`（Electron 自带 Chromium），在主进程完成 HTML 读取、DOM 样式计算和 PPTX 组装。`export_editable_pptx.mjs` 仅作为开发/CI 导出器；开发环境可设置 `MONKEYAI_PPT_CHROMIUM`，缺少依赖时报 blocker。桌面版不能把这个 blocker 转化为让用户手动执行 `playwright install`。
 
 导出器先逐页在隔离的浏览器里读取 HTML 和计算样式，阻止外部网络请求，然后将页面合成临时 deck，通过 MIT 授权 `dom-to-pptx` 导出 PowerPoint 原生文本和图形。临时文件不作为创作来源。输出文件必须位于工作区。
 

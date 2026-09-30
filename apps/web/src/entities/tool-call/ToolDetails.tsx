@@ -6,7 +6,7 @@ import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
-import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, loadedCapabilities, readFileLines, searchMatches } from './presentation'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -203,7 +203,10 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
     const targets = capabilityTargets(input)
     if (targets.length) fields.push({ key: 'capabilities', value: targets.join(', ') })
   }
-  if (path || (search && cwd)) fields.push({ key: search ? 'folder' : 'file', value: displayPath(path || cwd, cwd), copy: path || cwd })
+  if (path || (search && cwd)) {
+    const rawPath = path || cwd
+    fields.push({ key: search ? 'folder' : 'file', value: displayPath(rawPath, cwd), copy: isWorkspacePath(rawPath, cwd) ? rawPath : undefined })
+  }
   const fieldNames = ['pattern', 'include', 'url', 'query', 'subagent_type', 'task_id', 'operation', 'to', 'name', 'skill']
   for (const key of fieldNames) if (typeof input[key] === 'string' && !(loadingCapability && key === 'skill')) fields.push({ key, value: input[key] as string })
   if (action === 'read' && typeof input.offset === 'number') fields.push({ key: 'startLine', value: String(input.offset + 1) })

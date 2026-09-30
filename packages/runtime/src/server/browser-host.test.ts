@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
 import type { BrowserHostDescriptor, BrowserHostRequest, BrowserRuntimeHost, BrowserSessionRegistration, BrowserSessionState } from '@monkeyai/protocol/browser'
+import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
+import { MEDIA_MCP_TOOLS } from '../media/media-mcp.ts'
 import { startRuntime, until } from '../test-helpers/runtime-harness.ts'
 
 test('browser resources follow real session IDs, cancellation, mode changes, restart, restoration and deletion', { timeout: 20000 }, async t => {
@@ -63,4 +65,24 @@ test('browser resources follow real session IDs, cancellation, mode changes, res
   await c.agent.request(acp.methods.agent.session.delete, { sessionId: sid })
   assert.ok(requests.some(request => request.action === 'revoke' && request.sessionId === sid && request.remove))
   assert.equal(registrations.has(sid), false)
+})
+
+test('slide deck sessions preload hidden web research alongside canvas tools', async t => {
+  const host: BrowserRuntimeHost = {
+    descriptor: () => ({ revision: 1, runtimeEpoch: 'runtime', engineGeneration: 1, endpoint: 'http://127.0.0.1:12345/mcp/browser', bearer: 'slide-browser-secret' }),
+    onChanged: () => () => {},
+    request: async <T,>(): Promise<T> => ({} as T),
+  }
+  const h = await startRuntime(t, { browserHost: host })
+  const c = h.client('slide-browser')
+  await c.init()
+  const sid = await c.newSession({ design: { designType: 'slide_deck', designTypeSource: 'user', templateRef: null, designSystemRef: null, mediaModelId: null } })
+  const created = h.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.session_id === sid)
+  assert.ok(created?.message.params?.preload_tools?.includes('mcp__monkeyai_browser__browser_research'))
+  assert.ok(DESIGN_CANVAS_TOOLS.every(name => created?.message.params?.preload_tools?.includes(`mcp__monkeyai-canvas__${name}`)))
+  assert.ok(MEDIA_MCP_TOOLS.every(name => created?.message.params?.preload_tools?.includes(`mcp__monkeyai-media__${name}`)))
+  await h.runtime.restartEngine()
+  await c.prompt(sid, 'continue')
+  const restored = h.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/create').at(-1)
+  assert.ok(restored?.message.params?.preload_tools?.includes('mcp__monkeyai_browser__browser_research'), 'restoring a slide deck still preloads web research')
 })

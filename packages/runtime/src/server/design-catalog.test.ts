@@ -75,6 +75,10 @@ test('prototype styles are searchable without template or remote catalog request
   const match = await loadDesignCatalog([], { resource: 'style', query: first.name, category: first.category, context: 'prototype' })
   assert.ok(match.styles?.some(style => style.ref.id === first.ref.id))
   assert.deepEqual(match.templates, [])
+  const decks = await loadDesignCatalog([], { resource: 'style', designType: 'slide_deck', context: 'deck' }, async () => { throw new Error('style lookup must be local') })
+  assert.ok(decks.styles?.length)
+  assert.ok(decks.styles?.every(style => style.context === 'deck' && style.previewUrl?.startsWith('/design-styles/deck-')))
+  for (const style of decks.styles ?? []) assert.ok(existsSync(join(import.meta.dirname, '../../../../apps/web/public', style.previewUrl!)), `missing bundled preview: ${style.ref.id}`)
 })
 
 test('design systems search the bundled OpenDesign directory without template requests', async () => {

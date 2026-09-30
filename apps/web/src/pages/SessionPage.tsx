@@ -139,12 +139,20 @@ export function SessionPage() {
   }
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
+  const isPrototype = view.design?.designType === 'prototype'
+  const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
+  const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
+  const styleQuestion = view.question?.questions.find(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`) && !q.multiSelect)
+  const showStyleCard = usesStyleCard && !running && view.status !== 'interrupted' && view.status !== 'error' && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
+    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || Boolean(styleQuestion))
+  // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
+  const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
   const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
     view.ask
       ? 'awaitingApproval'
-      : view.question
+      : awaitingUserChoice
         ? 'awaitingInput'
         : view.queue?.submittingId
           ? view.queue.preparing ? 'preparing' : 'submitting'
@@ -157,13 +165,6 @@ export function SessionPage() {
                 : view.status === 'interrupted'
                   ? 'interrupted'
                   : undefined
-
-  const isPrototype = view.design?.designType === 'prototype'
-  const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
-  const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
-  const styleQuestion = view.question?.questions.find(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`) && !q.multiSelect)
-  const showStyleCard = usesStyleCard && !running && view.status !== 'interrupted' && view.status !== 'error' && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
-    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || Boolean(styleQuestion))
   const initialRequest = view.messages.find(message => message.role === 'user')?.parts.filter(part => part.type === 'text').map(part => part.text).join(' ') ?? ''
   const recordStyleDecision = async (decision: 'selected' | 'skipped', styleRef?: DesignCatalogItem['ref']) => {
     try {
@@ -194,7 +195,7 @@ export function SessionPage() {
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
         <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
-        {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" aria-label={t('design.styleCard.ariaLabel')}>
+        {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
           <div className="design-style-card-actions">
@@ -223,8 +224,8 @@ export function SessionPage() {
                 <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
               </div> : undefined}
               designControls={isPrototype ? <>
-                <DesignResourcePicker resource="style" selected={style ?? (view.design?.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready} onSelect={item => savePreferences(item, designSystem, Boolean(item) || styleSkipped)} />
-                <DesignResourcePicker resource="design-system" selected={designSystem ?? (view.design?.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready} onSelect={item => savePreferences(style, item, styleSkipped)} />
+                <DesignResourcePicker resource="style" selected={style ?? (view.design?.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || awaitingUserChoice} onSelect={item => savePreferences(item, designSystem, Boolean(item) || styleSkipped)} />
+                <DesignResourcePicker resource="design-system" selected={designSystem ?? (view.design?.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || awaitingUserChoice} onSelect={item => savePreferences(style, item, styleSkipped)} />
               </> : undefined}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
@@ -232,7 +233,7 @@ export function SessionPage() {
               running={running}
               activity={activity}
               activitySlot={!running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined}
-              disabled={!ready}
+              disabled={!ready || awaitingUserChoice}
               configuring={view.configuring}
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}

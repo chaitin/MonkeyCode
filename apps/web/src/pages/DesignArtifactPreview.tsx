@@ -32,8 +32,8 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable]')) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
       event.preventDefault()
       step(event.key === 'ArrowLeft' ? -1 : 1)
     }

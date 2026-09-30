@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { eligible } from './pick_layout.mjs'
+import { eligible, resolveStyle } from './pick_layout.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const layouts = JSON.parse(await readFile(join(root, 'layouts/index.json'), 'utf8'))
@@ -25,4 +25,11 @@ assert.ok(twice.every(layout => layout.id !== content[1].id))
 const adjacent = eligible(layouts, { role: 'content', used: [first] })
 assert.ok(adjacent.every(layout => layout.id !== first))
 assert.equal(eligible(layouts, { role: 'missing' }).length, 0)
+assert.equal(resolveStyle('视觉风格「麦肯锡风格」：深色结论先行'), 'business')
+assert.equal(resolveStyle('black-gold'), 'black-gold')
+assert.equal(resolveStyle('不存在的风格'), '')
+const prepared = JSON.parse(await readFile(join(root, 'layouts/prepared/index.json'), 'utf8'))
+const business = eligible(prepared, { role: 'content', style: '商务' })
+assert.ok(business.length > 0)
+assert.ok(business.every(layout => layout.style === 'business'))
 console.log(`pick_layout ok ${layouts.length}`)

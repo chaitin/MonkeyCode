@@ -56,7 +56,7 @@ export function setupBrowserControl(): void {
   const extensionDirectory = app.isPackaged ? join(resourcesDir, 'browser-extension') : resolve(__dirname, '../../../browser-extension/dist-dev')
   const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
   bridge = new NativeBrowserBridge(executable)
-  const research = new BrowserResearch(() => BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed()))
+  const research = new BrowserResearch()
   service = new BrowserService(bridge, accountId => {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }

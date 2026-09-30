@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HostResources } from './host-resources.ts'
-import { selectedPreloadTools } from '../engines/ohmyagent/preload.ts'
+import { selectedPreloadTools, withSlideResearchPreload } from '../engines/ohmyagent/preload.ts'
 import type { Engine, EngineResourceConfig } from '../engines/types.ts'
 import type { LiveSession } from './live-session.ts'
 import type { ResourcePreferences } from '@monkeyai/protocol'
@@ -47,6 +47,11 @@ test('the host decorates only ephemeral engine configuration and exposes no cred
   prefs.enabled['mcp/monkeyai_browser'] = false
   const disabled = f.resources.decorate(config, prefs)
   assert.deepEqual(selectedPreloadTools(disabled, f.resources.preloadTools(disabled)), [])
+  const deck = f.resources.decorate(base(), preferences())
+  assert.deepEqual(withSlideResearchPreload(['mcp__monkeyai-canvas__canvas_get'], deck), ['mcp__monkeyai-canvas__canvas_get', 'mcp__monkeyai_browser__browser_research'])
+  const blocked = preferences()
+  blocked.tool_states.monkeyai_browser = { browser_research: false }
+  assert.deepEqual(withSlideResearchPreload(['mcp__monkeyai-canvas__canvas_get'], f.resources.decorate(base(), blocked)), ['mcp__monkeyai-canvas__canvas_get'])
 })
 
 test('a missing optional browser host does not block ordinary sessions, but an unacknowledged enable must fail closed', async () => {

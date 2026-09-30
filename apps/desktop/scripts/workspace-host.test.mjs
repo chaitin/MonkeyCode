@@ -30,7 +30,7 @@ function fixture() {
   class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount') }
   let removal = async () => {}
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
-    electron: { app: { on() {} } },
+    electron: { app: { on() {} }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
     '@monkeyai/host-bridge': bridge,
     './accounts': { addAccountChangeListener() {}, currentAccount: () => null, isLoggedIn: () => false, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },

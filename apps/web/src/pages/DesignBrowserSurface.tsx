@@ -9,7 +9,7 @@ import { useCanvasBrowserNavigation } from './CanvasBrowserPreview'
 import { SlidePageThumb } from './SlidePageThumb'
 import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-order'
 
-/** 幻灯片列表在左，顶部用内置浏览器地址栏，不再使用上一页/下一页工具条。 */
+/** 幻灯片列表在左，顶部仍是浏览器。没有幻灯片时不显示左侧列表。 */
 export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas }: {
   scope: WorkspaceScope
   designPath: string
@@ -39,34 +39,37 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   const [chosenId, setChosenId] = useState(focusedNodeId)
   useEffect(() => { if (focusedNodeId) setChosenId(focusedNodeId) }, [focusedNodeId])
   const node = slides.find(item => item.id === chosenId) ?? slides.find(item => item.id === focusedNodeId) ?? slides.at(0)
-  const index = node ? slides.findIndex(item => item.id === node.id) : -1
   const slidesRef = useRef(slides)
-  const cursor = useRef(index)
+  const focusedRef = useRef(focusedNodeId)
+  const stepRef = useRef<(delta: number) => void>(() => {})
   slidesRef.current = slides
-  cursor.current = index
-  const step = (delta: number) => {
-    const next = slidesRef.current[cursor.current + delta]
-    if (!next) return
-    cursor.current += delta
-    setChosenId(next.id)
+  focusedRef.current = focusedNodeId
+  stepRef.current = (delta: number) => {
+    setChosenId(current => {
+      const list = slidesRef.current
+      const index = list.findIndex(item => item.id === (current ?? focusedRef.current))
+      const next = list[(index < 0 ? 0 : index) + delta]
+      return next?.id ?? current
+    })
   }
   useEffect(() => {
+    if (!deck) return
     const onKey = (event: KeyboardEvent) => {
-      if (!deck || event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable]')) return
+      if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
       event.preventDefault()
-      step(event.key === 'ArrowLeft' ? -1 : 1)
+      stepRef.current(event.key === 'ArrowLeft' ? -1 : 1)
     }
     window.addEventListener('keydown', onKey)
-    const stop = host.htmlPreview.onPageTurn?.(delta => { if (deck) step(delta) })
+    const stop = host.htmlPreview.onPageTurn?.(delta => stepRef.current(delta))
     return () => {
       window.removeEventListener('keydown', onKey)
       stop?.()
     }
   }, [deck])
   const published = useCanvasBrowserNavigation(scope, { designPath, nodes: slides, focusedNodeId: node?.id, revision, deck }, active)
-  const pages = deck ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
+  const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
     {slides.map((item, pageIndex) => <li key={item.id}>
       <button type="button" className={item.id === node?.id ? 'is-current' : undefined} aria-current={item.id === node?.id ? 'true' : undefined} onClick={() => setChosenId(item.id)}>
         <span>{footerPages[item.id] ?? pageIndex + 1}</span>
@@ -77,6 +80,6 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane scope={scope} active={active} navigation={published ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} />
+  return <BrowserPane scope={scope} active={active} navigation={published ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} />
 }
 

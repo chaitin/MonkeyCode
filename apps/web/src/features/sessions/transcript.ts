@@ -52,6 +52,16 @@ export function visibleUserParts(parts: ViewMessage['parts']): ViewMessage['part
   return parts.filter(part => part.type !== 'file' || !part.canvasNodeId || !nodeIds.has(part.canvasNodeId))
 }
 
+const PREFERENCE_MARKERS = ['\n\n本次设计偏好：', '\n\n设计偏好：', '\n\nDesign preferences: ']
+const SELECTED_STYLE_MARKERS = ['已选择设计风格', 'Selected design style']
+
+/** 设计偏好是上下文标签，复制和重新发送时只保留用户正文。 */
+export function userMessageBody(text: string) {
+  const marker = PREFERENCE_MARKERS.find(item => text.includes(item))
+  if (marker) return text.slice(0, text.indexOf(marker))
+  return SELECTED_STYLE_MARKERS.some(marker => text.trimStart().startsWith(marker)) ? '' : text
+}
+
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
 export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = []) {
   return queue?.messages.find(message => message.id === queue.submittingId && !message.steer && !messages.some(record => record.id === queue.submittingMessageId))

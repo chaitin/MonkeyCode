@@ -9,10 +9,12 @@
 写每一页 HTML 之前运行：
 
 ```bash
-node {skill_root}/scripts/pick_layout.mjs --role cover|toc|transition|content|ending --used 已用id,已用id
+node {skill_root}/scripts/pick_layout.mjs --role cover|toc|transition|content|ending --style business --used 已用id,已用id
 ```
 
-`--used` 按页序传入已经用过的 `id`。脚本会优先从 `layouts/prepared/` 的 660 份排版中随机返回一份，并避开刚用过的和已经用过两次的；没有对应页面类型时才回退到本地基础排版。把返回的 `file` 当作该页 `index.html` 的底稿，并把同目录需要的本地资源一起复制到 Artifact。
+一整套文稿只用一个 `--style`。可选值：`black-gold`、`business`、`cartoon`、`chinese`、`educational`、`flat`、`geometric`、`hand-drawn`、`literary`、`minimalist`、`tech`。用户说商务、麦肯锡或清爽专业时用 `business`；极简用 `minimalist`；中国风用 `chinese`；教育、教学或科研用 `educational`；黑金、卡通、科技、扁平、几何、文艺、手绘分别用同名值。跳过风格卡时，先选定其中一个并全程沿用，不要每页换家族。
+
+`--used` 按页序传入已经用过的 `id`。脚本只从该风格的 `layouts/prepared/` 排版中随机返回一份，并避开刚用过的和已经用过两次的。把返回的 `file` 当作该页 `index.html` 的底稿，并把同目录需要的本地资源一起复制到 Artifact。
 
 角色对应：封面 `cover`，目录 `toc`，章节过渡 `transition`，结束 `ending`，其余内容页 `content`。
 
@@ -20,10 +22,9 @@ node {skill_root}/scripts/pick_layout.mjs --role cover|toc|transition|content|en
 
 ## 填字时只能动这些
 
-- 替换 `:root` 里的颜色和字体，使它符合已确认的视觉规范。
-- 替换 `{{槽}}`。槽名见 `layouts/index.json`。
-- 没有真实内容的槽，连同它的元素一起删除。不要留空盒子，不要编一句去填满。
-- 不要移动区域，不要把骨架改回「标题在上、下面三张等宽卡片」。
+- 只替换可见文字。不要改 class、颜色、渐变、字号或装饰。这些排版的颜色已经编译在页面里，改 class 会把设计打回灰白卡片。
+- 没有真实内容的区块，连同它的元素一起删除。不要留空盒子，不要编一句去填满。
+- 不要移动区域，不要把骨架改回「标题在上、下面三张等宽卡片」。不要手写一套新样式盖住模板。
 - 这些排版不带图片。确有真实图片时，只能放进当前骨架已有的一块区域里，并先用 `canvas_add_artifact_asset` 导入。不能引用 skill 之外不存在的静态文件。
 
 导出 PPTX 不再重新抽排版。页面在画布里长什么样，PPTX 就按这个 HTML 转换。

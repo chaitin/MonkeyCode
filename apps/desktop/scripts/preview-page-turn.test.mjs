@@ -11,7 +11,7 @@ const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 const code = ts.transpileModule(readFileSync(join(desktop, 'preview-page-turn.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const module = { exports: {} }
 new Function('require', 'exports', 'module', code)(require, module.exports, module)
-const { previewPageTurn } = module.exports
+const { previewPageTurn, consumePreviewPageTurn } = module.exports
 
 test('arrow and space page turns keep arriving after the first key', () => {
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight' }), 1)
@@ -23,4 +23,8 @@ test('arrow and space page turns keep arriving after the first key', () => {
   assert.equal(previewPageTurn({ type: 'keyDown', key: 'Unidentified', code: 'Space' }), 1)
   assert.equal(previewPageTurn({ type: 'keyDown', key: 'ArrowRight' }), 1, 'Electron may report before-input-event as keyDown')
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight', meta: true }), null)
+  assert.equal(consumePreviewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight' }), null, 'do not consume rawKeyDown; preventDefault sticks the key')
+  assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowRight' }), 1)
+  assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowRight', isAutoRepeat: true }), null)
+  assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowLeft' }), -1)
 })

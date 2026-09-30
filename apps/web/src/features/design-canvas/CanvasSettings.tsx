@@ -41,10 +41,11 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
       onClose()
     }
     document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointer)
+    // 画布会在冒泡阶段截住 pointerdown，所以必须在捕获阶段监听外部点击。
+    document.addEventListener('pointerdown', onPointer, true)
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('pointerdown', onPointer, true)
     }
   }, [onClose])
 

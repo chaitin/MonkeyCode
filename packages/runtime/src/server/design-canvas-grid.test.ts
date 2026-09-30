@@ -44,20 +44,37 @@ test('a new web prototype cannot be created before a user style decision', async
   assert.equal(html.node.type, 'html')
 })
 
+test('a new slide deck cannot be created before a user style decision', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'slide-style-gate-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Deck' })
+  const design: { canvasId: string; designType: 'slide_deck'; styleDecision?: 'selected' | 'skipped' } = { canvasId: 'test-canvas', designType: 'slide_deck' }
+  const sessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design }) } as unknown as SessionStore
+  const canvas = new DesignCanvasService(sessions, canvases)
+  await assert.rejects(canvas.createHtml('session', { title: 'Cover', slideIndex: 1 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'slide_style_choice_required')
+  assert.equal(canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.length, 0)
+  design.styleDecision = 'skipped'
+  const html = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1 })
+  assert.equal(html.node.slideIndex, 1)
+})
+
 test('slide deck html nodes require a unique slide index', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-slide-index-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const canvases = new CanvasStore()
   canvases.create(workspace, { id: 'test-canvas', title: 'Deck' })
-  const sessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design: { canvasId: 'test-canvas', designType: 'slide_deck' } }) } as unknown as SessionStore
+  const sessions = { prepare: async () => {}, get: () => ({ cwd: workspace, design: { canvasId: 'test-canvas', designType: 'slide_deck', styleDecision: 'selected' } }) } as unknown as SessionStore
   const canvas = new DesignCanvasService(sessions, canvases)
   await assert.rejects(canvas.createHtml('session', { title: 'Cover' }), /invalid_canvas_slide_index/)
-  const cover = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1 })
+  const cover = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1, x: 0, y: 0 })
   assert.equal(cover.node.slideIndex, 1)
   assert.equal(cover.node.draft, true)
   assert.equal(cover.node.x, 0)
-  const second = await canvas.createHtml('session', { title: 'Agenda', slideIndex: 2 })
+  assert.equal(cover.node.y, 0)
+  const second = await canvas.createHtml('session', { title: 'Agenda', slideIndex: 2, x: 0, y: 0 })
   assert.equal(second.node.x, 1920 + 48)
+  assert.equal(second.node.y, 0)
   await assert.rejects(canvas.createHtml('session', { title: 'Duplicate', slideIndex: 1 }), /duplicate_canvas_slide_index/)
   await assert.rejects(canvas.preparePptx('session'), (error: { data?: { reason?: string } }) => error.data?.reason === 'pptx_slide_not_committed')
   writeFileSync(join(cover.artifactPath, 'index.html'), '<h1>封面</h1>')

@@ -147,7 +147,21 @@ export class DesignCanvasService {
 
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
-    return this.wrap(() => ({ document: this.canvases.get(location) }))
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      // 旧的 slide deck 节点可能是在布局规则生效前创建的，仍然带有模型给出的
+      // 重叠坐标。首次读取时迁移到稳定的横向分页布局，避免预览看起来像多张幻灯片叠在一起。
+      if (this.sessions.get(sessionId)?.design?.designType === 'slide_deck') {
+        const slides = document.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined)
+          .sort((a, b) => a.slideIndex! - b.slideIndex!)
+        const operations = slides.flatMap((node, index) => {
+          const x = index * (node.width + 48)
+          return node.x === x && node.y === 0 ? [] : [{ type: 'node.move' as const, nodeId: node.id, x, y: 0 }]
+        })
+        if (operations.length) return { document: this.canvases.apply(location, { type: 'node.batch', operations }) }
+      }
+      return { document }
+    })
   }
 
   async apply(sessionId: string, value: CanvasOperation | unknown): Promise<CanvasApplyResponse & { operation: CanvasOperation }> {
@@ -329,8 +343,8 @@ export class DesignCanvasService {
     return this.wrap(() => {
       const design = this.sessions.get(sessionId)?.design
       const designType = design?.designType
-      if (designType === 'prototype' && !design?.styleDecision && !design?.styleRef
-        && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError('prototype_style_choice_required')
+      if ((designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
+        && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const slideIndex = input.slideIndex
       if (designType === 'slide_deck' && (typeof slideIndex !== 'number' || !Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
       if (slideIndex !== undefined && this.canvases.get(location).nodes.some(node => node.type === 'html' && node.slideIndex === slideIndex)) throw new Error('duplicate_canvas_slide_index')
@@ -341,8 +355,10 @@ export class DesignCanvasService {
         id: nodeId,
         type: 'html',
         title: input.title?.trim() || 'HTML',
-        x: input.x ?? (slideIndex ? (slideIndex - 1) * (width + 48) : 0),
-        y: input.y ?? 0,
+        // PPTX pages must remain individually visible on the infinite canvas. Ignore
+        // model-supplied coordinates so repeated x/y values cannot stack every page.
+        x: designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : input.x ?? 0,
+        y: designType === 'slide_deck' ? 0 : input.y ?? 0,
         width,
         height,
         contentWidth: width,

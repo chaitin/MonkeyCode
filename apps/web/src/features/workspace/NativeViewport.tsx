@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BrowserBounds } from '@monkeyai/host-bridge'
-import { nativeViewportObscured } from './native-viewport'
+import { nativeViewportBounds, nativeViewportObscured } from './native-viewport'
 import './native-viewport.css'
 
 interface Props<T> {
@@ -67,7 +67,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       const rect = element.getBoundingClientRect()
       const visible = document.visibilityState !== 'hidden' && rect.width > 0 && rect.height > 0
       const obscured = visible && nativeViewportObscured(element, rect)
-      const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      const bounds = nativeViewportBounds(element)
       const key = !visible ? 'hidden' : obscured ? 'obscured' : JSON.stringify(bounds)
       if (key === last) return
       last = key

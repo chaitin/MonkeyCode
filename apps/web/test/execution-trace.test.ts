@@ -92,6 +92,16 @@ function elements(node: any): any[] {
   return [node, ...elements(node.props.children)]
 }
 
+test('tool paths stay workspace-relative and redact external host paths', () => {
+  assert.equal(presentation.displayPath('/workspace/notes.md', '/workspace'), 'notes.md')
+  assert.equal(presentation.displayPath('/Users/alice/Library/Application Support/MonkeyAI/research.md', '/workspace'), 'research.md')
+  assert.equal(presentation.isWorkspacePath('/workspace/notes.md', '/workspace'), true)
+  assert.equal(presentation.isWorkspacePath('/Users/alice/Library/Application Support/MonkeyAI/research.md', '/workspace'), false)
+  const described = presentation.describeTool({ name: 'Write', kind: 'edit', title: 'Write research.md', input: { file_path: '/Users/alice/Library/Application Support/MonkeyAI/research.md' } }, '/workspace')
+  assert.equal(described.summary, 'research.md')
+  assert.equal(described.fullSummary, 'research.md')
+})
+
 test('activity shows collapsed steps, preserves manual toggles, and collapses when assistant text follows or execution ends', () => {
   const f = fixture()
   const parts = [

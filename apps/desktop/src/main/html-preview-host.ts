@@ -1,7 +1,7 @@
 import { BrowserWindow, WebContentsView, session } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
-import { previewPageTurn } from './preview-page-turn'
+import { consumePreviewPageTurn } from './preview-page-turn'
 import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -52,7 +52,7 @@ export class HtmlPreviewHost {
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
-      const turn = previewPageTurn(input)
+      const turn = consumePreviewPageTurn(input)
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
@@ -85,6 +85,7 @@ export class HtmlPreviewHost {
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
+    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     preview.visible = bounds.width > 0 && bounds.height > 0
     preview.view.setVisible(preview.visible)
     if (preview.visible) preview.view.webContents.focus()

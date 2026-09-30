@@ -1,20 +1,29 @@
 import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session } from 'electron'
-import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { forwardHotkey } from './hotkeys'
 import { chromeProfileSummary, readChromeCookies } from './chrome-login'
-import { previewPageTurn } from './preview-page-turn'
+import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 
 interface Page {
   scope: WorkspaceScope
+  tabId: string
   owner: BrowserWindow
   view: WebContentsView
   state: BrowserState
   visible: boolean
+}
+
+/** 缺省标签和显式 main 是同一个页面，避免工作区浏览器和设计浏览器第一页各开一份。 */
+export function browserTabId(scope: BrowserTarget): string {
+  const tabId = scope.tabId
+  if (!tabId || tabId === 'main') return 'main'
+  if (!/^[\w-]{1,64}$/.test(tabId)) throw new Error(ErrorCode.invalidWorkspaceScope)
+  return tabId
 }
 
 /** 下载相关的宿主能力，测试里用替身注入 */
@@ -61,8 +70,8 @@ export class BrowserHost {
   constructor(options: Partial<BrowserHostOptions> = {}) {
     this.options = { ...defaultOptions, ...options }
   }
-  private key(owner: BrowserWindow, scope: WorkspaceScope) {
-    return `${owner.id}:${scope.accountId}:${scope.sessionId}`
+  private key(owner: BrowserWindow, scope: BrowserTarget) {
+    return `${owner.id}:${scope.accountId}:${scope.sessionId}:${browserTabId(scope)}`
   }
 
   /** 内嵌浏览器里的下载不弹保存对话框：直接存到下载目录，完成后系统通知，点击定位文件；每个分区只挂一次 */
@@ -80,13 +89,14 @@ export class BrowserHost {
       })
     })
   }
-  has(owner: BrowserWindow, scope: WorkspaceScope): boolean {
+  has(owner: BrowserWindow, scope: BrowserTarget): boolean {
     const page = this.pages.get(this.key(owner, scope))
     return Boolean(page && !page.view.webContents.isDestroyed())
   }
 
-  private ensure(owner: BrowserWindow, scope: WorkspaceScope): Page {
-    scope = { accountId: scope.accountId, sessionId: scope.sessionId }
+  private ensure(owner: BrowserWindow, scope: BrowserTarget): Page {
+    const tabId = browserTabId(scope)
+    scope = { accountId: scope.accountId, sessionId: scope.sessionId, tabId }
     const key = this.key(owner, scope)
     const current = this.pages.get(key)
     if (current && !current.view.webContents.isDestroyed()) return current
@@ -96,7 +106,7 @@ export class BrowserHost {
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    const page: Page = { scope, owner, view, visible: false, state: { ...scope, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, view, visible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     owner.contentView.addChildView(view)
     view.setVisible(false)
@@ -148,7 +158,7 @@ export class BrowserHost {
     contents.setWindowOpenHandler(({ url }) => {
       if (this.pages.get(key) !== page || owner.isDestroyed()) return { action: 'deny' }
       try {
-        void this.navigate(owner, scope, browserUrl(url))
+        void this.navigate(owner, { accountId: page.scope.accountId, sessionId: page.scope.sessionId, tabId: page.tabId }, browserUrl(url))
       } catch {
         /* 不向系统交接未知协议 */
       }
@@ -163,7 +173,7 @@ export class BrowserHost {
         return
       }
       // 页面里的全局快捷键：焦点在这个原生视图里时由宿主转交，不然按了没反应
-      const turn = previewPageTurn(input)
+      const turn = consumePreviewPageTurn(input)
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
@@ -174,7 +184,7 @@ export class BrowserHost {
     return page
   }
 
-  show(owner: BrowserWindow, scope: WorkspaceScope, bounds: BrowserBounds): BrowserState {
+  show(owner: BrowserWindow, scope: BrowserTarget, bounds: BrowserBounds): BrowserState {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidBrowserBounds)
     const page = this.ensure(owner, scope)
     for (const other of this.pages.values())
@@ -192,14 +202,15 @@ export class BrowserHost {
       width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))),
       height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))),
     })
+    page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     page.visible = bounds.width > 0 && bounds.height > 0
     const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error
     page.view.setVisible(visible)
-    if (visible) page.view.webContents.focus()
+    // 不要在这里抢焦点。视图一旦聚焦，点工具栏的第一次点击会被系统吃掉，加号就会像失效。
     return { ...page.state }
   }
 
-  hide(owner: BrowserWindow, scope: WorkspaceScope): void {
+  hide(owner: BrowserWindow, scope: BrowserTarget): void {
     const page = this.pages.get(this.key(owner, scope))
     if (!page) return
     page.visible = false
@@ -215,7 +226,16 @@ export class BrowserHost {
     }
   }
 
-  async capture(owner: BrowserWindow, scope: WorkspaceScope): Promise<string> {
+  close(owner: BrowserWindow, scope: BrowserTarget): void {
+    const key = this.key(owner, scope)
+    const page = this.pages.get(key)
+    if (!page) return
+    this.pages.delete(key)
+    if (!page.owner.isDestroyed()) page.owner.contentView.removeChildView(page.view)
+    if (!page.view.webContents.isDestroyed()) page.view.webContents.close({ waitForBeforeUnload: false })
+  }
+
+  async capture(owner: BrowserWindow, scope: BrowserTarget): Promise<string> {
     const page = this.pages.get(this.key(owner, scope))
     if (!page || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.browserUnavailable)
     const image = await page.view.webContents.capturePage()
@@ -223,7 +243,11 @@ export class BrowserHost {
     return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
   }
 
-  navigate(owner: BrowserWindow, scope: WorkspaceScope, input: string): BrowserState {
+  contents(owner: BrowserWindow, scope: BrowserTarget): WebContents {
+    return this.ensure(owner, scope).view.webContents
+  }
+
+  navigate(owner: BrowserWindow, scope: BrowserTarget, input: string): BrowserState {
     const url = browserUrl(input)
     const page = this.ensure(owner, scope)
     page.state.url = url
@@ -234,7 +258,7 @@ export class BrowserHost {
     return { ...page.state }
   }
 
-  action(owner: BrowserWindow, scope: WorkspaceScope, action: BrowserAction): BrowserState {
+  action(owner: BrowserWindow, scope: BrowserTarget, action: BrowserAction): BrowserState {
     const page = this.ensure(owner, scope),
       contents = page.view.webContents
     if (action === 'back') {
@@ -254,7 +278,7 @@ export class BrowserHost {
     return chromeProfileSummary()
   }
 
-  async importChromeCookies(owner: BrowserWindow, scope: WorkspaceScope, pageUrl: string): Promise<{ imported: number }> {
+  async importChromeCookies(owner: BrowserWindow, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number }> {
     const page = this.ensure(owner, scope)
     const cookies = await readChromeCookies(pageUrl)
     const partition = session.fromPartition('persist:monkeyai-browser-' + scope.accountId)

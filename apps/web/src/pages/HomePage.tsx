@@ -215,7 +215,7 @@ export function HomePage() {
 
         {design && <InspirationGuide />}
 
-        {design && design.designType !== 'prototype' && designPrimary && designCategory && <DesignExamples
+        {design && designPrimary && designCategory && <DesignExamples
           value={design}
           onChange={setDesign}
           catalog={designCatalog}

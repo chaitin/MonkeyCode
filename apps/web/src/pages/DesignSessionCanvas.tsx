@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { HtmlCanvasNode } from '@monkeyai/protocol'
+import { host } from '@/services/host'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
 import { DesignBrowserSurface } from './DesignBrowserSurface'
@@ -18,6 +19,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   children: ReactNode
 }) {
   const [surface, setSurface] = useState<DesignSurface>('canvas')
+  const [researchHold, setResearchHold] = useState(false)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
   const showsCanvas = Boolean(preview)
@@ -28,9 +30,19 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   const show = (next: DesignSurface, nodeId?: string) => {
     if (nodeId) setPreviewNodeId(nodeId)
     if (next === 'browser') claimEmbeddedBrowser(leaseId)
-    else releaseEmbeddedBrowser(leaseId)
+    else { setResearchHold(false); releaseEmbeddedBrowser(leaseId) }
     setSurface(next)
   }
+  useEffect(() => host.browser.onResearch?.(target => {
+    if (target.sessionId !== sessionId) return
+    if (target.phase === 'done') {
+      show('canvas')
+      return
+    }
+    if (!/^https?:/i.test(target.url)) return
+    setResearchHold(true)
+    show('browser')
+  }), [sessionId])
   const canvas = isValidElement(children) ? cloneElement(children, { onPreview: (nodeId?: string) => show('browser', nodeId) } as Record<string, unknown>) : children
   return (
     <div className="design-session-canvas">
@@ -42,7 +54,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
       </div>
       <div className="design-surface-pane" hidden={surface !== 'canvas'}>{canvas}</div>
       <div className={`design-surface-pane ${showsCanvas ? 'is-preview' : 'is-browser'}`} hidden={surface !== 'browser'}>
-        {showsCanvas && preview ? (surface === 'browser' && <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active navigation={navigation} onShowCanvas={() => show('canvas')} />) : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} variant="design" onShowCanvas={() => show('canvas')} />}
+        {surface === 'browser' && researchHold ? <BrowserPane scope={scope} active navigation={null} variant="design" onShowCanvas={() => show('canvas')} /> : showsCanvas && preview ? (surface === 'browser' && <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active navigation={navigation} onShowCanvas={() => show('canvas')} />) : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} variant="design" onShowCanvas={() => show('canvas')} />}
       </div>
       {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
         <ChatIcon />

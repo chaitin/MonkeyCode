@@ -18,6 +18,8 @@ const ACTIONS: Record<string, string> = {
   TaskStop: 'taskStop',
   WebFetch: 'webFetch',
   WebSearch: 'webSearch',
+  browser_research: 'webSearch',
+  'mcp__monkeyai_browser__browser_research': 'webSearch',
   Skill: 'skill',
   SkillLoad: 'skillLoad',
   SkillSearch: 'skillSearch',
@@ -90,17 +92,29 @@ export function loadedCapabilities(output: string): { loaded: string[]; alreadyL
   return { loaded: names(match[1]), alreadyLoaded: names(match[2]) }
 }
 
-/** 只缩短工作区内部的路径，避免把同名的外部文件显示成项目文件。 */
+/** 工作区内显示相对路径；工作区外只显示文件名，避免把宿主机路径带进用户界面。 */
 export function displayPath(path: string, cwd = ''): string {
-  if (!path || !cwd) return path
+  if (!path) return path
   const normalized = path.replaceAll('\\', '/')
   const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '')
-  if (!root && cwd !== '/') return path
+  if (!root && cwd !== '/') return normalized.startsWith('/') || /^[a-z]:\//i.test(normalized) ? normalized.split('/').filter(Boolean).at(-1) ?? normalized : path
   const windows = /^[a-z]:\//i.test(normalized) && /^[a-z]:/i.test(root)
   const target = windows ? normalized.toLowerCase() : normalized
   const base = windows ? root.toLowerCase() : root
   if (target === base || (!base && target === '/')) return '.'
-  return target.startsWith(base + '/') ? normalized.slice(root.length + 1) : path
+  if (target.startsWith(base + '/')) return normalized.slice(root.length + 1)
+  return normalized.split('/').filter(Boolean).at(-1) ?? normalized
+}
+
+/** 只有工作区路径可以安全地作为复制值；外部路径不能通过 title 或复制按钮绕过脱敏。 */
+export function isWorkspacePath(path: string, cwd = ''): boolean {
+  if (!path || !cwd) return !path.startsWith('/') && !/^[a-z]:[\\/]/i.test(path)
+  const normalized = path.replaceAll('\\', '/')
+  const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '')
+  const windows = /^[a-z]:\//i.test(normalized) && /^[a-z]:/i.test(root)
+  const target = windows ? normalized.toLowerCase() : normalized
+  const base = windows ? root.toLowerCase() : root
+  return target === base || target.startsWith(base + '/')
 }
 
 export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
@@ -138,6 +152,9 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'skillLoad':
       summary = capabilityTargets(input).join(', ')
       break
+    case 'webSearch':
+      summary = inputText(input, 'query') || (Array.isArray(input.queries) ? input.queries.filter((item): item is string => typeof item === 'string' && item.length > 0).join('；') : '')
+      break
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
@@ -145,7 +162,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
   if (action === 'other' && !summary) summary = name
-  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: summary, code, isPath: path }
+  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path }
 }
 
 export interface FileLine {

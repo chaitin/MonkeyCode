@@ -6,14 +6,20 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 
-export function DesignBrowserChrome({ state, url, addressRef, onUrl, onNavigate, onAction, onShowCanvas, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
+export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, onNewTab, onFocusHost, onSelectTab, onCloseTab, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
+  tabs: { id: string; title: string }[]
+  activeTabId: string
   onUrl(value: string): void
   onNavigate(): void
   onAction(action: 'back' | 'forward' | 'reload' | 'stop' | 'download'): void
   onShowCanvas(): void
+  onNewTab(): void
+  onFocusHost?(): void
+  onSelectTab(id: string): void
+  onCloseTab(id: string): void
   onCapture(): void
   onOpenExternal(): void
   onCopy(): void
@@ -23,9 +29,9 @@ export function DesignBrowserChrome({ state, url, addressRef, onUrl, onNavigate,
   onImportChrome(): void
   onDismissChrome(): void
 }) {
-  const title = state?.title || '新标签页'
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
-  return <div className="design-browser-chrome">
+  const label = (tab: { id: string; title: string }) => tab.id === activeTabId ? (state?.title || tab.title || '新标签页') : (tab.title || '新标签页')
+  return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
     <div className="design-browser-tabs">
       <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
         <CanvasIcon />
@@ -34,19 +40,30 @@ export function DesignBrowserChrome({ state, url, addressRef, onUrl, onNavigate,
       <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
         <HugeiconsIcon icon={Globe02Icon} size={16} />
       </button>
-      <div className="design-browser-tab" title={title}>
-        <HugeiconsIcon icon={SparklesIcon} size={14} />
-        <span>{title}</span>
+      <div className="design-browser-tab-list">
+        {tabs.map(tab => {
+          const title = label(tab)
+          const active = tab.id === activeTabId
+          return <div key={tab.id} className={'design-browser-tab' + (active ? ' is-active' : '')} data-browser-tab={tab.id} title={title}>
+            <button type="button" className="design-browser-tab-main" aria-selected={active} onClick={() => onSelectTab(tab.id)}>
+              <HugeiconsIcon icon={SparklesIcon} size={14} />
+              <span>{title}</span>
+            </button>
+            {tabs.length > 1 && <button type="button" className="design-browser-tab-close" aria-label="关闭标签" title="关闭标签" onClick={() => onCloseTab(tab.id)}>
+              <HugeiconsIcon icon={Cancel01Icon} size={12} />
+            </button>}
+          </div>
+        })}
       </div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="新建标签" title="新建标签" onClick={() => { addressRef.current?.focus(); addressRef.current?.select() }}>
+      <button type="button" className="design-browser-tab-add" aria-label="新建标签" title="新建标签" onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onNewTab() } }}>
         <HugeiconsIcon icon={Add01Icon} size={16} />
-      </Button>
+      </button>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="标签页" title="标签页" />}>
           <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onClick={() => addressRef.current?.focus()}>{title}</DropdownMenuItem>
+          {tabs.map(tab => <DropdownMenuItem key={tab.id} onClick={() => onSelectTab(tab.id)}>{label(tab)}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

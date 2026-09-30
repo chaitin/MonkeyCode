@@ -35,7 +35,7 @@ export function slideFooterPage(content: string): SlideFooter | undefined {
 
 /** 封面经常没有页脚。已识别出 2..N 时，把缺号补到没有页脚的那一页，避免它掉到末尾再被标成另一个 11。 */
 export function assignSlidePages(ids: string[], found: Record<string, SlideFooter | undefined>): Record<string, number> {
-  const totals = Object.values(found).flatMap(item => item ? [item.total] : [])
+  const totals = Object.values(found).flatMap(item => item?.total !== undefined ? [item.total] : [])
   const total = mostCommon(totals)
   const pages: Record<string, number> = {}
   const used = new Set<number>()

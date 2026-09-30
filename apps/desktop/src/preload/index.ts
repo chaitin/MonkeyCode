@@ -77,6 +77,8 @@ const host: HostApi = {
   browser: {
     show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
+    close: sessionId => ipcRenderer.invoke('workspace:browser:close', sessionId),
+    focusHost: () => ipcRenderer.sendSync('workspace:browser:focus-host'),
     capture: sessionId => ipcRenderer.invoke('workspace:browser:capture', sessionId),
     navigate: (sessionId, url) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url),
     action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
@@ -84,6 +86,7 @@ const host: HostApi = {
     importChromeCookies: (scope, url) => ipcRenderer.invoke('workspace:browser:import-chrome-cookies', scope, url),
     onState: listener => subscribe('workspace:browser:state', listener),
     onFocusAddress: listener => subscribe('workspace:browser:focus-address', listener),
+    onResearch: listener => subscribe('workspace:browser:research', listener),
   },
   browserControl: {
     status: () => ipcRenderer.invoke('browser-control:status'),

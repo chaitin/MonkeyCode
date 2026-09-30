@@ -449,11 +449,11 @@ export class BrowserService extends EventEmitter {
           return this.encode({ ...operation, data: result.data }, result)
         } catch (error) {
           if (childGrantId && target) void this.bridge.request(target.tab.connectionId, { kind: 'revoke', grantId: childGrantId }, { timeoutMs: 1500 }).catch(() => {})
-          const failure = error instanceof BrowserControlError ? error : new BrowserControlError('browser_operation_failed', '', dispatched)
+          const failure = error instanceof BrowserControlError ? error : new BrowserControlError('browser_operation_failed', error instanceof Error ? error.message : 'browser_operation_failed', dispatched)
           const uncertain = dispatched && browserToolAccess(name) === 'interact' && failure.uncertain
           const code = uncertain ? 'outcome_unknown' : failure.code
           operation.outcome = uncertain ? 'unknown' : code === 'cancelled' ? 'cancelled' : 'failed'
-          operation.error = { code, message: code, recovery: RECOVERY[code] ?? 'Observe the current page and address this error before retrying.' }
+          operation.error = { code, message: failure.message || code, recovery: failure.recovery || RECOVERY[code] || failure.message || code }
           operation.endedAt = Date.now()
           if (uncertain && target && target.tab.state !== 'revoked') { target.tab.state = 'outcome_unknown'; target.tab.unknownOperationId = operationId; target.tab.reason = failure.code }
           try { store.save(record) } catch { /* Keep the durable intent unknown if recording failed. */ }
