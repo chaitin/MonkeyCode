@@ -12,13 +12,16 @@ export interface BrowserResearchResult {
   hits: BrowserResearchHit[]
   verification: 'search_snippet_only'
   nextStep: 'webfetch_selected_urls'
+  resolvedUrl?: string
+  pageQuery?: string
 }
 
-const SEARCH_ENDPOINT = 'https://www.bing.com/search?setlang=en-US&cc=US&q='
+const SEARCH_ENDPOINT = 'https://www.baidu.com/s?wd='
 const SEARCH_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const MAX_HITS = 10
 const PAGE_TIMEOUT_MS = 15_000
 const MAX_QUERY_WORDS = 12
+const SHOW_RESEARCH = process.env.MONKEYAI_VISIBLE_RESEARCH !== '0'
 
 function validateQueries(queries: string[]): void {
   if (queries.length < 3) throw new Error('browser_research_requires_multiple_queries')
@@ -42,7 +45,10 @@ function normalizedQuery(value: string): string {
 function relevantToQuery(item: { title: string; url: string; snippet: string }, query: string): boolean {
   const haystack = `${item.title} ${item.url} ${item.snippet}`.toLocaleLowerCase()
   const quoted = [...query.matchAll(/["“”]([^"“”]+)["“”]/g)].map(match => match[1].trim().toLocaleLowerCase()).filter(Boolean)
-  if (quoted.length) return quoted.some(phrase => haystack.includes(phrase))
+  if (quoted.length) {
+    const compactHaystack = haystack.replace(/\s+/g, '')
+    return quoted.some(phrase => haystack.includes(phrase) || compactHaystack.includes(phrase.replace(/\s+/g, '')))
+  }
   const terms = query.toLocaleLowerCase().split(/\s+/).map(term => term.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '')).filter(term => term.length > 1)
   return terms.length === 0 || terms.filter(term => haystack.includes(term)).length >= Math.max(1, Math.ceil(terms.length / 3))
 }
@@ -78,6 +84,11 @@ interface ParsedSearchPage {
 
 async function readResults(contents: WebContents, requestedQuery: string): Promise<ParsedSearchPage> {
   const value = await contents.executeJavaScript(`(() => {
+    const baidu = Array.from(document.querySelectorAll('#content_left .result, #content_left .c-container')).slice(0, ${MAX_HITS}).map(node => {
+      const link = node.querySelector('h3 a, h3.t a')
+      const snippet = node.querySelector('.c-abstract, .c-span-last, .content-right_8Zs40')
+      return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
+    })
     const bing = Array.from(document.querySelectorAll('li.b_algo')).slice(0, ${MAX_HITS}).map(node => {
       const link = node.querySelector('h2 a')
       const snippet = node.querySelector('.b_caption p')
@@ -88,8 +99,8 @@ async function readResults(contents: WebContents, requestedQuery: string): Promi
       const snippet = node.querySelector('.result__snippet')
       return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
     })
-    const input = document.querySelector('input[name="q"], textarea[name="q"]')
-    return { pageUrl: location.href, pageQuery: input?.value || '', hits: (bing.length ? bing : duck).filter(item => /^https?:\\/\\//.test(String(item.url))) }
+    const input = document.querySelector('#kw, input[name="wd"], input[name="q"], textarea[name="q"]')
+    return { pageUrl: location.href, pageQuery: input?.value || '', hits: (baidu.length ? baidu : bing.length ? bing : duck).filter(item => /^https?:\\/\\//.test(String(item.url))) }
   })()`, true)
   if (!value || typeof value !== 'object' || !Array.isArray((value as { hits?: unknown }).hits)) throw new Error('browser_research_invalid_search_page')
   const page = value as { pageUrl?: unknown; pageQuery?: unknown; hits: unknown[] }
@@ -124,22 +135,30 @@ export class BrowserResearch {
 
   private async runQuery(owner: BrowserWindow, partition: string, query: string, signal: AbortSignal): Promise<BrowserResearchResult> {
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    // WebContentsView requires an owner, but remains invisible and occupies no user-facing area.
+    // In visible research mode each query remains on screen for debugging and inspection.
     owner.contentView.addChildView(view)
     view.setBounds({ x: 0, y: 0, width: 1, height: 1 })
-    view.setVisible(false)
+    view.setVisible(SHOW_RESEARCH)
+    const slot = this.active.size
     this.active.add(view)
     try {
       view.webContents.setUserAgent(SEARCH_USER_AGENT)
+      if (SHOW_RESEARCH) {
+        const [width, height] = owner.getContentSize()
+        const cellWidth = Math.max(640, Math.floor(width / 2)), cellHeight = Math.max(480, Math.floor(height / 3))
+        view.setBounds({ x: (slot % 2) * cellWidth, y: Math.floor(slot / 2) * cellHeight, width: cellWidth, height: cellHeight })
+      }
       const loading = waitForLoad(view.webContents, signal)
       await view.webContents.loadURL(searchUrl(query))
       await loading
       const page = await readResults(view.webContents, query)
-      return { query, hits: page.hits, verification: 'search_snippet_only', nextStep: 'webfetch_selected_urls' }
+      return { query, hits: page.hits, verification: 'search_snippet_only', nextStep: 'webfetch_selected_urls', resolvedUrl: page.pageUrl, pageQuery: page.pageQuery }
     } finally {
-      this.active.delete(view)
-      if (!owner.isDestroyed()) owner.contentView.removeChildView(view)
-      if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false })
+      if (!SHOW_RESEARCH) {
+        this.active.delete(view)
+        if (!owner.isDestroyed()) owner.contentView.removeChildView(view)
+        if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false })
+      }
     }
   }
 
