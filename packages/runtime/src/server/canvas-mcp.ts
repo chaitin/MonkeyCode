@@ -19,10 +19,11 @@ const optionalBoolean = (value: unknown) => value === undefined ? undefined : ty
 const TOOLS = [
   { name: 'canvas_get_document', description: '读取当前设计会话的画布文档和全部节点。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；精修任务必须先调用。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'canvas_create_html', description: '在画布创建 HTML 节点并返回 Agent 可写的 artifact_path。写完 index.html 后必须调用 canvas_commit_html。海报文字覆盖层应设置 pass_through=true，让底图节点可直接拖动。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' } }, additionalProperties: false } },
+  { name: 'canvas_create_html', description: '在画布创建 HTML 节点并返回 Agent 可写的 artifact_path。写完 index.html 后必须调用 canvas_commit_html。海报文字覆盖层应设置 pass_through=true，让底图节点可直接拖动。PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: 'PPTX 页序。slide_deck 必填且唯一；其他设计类型不要传。' } }, additionalProperties: false } },
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
   { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' } }, required: ['node_id'], additionalProperties: false } },
-  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取并合成节点。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。传入 include_node_ids 时会创建独立合成图片节点并写入 outputs/。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
+  { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；只适用于 slide_deck。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 只传 node_id。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
     name: 'design_jury_submit',
     description: '提交一轮五视角结构化评审。每次新建或精修任务以 round=1 开启新的评审周期，同一周期内 round 连续递增且每轮只能成功提交一次；参数错误时修正后重试原 round，不得跳轮。Host 确定性计算分数、must-fix 阻塞和通过状态。',
@@ -254,8 +255,9 @@ export class CanvasMcpServer {
     }
     if (name === 'canvas_create_html') {
       const title = optionalString(args.title), x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height), passThrough = optionalBoolean(args.pass_through)
-      if (title === null || passThrough === null || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_html')
-      const result = await this.service.createHtml(sessionId, { title, x, y, width, height, passThrough })
+      const slideIndex = args.slide_index
+      if (title === null || passThrough === null || [x, y, width, height].some(value => Number.isNaN(value)) || (slideIndex !== undefined && (typeof slideIndex !== 'number' || !Number.isSafeInteger(slideIndex) || slideIndex < 1))) throw new Error('invalid_canvas_create_html')
+      const result = await this.service.createHtml(sessionId, { title, x, y, width, height, passThrough, slideIndex })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, artifact_path: result.artifactPath, document: result.document }
     }
@@ -297,6 +299,10 @@ export class CanvasMcpServer {
       const result = await this.service.createLayerGroup(sessionId, { layers, x, y, width, height, replaceNodeId })
       this.changed(sessionId, result.operation, result.document)
       return { group_id: result.groupId, nodes: result.nodes, document: result.document }
+    }
+    if (name === 'canvas_prepare_pptx') {
+      const result = await this.service.preparePptx(sessionId)
+      return { manifest_path: result.manifestPath, slide_count: result.slideCount }
     }
     if (name === 'canvas_commit_html') {
       if (typeof args.node_id !== 'string') throw new Error('invalid_canvas_node_id')

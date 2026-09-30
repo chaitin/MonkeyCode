@@ -28,7 +28,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     './CanvasNavigation': { CanvasNavigation: () => null },
     './CropSelection': { CropSelection: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
-    './HtmlElementEditor': { HtmlElementEditor: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: (node: any) => node.type === 'image' && node.source.endsWith('.svg'), downloadCanvasImage: async (...args: any[]) => { downloads.push(args) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -69,7 +69,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     await React.act(async () => target.click())
   }
   const dispatch = (element: Element, type: string, x: number, y: number, modifiers: MouseEventInit = {}) => {
-    const event = new window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, ...modifiers })
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, ...modifiers })
     Object.defineProperty(event, 'pointerId', { value: 1 })
     element.dispatchEvent(event)
   }
@@ -211,7 +211,7 @@ test('clicking outside an editing container exits edit mode', async (t) => {
     './CanvasNavigation': { CanvasNavigation: () => null },
     './CropSelection': { CropSelection: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
-    './HtmlElementEditor': { HtmlElementEditor: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -251,4 +251,134 @@ test('clicking outside an editing container exits edit mode', async (t) => {
   other.setPointerCapture = () => {}
   await React.act(async () => dispatch(other, 'pointerdown', 720, 20))
   assert.equal((editing() as HTMLElement).textContent?.includes('另一容器'), true, '点击其他容器应退出当前编辑并进入该容器')
+})
+
+test('select tool drags a marquee on empty canvas; hand and middle button pan', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const selections: string[][] = []
+  const state: any = { documents: { s: { nodes: [], updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: [] } },
+    load: async () => {}, select: (_id: string, nodeIds: string[] = []) => { selections.push(nodeIds) } }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  viewport.hasPointerCapture = () => false
+  const world = () => (container.querySelector('.design-canvas-world') as HTMLElement).style.transform
+  const initial = world()
+  const dispatch = async (type: string, x: number, y: number, button = 0) => React.act(async () => {
+    const event = new window.MouseEvent(type, { bubbles: true, button, buttons: type === 'pointerup' ? 0 : button === 1 ? 4 : 1, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    viewport.dispatchEvent(event)
+  })
+  await dispatch('pointerdown', 20, 20)
+  await dispatch('pointermove', 90, 80)
+  assert.ok(container.querySelector('.design-canvas-marquee'), '选择工具拖动空白处应框选')
+  assert.equal(world(), initial, '框选时画布不应平移')
+  await dispatch('pointerup', 90, 80)
+  assert.deepEqual(selections.at(-1), [])
+  const hand = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('移动') && node.textContent?.includes('H'))!
+  await React.act(async () => hand.click())
+  await dispatch('pointerdown', 20, 20)
+  await dispatch('pointermove', 90, 80)
+  assert.notEqual(world(), initial, '移动工具仍可平移画布')
+  await dispatch('pointerup', 90, 80)
+  const select = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('选择') && node.textContent?.includes('V'))!
+  await React.act(async () => select.click())
+  const moved = world()
+  await dispatch('pointerdown', 20, 20, 1)
+  await dispatch('pointermove', 90, 80, 1)
+  assert.notEqual(world(), moved, '中键仍可临时平移画布')
+  await dispatch('pointerup', 90, 80, 1)
+})
+
+test('leaving an editing container does not drag it', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const operations: any[] = []
+  const nodes = [
+    { id: 'page', type: 'html', title: '页面', entry: 'index.html', x: 40, y: 30, width: 200, height: 120, zIndex: 1 },
+  ]
+  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['page'], focusedNodeId: 'page' } },
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async () => {}, media: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {} }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<p>页面</p>' }) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  const node = container.querySelector('.design-canvas-node') as HTMLElement
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  viewport.hasPointerCapture = () => false
+  const dispatch = (element: Element, type: string, x: number, y: number, buttons = type === 'pointerup' ? 0 : 1) => {
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, buttons, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    element.dispatchEvent(event)
+  }
+  const left = node.style.left
+  const top = node.style.top
+  await React.act(async () => dispatch(node, 'pointerdown', 80, 60))
+  assert.equal(node.classList.contains('is-html-editing'), false, '按下容器时先不进入内容编辑')
+  await React.act(async () => dispatch(viewport, 'pointermove', 96, 78, 1))
+  assert.notEqual(node.style.left, left, '拖动 PPT/HTML 容器应移动')
+  await React.act(async () => dispatch(viewport, 'pointerup', 96, 78, 0))
+  assert.equal(node.classList.contains('is-html-editing'), false, '拖动后不应进入内容编辑')
+  assert.equal(operations.some(op => op.type === 'node.batch' || op.type === 'node.move'), true, '拖动应写入移动')
+  operations.length = 0
+  await React.act(async () => dispatch(node, 'pointerdown', 80, 60))
+  await React.act(async () => dispatch(viewport, 'pointerup', 81, 61, 0))
+  assert.ok(node.classList.contains('is-html-editing'), '单击容器应进入内容编辑')
+  const editedLeft = node.style.left
+  const editedTop = node.style.top
+  await React.act(async () => dispatch(viewport, 'pointermove', 360, 280, 1))
+  assert.equal(node.style.left, editedLeft, '进入编辑后离开编辑框不应拖动容器')
+  assert.equal(node.style.top, editedTop)
+  await React.act(async () => dispatch(viewport, 'pointerup', 360, 280, 0))
+  await React.act(async () => dispatch(viewport, 'pointermove', 420, 320, 0))
+  assert.equal(node.style.left, editedLeft, '松开后离开编辑框不应让容器跟着鼠标')
+  assert.equal(node.style.top, editedTop)
+  assert.equal(operations.some(op => op.type === 'node.batch' || op.type === 'node.move'), false, '误跟随后不能写入移动')
+  const label = node.querySelector('.design-canvas-node-label') as HTMLElement
+  await React.act(async () => dispatch(label, 'pointerdown', 48, 20, 1))
+  await React.act(async () => dispatch(viewport, 'pointermove', 148, 80, 1))
+  assert.notEqual(node.style.left, editedLeft, '标题仍可拖动容器')
 })

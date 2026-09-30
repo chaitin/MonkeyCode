@@ -5,6 +5,7 @@ import { Alert02Icon, Copy01Icon, Edit02Icon, Tick02Icon } from '@hugeicons/core
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import type { ViewMessage } from './store'
+import { userMessageBody } from './transcript'
 import './message-metadata.css'
 
 function messageDate(at: number | undefined): Date | null {
@@ -49,7 +50,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
   }, [state])
   const date = messageDate(message.at)
   const steer = message.origin?.type === 'steer' ? message.origin : undefined
-  const text = message.parts.flatMap(part => part.type === 'text' && part.text.trim() ? [part.text] : []).join('\n\n')
+  const text = message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
   const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
   const fullTime = date?.toLocaleString(i18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 

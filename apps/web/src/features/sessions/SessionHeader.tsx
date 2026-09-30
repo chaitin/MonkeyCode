@@ -39,7 +39,9 @@ export function SessionHeader({ session, projectName, workspace, designChat, sid
     <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined} sidebarTrigger={sidebarTrigger}
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
-        {workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
+        {designChat ? designChat.visible && <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => designChat.toggle()} aria-label="收起对话" title="收起对话">
+          <HugeiconsIcon icon={SidebarRightIcon} size={14} />
+        </Button> : workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
           <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
         </Button>}
       </>}>

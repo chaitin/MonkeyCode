@@ -1,0 +1,916 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#fff;font-family:"PingFang SC","Hiragino Sans GB","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",sans-serif}*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}/*
+! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com
+*//*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box; /* 1 */
+  border-width: 0; /* 2 */
+  border-style: solid; /* 2 */
+  border-color: #e5e7eb; /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5; /* 1 */
+  -webkit-text-size-adjust: 100%; /* 2 */
+  -moz-tab-size: 4; /* 3 */
+  tab-size: 4; /* 3 */
+  font-family: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif; /* 4 */
+  font-feature-settings: normal; /* 5 */
+  font-variation-settings: normal; /* 6 */
+  -webkit-tap-highlight-color: transparent; /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+
+body {
+  margin: 0; /* 1 */
+  line-height: inherit; /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0; /* 1 */
+  color: inherit; /* 2 */
+  border-top-width: 1px; /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; /* 1 */
+  font-feature-settings: normal; /* 2 */
+  font-variation-settings: normal; /* 3 */
+  font-size: 1em; /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0; /* 1 */
+  border-color: inherit; /* 2 */
+  border-collapse: collapse; /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit; /* 1 */
+  font-feature-settings: inherit; /* 1 */
+  font-variation-settings: inherit; /* 1 */
+  font-size: 100%; /* 1 */
+  font-weight: inherit; /* 1 */
+  line-height: inherit; /* 1 */
+  letter-spacing: inherit; /* 1 */
+  color: inherit; /* 1 */
+  margin: 0; /* 2 */
+  padding: 0; /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button; /* 1 */
+  background-color: transparent; /* 2 */
+  background-image: none; /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield; /* 1 */
+  outline-offset: -2px; /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button; /* 1 */
+  font: inherit; /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1; /* 1 */
+  color: #9ca3af; /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block; /* 1 */
+  vertical-align: middle; /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}.absolute {
+  position: absolute;
+}.relative {
+  position: relative;
+}.inset-0 {
+  inset: 0px;
+}.-left-48 {
+  left: -12rem;
+}.-left-64 {
+  left: -16rem;
+}.-right-48 {
+  right: -12rem;
+}.-right-64 {
+  right: -16rem;
+}.bottom-0 {
+  bottom: 0px;
+}.bottom-10 {
+  bottom: 2.5rem;
+}.bottom-16 {
+  bottom: 4rem;
+}.bottom-2 {
+  bottom: 0.5rem;
+}.left-1\/2 {
+  left: 50%;
+}.top-0 {
+  top: 0px;
+}.top-12 {
+  top: 3rem;
+}.top-32 {
+  top: 8rem;
+}.top-full {
+  top: 100%;
+}.z-10 {
+  z-index: 10;
+}.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}.my-\[20px\] {
+  margin-top: 20px;
+  margin-bottom: 20px;
+}.mb-2 {
+  margin-bottom: 0.5rem;
+}.mb-8 {
+  margin-bottom: 2rem;
+}.flex {
+  display: flex;
+}.h-24 {
+  height: 6rem;
+}.h-28 {
+  height: 7rem;
+}.h-32 {
+  height: 8rem;
+}.h-4 {
+  height: 1rem;
+}.h-64 {
+  height: 16rem;
+}.h-8 {
+  height: 2rem;
+}.h-\[450px\] {
+  height: 450px;
+}.h-\[720px\] {
+  height: 720px;
+}.h-\[810px\] {
+  height: 810px;
+}.h-full {
+  height: 100%;
+}.w-1 {
+  width: 0.25rem;
+}.w-44 {
+  width: 11rem;
+}.w-48 {
+  width: 12rem;
+}.w-64 {
+  width: 16rem;
+}.w-\[1350px\] {
+  width: 1350px;
+}.w-\[1440px\] {
+  width: 1440px;
+}.w-\[550px\] {
+  width: 550px;
+}.w-\[600px\] {
+  width: 600px;
+}.w-full {
+  width: 100%;
+}.max-w-5xl {
+  max-width: 64rem;
+}.-translate-x-1\/2 {
+  --tw-translate-x: -50%;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}.transform {
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}@keyframes spin {
+
+  to {
+    transform: rotate(360deg);
+  }
+}.animate-spin-slow {
+  animation: spin 8s linear infinite;
+}.items-center {
+  align-items: center;
+}.justify-center {
+  justify-content: center;
+}.justify-between {
+  justify-content: space-between;
+}.space-y-1 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));
+}.overflow-hidden {
+  overflow: hidden;
+}.rounded-full {
+  border-radius: 9999px;
+}.rounded-lg {
+  border-radius: 0.5rem;
+}.border {
+  border-width: 1px;
+}.border-cyan-400\/50 {
+  border-color: rgb(34 211 238 / 0.5);
+}.border-green-400\/50 {
+  border-color: rgb(74 222 128 / 0.5);
+}.border-purple-400\/50 {
+  border-color: rgb(192 132 252 / 0.5);
+}.border-yellow-400\/50 {
+  border-color: rgb(250 204 21 / 0.5);
+}.bg-gradient-to-b {
+  background-image: linear-gradient(to bottom, var(--tw-gradient-stops));
+}.bg-gradient-to-br {
+  background-image: linear-gradient(to bottom right, var(--tw-gradient-stops));
+}.bg-gradient-to-r {
+  background-image: linear-gradient(to right, var(--tw-gradient-stops));
+}.from-cyan-400 {
+  --tw-gradient-from: #22d3ee var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(34 211 238 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-cyan-500\/20 {
+  --tw-gradient-from: rgb(6 182 212 / 0.2) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(6 182 212 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-green-500\/20 {
+  --tw-gradient-from: rgb(34 197 94 / 0.2) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(34 197 94 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-indigo-950 {
+  --tw-gradient-from: #1e1b4b var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(30 27 75 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-purple-500\/20 {
+  --tw-gradient-from: rgb(168 85 247 / 0.2) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(168 85 247 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-transparent {
+  --tw-gradient-from: transparent var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.from-yellow-500\/20 {
+  --tw-gradient-from: rgb(234 179 8 / 0.2) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(234 179 8 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}.via-black {
+  --tw-gradient-to: rgb(0 0 0 / 0)  var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), #000 var(--tw-gradient-via-position), var(--tw-gradient-to);
+}.via-blue-400 {
+  --tw-gradient-to: rgb(96 165 250 / 0)  var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), #60a5fa var(--tw-gradient-via-position), var(--tw-gradient-to);
+}.via-blue-400\/30 {
+  --tw-gradient-to: rgb(96 165 250 / 0)  var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), rgb(96 165 250 / 0.3) var(--tw-gradient-via-position), var(--tw-gradient-to);
+}.via-cyan-500\/50 {
+  --tw-gradient-to: rgb(6 182 212 / 0)  var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), rgb(6 182 212 / 0.5) var(--tw-gradient-via-position), var(--tw-gradient-to);
+}.to-blue-600\/20 {
+  --tw-gradient-to: rgb(37 99 235 / 0.2) var(--tw-gradient-to-position);
+}.to-emerald-600\/20 {
+  --tw-gradient-to: rgb(5 150 105 / 0.2) var(--tw-gradient-to-position);
+}.to-orange-600\/20 {
+  --tw-gradient-to: rgb(234 88 12 / 0.2) var(--tw-gradient-to-position);
+}.to-pink-600\/20 {
+  --tw-gradient-to: rgb(219 39 119 / 0.2) var(--tw-gradient-to-position);
+}.to-purple-400 {
+  --tw-gradient-to: #c084fc var(--tw-gradient-to-position);
+}.to-purple-950 {
+  --tw-gradient-to: #3b0764 var(--tw-gradient-to-position);
+}.to-transparent {
+  --tw-gradient-to: transparent var(--tw-gradient-to-position);
+}.bg-clip-text {
+  background-clip: text;
+}.p-12 {
+  padding: 3rem;
+}.p-4 {
+  padding: 1rem;
+}.text-center {
+  text-align: center;
+}.font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}.text-\[14px\] {
+  font-size: 14px;
+}.text-\[16px\] {
+  font-size: 16px;
+}.text-\[42px\] {
+  font-size: 42px;
+}.font-bold {
+  font-weight: 700;
+}.text-cyan-300 {
+  --tw-text-opacity: 1;
+  color: rgb(103 232 249 / var(--tw-text-opacity, 1));
+}.text-cyan-400 {
+  --tw-text-opacity: 1;
+  color: rgb(34 211 238 / var(--tw-text-opacity, 1));
+}.text-gray-400 {
+  --tw-text-opacity: 1;
+  color: rgb(156 163 175 / var(--tw-text-opacity, 1));
+}.text-gray-500 {
+  --tw-text-opacity: 1;
+  color: rgb(107 114 128 / var(--tw-text-opacity, 1));
+}.text-green-300 {
+  --tw-text-opacity: 1;
+  color: rgb(134 239 172 / var(--tw-text-opacity, 1));
+}.text-green-400 {
+  --tw-text-opacity: 1;
+  color: rgb(74 222 128 / var(--tw-text-opacity, 1));
+}.text-purple-300 {
+  --tw-text-opacity: 1;
+  color: rgb(216 180 254 / var(--tw-text-opacity, 1));
+}.text-purple-400 {
+  --tw-text-opacity: 1;
+  color: rgb(192 132 252 / var(--tw-text-opacity, 1));
+}.text-red-300 {
+  --tw-text-opacity: 1;
+  color: rgb(252 165 165 / var(--tw-text-opacity, 1));
+}.text-transparent {
+  color: transparent;
+}.text-yellow-300 {
+  --tw-text-opacity: 1;
+  color: rgb(253 224 71 / var(--tw-text-opacity, 1));
+}.text-yellow-400 {
+  --tw-text-opacity: 1;
+  color: rgb(250 204 21 / var(--tw-text-opacity, 1));
+}.opacity-50 {
+  opacity: 0.5;
+}.shadow-2xl {
+  --tw-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --tw-shadow-colored: 0 25px 50px -12px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}.blur-sm {
+  --tw-blur: blur(4px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}.backdrop-blur {
+  --tw-backdrop-blur: blur(8px);
+  -webkit-backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+  backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+}.clip-hexagon,.clip-path-hexagon{clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%)}
+.clip-path-trapezoid{clip-path:polygon(10% 0,100% 0,90% 100%,0 100%)}
+.clip-star{clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+.clip-polygon{clip-path:polygon(0 0,100% 0,100% 80%,0 100%)}
+.geometric-bg{background-image:linear-gradient(45deg,#8b5cf6 25%,transparent 25%),linear-gradient(-45deg,#8b5cf6 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#8b5cf6 75%),linear-gradient(-45deg,transparent 75%,#8b5cf6 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;opacity:.1}
+.glass-effect{background:rgba(255,255,255,.1);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.2)}
+.gradient-text{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hand-drawn{position:relative}
+.hand-drawn::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:3px;background:linear-gradient(90deg,transparent 0%,#6b7280 2%,#6b7280 98%,transparent 100%);border-radius:2px;opacity:.6}
+.writing-mode-vertical,.writing-mode-vertical-rl,.writing-vertical{writing-mode:vertical-rl}
+.category-label{font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:600;margin-top:15px;margin-bottom:15px;padding-left:5px;border-left:3px solid #3b82f6}
+.elements-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:20px}
+.element-item{aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#f9fafb;border-radius:12px;border:1px solid #e5e7eb;padding:15px}
+</style></head><body><main data-ppt-slide data-layout="prepared-content-tech-1588" style="width:1440px;height:810px;transform:scale(1.3333333333);transform-origin:top left;position:relative;overflow:hidden"><!-- Template: 科技风格-变体8 (Content #1580) -->
+    <div class="w-[1440px] h-[810px] shadow-2xl relative overflow-hidden bg-gradient-to-br from-indigo-950 via-black to-purple-950">
+        
+        <!-- 全息网格背景 -->
+        <div class="absolute inset-0" style="background: 
+            repeating-linear-gradient(0deg, transparent 0px, transparent 19px, rgba(0,255,255,0.05) 19px, rgba(0,255,255,0.05) 20px),
+            repeating-linear-gradient(90deg, transparent 0px, transparent 19px, rgba(0,255,255,0.05) 19px, rgba(0,255,255,0.05) 20px),
+            radial-gradient(ellipse at center, rgba(0,100,255,0.1) 0%, transparent 70%);">
+        </div>
+        
+        <div class="w-full h-full flex items-center justify-center relative">
+            <!-- 内容区域 -->
+            <div class="w-[1350px] h-[720px] mx-auto my-[20px] p-12 flex items-center justify-center relative">
+                <!-- 标题 -->
+                <h2 class="absolute top-12 left-1/2 transform -translate-x-1/2 text-[42px] font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400 z-10">
+                    全息数据展示
+                </h2>
+                
+                <!-- 全息投影台 -->
+                <div class="relative w-full max-w-5xl h-[450px]" style="perspective: 1500px;">
+                    <!-- 投影底座 -->
+                    <div class="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-[600px] h-8 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent rounded-full blur-sm"></div>
+                    <div class="absolute bottom-2 left-1/2 transform -translate-x-1/2 w-[550px] h-4 bg-gradient-to-r from-transparent via-blue-400/30 to-transparent rounded-full"></div>
+                    
+                    <!-- 全息图形容器 -->
+                    <div class="absolute bottom-16 left-1/2 transform -translate-x-1/2" style="transform-style: preserve-3d;">
+                        <!-- 中央球体 -->
+                        <div class="relative w-64 h-64 mx-auto mb-8">
+                        <svg class="w-full h-full animate-spin-slow" viewBox="0 0 200 200" style="animation-duration: 20s;">
+                            <!-- 球体外圈 -->
+                            <circle cx="100" cy="100" r="90" fill="none" stroke="url(#holoGrad1)" stroke-width="2" opacity="0.6"/>
+                            <circle cx="100" cy="100" r="75" fill="none" stroke="url(#holoGrad1)" stroke-width="1.5" opacity="0.5"/>
+                            <circle cx="100" cy="100" r="60" fill="none" stroke="url(#holoGrad1)" stroke-width="1.5" opacity="0.4"/>
+                            
+                            <!-- 经纬线 -->
+                            <ellipse cx="100" cy="100" rx="90" ry="30" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.3"/>
+                            <ellipse cx="100" cy="100" rx="90" ry="50" fill="none" stroke="#00ffff" stroke-width="1" opacity="0.3"/>
+                            <ellipse cx="100" cy="100" rx="30" ry="90" fill="none" stroke="#0080ff" stroke-width="1" opacity="0.3"/>
+                            <ellipse cx="100" cy="100" rx="50" ry="90" fill="none" stroke="#0080ff" stroke-width="1" opacity="0.3"/>
+                            
+                            <!-- 中心光点 -->
+                            <circle cx="100" cy="100" r="15" fill="url(#coreGrad)" opacity="0.8"/>
+                            <circle cx="100" cy="100" r="8" fill="#00ffff" opacity="1">
+                                <animate attributeName="r" values="8;12;8" dur="2s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="1;0.5;1" dur="2s" repeatCount="indefinite"/>
+                            </circle>
+                            
+                            <defs>
+                                <linearGradient id="holoGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" style="stop-color:#00ffff;stop-opacity:0.8" />
+                                    <stop offset="50%" style="stop-color:#0080ff;stop-opacity:1" />
+                                    <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:0.8" />
+                                </linearGradient>
+                                <radialGradient id="coreGrad">
+                                    <stop offset="0%" style="stop-color:#ffffff;stop-opacity:1" />
+                                    <stop offset="50%" style="stop-color:#00ffff;stop-opacity:0.8" />
+                                    <stop offset="100%" style="stop-color:#0080ff;stop-opacity:0.3" />
+                                </radialGradient>
+                            </defs>
+                        </svg>
+                        
+                            <!-- 垂直光束 -->
+                            <div class="absolute top-full left-1/2 transform -translate-x-1/2 w-1 h-24 bg-gradient-to-b from-cyan-400 to-transparent opacity-50"></div>
+                        </div>
+                        
+                        <!-- 围绕的数据面板 -->
+                        <!-- 面板1 (左前) -->
+                        <div class="absolute -left-64 top-32 w-48 h-32 bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-400/50 rounded-lg p-4 backdrop-blur"
+                             style="transform: rotateY(25deg);">
+                            <p class="text-cyan-400 text-[16px] font-bold mb-2">实时数据流</p>
+                            <div class="space-y-1">
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">吞吐量</span>
+                                    <span class="text-cyan-300">2.5 GB/s</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">延迟</span>
+                                    <span class="text-green-300">3.2 ms</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">连接数</span>
+                                    <span class="text-purple-300">12,456</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 面板2 (右前) -->
+                        <div class="absolute -right-64 top-32 w-48 h-32 bg-gradient-to-br from-purple-500/20 to-pink-600/20 border border-purple-400/50 rounded-lg p-4 backdrop-blur"
+                             style="transform: rotateY(-25deg);">
+                            <p class="text-purple-400 text-[16px] font-bold mb-2">系统状态</p>
+                            <div class="space-y-1">
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">CPU使用率</span>
+                                    <span class="text-yellow-300">45%</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">内存占用</span>
+                                    <span class="text-cyan-300">8.2 GB</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">在线节点</span>
+                                    <span class="text-green-300">256/256</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 面板3 (左后) -->
+                        <div class="absolute -left-48 top-0 w-44 h-28 bg-gradient-to-br from-green-500/20 to-emerald-600/20 border border-green-400/50 rounded-lg p-4 backdrop-blur"
+                             style="transform: rotateY(45deg) translateZ(-50px);">
+                            <p class="text-green-400 text-[16px] font-bold mb-2">安全防护</p>
+                            <div class="space-y-1">
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">防御等级</span>
+                                    <span class="text-green-300">AAA+</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">拦截攻击</span>
+                                    <span class="text-red-300">1,234</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 面板4 (右后) -->
+                        <div class="absolute -right-48 top-0 w-44 h-28 bg-gradient-to-br from-yellow-500/20 to-orange-600/20 border border-yellow-400/50 rounded-lg p-4 backdrop-blur"
+                             style="transform: rotateY(-45deg) translateZ(-50px);">
+                            <p class="text-yellow-400 text-[16px] font-bold mb-2">性能指标</p>
+                            <div class="space-y-1">
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">响应时间</span>
+                                    <span class="text-cyan-300">45ms</span>
+                                </div>
+                                <div class="flex justify-between text-[14px]">
+                                    <span class="text-gray-400">成功率</span>
+                                    <span class="text-green-300">99.99%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 底部说明 -->
+                <div class="absolute bottom-10 left-1/2 transform -translate-x-1/2 text-center">
+                    <p class="text-cyan-400 font-mono text-[16px] mb-2">HOLOGRAPHIC DATA VISUALIZATION SYSTEM</p>
+                    <p class="text-gray-500 text-[14px]">实时 · 立体 · 交互</p>
+                </div>
+            </div>
+        </div>
+        
+        <style>
+            @keyframes spin-slow {
+                from { transform: rotate(0deg); }
+                to { transform: rotate(360deg); }
+            }
+            .animate-spin-slow {
+                animation: spin-slow 20s linear infinite;
+            }
+        </style>
+    </div>
+</main></body></html>

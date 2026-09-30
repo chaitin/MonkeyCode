@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>cover/centered-rule</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.kicker { position:absolute; top:300px; left:260px; right:260px; text-align:center; letter-spacing:0.28em; font-size:22px; color:var(--accent); }
+.rule { position:absolute; left:700px; width:520px; height:2px; background:var(--ink); }
+.rule.top { top:360px; }
+.rule.bottom { top:700px; }
+h1 { position:absolute; top:400px; left:220px; right:220px; text-align:center; font-size:84px; line-height:1.15; font-weight:700; }
+.sub { position:absolute; top:740px; left:360px; right:360px; text-align:center; font-size:28px; line-height:1.5; color:var(--muted); }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="cover/centered-rule" data-role="cover">
+<p class="kicker">{{kicker}}</p>
+<div class="rule top"></div>
+<h1>{{title}}</h1>
+<div class="rule bottom"></div>
+<p class="sub">{{subtitle}}</p>
+</main>
+</body>
+</html>

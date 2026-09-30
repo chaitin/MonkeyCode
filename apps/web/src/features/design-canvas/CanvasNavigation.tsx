@@ -3,15 +3,16 @@ import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
 import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
-import { bounds, fitView, nodeBounds, type Point, type Rect } from './navigation-geometry'
+import { bounds, fitSessionView, nodeBounds, type Point, type Rect } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, appearance, onAppearance, onView }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, appearance, onAppearance, onView }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
   scale: number
   fitMode: boolean
+  focusedNodeId?: string
   appearance: CanvasAppearance
   onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
@@ -36,14 +37,20 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, appe
     return () => observer.disconnect()
   }, [viewport])
   const rects = useMemo(() => nodes.filter(node => !node.hidden).map(nodeBounds), [nodes])
+  const preferred = useMemo(() => {
+    const node = focusedNodeId ? nodes.find(item => item.id === focusedNodeId && !item.hidden) : undefined
+    return node ? nodeBounds(node) : undefined
+  }, [focusedNodeId, nodes])
+  const viewportReady = measured && size.width >= 64 && size.height >= 64
   const fitted = useRef(false)
   useEffect(() => {
     if (!fitMode) { fitted.current = false; return }
-    if (fitted.current || !measured || rects.length === 0) return
+    // A hidden or not-yet-laid-out pane reports ~0px. Fitting that locks zoom at the 1% floor.
+    if (fitted.current || !viewportReady || rects.length === 0) return
     fitted.current = true
-    const view = fitView(rects, size)
+    const view = fitSessionView(rects, size, preferred)
     onView(view.offset, view.scale)
-  }, [fitMode, measured, onView, rects, size])
+  }, [fitMode, onView, preferred, rects, size, viewportReady])
   const visible: Rect = { x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale }
   const area = dragProjection?.area ?? bounds([...rects, visible])
   const factor = dragProjection?.factor ?? Math.min(224 / Math.max(1, area.width), 144 / Math.max(1, area.height))
@@ -68,8 +75,9 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, appe
     onView({ x: size.width / 2 - (visible.x + visible.width / 2) * next, y: size.height / 2 - (visible.y + visible.height / 2) * next }, next, 'custom')
   }
   const fit = () => {
+    if (size.width < 64 || size.height < 64) return
     fitted.current = true
-    const view = fitView(rects, size)
+    const view = fitSessionView(rects, size, preferred)
     onView(view.offset, view.scale, 'fit')
   }
   return <div className={`design-canvas-navigation${settings ? ' is-settings-open' : ''}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>

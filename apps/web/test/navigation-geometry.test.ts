@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds, fitView, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
+import { bounds, fitSessionView, fitView, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
 
 test('navigation bounds include negative coordinates and rotated images', () => {
   const rect = nodeBounds({ id: 'one', type: 'image', source: 'assets/images/a.png', x: 0, y: 0, width: 200, height: 100, zIndex: 0, rotation: 90 })
@@ -22,6 +22,21 @@ test('empty and tiny viewports never yield NaN or negative zoom', () => {
   assert.deepEqual(fitView([], { width: 800, height: 600 }), { offset: { x: 400, y: 300 }, scale: 1 })
   const view = fitView([{ x: 0, y: 0, width: 100, height: 100 }], { width: 1, height: 1 })
   assert.ok(view.scale > 0 && Number.isFinite(view.offset.x))
+})
+
+test('fitSessionView frames one slide instead of shrinking a horizontal deck to the zoom floor', () => {
+  const slides = Array.from({ length: 20 }, (_, index) => ({ x: index * 1968, y: 0, width: 1920, height: 1080 }))
+  const size = { width: 600, height: 500 }
+  const fitted = fitSessionView(slides, size)
+  assert.equal(Math.round(fitView(slides, size).scale * 100), 1)
+  assert.deepEqual(fitted, fitView([slides[0]!], size))
+  assert.ok(fitted.scale > 0.2)
+  assert.deepEqual(fitSessionView(slides, size, slides[4]), fitView([slides[4]!], size))
+})
+
+test('fitSessionView still fits a non-strip composition as a whole', () => {
+  const rects = [{ x: 0, y: 0, width: 400, height: 300 }, { x: 480, y: 40, width: 220, height: 160 }]
+  assert.deepEqual(fitSessionView(rects, { width: 1000, height: 700 }), fitView(rects, { width: 1000, height: 700 }))
 })
 
 test('revealing a layer pans without changing zoom and leaves visible nodes still', () => {

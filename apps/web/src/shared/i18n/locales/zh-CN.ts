@@ -120,7 +120,11 @@ export default {
     prototypeTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作网页原型。', pptxTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作 PPTX 演示文稿。', templateStyle: '模板样式与要求：',
     template: '模板', optional: '可跳过', chooseTemplate: '选择模板', designSystem: '设计系统', whenNoTemplate: '未选模板时', chooseDesignSystem: '选择设计系统', resources: '设计资源', notSelected: '未选择', notConnected: '未连接',
     providerUnavailable: 'Design Provider 未连接，暂不能选择模板或设计系统；当前将从空白设计开始。', blankStart: '从空白设计开始', moreTemplates: '更多', providerNotConnected: '模板与设计系统暂不可用', loading: '正在加载设计系统…', templateDetailLoading: '正在加载模板详情…', templateDetailError: '模板详情加载失败', empty: '未找到模板或设计系统', designSystemsEmpty: '未找到设计系统', templatesEmpty: '该分类下暂时没有模板', useTemplate: '使用这个模板', inspirationGuide: '连接 / 收集灵感', ohMyInspireTemplates: '使用 OhMyInspire 模板',
-    workspace: '设计工作区', localSource: '本地设计文件是设计阶段唯一写入源', openPreview: '打开设计预览', syncSnapshot: '同步快照', workflow: '工作流', snapshot: '快照',
+    style: '设计风格', workspace: '设计工作区', localSource: '本地设计文件是设计阶段唯一写入源', openPreview: '打开设计预览', syncSnapshot: '同步快照', workflow: '工作流', snapshot: '快照',
+    resource: { style: '设计风格', system: '设计系统', choose: '选择{{label}}', search: '搜索{{label}}', close: '关闭', loading: '加载中…', noMatches: '没有找到匹配的{{label}}', clear: '清除{{label}}' },
+    preference: { header: '设计偏好：', style: '视觉风格「{{name}}」：{{description}}。', system: '设计系统「{{name}}」：{{description}}。参考色板：{{colors}}；能力：{{capabilities}}。', selected: '已选择设计风格「{{name}}」：{{description}}。请根据已经确认的需求继续设计。', selectedDeck: '已选择设计风格「{{name}}」：{{description}}。后续每一页的色彩、字体、留白和装饰都必须沿用这个风格，不要另起视觉方向。', skipped: '暂不选择目录中的设计风格，请根据已经确认的需求和我在文字中描述的风格自行确定视觉方向并继续设计。' },
+    styleCard: { ariaLabel: '选择设计风格', title: '选择网页的视觉风格', hint: '需求确认后，选一个风格；也可以交给设计专家决定。', deckTitle: '选择演示文稿的视觉风格', deckHint: '做页之前选一个风格；也可以交给设计专家决定。', skip: '跳过，由设计专家决定', nextBatch: '换一批' },
+    nextStep: { ariaLabel: '网页原型下一步建议', kicker: '下一步', dismiss: '关闭下一步建议', images: { title: '补充图片素材', description: '替换占位内容，让页面更接近真实产品。' }, motion: { title: '添加动效与交互', description: '完善悬停、点击和页面过渡。' }, responsive: { title: '检查响应式布局', description: '适配移动端和不同屏幕尺寸。' }, skill: { description: '使用这个技能继续完善原型。', badge: 'Skill' }, prompts: { images: '请为网页补充合适的图片素材，替换占位内容，并保持当前视觉风格。', motion: '请为网页添加克制、清晰的动效与交互，重点完善悬停、点击和页面过渡状态。', responsive: '请检查并完善网页的响应式布局，确保移动端和不同屏幕尺寸下都可用。' } },
     generate: '生成应用', generateBlocked: 'Design Provider 未连接，不能创建最终 Release。', phase: '阶段', provider: 'Design Provider',
   },
   session: {

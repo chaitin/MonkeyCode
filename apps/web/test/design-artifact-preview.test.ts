@@ -1,0 +1,271 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const scope = { accountId: 'account', sessionId: 'session' }
+const nodes = [{ id: 'page', type: 'html', title: '首页', entry: 'artifacts/page/index.html' }]
+
+test('web prototype is selectable and PPTX stays unavailable while creating a task', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const choices: string[] = []
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/dialog': { Dialog: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children), DialogContent: 'div', DialogDescription: 'div', DialogTitle: 'div' },
+    '@/features/sessions/store': { useSessions: () => null },
+  })
+  const { DesignCategoryPicker, DesignExamples } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string) => choices.push(primary) })))
+  const buttons = [...container.querySelectorAll('button')]
+  const prototype = buttons.find(item => item.textContent === 'design.prototypeDesign')!
+  assert.equal(prototype.disabled, false)
+  await React.act(async () => prototype.click())
+  assert.equal(choices.at(-1), 'prototype')
+  const pptx = buttons.find(item => item.textContent === 'design.pptxDesign')!
+  assert.equal(pptx.disabled, true)
+  assert.equal(pptx.getAttribute('title'), 'design.unavailable')
+  await React.act(async () => pptx.click())
+  assert.equal(choices.includes('pptx'), false)
+  for (const designType of ['prototype', 'slide_deck', 'image']) {
+    await React.act(async () => root.render(React.createElement(DesignExamples, {
+      value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},
+    })))
+    assert.equal(container.querySelector('.design-examples')?.getAttribute('data-design-type'), designType)
+  }
+})
+
+test('prototype and PPTX templates play preview video on hover and autoplay details', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/dialog': { Dialog: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children), DialogContent: 'div', DialogDescription: 'div', DialogTitle: 'div' },
+    '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector({ designCatalogDetail: async () => item }) },
+  })
+  const { DesignExamples } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  Object.defineProperty(window.HTMLMediaElement.prototype, 'play', { configurable: true, value: () => Promise.resolve() })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = async (designType: string) => React.act(async () => root.render(React.createElement(DesignExamples, {
+    value: { designType, templateRef: null }, catalog: { templates: [item] }, loading: false, onChange: () => {}, onUse: () => {},
+  })))
+  for (const designType of ['prototype', 'slide_deck']) {
+    await render(designType)
+    const preview = container.querySelector('.design-example-preview')!
+    assert.equal(preview.querySelector('video'), null)
+    await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
+    const hoverVideo = preview.querySelector('video')
+    assert.equal(hoverVideo?.getAttribute('src'), item.previewVideoUrl, `${designType} cards play the catalog preview`)
+    assert.equal(hoverVideo?.muted, true)
+    assert.equal(hoverVideo?.loop, true)
+    await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })))
+    assert.equal(preview.querySelector('video'), null)
+  }
+  await React.act(async () => (container.querySelector('.design-example-card') as HTMLButtonElement).click())
+  const detailVideo = container.querySelector<HTMLVideoElement>('.design-example-detail-media video')!
+  assert.equal(detailVideo?.getAttribute('src'), item.previewVideoUrl)
+  assert.equal(detailVideo?.controls, false)
+  assert.equal(detailVideo?.autoplay, true)
+  assert.equal(detailVideo?.muted, true)
+  assert.equal(detailVideo?.loop, true)
+  await React.act(async () => detailVideo.dispatchEvent(new window.Event('error')))
+  assert.ok(container.querySelector('.design-example-detail-media img'), 'broken video falls back to poster')
+})
+
+test('design preview is a separate surface and releases its renderer when leaving', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }) },
+    './DesignBrowserSurface': { DesignBrowserSurface: () => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': 'true' }) },
+    '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
+    './DesignArtifactPreview': { DesignArtifactPreview: () => React.createElement('div', { 'data-testid': 'preview-renderer' }) },
+  })
+  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignSessionCanvas, {
+    sessionId: 'session', scope, navigation: null, preview: { designPath: '.monkeyai/design/1', nodes, deck: false },
+  }, React.createElement('div', { 'data-testid': 'canvas' }))))
+  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+  assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
+  const toggle = container.querySelector('.design-surface-switch button') as HTMLButtonElement
+  assert.equal(toggle.textContent, '浏览器')
+  await React.act(async () => toggle.click())
+  assert.equal(container.querySelector('[data-testid="embedded-browser"]')?.getAttribute('data-active'), 'true')
+  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+  assert.equal(toggle.textContent, '画布')
+  await React.act(async () => toggle.click())
+  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+})
+
+test('image slide browser preview publishes relative assets without inlining them', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requested: string[] = []
+  const published: string[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
+      requested.push(path)
+      if (path.endsWith('index.html')) return { kind: 'html', content: '<img src="assets/slide.png">' }
+      return { kind: 'image', imageUrl: `data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}` }
+    } }) },
+    '@/services/host': { host: { htmlPreview: { publish: async (_scope: unknown, _path: string, content: string) => {
+      published.push(content)
+      return 'http://127.0.0.1:1234/preview'
+    } } } },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview() {
+    const navigation = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: true }, true)
+    return React.createElement('span', null, navigation?.url)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview)))
+  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html'])
+  assert.equal(published.length, 1)
+  assert.match(published[0]!, /src="assets\/slide.png"/)
+  assert.doesNotMatch(published[0]!, /data:image\/png/)
+  assert.match(published[0]!, /data-monkeyai-fit/)
+  assert.match(container.textContent ?? '', /127\.0\.0\.1/)
+})
+
+test('deck preview follows the slide footer, not a misleading title number', async () => {
+  const loader = createSourceLoader({})
+  const { deckSlideOrder, slideFooterPage } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  assert.equal(slideFooterPage('<h1>01 Cover</h1><span>09</span> / <span>11</span>').page, 9)
+  assert.equal(slideFooterPage('<h1>COMPLIANCE, ENFORCED</h1>'), undefined)
+  const { slideMarker } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  assert.equal(slideMarker('<section data-label="01 Cover"><h1>Compliance, enforced.</h1></section>').page, 1)
+  const { assignSlidePages } = loader.load(loader.source('pages/deck-slide-order.ts'))
+  const pages = assignSlidePages(['cover', 'second', 'last'], { cover: undefined, second: { page: 2, total: 11 }, last: { page: 11, total: 11 } })
+  assert.equal(pages.cover, 1)
+  assert.equal(pages.second, 2)
+  assert.equal(pages.last, 11)
+  const placed = [
+    { id: 'right', title: '结尾', x: 1200, y: 0, width: 400, height: 225, zIndex: 0 },
+    { id: 'left', title: '开头', x: 0, y: 0, width: 400, height: 225, zIndex: 1 },
+    { id: 'below', title: '下一行', x: 0, y: 400, width: 400, height: 225, zIndex: 2 },
+  ]
+  assert.deepEqual(deckSlideOrder(placed).map((node: { id: string }) => node.id), ['left', 'right', 'below'])
+  assert.deepEqual(deckSlideOrder([
+    { id: 'later', slideIndex: 2, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
+    { id: 'cover', slideIndex: 1, x: 900, y: 0, width: 1, height: 1, zIndex: 1 },
+  ]).map((node: { id: string }) => node.id), ['cover', 'later'])
+})
+
+test('HTML slide preview identifies editable PPTX source and loads bounded artifact assets', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requested: string[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
+      requested.push(path)
+      if (path.endsWith('index.html')) return { kind: 'html', content: '<img src="assets/photo.png"><button>Next</button>' }
+      return { kind: 'image', imageUrl: 'data:image/png;base64,AA==' }
+    } }) },
+    '@/features/workspace/HtmlPreview': { HtmlPreview: ({ content }: { content: string }) => React.createElement('div', { 'data-testid': 'html-preview' }, content) },
+  })
+  const { DesignArtifactPreview } = loader.load(loader.source('pages/DesignArtifactPreview.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignArtifactPreview, {
+    scope, designPath: '.monkeyai/design/1', nodes, deck: true, revision: 1,
+  })))
+  assert.match(container.textContent ?? '', /可编辑 PPTX 的 HTML 页面来源/)
+  assert.equal(container.querySelectorAll('.design-artifact-preview-pages button').length, nodes.length)
+  assert.equal(container.querySelector('.design-artifact-preview-pages button')?.textContent, `1${nodes[0]?.title}`)
+  const preview = container.querySelector('[data-testid="html-preview"]')?.textContent ?? ''
+  assert.match(preview, /data:image\/png;base64,AA==/)
+  assert.match(preview, /data-monkeyai-fit/)
+  assert.match(preview, /window.innerWidth/)
+  assert.deepEqual(requested.filter(path => path.endsWith('index.html')), ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/index.html'])
+  assert.deepEqual(requested.filter(path => path.endsWith('photo.png')), ['.monkeyai/design/1/artifacts/page/assets/photo.png', '.monkeyai/design/1/artifacts/page/assets/photo.png'])
+  assert.equal(container.querySelector('.design-artifact-preview-pages iframe')?.getAttribute('srcdoc')?.includes('data:image/png;base64,AA=='), true)
+})
+
+test('slide list appears only when a deck has pages', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const seen: Array<{ navigation: { url: string } | null; sidebar?: React.ReactNode }> = []
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { navigation: { url: string } | null; sidebar?: React.ReactNode }) => {
+      seen.push({ navigation: props.navigation, sidebar: props.sidebar })
+      return React.createElement('div', null, props.sidebar)
+    } },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
+    '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => null },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const research = { id: 4, url: 'https://www.baidu.com/' }
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes, deck: true, active: true, navigation: research, onShowCanvas: () => {},
+  })))
+  assert.equal(seen.at(-1)?.navigation?.url, research.url)
+  assert.equal(container.querySelector('[aria-label="幻灯片列表"]')?.textContent?.includes('首页'), true)
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes: [], deck: true, active: true, navigation: research, onShowCanvas: () => {},
+  })))
+  assert.equal(seen.at(-1)?.sidebar, undefined)
+  assert.equal(container.querySelector('[aria-label="幻灯片列表"]'), null)
+})
+
+test('slide preview keeps turning after the first arrow', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const slides = [
+    { id: 'cover', type: 'html', title: '封面', entry: 'artifacts/cover/index.html', slideIndex: 1, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
+    { id: 'agenda', type: 'html', title: '目录', entry: 'artifacts/agenda/index.html', slideIndex: 2, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
+    { id: 'close', type: 'html', title: '结尾', entry: 'artifacts/close/index.html', slideIndex: 3, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
+  ]
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { sidebar?: React.ReactNode }) => React.createElement('div', null, props.sidebar) },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
+    '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => null },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes: slides, focusedNodeId: 'cover', deck: true, active: true, navigation: null, onShowCanvas: () => {},
+  })))
+  const current = () => container.querySelector('[aria-current="true"]')?.textContent
+  assert.match(current() ?? '', /封面/)
+  for (const title of ['目录', '结尾']) {
+    await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+    assert.match(current() ?? '', new RegExp(title))
+  }
+})

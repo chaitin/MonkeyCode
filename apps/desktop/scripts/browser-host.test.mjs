@@ -39,6 +39,7 @@ function fixture() {
         setWindowOpenHandler() {},
         on() {},
         loadURL: async () => {},
+        focus() {},
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
       }
@@ -48,7 +49,7 @@ function fixture() {
   }
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
-  const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => ({ id, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send() {}, focus() {} }, getContentSize: () => [1200, 800] })
   return { host: new module.BrowserHost(), views, owner }
 }
@@ -71,4 +72,23 @@ test('reloading a window hides every browser page it owns and keeps them for the
   assert.equal(state.url, 'http://localhost:3000/', 'the page itself survives the reload')
   assert.equal(f.views[0].visible, true)
   assert.equal(f.views.length, 2, 'reopening reuses the existing view')
+})
+
+test('a new design tab keeps the current page and only shows the selected tab', () => {
+  const f = fixture()
+  const owner = f.owner(1)
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  f.host.navigate(owner, scope, 'http://localhost:3000/current')
+  f.host.navigate(owner, { ...scope, tabId: 'tab-next' }, 'http://localhost:3000/next')
+  f.host.show(owner, { ...scope, tabId: 'tab-next' }, bounds)
+  assert.equal(f.views.length, 2)
+  assert.equal(f.views[0].visible, false)
+  assert.equal(f.views[1].visible, true)
+  assert.equal(f.host.show(owner, scope, bounds).url, 'http://localhost:3000/current')
+  assert.equal(f.views[0].visible, true)
+  assert.equal(f.views[1].visible, false)
+  f.host.close(owner, { ...scope, tabId: 'tab-next' })
+  assert.equal(f.views[1].destroyed, true)
+  assert.equal(f.host.has(owner, { ...scope, tabId: 'tab-next' }), false)
+  assert.equal(f.host.has(owner, scope), true)
 })

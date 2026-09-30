@@ -4,7 +4,7 @@ import { loadDesignCatalog, loadDesignCatalogDetail, loadLogoCatalogPool, search
 import { CanvasMcpServer } from './canvas-mcp.ts'
 import { DesignCanvasService } from './design-canvas.ts'
 import type { SessionStore } from '../store/sessions.ts'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -61,6 +61,32 @@ test('the design catalog reads OpenAPI search pages into selectable refs', async
   assert.equal(catalog.templates[1]?.description, '')
   assert.equal(catalog.templates[1]?.examplePrompt, '{"type":"YouTube desktop dark mode UI mockup"}')
   assert.equal(catalog.designSystems[0]?.ref.id, 'linear')
+})
+
+test('prototype styles are searchable without template or remote catalog requests', async () => {
+  const catalog = await loadDesignCatalog([], { resource: 'style', designType: 'prototype' }, async () => { throw new Error('style lookup must be local') })
+  assert.ok(catalog.styles?.length)
+  assert.ok(catalog.styles?.every(style => style.ref.kind === 'style' && style.context === 'prototype'))
+  for (const style of catalog.styles ?? []) {
+    assert.match(style.previewUrl ?? '', /^\/design-styles\/prototype-[a-z0-9-]+\.webp$/)
+    assert.ok(existsSync(join(import.meta.dirname, '../../../../apps/web/public', style.previewUrl!)), `missing bundled preview: ${style.ref.id}`)
+  }
+  const first = catalog.styles![0]
+  const match = await loadDesignCatalog([], { resource: 'style', query: first.name, category: first.category, context: 'prototype' })
+  assert.ok(match.styles?.some(style => style.ref.id === first.ref.id))
+  assert.deepEqual(match.templates, [])
+  const decks = await loadDesignCatalog([], { resource: 'style', designType: 'slide_deck', context: 'deck' }, async () => { throw new Error('style lookup must be local') })
+  assert.ok(decks.styles?.length)
+  assert.ok(decks.styles?.every(style => style.context === 'deck' && style.previewUrl?.startsWith('/design-styles/deck-')))
+  for (const style of decks.styles ?? []) assert.ok(existsSync(join(import.meta.dirname, '../../../../apps/web/public', style.previewUrl!)), `missing bundled preview: ${style.ref.id}`)
+})
+
+test('design systems search the bundled OpenDesign directory without template requests', async () => {
+  const result = await loadDesignCatalog([], { resource: 'design-system', query: 'linear' }, async () => { throw new Error('design-system lookup must be local') })
+  assert.deepEqual(result.templates, [])
+  assert.equal(result.designSystems[0]?.name, 'Linear')
+  assert.ok(result.designSystems[0]?.colors?.length)
+  assert.equal(result.designSystems[0]?.ref.kind, 'design-system')
 })
 
 test('OpenAPI catalog requests never forward MCP credentials', async () => {

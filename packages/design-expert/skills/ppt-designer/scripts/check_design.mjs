@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export function checkDesign(markdown) {
+  const errors = []
+  const hex = markdown.match(/#[0-9A-Fa-f]{6}\b/g) ?? []
+  if (hex.length < 3 || hex.length > 4) errors.push('色板必须是 3 到 4 个 hex')
+  const fonts = section(markdown, '字体')
+  if (!/标题\s+\S+/.test(fonts) || !/正文\s+\S+/.test(fonts)) errors.push('字体必须写明标题和正文')
+  const density = section(markdown, '密度')
+  if (!/精炼|汇报|完整/.test(density)) errors.push('密度必须是精炼、汇报或完整')
+  const images = section(markdown, '配图')
+  if (!/风格\s+(摄影|插画|无)/.test(images)) errors.push('配图风格必须是摄影、插画或无')
+  const branch = section(markdown, '分支')
+  if (!/咨询|学术|红金|通用/.test(branch)) errors.push('分支必须是咨询、学术、红金或通用')
+  return errors
+}
+
+function section(markdown, name) {
+  const match = markdown.match(new RegExp(`(?:^|\\n)#\\s+${name}\\s*\\n([\\s\\S]*?)(?=\\n#\\s+|$)`))
+  return match?.[1] ?? ''
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])
+if (isMain) {
+  const file = process.argv[2]
+  if (!file) {
+    console.error('usage: node check_design.mjs DESIGN.md')
+    process.exit(1)
+  }
+  const errors = checkDesign(await readFile(file, 'utf8'))
+  if (errors.length) {
+    console.error(errors.join('\n'))
+    process.exit(1)
+  }
+  console.log('design_ok')
+}

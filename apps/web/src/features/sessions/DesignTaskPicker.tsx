@@ -36,7 +36,7 @@ export function DesignSelectionChip({ primary, template, onRemove, disabled }: {
   const { t } = useTranslation()
   return <div className="design-selection-chip">
     <span>
-      <HugeiconsIcon icon={primary === 'poster' || primary === 'image' ? Image02Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
+      <HugeiconsIcon icon={primary === 'poster' || primary === 'image' ? Image02Icon : primary === 'prototype' ? Globe02Icon : primary === 'pptx' ? File01Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
       {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : primary === 'image' ? 'design.imageGeneration' : 'design.logoDesign')}
     </span>
     {template && <span className="design-selection-template" title={template.name}>
@@ -68,10 +68,10 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
     </button>
-    <button type="button" disabled onClick={() => onPrimaryChange('prototype', 'prototype')}>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('prototype', 'prototype')}>
       <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.prototypeDesign')}
     </button>
-    <button type="button" disabled onClick={() => onPrimaryChange('pptx', 'pptx')}>
+    <button type="button" disabled title={t('design.unavailable')}>
       <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
     </button>
     <button type="button" disabled>
@@ -143,12 +143,14 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
   const [detail, setDetail] = useState<DesignCatalogItem | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
+  const [detailVideoFailed, setDetailVideoFailed] = useState(false)
   const items = catalog?.templates ?? []
   const openDetail = (item: DesignCatalogItem) => {
     const request = ++detailRequest.current
     setSelectedItem(item)
     setDetail(null)
     setDetailError(null)
+    setDetailVideoFailed(false)
     setDetailLoading(true)
     void loadDetail(item.ref.id).then((loaded) => {
       if (detailRequest.current !== request) return
@@ -167,12 +169,12 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
     setDetailError(null)
     setDetailLoading(false)
   }
-  if (!loading && items.length === 0) return <section className="design-examples" aria-labelledby="design-examples-title">
+  if (!loading && items.length === 0) return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header><h2 id="design-examples-title">{t('home.examples')}</h2></header>
     <p className="design-examples-empty" role="status">{catalog?.error || t('design.templatesEmpty')}</p>
   </section>
   const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: 'smooth' })
-  return <><section className="design-examples" aria-labelledby="design-examples-title">
+  return <><section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header>
       <h2 id="design-examples-title">{t('home.examples')}</h2>
       <div className="design-example-nav">
@@ -198,7 +200,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
               title={item.description || item.name}
               onClick={() => openDetail(item)}
             >
-              <TemplatePreview item={item} index={index} />
+              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck'} />
               <span className="design-example-name">{item.name}</span>
             </button>
           })}
@@ -219,8 +221,8 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
     <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>
       {selectedItem && <DialogContent className="design-example-dialog">
         <div className="design-example-detail-media">
-          {(detail ?? selectedItem).previewVideoUrl
-            ? <video controls playsInline preload="metadata" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} />
+          {(detail ?? selectedItem).previewVideoUrl && !detailVideoFailed
+            ? <video key={selectedItem.ref.id} className="design-example-motion" autoPlay muted loop playsInline preload="auto" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setDetailVideoFailed(true)} />
             : (detail ?? selectedItem).previewUrl
               ? <img src={(detail ?? selectedItem).previewUrl} alt={(detail ?? selectedItem).name} />
               : <TemplatePreview item={detail ?? selectedItem} index={0} />}
@@ -284,12 +286,31 @@ function structuredPromptText(value: unknown, depth = 0): string {
   }).filter(Boolean).join('\n')
 }
 
-function TemplatePreview({ item, index }: { item: DesignCatalogItem; index: number }) {
+function startMutedPlayback(node: HTMLVideoElement | null) {
+  if (!node) return
+  node.defaultMuted = true
+  node.muted = true
+  if (!node.paused) return
+  try {
+    const playback = node.play?.()
+    if (playback && typeof playback.catch === 'function') void playback.catch(() => {})
+  } catch {
+    // 测试环境和部分宿主没有媒体播放实现，自动播放属性仍然生效。
+  }
+}
+
+function TemplatePreview({ item, index, playOnHover = false }: { item: DesignCatalogItem; index: number; playOnHover?: boolean }) {
   const [failed, setFailed] = useState(false)
-  return <span className="design-example-preview" data-variant={index % 6}>
+  const [hovered, setHovered] = useState(false)
+  const [videoFailed, setVideoFailed] = useState(false)
+  return <span className="design-example-preview" data-variant={index % 6}
+    onMouseEnter={() => { if (playOnHover && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setHovered(true) }}
+    onMouseLeave={() => setHovered(false)}>
     {item.previewUrl && !failed
       ? <img src={item.previewUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
       : <span className="design-example-mock" aria-hidden="true"><i /><i /><i /></span>}
+    {playOnHover && hovered && item.previewVideoUrl && !videoFailed &&
+      <video aria-hidden="true" muted autoPlay loop playsInline preload="auto" poster={item.previewUrl} src={item.previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setVideoFailed(true)} />}
   </span>
 }
 

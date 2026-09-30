@@ -33,7 +33,7 @@
           "id": "context-and-direction",
           "description": "锁定品牌上下文和视觉方向",
           "skills": ["visual-direction", "greeting-card-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "优先采用用户品牌和参考；宿主注入的 OhMyInspire 资源仅为可选上下文。默认确定一个方向；仅在用户要求比较或存在重大歧义时提出少量差异化方向。",
+          "instructions": "优先采用用户品牌和参考；宿主注入的 OhMyInspire 资源仅为可选上下文。网页原型首轮若尚无用户选定的风格，在需求足够明确后回复“请先选择一个设计风格”并停止当前轮次，等待用户从卡片选择或明确跳过；不得先创建 HTML、完成页面后再询问。用户选择或跳过后再推进。其他设计任务默认确定一个方向；仅在用户要求比较或存在重大歧义时提出少量差异化方向。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-node", "cancelled": "cancelled"}}
         },
@@ -63,7 +63,7 @@
           "id": "review-round-1",
           "description": "执行第一轮五视角评审契约",
           "skills": ["design-review", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "调用 canvas_capture_preview 获取真实截图，读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。调用 design_jury_submit 提交 round=1；参数错误时修正后仍重试 round=1，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
+          "instructions": "调用 canvas_capture_preview 获取真实截图，只传 node_id，不要传 include_node_ids。网页原型和 PPTX 禁止海报合成；include_node_ids 只属于 poster route，会创建「合成海报」并在 prototype、slide_deck 会话被 Host 拒绝。读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。调用 design_jury_submit 提交 round=1；参数错误时修正后仍重试 round=1，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
         },
@@ -79,7 +79,7 @@
           "id": "review-round-2",
           "description": "执行第二轮五视角评审契约",
           "skills": ["design-review"],
-          "instructions": "重新调用 canvas_capture_preview 获取修改后的截图，再调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
+          "instructions": "重新调用 canvas_capture_preview 获取修改后的截图，只传 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
         },
@@ -95,7 +95,7 @@
           "id": "review-round-3",
           "description": "执行第三轮及最终五视角评审契约",
           "skills": ["design-review"],
-          "instructions": "重新截图并调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
+          "instructions": "重新调用 canvas_capture_preview，只传 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
         },

@@ -79,7 +79,7 @@ export interface SessionResourcesDeps {
   broadcast(method: string, params: unknown): void
   log(line: string): void
   decorateConfig?(s: LiveSession, config: EngineResourceConfig): Promise<EngineResourceConfig>
-  preloadTools?(s: LiveSession): string[] | undefined
+  preloadTools?(s: LiveSession, config: EngineResourceConfig): string[] | undefined
 }
 
 export class SessionResources {
@@ -601,7 +601,7 @@ export class SessionResources {
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
       await this.deps.hostResources?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
-      const create = () => engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s) ?? this.preloadTools(resourceConfig) })
+      const create = () => engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s, resourceConfig) ?? this.preloadTools(resourceConfig) })
       let r: EngineSession
       try { r = await create() }
       catch (error) {

@@ -4,7 +4,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 export const HTML_PREVIEW_SCHEME = 'monkeyai-preview'
 const MAX_BYTES = 2 * 1024 * 1024
-const POLICY = "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+const POLICY = "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 
 interface Page extends WorkspaceScope {
   ownerId: number

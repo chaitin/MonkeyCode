@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/comparison</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; left:100px; top:64px; right:100px; font-size:42px; font-weight:700; }
+.cols { position:absolute; left:100px; right:100px; top:190px; display:flex; }
+.col { width:820px; }
+.divider { width:40px; border-left:2px solid var(--ink); }
+h2 { font-size:28px; color:var(--accent); font-weight:700; padding-bottom:16px; border-bottom:2px solid var(--ink); }
+li { margin-top:28px; font-size:28px; line-height:1.4; list-style:none; }
+ul { padding:0; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/comparison" data-role="content">
+<h1>{{title}}</h1>
+<div class="cols">
+  <div class="col"><h2>{{left_label}}</h2><ul><li>{{left_1}}</li><li>{{left_2}}</li><li>{{left_3}}</li></ul></div>
+  <div class="divider"></div>
+  <div class="col"><h2>{{right_label}}</h2><ul><li>{{right_1}}</li><li>{{right_2}}</li><li>{{right_3}}</li></ul></div>
+</div>
+</main>
+</body>
+</html>

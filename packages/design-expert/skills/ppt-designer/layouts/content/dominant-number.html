@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/dominant-number</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; left:100px; top:80px; font-size:36px; font-weight:700; }
+.num { position:absolute; left:80px; top:280px; font-size:180px; line-height:0.9; font-weight:700; color:var(--accent); }
+.unit { position:absolute; left:120px; top:500px; font-size:32px; color:var(--muted); }
+.note { position:absolute; left:100px; top:620px; width:860px; font-size:28px; line-height:1.45; }
+.side { position:absolute; right:100px; top:300px; width:680px; }
+.side p { padding:28px 0; border-top:2px solid var(--ink); font-size:28px; line-height:1.4; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/dominant-number" data-role="content">
+<h1>{{title}}</h1>
+<p class="num">{{number}}</p>
+<p class="unit">{{unit}}</p>
+<p class="note">{{note}}</p>
+<div class="side">
+  <p>{{support_1}}</p>
+  <p>{{support_2}}</p>
+</div>
+</main>
+</body>
+</html>

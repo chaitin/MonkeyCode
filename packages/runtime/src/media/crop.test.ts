@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import type { ImageCanvasNode } from '@monkeyai/protocol'
-import { cropCanvasImage } from './crop.ts'
+import { cropCanvasImage, sliceCanvasImage } from './crop.ts'
 
 const node: ImageCanvasNode = { id: 'source', type: 'image', source: 'assets/images/source.png', x: 0, y: 0, width: 200, height: 400, zIndex: 0 }
 const source = () => sharp({ create: { width: 100, height: 200, channels: 4, background: '#ff0000' } }).png().toBuffer()
@@ -33,4 +33,18 @@ test('crop rejects empty and non-finite selections', async () => {
   await assert.rejects(cropCanvasImage(data, node, {}))
   await assert.rejects(cropCanvasImage(data, node, { crop: { x: NaN, y: 0, width: 1, height: 1 } }))
   await assert.rejects(cropCanvasImage(data, node, { mask: [{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }] }))
+})
+
+test('grid slice covers every pixel exactly once with adjustable lines and visible crop', async () => {
+  const data = await sharp({ create: { width: 101, height: 59, channels: 4, background: '#ff0000' } }).png().toBuffer()
+  const tiles = await sliceCanvasImage(data, { ...node, crop: { x: 0, y: 0, width: 1, height: 1 } }, [0.3, 0.7], [0.4])
+  assert.equal(tiles.length, 6)
+  const sizes = await Promise.all(tiles.map(async tile => sharp(tile.data).metadata()))
+  assert.deepEqual(sizes.map(size => size.width), [30, 41, 30, 30, 41, 30])
+  assert.deepEqual(sizes.map(size => size.height), [24, 24, 24, 35, 35, 35])
+  assert.equal(sizes.reduce((area, size) => area + size.width! * size.height!, 0), 101 * 59)
+  assert.equal(tiles[1]!.x, 0.3)
+  await assert.rejects(sliceCanvasImage(data, node, [0.5, 0.5], [0.5]))
+  await assert.rejects(sliceCanvasImage(data, node, [0.5], [NaN]))
+  await assert.rejects(sliceCanvasImage(data, node, [0.001], [0.5]))
 })

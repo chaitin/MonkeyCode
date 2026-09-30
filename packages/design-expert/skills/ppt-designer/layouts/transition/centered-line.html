@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>transition/centered-line</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+.kicker { position:absolute; top:340px; left:0; right:0; text-align:center; letter-spacing:0.24em; color:var(--accent); font-size:22px; }
+.rule { position:absolute; top:410px; left:860px; width:200px; height:3px; background:var(--ink); }
+h1 { position:absolute; top:460px; left:280px; right:280px; text-align:center; font-size:64px; line-height:1.25; font-weight:700; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="transition/centered-line" data-role="transition">
+<p class="kicker">{{kicker}}</p>
+<div class="rule"></div>
+<h1>{{sentence}}</h1>
+</main>
+</body>
+</html>

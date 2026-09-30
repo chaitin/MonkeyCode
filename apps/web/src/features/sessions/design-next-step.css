@@ -1,0 +1,69 @@
+.design-next-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.design-next-step-kicker {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.design-next-step-chips {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.design-next-step-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.design-next-step-chips button {
+  flex: none;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  padding: 0 10px;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.design-next-step-chips button.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  font-weight: 560;
+}
+
+.design-next-step-chips button:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.design-next-step-chips button:disabled {
+  opacity: 0.5;
+}
+
+.design-next-step-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-left: auto;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.design-next-step-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}

@@ -69,7 +69,7 @@ function fixture() {
       return partitions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, session }, './hotkeys': hotkeys, './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = []
     return { id, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }

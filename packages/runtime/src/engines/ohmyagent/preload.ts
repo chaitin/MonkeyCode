@@ -1,6 +1,14 @@
 import type { EngineResourceConfig } from '../types.ts'
 
 /** Preload explicit tool choices and host entry points within the final session policy. */
+export const SLIDE_RESEARCH_TOOL = 'mcp__monkeyai_browser__browser_research'
+
+/** Slide decks keep canvas/media tools and also preload hidden web research when the host allows it. */
+export function withSlideResearchPreload(base: readonly string[], config: EngineResourceConfig): string[] {
+  const research = selectedPreloadTools(config, [SLIDE_RESEARCH_TOOL]).filter(name => name === SLIDE_RESEARCH_TOOL)
+  return research.length ? [...new Set([...base, ...research])] : [...base]
+}
+
 export function selectedPreloadTools(config: EngineResourceConfig, entryPoints: readonly string[] = []): string[] {
   const selected = new Set<string>()
   for (const server of config.mcp_config.servers) {

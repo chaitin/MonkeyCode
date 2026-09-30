@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BrowserBounds } from '@monkeyai/host-bridge'
-import { nativeViewportObscured } from './native-viewport'
+import { nativeViewportBounds, nativeViewportObscured } from './native-viewport'
 import './native-viewport.css'
 
 interface Props<T> {
@@ -67,7 +67,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       const rect = element.getBoundingClientRect()
       const visible = document.visibilityState !== 'hidden' && rect.width > 0 && rect.height > 0
       const obscured = visible && nativeViewportObscured(element, rect)
-      const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      const bounds = nativeViewportBounds(element)
       const key = !visible ? 'hidden' : obscured ? 'obscured' : JSON.stringify(bounds)
       if (key === last) return
       last = key
@@ -111,9 +111,24 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       }
     }
     const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update) }
-    const resize = new ResizeObserver(schedule), mutations = new MutationObserver(schedule)
+    // 侧栏悬停展开有 200ms 宽度动画，属性一变就要跟着量，不能等动画结束才发现它盖住了预览。
+    let following = 0
+    const followSidebar = () => {
+      const until = performance.now() + 320
+      const step = () => {
+        schedule()
+        following = performance.now() < until ? requestAnimationFrame(step) : 0
+      }
+      cancelAnimationFrame(following)
+      following = requestAnimationFrame(step)
+    }
+    const onMutations = (records: MutationRecord[]) => {
+      schedule()
+      if (records.some(record => record.attributeName === 'data-collapsible' || record.attributeName === 'data-state' || record.attributeName === 'data-layout-collapsible')) followSidebar()
+    }
+    const resize = new ResizeObserver(schedule), mutations = new MutationObserver(onMutations)
     resize.observe(element)
-    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed'] })
+    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed', 'data-collapsible', 'data-state', 'data-layout-collapsible'] })
     window.addEventListener('resize', schedule)
     document.addEventListener('visibilitychange', schedule)
     document.addEventListener('scroll', schedule, true)
@@ -125,6 +140,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       generation++
       cancelAnimationFrame(scheduled)
       cancelAnimationFrame(painting)
+      cancelAnimationFrame(following)
       clearTimeout(captureTimer)
       clearTimeout(hideTimer)
       resize.disconnect()

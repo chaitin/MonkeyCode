@@ -66,6 +66,7 @@ interface ComposerProps {
   activitySlot?: ReactNode
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
+  designControls?: ReactNode
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
@@ -107,6 +108,7 @@ function ComposerBody({
   activitySlot,
   pendingSlot,
   headerSlot,
+  designControls,
   queueEditingIds,
   queueEventSeq,
   error,
@@ -652,6 +654,7 @@ function ComposerBody({
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>
+              {designControls}
             </div>
             <div className="composer-actions">
               {/* 权限模式运行中也能切；模型和思考深度仍要等轮次结束。 */}

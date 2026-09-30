@@ -8,6 +8,66 @@ import * as errors from '../src/shared/errors.ts'
 import type { SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types.ts'
 
+test('prototype style question is not rendered as a second question card', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const style = { ref: { kind: 'style', id: 'garden', version: 'v1', digest: 'sha256:a' }, name: '花园风格', description: '清爽的自然配色', previewUrl: '/design-styles/garden.webp' }
+  const useSessions = create(() => ({
+    designCatalog: async () => ({ styles: [style] }),
+    designCatalogDetail: async () => null,
+    dismissQuestion: async () => {},
+  }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/radio-group': { RadioGroup: Passthrough, RadioGroupItem: () => null },
+    '@monkeyai/ui/components/label': { Label: Passthrough },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+  })
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView, userMessageBody } = loader.load(loader.source('features/sessions/transcript.ts'))
+  assert.equal(userMessageBody('已选择设计风格「Bold storytelling」：Expressive shapes.'), '')
+  assert.equal(userMessageBody('Selected design style “Bold storytelling”: Expressive shapes.'), '')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const view = {
+    ...emptyView('s', '/w'),
+    design: { designType: 'prototype' },
+    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。' }] }],
+    question: { requestId: 'q', questions: [{ header: '视觉风格', question: '请选择落地页的视觉风格', options: [{ label: '自然花艺', description: '奶油白' }], multiSelect: false }], resolve: () => {} },
+  } as SessionView
+  useSessions.setState({ views: { s: view } })
+  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
+  assert.equal(container.querySelector('[data-interaction="question"]'), null)
+  assert.equal(container.querySelector('.design-style-suggestions'), null)
+  const message = container.querySelector('[data-message-id="u"]')!
+  const note = message.querySelector('[role="note"]')
+  assert.equal(note?.getAttribute('title'), '视觉风格「Aurora dark」：深色渐变。')
+  assert.equal(note?.classList.contains('message-context-chip'), true)
+  assert.equal(note?.compareDocumentPosition(message.querySelector('.bg-primary')!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  assert.equal(message.textContent?.includes('设计花卉网站'), true)
+  assert.equal(message.querySelector('.bg-primary')?.textContent?.includes('本次设计偏好'), false)
+  const bubble = message.querySelector('.bg-primary')!
+  for (const label of ['首屏', 'brief.pdf']) {
+    const chip = message.querySelector(`[aria-label="${label}"]`)
+    assert.equal(chip?.classList.contains('message-context-chip'), true)
+    assert.equal(bubble.contains(chip), false)
+    assert.equal(chip?.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  }
+})
+
 test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {
   const dom = createMarkdownDom()
   const { create } = createRequire(import.meta.url)('zustand')

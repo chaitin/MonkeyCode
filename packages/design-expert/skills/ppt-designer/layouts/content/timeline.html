@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>content/timeline</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --ink: #1c1917;
+    --muted: #57534e;
+    --accent: #9a3412;
+    --line: #d6d3d1;
+    --font: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; }
+  h1, h2, p, li { margin: 0; }
+  
+h1 { position:absolute; left:100px; top:64px; font-size:42px; font-weight:700; }
+.axis { position:absolute; left:168px; top:190px; width:3px; height:800px; background:var(--ink); }
+.events { position:absolute; left:120px; top:190px; width:1640px; }
+.event { display:flex; gap:48px; align-items:flex-start; min-height:180px; }
+.year { width:160px; font-size:28px; font-weight:700; color:var(--accent); }
+.event p { width:1280px; padding-top:4px; font-size:28px; line-height:1.4; }
+
+</style>
+</head>
+<body>
+<!-- 只替换 :root 和 {{槽}}。不要移动区域。没有真实内容的槽整段删除，不要留空盒子。 -->
+<main class="slide" data-ppt-slide data-layout="content/timeline" data-role="content">
+<h1>{{title}}</h1>
+<div class="axis"></div>
+<div class="events">
+  <div class="event"><p class="year">{{year_1}}</p><p>{{event_1}}</p></div>
+  <div class="event"><p class="year">{{year_2}}</p><p>{{event_2}}</p></div>
+  <div class="event"><p class="year">{{year_3}}</p><p>{{event_3}}</p></div>
+  <div class="event"><p class="year">{{year_4}}</p><p>{{event_4}}</p></div>
+</div>
+</main>
+</body>
+</html>

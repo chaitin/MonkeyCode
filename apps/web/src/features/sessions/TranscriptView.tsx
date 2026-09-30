@@ -28,7 +28,7 @@ import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
-import { submittingMessage, visibleUserParts } from './transcript'
+import { submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
 import { pendingSteers, steerWaitReason } from './steer-wait'
 
@@ -244,7 +244,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.question && !((view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck') && view.question.questions.some(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`))) && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
@@ -307,35 +307,60 @@ interface MessageRowProps {
   onReuseMessage?: ReuseMessage
 }
 
+const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-xs leading-4 text-foreground'
+
+function splitDesignPreference(text: string) {
+  const body = userMessageBody(text)
+  return { body, preference: text.slice(body.length).replace(/^\n\n(?:本次设计偏好：|设计偏好：|Design preferences: )/, '').trim() }
+}
+
+/** 视觉风格和设计系统是两个独立选择，分别渲染成标签，避免第二项被单个长标签截断。 */
+function splitDesignPreferenceTags(preference: string) {
+  const tags = preference.split(/(?=设计系统「|Design system [“"])/).map(tag => tag.trim()).filter(Boolean)
+  return tags.length > 0 ? tags : [preference]
+}
+
 function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
-  return <div className="chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-0.5 self-end" data-message-id={id} data-role="user">
-    <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground${pending ? ' opacity-70' : ''}`}>
-      {template && <div className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs" role="group" aria-label={t('design.template')}>
-        {template.previewUrl && <img src={template.previewUrl} alt="" className="h-10 w-8 shrink-0 rounded object-cover" />}
-        <span className="min-w-0 truncate">{template.name}</span>
+  const visible = visibleUserParts(parts)
+  const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
+  const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
+  const nodes = visible.filter(part => part.type === 'canvas_node')
+  const files = visible.filter(part => part.type === 'file' && !isImageFile(part.name))
+  const images = visible.filter(part => part.type === 'file' && isImageFile(part.name))
+  const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
+  const hasChips = Boolean(template || preferenceTags.length || nodes.length || files.length)
+  return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}`} data-message-id={id} data-role="user">
+    {(hasChips || images.length > 0) && <div className="flex max-w-full flex-col items-end gap-1">
+      {hasChips && <div className="flex max-w-full flex-wrap justify-end gap-1">
+        {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
+          {template.previewUrl && <img src={template.previewUrl} alt="" className="h-6 w-5 shrink-0 rounded object-cover" />}
+          <span className="min-w-0 truncate">{template.name}</span>
+        </div>}
+        {preferenceTags.map((tag, index) => <div className={contextChipClass} role="note" aria-label={`${t('design.preference.header')} ${index + 1}`} title={tag} key={`${tag}-${index}`}>
+          <span className="min-w-0 truncate">{tag}</span>
+        </div>)}
+        {nodes.map(part => <div className={contextChipClass} role="note" title={part.title} aria-label={part.title} key={part.id}>
+          <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
+          <span className="min-w-0 truncate">{part.title}</span>
+        </div>)}
+        {files.map((part, index) => <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>
+          <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
+          <span className="min-w-0 truncate">{part.name}</span>
+        </div>)}
       </div>}
-      {visibleUserParts(parts).map((part, partIndex) =>
-        part.type === 'canvas_node' ? (
-          <span key={partIndex} title={part.title} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 bg-background/10 px-2 py-1.5 text-xs">
-            <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
-            <span className="truncate">{part.title}</span>
-          </span>
-        ) : part.type === 'text' ? (
-          <span key={partIndex}>{mentionSegments(part.text).map((segment, segmentIndex) => segment.type === 'text'
-            ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
-            : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>
-        ) : part.type === 'file' && isImageFile(part.name) ? (
+      {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
+        {images.map((part, index) => (
           // 附件在会话工作区里，经运行时按 file: URI 读成 data URL；进入视口才加载
-          <AttachmentImage key={partIndex} source={{ kind: 'workspace', sessionId, path: part.uri }} name={part.name} />
-        ) : part.type === 'file' ? (
-          <span key={partIndex} title={part.name} className="flex min-w-0 items-center gap-2 rounded-md border border-current/15 px-2 py-1.5 text-xs">
-            <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-            <span className="truncate">{part.name}</span>
-          </span>
-        ) : null,
-      )}
-    </div>
+          <AttachmentImage key={`${part.uri}-${index}`} source={{ kind: 'workspace', sessionId, path: part.uri }} name={part.name} />
+        ))}
+      </div>}
+    </div>}
+    {text.length > 0 && <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground">
+      {text.map((body, index) => <span key={index}>{mentionSegments(body).map((segment, segmentIndex) => segment.type === 'text'
+        ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
+        : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>)}
+    </div>}
     {children}
   </div>
 }

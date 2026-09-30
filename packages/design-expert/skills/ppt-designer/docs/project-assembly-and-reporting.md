@@ -1,0 +1,145 @@
+# 旧版图片组装说明（非当前流程）
+
+> 仅供历史迁移参考。可编辑 PPTX 使用 `canvas_prepare_pptx` 和 `scripts/export_editable_pptx.mjs`，不得运行以下 `assemble_ppt.py` 图片组装流程。
+
+Read this before initializing the project directory, writing speaker notes, assembling the PPT, or sending the final report.
+
+## Project Directory
+
+Use this output structure:
+
+```text
+{base_dir}/{deck_name}/
+├── origin_image/
+│   ├── slide_01.png
+│   ├── slide_02.png
+│   └── ...
+├── prompts/
+│   ├── slide_01.json
+│   └── ...
+├── slide_jobs.json
+├── slide_run_state.json
+├── deck_spec.json
+├── outline.md
+├── speech.md
+└── {deck_name}.pptx
+```
+
+If the user did not specify a destination, use the current working directory or the directory that contains the source file.
+
+You may initialize the directory structure with:
+
+```bash
+python3 {skill_root}/scripts/assemble_ppt.py {base_dir} {deck_name}.pptx --init
+```
+
+## Quality Check And Repair
+
+Publish each inspected and accepted page to the canvas immediately via `canvas-progress-preview.md`; do not postpone canvas updates until this final pass. Before assembling the PPT, recheck every slide image and its matching canvas preview. Check:
+
+- Text is readable and not garbled.
+- Slide content matches the outline.
+- Title and key points are not truncated.
+- Visual style is consistent across slides.
+- No page number appears unless the user requested one.
+- Important elements do not overlap.
+
+If a slide has severe text or layout issues, regenerate it with a more constrained `media_generate_image` prompt. If a slide is mostly correct but has a localized issue, use `media_edit_image` when the current Media MCP contract supports it; validate its returned `source_path`, copy it into `origin_image/`, and update the recorded result.
+
+## Speaker Notes
+
+Make sure `outline.md` reflects the final confirmed deck outline. Do not recreate it from scratch here.
+
+Create `speech.md` as presenter notes that a speaker can use directly. Do not write a brief summary of visible slide text. Write in the presentation language; for Chinese decks, speaker notes should be in Chinese.
+
+For each slide, write only the spoken talk track directly under the slide heading, without an extra label. It is the script the presenter can read or closely follow. It should connect the slide to the deck's main story, explain the point the audience should take away, and include a natural transition at the end when useful.
+
+Before writing the slide notes, choose a delivery style based on the deck content, audience, and purpose. The delivery style is not a label added after writing; it should shape the actual talk track, including how direct the claim is, how much background is explained, which examples are used, how quickly the speaker moves, and how transitions are phrased.
+
+Common delivery styles:
+
+- Technical explainer: patient, definition-first, example-driven, with careful visual walkthroughs.
+- Research or paper reading: evidence-led, method/result/limitation oriented, with clear claims about what the audience should learn from each figure.
+- Product or pitch deck: outcome-first, persuasive, focused on user pain, value, proof, and the next action.
+- Training or workshop: step-by-step, checkpoint-driven, with small prompts for audience reflection or practice.
+- Executive report: conclusion-first, concise, focused on decisions, risks, tradeoffs, and recommended actions.
+
+Keep one deck-level delivery style consistent, but adapt the tone by slide role. For example, an opening slide can be more framing-oriented, a dense diagram slide can slow down for explanation, and a closing slide can become more action-oriented.
+
+Length guidance:
+
+- Title, agenda, and section-divider slides can be 1-2 short paragraphs.
+- Normal content slides should usually be 2-5 short paragraphs, or roughly 150-400 Chinese characters for Chinese decks.
+- Dense concept, architecture, data, or paper-explanation slides may need more, but split long material if the audience would lose the thread.
+
+Use basic presentation craft in the talk track:
+
+- Lead with the claim before the details.
+- Explain visuals in the order the audience should look at them.
+- Add examples, contrast, caveats, and "so what" implications instead of rereading the slide.
+- Close with a natural bridge to the next slide when useful.
+
+Write the talk track from the presenter's point of view, facing the audience. Avoid generic AI-style phrasing, canned summaries, and phrases that sound detached from the actual talk. The script should sound like a person explaining this specific deck in the room:
+
+- Use natural first-person or speaker-facing phrasing when appropriate, such as "这里我想强调的是..." or "我们先看左边这个结构...".
+- Ground each paragraph in the current slide's content and the surrounding deck narrative.
+- Prefer concrete explanations, examples, and audience-oriented transitions over broad filler like "本页主要介绍了..." or "综上所述...".
+- Do not mention that the notes were generated, inferred, or prepared by an AI.
+
+Use headings that the assembly script can map back to slide numbers:
+
+```markdown
+## Slide 1: {Title}
+
+{Presenter talk track for slide 1. For Chinese decks, write this in Chinese. Include an optional transition sentence at the end when useful.}
+
+## Slide 2: {Title}
+
+{Presenter talk track for slide 2}
+```
+
+## Assembly
+
+Media MCP 不需要本地模型运行时或 API 配置。组装 PPTX 只需要项目依赖可用；运行：
+
+```bash
+python3 {skill_root}/scripts/assemble_ppt.py {base_dir} {deck_name}.pptx --aspect-ratio 16:9
+```
+
+Important:
+
+- `{base_dir}` is the parent directory of `{deck_name}/`.
+- `{deck_name}.pptx` must match the project folder name.
+- The script reads images from `{base_dir}/{deck_name}/origin_image/`.
+- The script only reads final images named like `slide_01.png`, `slide_02.png`, etc.; drafts and sample files are ignored.
+- Before running assembly, `slide_jobs.json` should show every generated slide as `recorded` and every approved sample slide as `accepted`. Each final page must already have a committed canvas HTML preview with the same image and `slide_index`. If any slide is `pending`, `dispatched`, or `blocked`, stop and report that state.
+- If `{base_dir}/{deck_name}/speech.md` exists and uses `Slide N` headings, the script writes those notes into the corresponding PPT speaker notes.
+- The script writes `{base_dir}/{deck_name}/{deck_name}.pptx`.
+
+`assemble_ppt.py` supports `16:9` and `4:3`. Use `16:9` unless the user requests otherwise. Media MCP 的模型、网关和凭证由 MonkeyAI Runtime 管理；本流程不运行 API doctor，也不读取 `.env`。
+
+## Final Report
+
+Report:
+
+- Project directory
+- PPT file path
+- Slide image directory
+- `outline.md` path
+- `speech.md` path
+- `slide_jobs.json` path
+- Number of slides
+- Confirm `media_generate_image` was used and every slide result was recorded with `record_slide_result.py`，包括 Media MCP `source_path` 与最终图片哈希。
+- Confirm that speaker notes from `speech.md` were written into the PPT, if applicable
+- Any slides that were regenerated, blocked, or still have known limitations
+- - 如果 deck 使用了自定义或明显改编的视觉风格，可提示用户保存到 MonkeyAI 的个人设计风格库；不要引导用户配置 ppt-designer 的 home、API 或模型。
+
+## Prompting Principles
+
+- Keep one global visual style fixed across the deck.
+- Vary slide composition by page role; style consistency does not mean repeating the same layout.
+- Use `layout_blueprints` as candidate patterns, not mandatory templates.
+- Generate one slide per image request.
+- Prefer concrete visual direction over generic words like "beautiful" or "professional".
+- For dense content, split across more slides instead of crowding one slide.
+- Prioritize clarity over decoration.

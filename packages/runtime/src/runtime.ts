@@ -533,6 +533,10 @@ export class Runtime {
           ({ params }) => this.sessions.designAction(params.sessionId, params.action),
         )
         .onRequest(
+          ...spec(M.sessionDesignStyleDecision),
+          ({ params }) => this.sessions.designStyleDecision(params.sessionId, params.decision, params.styleRef),
+        )
+        .onRequest(
           ...spec(M.designCatalog),
           ({ params }) => this.designCatalog(params),
         )
@@ -589,6 +593,11 @@ export class Runtime {
               const result = await this.designCanvas.cropImage(params.sessionId, params.nodeId, { crop: params.crop, mask: params.mask })
               this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
               return { document: result.document, nodeIds: [result.node.id] }
+            }
+            if (params.action === 'grid_slice') {
+              const result = await this.designCanvas.sliceImage(params.sessionId, params.nodeId, params.columns, params.rows)
+              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
+              return { document: result.document, nodeIds: result.nodes.map(node => node.id) }
             }
             if (params.action === 'erase') {
               const target = await this.designCanvas.imageTarget(params.sessionId, params.nodeId, true)

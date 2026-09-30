@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join, relative, sep } from 'node:path'
+import { existsSync, lstatSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
@@ -7,7 +8,7 @@ import { CanvasError, CanvasStore, parseCanvasOperation } from '../store/design-
 import type { SessionStore } from '../store/sessions.ts'
 import type { CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore } from '../store/media.ts'
-import { cropCanvasImage } from '../media/crop.ts'
+import { cropCanvasImage, sliceCanvasImage, validateGridLines } from '../media/crop.ts'
 import { layerBounds } from '../media/layer-bounds.ts'
 
 const rotatedSize = (width: number, height: number, rotation = 0) => {
@@ -55,7 +56,7 @@ export class DesignCanvasService {
     const target = await this.imageTarget(sessionId, nodeId)
     if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
     const media = new MediaArtifactStore(this.sessions)
-    const source = await media.read(sessionId, target.sourcePath)
+    const source = await media.read(sessionId, target.sourcePath, { allowCanvasSvg: true })
     const cropped = await cropCanvasImage(source.data, target.node, selection)
     const artifact = await media.save(sessionId, { data: cropped.data, mimeType: 'image/png', model: 'local-crop', prompt: '本地裁切' })
     return this.wrap(() => {
@@ -68,6 +69,37 @@ export class DesignCanvasService {
       }
       const operation: CanvasOperation = { type: 'node.create', node }
       return { document: this.canvases.apply(location, operation), operation, node }
+    })
+  }
+
+  async sliceImage(sessionId: string, nodeId: string, columns: unknown, rows: unknown) {
+    const columnEdges = validateGridLines(columns), rowEdges = validateGridLines(rows)
+    const location = await this.location(sessionId)
+    const target = await this.imageTarget(sessionId, nodeId)
+    if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
+    const media = new MediaArtifactStore(this.sessions)
+    const source = await media.read(sessionId, target.sourcePath, { allowCanvasSvg: true })
+    const tiles = await sliceCanvasImage(source.data, target.node, columns as number[], rows as number[])
+    const artifacts: Awaited<ReturnType<MediaArtifactStore['save']>>[] = []
+    for (const tile of tiles) artifacts.push(await media.save(sessionId, { data: tile.data, mimeType: 'image/png', model: 'local-grid-slice', prompt: '本地宫格切图' }))
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      const original = target.node
+      const bounds = visualBounds(original)
+      const gap = 12
+      const zIndex = Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1
+      const nodes: ImageCanvasNode[] = tiles.map((tile, index) => {
+        const col = original.flipX ? columnEdges.length - 2 - tile.col : tile.col
+        const row = original.flipY ? rowEdges.length - 2 - tile.row : tile.row
+        return { id: randomUUID(), type: 'image', source: this.canvases.importImage(location, artifacts[index]!.sourcePath).source,
+          title: `${original.title ?? '图片'} · ${tile.row + 1}-${tile.col + 1}`,
+          x: bounds.right + 32 + (original.flipX ? original.width - tile.x * original.width - tile.width : tile.x * original.width) + col * gap,
+          y: bounds.top + (original.flipY ? original.height - tile.y * original.height - tile.height : tile.y * original.height) + row * gap,
+          width: tile.width, height: tile.height, zIndex: zIndex + index,
+          flipX: original.flipX ?? false, flipY: original.flipY ?? false, opacity: original.opacity ?? 1 }
+      })
+      const operation: CanvasOperation = { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) }
+      return { document: this.canvases.apply(location, operation), operation, nodes }
     })
   }
 
@@ -115,7 +147,21 @@ export class DesignCanvasService {
 
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
-    return this.wrap(() => ({ document: this.canvases.get(location) }))
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      // 旧的 slide deck 节点可能是在布局规则生效前创建的，仍然带有模型给出的
+      // 重叠坐标。首次读取时迁移到稳定的横向分页布局，避免预览看起来像多张幻灯片叠在一起。
+      if (this.sessions.get(sessionId)?.design?.designType === 'slide_deck') {
+        const slides = document.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined)
+          .sort((a, b) => a.slideIndex! - b.slideIndex!)
+        const operations = slides.flatMap((node, index) => {
+          const x = index * (node.width + 48)
+          return node.x === x && node.y === 0 ? [] : [{ type: 'node.move' as const, nodeId: node.id, x, y: 0 }]
+        })
+        if (operations.length) return { document: this.canvases.apply(location, { type: 'node.batch', operations }) }
+      }
+      return { document }
+    })
   }
 
   async apply(sessionId: string, value: CanvasOperation | unknown): Promise<CanvasApplyResponse & { operation: CanvasOperation }> {
@@ -178,6 +224,10 @@ export class DesignCanvasService {
 
   async previewTarget(sessionId: string, nodeId: string, includeNodeIds: string[] = [], compositeMode: CanvasCompositeMode = 'current'): Promise<{ path: string; width: number; height: number; compositeMode?: CanvasCompositeMode; layers?: CanvasPreviewLayer[] }> {
     const location = await this.location(sessionId)
+    if (includeNodeIds.length) {
+      const designType = this.sessions.get(sessionId)?.design?.designType
+      if (designType === 'prototype' || designType === 'slide_deck') throw new Error('canvas_composite_not_allowed')
+    }
     const document = this.wrap(() => this.canvases.get(location))
     const node = document.nodes.find(candidate => candidate.id === nodeId)
     if (!node) throw RequestError.invalidParams({ reason: 'canvas_node_not_found' })
@@ -288,21 +338,33 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
+      const design = this.sessions.get(sessionId)?.design
+      const designType = design?.designType
+      if ((designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
+        && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
+      const slideIndex = input.slideIndex
+      if (designType === 'slide_deck' && (typeof slideIndex !== 'number' || !Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
+      if (slideIndex !== undefined && this.canvases.get(location).nodes.some(node => node.type === 'html' && node.slideIndex === slideIndex)) throw new Error('duplicate_canvas_slide_index')
       const nodeId = randomUUID()
+      const width = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
+      const height = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
         title: input.title?.trim() || 'HTML',
-        x: input.x ?? 0,
-        y: input.y ?? 0,
-        width: input.width ?? 1440,
-        height: input.height ?? 900,
-        contentWidth: input.width ?? 1440,
-        contentHeight: input.height ?? 900,
+        // PPTX pages must remain individually visible on the infinite canvas. Ignore
+        // model-supplied coordinates so repeated x/y values cannot stack every page.
+        x: designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : input.x ?? 0,
+        y: designType === 'slide_deck' ? 0 : input.y ?? 0,
+        width,
+        height,
+        contentWidth: width,
+        contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
+        ...(slideIndex === undefined ? {} : { slideIndex, draft: true }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }
@@ -414,6 +476,27 @@ export class DesignCanvasService {
     })
   }
 
+  async preparePptx(sessionId: string): Promise<{ manifestPath: string; slideCount: number }> {
+    const location = await this.location(sessionId)
+    if (this.sessions.get(sessionId)?.design?.designType !== 'slide_deck') throw new CanvasError('not_a_slide_deck')
+    return this.wrap(() => {
+      const slides = this.canvases.get(location).nodes
+        .filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined && !node.hidden)
+        .sort((a, b) => a.slideIndex! - b.slideIndex!)
+      if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new CanvasError('invalid_pptx_slide_order')
+      if (slides.some(node => node.draft)) throw new CanvasError('pptx_slide_not_committed')
+      const items = slides.map((node, index) => {
+        const artifactPath = join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id)
+        const file = join(artifactPath, 'index.html')
+        if (!existsSync(file) || !lstatSync(file).isFile()) throw new CanvasError('pptx_slide_not_committed')
+        return { slide_index: index + 1, artifact_path: artifactPath }
+      })
+      const manifestPath = join(location.workspace, '.monkeyai/design', location.canvasId, 'slide-manifest.json')
+      writeFileSync(manifestPath, JSON.stringify({ workspace: location.workspace, slides: items }, null, 2))
+      return { manifestPath, slideCount: slides.length }
+    })
+  }
+
   async commitHtml(sessionId: string, nodeId: string): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
@@ -421,7 +504,7 @@ export class DesignCanvasService {
       const node = this.canvases.get(location).nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
-      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, preview: null } })
+      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, draft: false, preview: null } })
       return { operation, document: this.canvases.apply(location, operation) }
     })
   }

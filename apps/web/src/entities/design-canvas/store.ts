@@ -89,6 +89,13 @@ const imageTasks = (current: Record<string, ImageTask> | undefined, nodeId: stri
   return next
 }
 
+function validSelection(selection: CanvasSelection | undefined, document: CanvasDocument | undefined): CanvasSelection {
+  const existing = new Set(document?.nodes.map(node => node.id) ?? [])
+  const nodeIds = (selection?.nodeIds ?? []).filter(id => existing.has(id))
+  const focusedNodeId = selection?.focusedNodeId
+  return { nodeIds, ...(focusedNodeId && nodeIds.includes(focusedNodeId) ? { focusedNodeId } : {}) }
+}
+
 function replaceSelection(selection: CanvasSelection | undefined, replacedNodeId: string, replacementNodeId?: string): CanvasSelection | undefined {
   if (!selection?.nodeIds.includes(replacedNodeId)) return selection
   const nodeIds = selection.nodeIds.flatMap(id => id === replacedNodeId ? replacementNodeId ? [replacementNodeId] : [] : [id])
@@ -239,7 +246,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     void enqueueSelectionSync(sessionId, selection).catch(() => {})
   },
   syncSelection: async (sessionId) => {
-    await enqueueSelectionSync(sessionId, get().selected[sessionId] ?? { nodeIds: [] })
+    const state = get()
+    const selection = state.documents[sessionId]
+      ? validSelection(state.selected[sessionId], state.documents[sessionId])
+      : state.selected[sessionId] ?? { nodeIds: [] }
+    if (state.documents[sessionId]) set(current => ({ selected: { ...current.selected, [sessionId]: selection } }))
+    await enqueueSelectionSync(sessionId, selection)
   },
   changed: ({ sessionId, document, operation }) => {
     const operations = operation.type === 'node.batch' ? operation.operations : [operation]
@@ -247,7 +259,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const nodeId = composite?.type === 'node.create' ? composite.node.id : undefined
     set(state => ({
       documents: { ...state.documents, [sessionId]: document },
-      ...(nodeId ? { selected: { ...state.selected, [sessionId]: { nodeIds: [nodeId], focusedNodeId: nodeId } } } : {}),
+      selected: { ...state.selected, [sessionId]: nodeId ? { nodeIds: [nodeId], focusedNodeId: nodeId } : validSelection(state.selected[sessionId], document) },
     }))
     if (nodeId) void enqueueSelectionSync(sessionId, { nodeIds: [nodeId], focusedNodeId: nodeId }).catch(() => {})
   },

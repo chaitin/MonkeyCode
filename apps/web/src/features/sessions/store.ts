@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
+import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
@@ -78,6 +78,7 @@ interface SessionsState {
   /** 归档或取消归档；归档同时取消置顶 */
   setArchived(id: string, archived: boolean): Promise<void>
   designAction(id: string, action: DesignHostAction): Promise<void>
+  designStyleDecision(id: string, decision: 'selected' | 'skipped', styleRef?: DesignResourceRef): Promise<void>
   designCatalog(params?: DesignCatalogRequest): Promise<DesignCatalog>
   designCatalogDetail(id: string): Promise<DesignCatalogItem>
   /** 删除一个会话；普通对话的工作区默认保留，`deleteWorkspace` 为真时一起删 */
@@ -542,6 +543,11 @@ export const useSessions = create<SessionsState>((set, get) => {
     designAction: async (id, action) => {
       const agent = await connect()
       const response = await agent.request<{ design: DesignTaskState }>(M.sessionDesignAction.name, { sessionId: id, action })
+      patchView(id, view => ({ ...view, design: response.design }))
+    },
+    designStyleDecision: async (id, decision, styleRef) => {
+      const agent = await connect()
+      const response = await agent.request<{ design: DesignTaskState }>(M.sessionDesignStyleDecision.name, { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
       patchView(id, view => ({ ...view, design: response.design }))
     },
     designCatalog: async (params = {}) => {

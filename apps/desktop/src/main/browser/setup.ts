@@ -9,6 +9,7 @@ import { resourcesDir } from '../paths'
 import { onPrefsChanged, readPrefs } from '../prefs'
 import { NativeBrowserBridge } from './native-bridge'
 import { BrowserService } from './service'
+import { BrowserResearch } from './research'
 import { BrowserOperationStore } from './operations'
 import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, registerBrowserHost, unregisterBrowserHost, type NativeRegistrationOptions } from './native-registration'
 
@@ -55,11 +56,12 @@ export function setupBrowserControl(): void {
   const extensionDirectory = app.isPackaged ? join(resourcesDir, 'browser-extension') : resolve(__dirname, '../../../browser-extension/dist-dev')
   const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
   bridge = new NativeBrowserBridge(executable)
+  const research = new BrowserResearch()
   service = new BrowserService(bridge, accountId => {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }
     return store
-  })
+  }, (scope, queries, signal) => research.search(scope, queries, signal))
   const currentService = service, currentBridge = bridge
   ready = service.start()
   void ready.catch(() => {})
@@ -131,5 +133,5 @@ export function setupBrowserControl(): void {
     if (!['pause', 'takeOver', 'resume', 'revoke', 'focus', 'resolveUnknown'].includes(action)) throw new Error('invalid_browser_action')
     return [scope(args[0]), text(args[1], 'invalid_browser_tab', 128), action as Parameters<BrowserService['control']>[2], action === 'resolveUnknown' ? text(args[3], 'invalid_operation_id', 128) : undefined, action === 'resolveUnknown' ? integer(args[4], 'invalid_grant_revision', 1) : undefined] as const
   }, (_event, current, tabId, action, operationId, revision) => currentService.control(current, tabId, action, operationId, revision))
-  app.on('before-quit', () => { currentService.runtimeClosed(); void currentBridge.stop(); void currentService.close() })
+  app.on('before-quit', () => { research.close(); currentService.runtimeClosed(); void currentBridge.stop(); void currentService.close() })
 }

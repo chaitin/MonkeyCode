@@ -17,6 +17,7 @@ import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePre
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { DesignResourcePicker } from '@/features/sessions/DesignResourcePicker'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
@@ -27,7 +28,7 @@ import './home.css'
 
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const accountId = useAuth((s) => s.account?.id)
   const { open: sidebarOpen, isMobile } = useSidebar()
   const navigate = useNavigate()
@@ -53,9 +54,11 @@ export function HomePage() {
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
   const [designCategory, setDesignCategory] = useState<DesignCategory>()
   const [selectedTemplate, setSelectedTemplate] = useState<DesignCatalogItem | null>(null)
+  const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
+  const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
@@ -108,7 +111,9 @@ export function HomePage() {
       const dir = cwd.trim()
       const id = await createSession(
         dir,
-        text,
+        design?.designType === 'prototype' && (selectedStyle || selectedSystem)
+          ? `${text}\n\n${t('design.preference.header')}${selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''}${selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''}`
+          : text,
         { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
         attachments,
       )
@@ -125,14 +130,14 @@ export function HomePage() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} />{design ? 'MonkeyAI Design' : 'MonkeyAI Work'}</h1>
-          <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) setDesignPrimary(undefined) }} disabled={!ready || busy} />
+          <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) { setDesignPrimary(undefined); setSelectedStyle(null); setSelectedSystem(null) } }} disabled={!ready || busy} />
         </div>
 
         {design && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
           <DesignCategoryPicker
             primary={designPrimary}
             disabled={!ready || busy}
-            onPrimaryChange={(primary, category) => { setDesignPrimary(primary); setDesignCategory(category); setDesign({ ...design, designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', initialArtifactType: primary, templateRef: null }) }}
+            onPrimaryChange={(primary, category) => { setDesignPrimary(primary); setDesignCategory(category); if (primary !== 'prototype') { setSelectedStyle(null); setSelectedSystem(null) }; setDesign({ ...design, designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', initialArtifactType: primary, templateRef: null, styleRef: primary === 'prototype' ? design.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design.designSystemRef : null }) }}
           />
         </div>}
 
@@ -148,6 +153,10 @@ export function HomePage() {
               disabled={busy}
               onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setDesign({ ...design, templateRef: null }) }}
             /> : undefined}
+            designControls={design?.designType === 'prototype' ? <>
+              <DesignResourcePicker resource="style" compact selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
+              <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
+            </> : undefined}
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}

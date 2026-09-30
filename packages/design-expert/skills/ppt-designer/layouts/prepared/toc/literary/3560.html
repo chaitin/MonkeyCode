@@ -1,0 +1,770 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#fff;font-family:"PingFang SC","Hiragino Sans GB","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",sans-serif}*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}/*
+! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com
+*//*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box; /* 1 */
+  border-width: 0; /* 2 */
+  border-style: solid; /* 2 */
+  border-color: #e5e7eb; /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5; /* 1 */
+  -webkit-text-size-adjust: 100%; /* 2 */
+  -moz-tab-size: 4; /* 3 */
+  tab-size: 4; /* 3 */
+  font-family: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif; /* 4 */
+  font-feature-settings: normal; /* 5 */
+  font-variation-settings: normal; /* 6 */
+  -webkit-tap-highlight-color: transparent; /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+
+body {
+  margin: 0; /* 1 */
+  line-height: inherit; /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0; /* 1 */
+  color: inherit; /* 2 */
+  border-top-width: 1px; /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; /* 1 */
+  font-feature-settings: normal; /* 2 */
+  font-variation-settings: normal; /* 3 */
+  font-size: 1em; /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0; /* 1 */
+  border-color: inherit; /* 2 */
+  border-collapse: collapse; /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit; /* 1 */
+  font-feature-settings: inherit; /* 1 */
+  font-variation-settings: inherit; /* 1 */
+  font-size: 100%; /* 1 */
+  font-weight: inherit; /* 1 */
+  line-height: inherit; /* 1 */
+  letter-spacing: inherit; /* 1 */
+  color: inherit; /* 1 */
+  margin: 0; /* 2 */
+  padding: 0; /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button; /* 1 */
+  background-color: transparent; /* 2 */
+  background-image: none; /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield; /* 1 */
+  outline-offset: -2px; /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button; /* 1 */
+  font: inherit; /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1; /* 1 */
+  color: #9ca3af; /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block; /* 1 */
+  vertical-align: middle; /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}.absolute {
+  position: absolute;
+}.relative {
+  position: relative;
+}.inset-0 {
+  inset: 0px;
+}.bottom-0 {
+  bottom: 0px;
+}.bottom-10 {
+  bottom: 2.5rem;
+}.bottom-16 {
+  bottom: 4rem;
+}.bottom-6 {
+  bottom: 1.5rem;
+}.bottom-8 {
+  bottom: 2rem;
+}.left-0 {
+  left: 0px;
+}.left-1\/2 {
+  left: 50%;
+}.left-10 {
+  left: 2.5rem;
+}.left-6 {
+  left: 1.5rem;
+}.right-0 {
+  right: 0px;
+}.right-10 {
+  right: 2.5rem;
+}.right-12 {
+  right: 3rem;
+}.right-6 {
+  right: 1.5rem;
+}.top-0 {
+  top: 0px;
+}.top-1\/2 {
+  top: 50%;
+}.top-10 {
+  top: 2.5rem;
+}.top-6 {
+  top: 1.5rem;
+}.top-8 {
+  top: 2rem;
+}.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}.mt-0\.5 {
+  margin-top: 0.125rem;
+}.mt-3 {
+  margin-top: 0.75rem;
+}.mt-8 {
+  margin-top: 2rem;
+}.flex {
+  display: flex;
+}.h-11 {
+  height: 2.75rem;
+}.h-16 {
+  height: 4rem;
+}.h-2 {
+  height: 0.5rem;
+}.h-\[810px\] {
+  height: 810px;
+}.w-11 {
+  width: 2.75rem;
+}.w-2 {
+  width: 0.5rem;
+}.w-5 {
+  width: 1.25rem;
+}.w-\[1440px\] {
+  width: 1440px;
+}.flex-1 {
+  flex: 1 1 0%;
+}.flex-shrink-0 {
+  flex-shrink: 0;
+}.-translate-x-1\/2 {
+  --tw-translate-x: -50%;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}.-translate-y-1\/2 {
+  --tw-translate-y: -50%;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}.rotate-180 {
+  --tw-rotate: 180deg;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}.transform {
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}.items-center {
+  align-items: center;
+}.justify-center {
+  justify-content: center;
+}.gap-3 {
+  gap: 0.75rem;
+}.gap-4 {
+  gap: 1rem;
+}.space-y-5 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(1.25rem * var(--tw-space-y-reverse));
+}.overflow-hidden {
+  overflow: hidden;
+}.rounded-full {
+  border-radius: 9999px;
+}.rounded-lg {
+  border-radius: 0.5rem;
+}.rounded-sm {
+  border-radius: 0.125rem;
+}.border {
+  border-width: 1px;
+}.border-gray-100 {
+  --tw-border-opacity: 1;
+  border-color: rgb(243 244 246 / var(--tw-border-opacity, 1));
+}.border-gray-200 {
+  --tw-border-opacity: 1;
+  border-color: rgb(229 231 235 / var(--tw-border-opacity, 1));
+}.p-3 {
+  padding: 0.75rem;
+}.px-12 {
+  padding-left: 3rem;
+  padding-right: 3rem;
+}.pt-14 {
+  padding-top: 3.5rem;
+}.text-center {
+  text-align: center;
+}.text-4xl {
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+}.text-lg {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}.text-sm {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}.font-medium {
+  font-weight: 500;
+}.tracking-widest {
+  letter-spacing: 0.1em;
+}.opacity-10 {
+  opacity: 0.1;
+}.opacity-15 {
+  opacity: 0.15;
+}.opacity-20 {
+  opacity: 0.2;
+}.blur {
+  --tw-blur: blur(8px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}.filter {
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}.clip-hexagon,.clip-path-hexagon{clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%)}
+.clip-path-trapezoid{clip-path:polygon(10% 0,100% 0,90% 100%,0 100%)}
+.clip-star{clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+.clip-polygon{clip-path:polygon(0 0,100% 0,100% 80%,0 100%)}
+.geometric-bg{background-image:linear-gradient(45deg,#8b5cf6 25%,transparent 25%),linear-gradient(-45deg,#8b5cf6 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#8b5cf6 75%),linear-gradient(-45deg,transparent 75%,#8b5cf6 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;opacity:.1}
+.glass-effect{background:rgba(255,255,255,.1);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.2)}
+.gradient-text{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hand-drawn{position:relative}
+.hand-drawn::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:3px;background:linear-gradient(90deg,transparent 0%,#6b7280 2%,#6b7280 98%,transparent 100%);border-radius:2px;opacity:.6}
+.writing-mode-vertical,.writing-mode-vertical-rl,.writing-vertical{writing-mode:vertical-rl}
+.category-label{font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:600;margin-top:15px;margin-bottom:15px;padding-left:5px;border-left:3px solid #3b82f6}
+.elements-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:20px}
+.element-item{aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#f9fafb;border-radius:12px;border:1px solid #e5e7eb;padding:15px}
+</style></head><body><main data-ppt-slide data-layout="prepared-toc-literary-3560" style="width:1440px;height:810px;transform:scale(1.3333333333);transform-origin:top left;position:relative;overflow:hidden"><!-- 
+模板ID: 3560
+模板名称: 文艺风-复古书页
+适用场景: 复古文艺目录页
+设计特点: 书本造型,优雅配色,手写字体风格
+-->
+<div class="w-[1440px] h-[810px] relative overflow-hidden" style="background: linear-gradient(135deg, #2c3e50 0%, #1a252f 100%);">
+  <!-- 优雅纹理背景 -->
+  <div class="absolute inset-0 opacity-10" style="background-image: radial-gradient(circle at 20% 80%, rgba(255,255,255,0.1) 0%, transparent 50%), radial-gradient(circle at 80% 20%, rgba(255,255,255,0.1) 0%, transparent 50%);"></div>
+  
+  <!-- 书本主体 -->
+  <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style="width: 1000px; height: 620px;">
+    <!-- 书本阴影 -->
+    <div class="absolute inset-0" style="background: rgba(0,0,0,0.3); transform: translate(10px, 10px); border-radius: 5px 15px 15px 5px; filter: blur(15px);"></div>
+    
+    <!-- 书脊 -->
+    <div class="absolute left-0 top-0 bottom-0" style="width: 36px; background: linear-gradient(90deg, #4a6741 0%, #5d8a54 50%, #4a6741 100%); border-radius: 5px 0 0 5px; box-shadow: inset -3px 0 8px rgba(0,0,0,0.2);">
+      <div class="absolute top-8 left-1/2 -translate-x-1/2 w-5 h-16" style="background: linear-gradient(180deg, #c9a86c 0%, #a68b4d 100%); border-radius: 2px;"></div>
+      <div class="absolute bottom-8 left-1/2 -translate-x-1/2 w-5 h-16" style="background: linear-gradient(180deg, #c9a86c 0%, #a68b4d 100%); border-radius: 2px;"></div>
+    </div>
+    
+    <!-- 左页 -->
+    <div class="absolute top-0 bottom-0" style="left: 36px; width: 482px; background: linear-gradient(135deg, #faf8f5 0%, #f0ebe3 100%); box-shadow: inset -15px 0 25px rgba(0,0,0,0.05);">
+      <!-- 装饰边框 -->
+      <div class="absolute top-6 left-6 right-6 bottom-6 border border-gray-200 rounded-sm"></div>
+      <div class="absolute top-10 left-10 right-10 bottom-10 border border-gray-100 rounded-sm"></div>
+      
+      <!-- 标题 -->
+      <div class="pt-14 px-12 text-center">
+        <h2 class="text-4xl tracking-widest" style="font-family: 'STKaiti', 'KaiTi', serif; color: #3d5a3a;">目 录</h2>
+        <div class="mt-3 mx-auto flex items-center justify-center gap-3">
+          <div style="width: 40px; height: 1px; background: linear-gradient(90deg, transparent, #5d8a54);"></div>
+          <div class="w-2 h-2 rounded-full" style="background: #5d8a54;"></div>
+          <div style="width: 40px; height: 1px; background: linear-gradient(90deg, #5d8a54, transparent);"></div>
+        </div>
+      </div>
+      
+      <!-- 章节列表 -->
+      <div class="px-12 mt-8 space-y-5">
+        <div class="flex items-center gap-4 p-3 rounded-lg " style="background: rgba(93, 138, 84, 0.08);">
+          <div class="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, #5d8a54 0%, #3d5a3a 100%); box-shadow: 0 2px 8px rgba(93, 138, 84, 0.3);">
+            <span class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #faf8f5;">壹</span>
+          </div>
+          <div class="flex-1">
+            <div class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #3d5a3a;">项目背景</div>
+            <div class="text-sm mt-0.5" style="color: #7a8b76;">了解项目的起源与目标</div>
+          </div>
+        </div>
+        
+        <div class="flex items-center gap-4 p-3 rounded-lg " style="background: rgba(93, 138, 84, 0.08);">
+          <div class="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, #5d8a54 0%, #3d5a3a 100%); box-shadow: 0 2px 8px rgba(93, 138, 84, 0.3);">
+            <span class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #faf8f5;">贰</span>
+          </div>
+          <div class="flex-1">
+            <div class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #3d5a3a;">核心功能</div>
+            <div class="text-sm mt-0.5" style="color: #7a8b76;">产品的主要功能介绍</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 右页 -->
+    <div class="absolute top-0 bottom-0 right-0" style="width: 482px; background: linear-gradient(135deg, #faf8f5 0%, #f0ebe3 100%); border-radius: 0 5px 5px 0; box-shadow: inset 15px 0 25px rgba(0,0,0,0.03);">
+      <!-- 装饰边框 -->
+      <div class="absolute top-6 left-6 right-6 bottom-6 border border-gray-200 rounded-sm"></div>
+      <div class="absolute top-10 left-10 right-10 bottom-10 border border-gray-100 rounded-sm"></div>
+      
+      <!-- 章节列表 -->
+      <div class="px-12 pt-14 space-y-5">
+        <div class="flex items-center gap-4 p-3 rounded-lg " style="background: rgba(93, 138, 84, 0.08);">
+          <div class="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, #5d8a54 0%, #3d5a3a 100%); box-shadow: 0 2px 8px rgba(93, 138, 84, 0.3);">
+            <span class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #faf8f5;">叁</span>
+          </div>
+          <div class="flex-1">
+            <div class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #3d5a3a;">技术架构</div>
+            <div class="text-sm mt-0.5" style="color: #7a8b76;">系统设计与技术选型</div>
+          </div>
+        </div>
+        
+        <div class="flex items-center gap-4 p-3 rounded-lg " style="background: rgba(93, 138, 84, 0.08);">
+          <div class="flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, #5d8a54 0%, #3d5a3a 100%); box-shadow: 0 2px 8px rgba(93, 138, 84, 0.3);">
+            <span class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #faf8f5;">肆</span>
+          </div>
+          <div class="flex-1">
+            <div class="text-lg font-medium" style="font-family: 'STKaiti', serif; color: #3d5a3a;">实施计划</div>
+            <div class="text-sm mt-0.5" style="color: #7a8b76;">项目推进与时间安排</div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 装饰植物图案 -->
+      <div class="absolute bottom-16 right-12 opacity-15">
+        <svg width="100" height="100" viewBox="0 0 100 100">
+          <path d="M50 90 Q50 60 30 40 Q50 50 50 30 Q50 50 70 40 Q50 60 50 90" fill="none" stroke="#3d5a3a" stroke-width="1.5"/>
+          <ellipse cx="30" cy="35" rx="12" ry="8" fill="none" stroke="#3d5a3a" stroke-width="1" transform="rotate(-30 30 35)"/>
+          <ellipse cx="70" cy="35" rx="12" ry="8" fill="none" stroke="#3d5a3a" stroke-width="1" transform="rotate(30 70 35)"/>
+          <ellipse cx="50" cy="25" rx="10" ry="7" fill="none" stroke="#3d5a3a" stroke-width="1"/>
+        </svg>
+      </div>
+      
+      <!-- 页码 -->
+      <div class="absolute bottom-8 right-12 text-sm" style="font-family: 'STKaiti', serif; color: #7a8b76;">- 1 -</div>
+    </div>
+  </div>
+  
+  <!-- 角落装饰 -->
+  <div class="absolute top-6 left-6 opacity-20">
+    <svg width="50" height="50" viewBox="0 0 50 50">
+      <path d="M0 0 L50 0 L50 8 L8 8 L8 50 L0 50 Z" fill="#c9a86c"/>
+    </svg>
+  </div>
+  <div class="absolute bottom-6 right-6 opacity-20 rotate-180">
+    <svg width="50" height="50" viewBox="0 0 50 50">
+      <path d="M0 0 L50 0 L50 8 L8 8 L8 50 L0 50 Z" fill="#c9a86c"/>
+    </svg>
+  </div>
+</div>
+</main></body></html>

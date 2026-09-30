@@ -41,6 +41,8 @@ export function toolKind(name: string): ToolKind {
       return 'execute'
     case 'WebFetch':
     case 'WebSearch':
+    case 'browser_research':
+    case 'mcp__monkeyai_browser__browser_research':
       return 'fetch'
     case 'Agent':
       return 'think'

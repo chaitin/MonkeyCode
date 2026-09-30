@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, canTransitionDesign, type DesignHostAction, type DesignResourceRef, type DesignTaskSelection, type DesignTaskState, type SessionInfo } from '@monkeyai/protocol'
 import { RequestError } from '@agentclientprotocol/sdk'
@@ -8,7 +8,28 @@ import { templateInstructions, type PreparedDesignTemplate } from './design-temp
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
+/** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
+export function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null) {
+  const dir = join(cwd, design.localDesignPath)
+  try {
+    const contextPath = join(dir, 'design-context.json')
+    const context = JSON.parse(readFileSync(contextPath, 'utf8'))
+    if (isRecord(context)) {
+      context.styleDecision = decision
+      context.styleRef = styleRef
+      writeFileSync(contextPath, JSON.stringify(context, null, 2) + '\n', { mode: 0o600 })
+    }
+  } catch { /* 会话状态仍是权威记录；文件缺失时不阻断选择 */ }
+  try {
+    const taskPath = join(dir, 'DESIGN_TASK.md')
+    const reference = styleRef
+      ? `- Visual style reference: \`${styleRef.id}\` at \`${styleRef.version}\`. This selection is binding for every later page: follow its name and the user's style message for color, type, spacing, and decoration. Do not invent a different visual direction.`
+      : '- Visual style reference: none.'
+    writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
+  } catch { /* same */ }
+}
+
+export function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
   if (value === null) return null
   if (!isRecord(value) || value.kind !== kind || typeof value.id !== 'string' || !value.id || typeof value.version !== 'string' || !value.version || typeof value.digest !== 'string' || !value.digest)
     throw RequestError.invalidParams({ reason: `invalid_${kind.replace('-', '_')}_ref` })
@@ -30,6 +51,7 @@ export function designSelection(value: unknown): DesignTaskSelection | undefined
     ...(typeof value.initialArtifactType === 'string' && value.initialArtifactType.trim() ? { initialArtifactType: value.initialArtifactType.trim() } : {}),
     templateRef: resourceRef(value.templateRef, 'template'),
     designSystemRef: resourceRef(value.designSystemRef, 'design-system'),
+    ...(Object.hasOwn(value, 'styleRef') ? { styleRef: resourceRef(value.styleRef, 'style') } : {}),
     mediaModelId: value.mediaModelId === null ? null : value.mediaModelId,
   }
 }
@@ -45,6 +67,7 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
   canvasStore.create(cwd, { id: canvasId, title: 'Untitled design' })
   const state: DesignTaskState = {
     ...selection,
+    ...(selection.styleRef ? { styleDecision: 'selected' as const } : {}),
     phase: 'BRIEFING',
     designSessionId: sessionId,
     canvasId,
@@ -64,6 +87,8 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     templateRef: state.templateRef,
     ...(template ? { templateResources: template } : {}),
     designSystemRef: state.designSystemRef,
+    styleRef: state.styleRef ?? null,
+    styleDecision: state.styleDecision ?? null,
     mediaModelId: state.mediaModelId,
     agentToolAllowlist: DESIGN_AGENT_TOOL_ALLOWLIST,
     canvasToolAllowlist: DESIGN_CANVAS_TOOLS,
@@ -75,10 +100,14 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
 - On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
 - If the requested artifact has no dedicated workflow, preserve its name and use the closest supported create workflow only after telling the user that it is a fallback.
 - Template reference: ${state.templateRef ? `\`${state.templateRef.id}\` at \`${state.templateRef.version}\`` : 'none; this does not prevent the logo workflow from searching the catalog when the user has not specified a direction; do not require a manual template selection'}.
+- Visual style reference: ${state.styleRef ? `\`${state.styleRef.id}\` at \`${state.styleRef.version}\`` : 'none'}.
 - Design System reference: ${state.designSystemRef ? `\`${state.designSystemRef.id}\` at \`${state.designSystemRef.version}\`` : 'none'}.
+- For a web prototype, first gather the essential requirements (purpose, audience, core pages and interactions). Ask only questions whose answers would materially affect the result. If no style was selected in task creation, after requirements are sufficiently clear, say exactly "请先选择一个设计风格" in your reply to reveal the in-chat card and STOP this turn. Do not create HTML, generate images, or continue work until the user chooses a style or explicitly delegates the visual direction via the card. If the request already describes a style in words, the user can delegate the catalog choice and you must honor their described direction. The Host rejects the first HTML node until the user's decision is recorded; never ask after building a prototype. The catalog design-system entry provides metadata and a palette only, not imported component code or a token package; do not claim to have imported those assets. A design system is optional and never blocks creation. Once the user selects or skips, summarize the brief and proceed. Never suggest a template unless explicitly requested.
 - Media tools automatically use the current default media model from client settings. Do not pass a \`model\` argument; changing the default takes effect on the next tool call.
 - The canvas document at \`${state.localDesignPath}/canvas.json\` is Host-owned. Never edit it directly.
-- ${state.designType === 'slide_deck' ? 'For slide decks, create a real .pptx file in the workspace. Canvas HTML nodes can be used for supplementary previews, but are not the presentation deliverable.' : 'Create HTML nodes with `canvas_create_html`, import workspace images with `canvas_add_artifact_asset`, write only to its returned `artifact_path`, then call `canvas_commit_html`.'}
+- ${state.designType === 'slide_deck' ? 'For slide decks, before creating any slide or presentation file, call Skill with the exact name `ppt-designer` and wait for it to load successfully; do not use Bash, find, grep, Glob, ToolSearch, or any local filesystem scan to locate this skill. Never infer, search for, or construct `skill_root` yourself: use only the skill root supplied by the successful Skill result. Do not read or execute any ppt-designer file, including `pick_layout.mjs`, before Skill succeeds. Then follow the loaded skill to create a real .pptx file in the workspace as the deliverable. Do not load `canvas-workflow` to author the deck. If a template bundle was downloaded, read it first and use its layouts, styles, assets, and any included .pptx as the starting point inside `ppt-designer`; a template does not replace that skill. Before asking the user to approve a sample slide, create a real HTML slide with canvas_create_html and a unique 1-based slide_index, write the returned artifact_path/index.html, import any independent visual assets with canvas_add_artifact_asset, then call canvas_commit_html and canvas_capture_preview for that node. An empty HTML node, a local file path, or a chat description is not an approved sample. After approval, create and commit each remaining HTML slide as soon as it is ready, so users see pages incrementally. The cover is slide_index 1 and slide_index is the sole page order. These committed HTML artifacts are the authoritative input for editable PPTX export; Media MCP may produce separate illustration assets but must not generate entire image-based slides or text.' : 'Create HTML nodes with `canvas_create_html`, import workspace images with `canvas_add_artifact_asset`, write only to its returned `artifact_path`, then call `canvas_commit_html`.'}
+- A webpage prototype preview is the page itself, not a video player. Never set \`controls\`. Do not use the catalog preview.mp4 as the hero or background; use the media URLs specified by the template skill. Follow that skill's playback rules instead of adding a play button.
+- ${state.designType === 'slide_deck' ? 'This session is a PPTX task, not a poster. Load the `ppt-designer` skill with Skill and follow it. Do not load `canvas-workflow` or stay on its `create` route. A selected template does not replace `ppt-designer`. Before the style card, writing `research.md`, or creating any slide, call the already loaded `mcp__monkeyai_browser__browser_research` once and wait for it to finish. It opens Baidu in the canvas built-in browser by itself. The tool opens each source page in the built-in browser and returns its body as `page.text`. Use that text. Never use curl, wget, WebFetch, or a shell request to download web pages. Do not also call browser_navigate, browser_snapshot, browser_tabs, canvas preview, or the workspace sidebar browser in that same turn; those control a different browser or the same page and will fail or overwrite the search. Do not stop for style before that search returns. After the search returns, if no style decision is recorded, say exactly "请先选择一个设计风格" and STOP this turn. That sentence reveals the in-chat design-style recommendation card. Do not ask the user to confirm a visual direction, and do not call AskUserQuestion for style or for "沿用当前视觉方向". The Host rejects the first HTML slide until the user selects or skips a style. If the request already describes a style, the user can skip the catalog and you must honor that description. Before writing `research.md` or any outline, search the public topic in the same turn. If `mcp__monkeyai_browser__browser_research` is already loaded, run one parallel search round with 5 separate focused queries, never one concatenated keyword list: (1) the exact named company/product and official overview, (2) the exact named company/product and product/brand facts, (3) industry definition/background, (4) evidence/statistics and public cases, and (5) trends/policy/risks. Preserve the user’s language and put exact company/product names in quotes; at least two queries must name the company/product directly. Its output is search-snippet candidates only. For each angle, select the two most relevant non-duplicate URLs and call `WebFetch` on those original pages in parallel before using any facts or writing `research.md`; never treat a search snippet as evidence. `WebSearch` is also acceptable when it is already callable, but it must follow the same 5-angle, 2-sources-per-angle, mandatory `WebFetch` verification steps. If a query would contain more than 12 whitespace-delimited words, split it into another focused query instead. ToolSearch, local skill lookup, and memory are not web research. A private company or unpublished client does not skip public industry, policy, or case research. Skip search only when the user requires provided materials only, or every claim is an unpublished internal fact. If neither search tool is loaded, record the evidence gap and do not invent sources or claim a search happened. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : state.designType === 'prototype' ? 'This session is a web prototype task, not a poster. Load `canvas-workflow` and stay on its `create` route. Do not select the `poster` route, do not generate a poster background, do not pass `include_node_ids` to `canvas_capture_preview`, and do not create a composite image. The Host rejects that call with `canvas_composite_not_allowed`.' : 'Poster layering and `include_node_ids` are only for an explicit poster task on the `poster` route.'}
 - Add workspace images with \`canvas_create_image\`; do not copy files into the canvas asset store yourself.
 - Move, resize, update, reorder, or delete nodes only through Canvas tools: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
 - The Host owns previews, reviews, history, snapshots, checkpoints, and releases.

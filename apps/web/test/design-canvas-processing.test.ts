@@ -37,6 +37,29 @@ test('selection sync preserves multi-select ordering before a prompt is sent', a
   assert.equal(requests.at(-1).focusedNodeId, 'copy')
 })
 
+test('sending after deleting a selected canvas node drops its stale selection', async () => {
+  const requests: string[][] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (_method: string, params: any) => {
+      requests.push(params.nodeIds)
+      if (params.nodeIds.includes('deleted')) throw new Error('canvas_node_not_found')
+      return { selection: { nodeIds: params.nodeIds } }
+    } }) },
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({
+    documents: { session: { id: 'canvas', updatedAt: 2, nodes: [{ id: 'kept', type: 'image' }] } },
+    selected: { session: { nodeIds: ['deleted', 'kept'], focusedNodeId: 'deleted' } },
+  })
+
+  await useDesignCanvas.getState().syncSelection('session')
+  assert.deepEqual(requests, [['kept']])
+  assert.deepEqual(useDesignCanvas.getState().selected.session, { nodeIds: ['kept'] })
+})
+
 test('upscale creates and processes an independent image copy', async () => {
   const requests: Array<{ method: string; params: any }> = []
   let document: any = {

@@ -1,16 +1,25 @@
 import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { app, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { isAccountId, type BrowserBounds, type BrowserAction, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
+import { PreviewHttp } from './preview-http'
 import { handle, integer, record, text, trustedWindow } from './ipc'
 import { setSessionDeletedListener } from './runtime'
 import { removeBrowserAccount } from './browser/setup'
+import { bindEmbeddedBrowser } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 
+function browserTarget(value: unknown): BrowserTarget {
+  const scope = activeScope(value)
+  const tabId = value && typeof value === 'object' && 'tabId' in value ? (value as { tabId?: unknown }).tabId : undefined
+  if (tabId === undefined) return scope
+  if (typeof tabId !== 'string' || !/^[\w-]{1,64}$/.test(tabId)) throw new Error(ErrorCode.invalidWorkspaceScope)
+  return { ...scope, tabId }
+}
 function activeScope(value: unknown): WorkspaceScope {
   // 终端每个按键都经过这里：账号与登录态只看内存，不读文件
   const account = currentAccount()
@@ -36,12 +45,21 @@ const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds)
 const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
 const previewSize = (value: unknown) => integer(value, ErrorCode.invalidPreviewBounds, 64, 4096)
-const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop']
+const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', 'download']
 
 export function setupWorkspaceHost() {
+  ipcMain.removeAllListeners('workspace:browser:focus-host')
+  ipcMain.on('workspace:browser:focus-host', (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) return
+    owner.webContents.focus()
+    event.returnValue = true
+  })
   const browser = new BrowserHost(),
     terminal = new TerminalHost(),
-    previews = new HtmlPreviewHost()
+    previews = new HtmlPreviewHost(),
+    previewHttp = new PreviewHttp()
+  bindEmbeddedBrowser(browser)
   const cleanup = () => {
     browser.release()
     terminal.release()
@@ -88,9 +106,17 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })
+  handle('workspace:html-preview:publish', (args): [unknown, string, string] => {
+    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
+    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
+  }, (event, value, path, content) => {
+    const workspace = sessionWorkspace(value)
+    ownerOf(event)
+    return previewHttp.publish(`${workspace.accountId}:${workspace.sessionId}`, path, content, workspace.cwd)
+  })
   const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
-      active = activeScope(value)
+      active = browserTarget(value)
     if (!browser.has(owner, active)) sessionWorkspace(active)
     return { owner, scope: active }
   }
@@ -100,7 +126,11 @@ export function setupWorkspaceHost() {
   })
   handle('workspace:browser:hide', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)
-    browser.hide(owner, activeScope(id))
+    browser.hide(owner, browserTarget(id))
+  })
+  handle('workspace:browser:close', (args): [unknown] => [scope(args[0])], (event, id) => {
+    const owner = ownerOf(event)
+    browser.close(owner, browserTarget(id))
   })
   handle('workspace:browser:capture', (args): [unknown] => [scope(args[0])], (event, value) => {
     const { owner, scope } = browserScope(event, value)
@@ -116,6 +146,11 @@ export function setupWorkspaceHost() {
   }, (event, value, action) => {
     const { owner, scope } = browserScope(event, value)
     return browser.action(owner, scope, action)
+  })
+  handle('workspace:browser:chrome-profile', (): [] => [], () => browser.chromeProfile())
+  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, url) => {
+    const { owner, scope } = browserScope(event, value)
+    return browser.importChromeCookies(owner, scope, url)
   })
   handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], (event, id, cols, rows, attachmentId) => {
     const owner = ownerOf(event),

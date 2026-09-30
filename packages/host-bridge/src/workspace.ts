@@ -11,14 +11,22 @@ export interface HtmlPreviewHost {
   /** 在隔离且不可见的原生视图中按指定尺寸渲染并截图。 */
   render(scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string>
   revoke(url: string): Promise<void>
+  /** 发布到本机回环地址，供内置浏览器打开并交互。 */
+  publish(scope: WorkspaceScope, path: string, content: string): Promise<string>
+  /** 预览视图获得焦点时，左右方向键由宿主转回页面翻页。 */
+  onPageTurn?(listener: (delta: 1 | -1) => void): () => void
 }
 export interface BrowserBounds {
   x: number
   y: number
   width: number
   height: number
+  /** 视图贴着圆角面板时，用同一半径裁切原生层。原生视图不吃 CSS overflow。 */
+  radius?: number
 }
 export interface BrowserState extends WorkspaceScope {
+  /** 设计浏览器标签。缺省或 main 是会话里的默认页。 */
+  tabId?: string
   url: string
   title: string
   loading: boolean
@@ -26,15 +34,26 @@ export interface BrowserState extends WorkspaceScope {
   canGoForward: boolean
   error?: string
 }
-export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop'
+export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'download'
+export interface ChromeProfileOffer {
+  available: boolean
+  name?: string
+}
+export type BrowserTarget = WorkspaceScope & { tabId?: string }
 export interface BrowserHost {
-  show(scope: WorkspaceScope, bounds: BrowserBounds): Promise<BrowserState>
-  hide(scope: WorkspaceScope): Promise<void>
-  capture(scope: WorkspaceScope): Promise<string>
-  navigate(scope: WorkspaceScope, url: string): Promise<BrowserState>
-  action(scope: WorkspaceScope, action: BrowserAction): Promise<BrowserState>
+  show(scope: BrowserTarget, bounds: BrowserBounds): Promise<BrowserState>
+  hide(scope: BrowserTarget): Promise<void>
+  close(scope: BrowserTarget): Promise<void>
+  capture(scope: BrowserTarget): Promise<string>
+  navigate(scope: BrowserTarget, url: string): Promise<BrowserState>
+  action(scope: BrowserTarget, action: BrowserAction): Promise<BrowserState>
+  chromeProfile?(): Promise<ChromeProfileOffer>
+  importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number }>
+  /** 把焦点交回窗口，避免内嵌页面吃掉工具栏的第一次点击。 */
+  focusHost?(): void
   onState(listener: (state: BrowserState) => void): () => void
   onFocusAddress(listener: (scope: WorkspaceScope) => void): () => void
+  onResearch?(listener: (target: WorkspaceScope & { url: string; phase?: 'show' | 'done' }) => void): () => void
 }
 export interface TerminalState extends WorkspaceScope {
   id: string

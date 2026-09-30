@@ -102,6 +102,44 @@ test('design selection must be explicit, user-owned, and supported', () => {
   assert.throws(() => designSelection({ ...selection, designTypeSource: 'agent' }))
   assert.throws(() => designSelection({ ...selection, designType: 'mobile' }))
   assert.throws(() => designSelection({ designType: 'prototype', designTypeSource: 'user' }))
+  const styleRef = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  assert.deepEqual(designSelection({ ...selection, styleRef })?.styleRef, styleRef)
+  assert.throws(() => designSelection({ ...selection, styleRef: { ...styleRef, kind: 'template' } }))
+})
+
+test('prototype style decision is recorded in the session before generation', async t => {
+  const f = await startRuntime(t)
+  const client = f.client('style-decision-ui')
+  await client.init()
+  const sessionId = await client.newSession({ design: selection })
+  const ref = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  await assert.rejects(client.agent.request(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected' }), /style_ref_required|Invalid params/)
+  const selected = await client.agent.request<{ design: { styleDecision: string; styleRef: { id: string } } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.design.styleDecision, 'selected')
+  assert.equal(selected.design.styleRef.id, ref.id)
+  const skipped = await client.agent.request<{ design: { styleDecision: string; styleRef: null } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'skipped' })
+  assert.equal(skipped.design.styleDecision, 'skipped')
+  assert.equal(skipped.design.styleRef, null)
+})
+
+test('slide deck style decision is recorded and bound into the task file', async t => {
+  const f = await startRuntime(t)
+  const client = f.client('slide-style-decision')
+  await client.init()
+  const sessionId = await client.newSession({ design: { ...selection, designType: 'slide_deck' } })
+  const ref = { kind: 'style', id: 'deck-bento', version: 'catalog-v1', digest: 'sha256:' + 'b'.repeat(64) }
+  const selected = await client.agent.request<{ design: { styleDecision: string; styleRef: { id: string }; localDesignPath: string } }>(M.sessionDesignStyleDecision.name, { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.design.styleDecision, 'selected')
+  assert.equal(selected.design.styleRef.id, 'deck-bento')
+  const task = readFileSync(join(f.workspace, selected.design.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /Visual style reference: `deck-bento`/)
+  assert.match(task, /call Skill with the exact name `ppt-designer`/)
+  assert.match(task, /do not use Bash, find, grep, Glob, ToolSearch/)
+  assert.match(task, /Never infer, search for, or construct `skill_root` yourself/)
+  assert.match(task, /binding for every later page/)
+  const context = JSON.parse(readFileSync(join(f.workspace, selected.design.localDesignPath, 'design-context.json'), 'utf8'))
+  assert.equal(context.styleDecision, 'selected')
+  assert.equal(context.styleRef.id, 'deck-bento')
 })
 
 test('sending from a design session attaches the selected canvas image', async (t) => {
@@ -134,7 +172,7 @@ test('design session persists state and initializes its local workspace', async 
   })
   const client = f.client('design-ui')
   await client.init()
-  const id = await client.newSession({ design: { ...selection, initialArtifactType: 'logo' } })
+  const id = await client.newSession({ design: { ...selection, designType: 'image', initialArtifactType: 'logo' } })
   const page = await client.agent.request('_monkeyai/session/messages', { sessionId: id }) as { session: { expertId?: string; design?: { canvasId?: string; designSessionId: string; localDesignPath: string; provider: { status: string } } } }
   assert.equal(page.session.expertId, BUILTIN_DESIGN_EXPERT_ID)
   const canvasId = page.session.design?.canvasId

@@ -16,7 +16,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import { TOOL_OUTPUT_PREVIEW_CHARS, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, type CanvasNodeReference, type DesignHostAction, type DesignHostActionResponse, type DesignTaskState, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, type CanvasNodeReference, type DesignHostAction, type DesignHostActionResponse, type DesignResourceRef, type DesignTaskState, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig, EngineResourceConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -50,6 +50,7 @@ const DESIGN_PRELOAD_TOOLS = [
   ...DESIGN_CANVAS_TOOLS.map(name => `mcp__monkeyai-canvas__${name}`),
   ...MEDIA_MCP_TOOLS.map(name => `mcp__monkeyai-media__${name}`),
 ]
+import { withSlideResearchPreload } from '../engines/ohmyagent/preload.ts'
 import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
 
 /** ACP 的 invalid_params 把原因码放在 data.reason，message 只是 "Invalid params" 信封。
@@ -64,7 +65,7 @@ import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOut
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { NEW_SESSION_PREPARATION_MS, SessionResources } from './session-resources.ts'
 import type { HostResources } from './host-resources.ts'
-import { designSelection, initializeDesignTask, validateProviderResult, type DesignProvider } from './design-task.ts'
+import { designSelection, initializeDesignTask, persistDesignStyleDecision, resourceRef, validateProviderResult, type DesignProvider } from './design-task.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
 // 资源协调交给 SessionResources，审批投递交给 ApprovalQueue，连接登记交给 ClientRegistry。
@@ -150,7 +151,7 @@ export class SessionManager {
       broadcast: (method, params) => clients.broadcast(method, params),
       log: line => deps.log(line),
       decorateConfig: (s, resourceConfig) => this.decorateDesignConfig(s.stored.id, s.stored.cwd, s.stored.design, resourceConfig),
-      preloadTools: (s) => s.stored.design ? DESIGN_PRELOAD_TOOLS : undefined,
+      preloadTools: (s, config) => s.stored.design ? (s.stored.design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, config) : DESIGN_PRELOAD_TOOLS) : undefined,
     })
     this.bindEngine()
   }
@@ -957,6 +958,19 @@ export class SessionManager {
     return state
   }
 
+  designStyleDecision(id: string, decision: 'selected' | 'skipped', ref?: DesignResourceRef): { design: DesignTaskState } {
+    const stored = this.deps.store.get(id)
+    if (!stored) throw RequestError.resourceNotFound(id)
+    if (stored.design?.designType !== 'prototype' && stored.design?.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
+    const styleRef = decision === 'selected' ? resourceRef(ref, 'style') : null
+    if (decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
+    const design: DesignTaskState = { ...stored.design, styleDecision: decision, styleRef }
+    persistDesignStyleDecision(stored.cwd, design, decision, styleRef)
+    const eventSeq = this.deps.store.setState(id, { design })
+    this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design }, finish: false, eventSeq })
+    return { design }
+  }
+
   designAction(id: string, action: DesignHostAction): Promise<DesignHostActionResponse> {
     const existing = this.designTasks.get(id)
     if (existing) {
@@ -1071,7 +1085,7 @@ export class SessionManager {
         }
       }
       const createStartedAt = Date.now()
-      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? DESIGN_PRELOAD_TOOLS : this.resources.preloadTools(resourceConfig) }).catch((error) => {
+      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? (design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, resourceConfig) : DESIGN_PRELOAD_TOOLS) : this.resources.preloadTools(resourceConfig) }).catch((error) => {
         // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
         if (isDefaultWorkspace) {
           try {

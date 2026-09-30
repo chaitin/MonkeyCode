@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { nativeViewportObscured } from '../src/features/workspace/native-viewport.ts'
+import { nativeViewportBounds, nativeViewportObscured } from '../src/features/workspace/native-viewport.ts'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
 
@@ -59,4 +59,49 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   popup.style.pointerEvents = ''
   popup.setAttribute('inert', '')
   assert.equal(nativeViewportObscured(viewport), true, 'a closing popup can be inert while its exit animation remains visible')
+  popup.remove()
+  const sidebar = document.createElement('div')
+  sidebar.setAttribute('data-slot', 'sidebar-container')
+  document.body.append(sidebar)
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 72, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false, 'an icon rail that only touches the preview does not cover it')
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 504, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), false, 'a one-pixel border does not count as the sidebar covering the preview')
+  sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 540, 800)] as unknown as DOMRectList
+  assert.equal(nativeViewportObscured(viewport), true, 'a hover-expanded sidebar paints over the native preview')
+  sidebar.style.display = 'none'
+  assert.equal(nativeViewportObscured(viewport), false)
+})
+
+test('native view stays under the browser chrome and clips to a rounded panel corner', () => {
+  const dom = new JSDOM('<!doctype html><body></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  try {
+    const panel = dom.window.document.createElement('div')
+    panel.className = 'design-session-canvas'
+    panel.style.borderRadius = '14px'
+    const browser = dom.window.document.createElement('div')
+    browser.className = 'workspace-browser'
+    const chrome = dom.window.document.createElement('div')
+    chrome.className = 'design-browser-chrome'
+    const viewport = dom.window.document.createElement('div')
+    viewport.className = 'workspace-browser-viewport'
+    browser.append(chrome, viewport)
+    panel.append(browser)
+    dom.window.document.body.append(panel)
+    panel.getBoundingClientRect = () => new dom.window.DOMRect(8, 8, 800, 600)
+    chrome.getBoundingClientRect = () => new dom.window.DOMRect(9, 9, 798, 88)
+    viewport.getBoundingClientRect = () => new dom.window.DOMRect(197, 9, 610, 598)
+    const covered = nativeViewportBounds(viewport)
+    assert.equal(covered.y, 97)
+    assert.equal(covered.height, 510)
+    assert.equal(covered.radius, 14)
+    viewport.getBoundingClientRect = () => new dom.window.DOMRect(197, 97, 400, 400)
+    assert.equal(nativeViewportBounds(viewport).radius, 0)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous)
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle')
+    dom.window.close()
+  }
 })

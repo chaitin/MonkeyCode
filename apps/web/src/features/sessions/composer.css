@@ -19,6 +19,7 @@
 
 .composer-options {
   gap: 6px;
+  padding-inline: 6px;
 }
 .composer-options-icon {
   display: none;
@@ -397,7 +398,7 @@
 .composer-tools {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 0;
   min-width: 0;
   flex-shrink: 0;
 }
