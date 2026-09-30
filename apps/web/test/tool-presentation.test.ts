@@ -26,14 +26,17 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
-test('relative paths preserve workspace boundaries, full external paths, and Windows drive identity', () => {
+test('workspace paths show relative to the workspace, external paths collapse to their file name, and Windows drives match case-insensitively', () => {
   assert.equal(displayPath('/repo/a.ts', '/repo/'), 'a.ts')
-  assert.equal(displayPath('/repository/a.ts', '/repo'), '/repository/a.ts')
-  assert.equal(displayPath('/outside/a.ts', '/repo'), '/outside/a.ts')
+  // 工作区之外的路径只留文件名：目录结构可能带用户名等信息，不该原样出现在摘要里；能否复制完整路径由 isWorkspacePath 决定
+  assert.equal(displayPath('/repository/a.ts', '/repo'), 'a.ts', 'a sibling directory sharing the prefix is still outside the workspace')
+  assert.equal(displayPath('/outside/a.ts', '/repo'), 'a.ts')
+  assert.equal(displayPath('/Users/alice/notes/a.ts'), 'a.ts', 'without a workspace an absolute path is external')
+  assert.equal(displayPath('src/a.ts'), 'src/a.ts', 'relative paths are already workspace-relative')
   assert.equal(displayPath('/repo', '/repo'), '.')
   assert.equal(displayPath('C:\\Work\\App\\src\\Main.ts', 'c:\\work\\app'), 'src/Main.ts')
-  assert.equal(displayPath('C:\\Work\\App.ts', 'C:\\Work\\App'), 'C:\\Work\\App.ts')
-  assert.equal(displayPath('D:\\Work\\a.ts', 'C:\\Work'), 'D:\\Work\\a.ts')
+  assert.equal(displayPath('C:\\Work\\App.ts', 'C:\\Work\\App'), 'App.ts')
+  assert.equal(displayPath('D:\\Work\\a.ts', 'C:\\Work'), 'a.ts', 'another drive is outside the workspace')
   assert.equal(displayPath('C:\\Work\\a.ts', 'c:\\'), 'Work/a.ts')
   assert.equal(displayPath('/tmp/a.ts', '/'), 'tmp/a.ts')
   assert.equal(displayPath('/', '/'), '.')

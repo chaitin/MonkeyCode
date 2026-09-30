@@ -38,7 +38,7 @@ test('the composer status line prefers background tasks, then the plan, then too
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const view: Record<string, unknown> = {
-    id: 's', cwd: '/w', status: 'running', mode: 'auto', tasks: [], plan: [],
+    id: 's', cwd: '/w', status: 'running', mode: 'auto', messages: [], tasks: [], plan: [],
     toolProgress: { summary: '正在运行测试', sequence: 1 },
   }
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: () => {} }

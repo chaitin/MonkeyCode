@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createReadStream, lstatSync, realpathSync, type Stats } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, relative, resolve, sep } from 'node:path'
+import { ErrorCode } from '@monkeyai/protocol'
 
 const MAX_PAGES = 64
 const MAX_ASSET_BYTES = 64 * 1024 * 1024
@@ -36,7 +37,7 @@ export class PreviewHttp {
 
   async publish(scopeKey: string, path: string, content: string, cwd?: string): Promise<string> {
     const safe = safePath(path)
-    if (!safe || Buffer.byteLength(content, 'utf8') > 2 * 1024 * 1024) throw new Error('invalid_html_preview')
+    if (!safe || Buffer.byteLength(content, 'utf8') > 2 * 1024 * 1024) throw new Error(ErrorCode.invalidHtmlPreview)
     await this.ensure()
     let token = this.tokens.get(scopeKey)
     if (!token) {
@@ -99,7 +100,7 @@ export class PreviewHttp {
       server.listen(0, '127.0.0.1', () => {
         const address = server.address()
         if (!address || typeof address === 'string') {
-          reject(new Error('preview_http_unavailable'))
+          reject(new Error(ErrorCode.previewHttpUnavailable))
           return
         }
         this.server = server

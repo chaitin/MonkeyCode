@@ -36,9 +36,11 @@ function fixture() {
     './browser-host': { BrowserHost },
     './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
+    './preview-http': { PreviewHttp: class { publish = async () => ''; close = async () => {} } },
     './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
     './runtime': { setSessionDeletedListener() {} },
     './browser/setup': { removeBrowserAccount: record('removeBrowserAccount') },
+    './browser/research': { bindEmbeddedBrowser() {} },
   })
   const windowListeners = {}, contentsListeners = {}
   const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener } } }

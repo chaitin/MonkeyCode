@@ -40,12 +40,17 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  // 手势在稳定的 viewport 上捕获指针（节点在预览时会重渲染），jsdom 没有这组 API
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  viewport.hasPointerCapture = () => false
   assert.equal(container.querySelectorAll('.design-canvas-node').length, 3)
   assert.ok(container.querySelector('[aria-label="容器工具"]'))
   const layerPanel = container.querySelector('.design-canvas-layer-panel') as HTMLElement
   assert.ok(layerPanel, '分层容器被选中时应显示跟随容器的图层入口')
-  assert.equal(layerPanel.style.left, '370px')
-  assert.equal(layerPanel.style.top, '80px')
+  // 画布未平移缩放：入口贴在容器组右边（背景右缘 400）再空 10px，顶部对齐容器组顶部并至少离顶 12px
+  assert.equal(layerPanel.style.left, '410px')
+  assert.equal(layerPanel.style.top, '12px')
   assert.equal(container.querySelector('.design-canvas-layer-panel-list'), null, '图层列表默认收起')
   const layerTrigger = layerPanel.querySelector('button') as HTMLButtonElement
   assert.equal(layerTrigger.textContent, '2 个图层')
@@ -62,8 +67,11 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.equal(selectedImage.style.transform, '')
   assert.match(container.textContent ?? '', /正在高清处理/)
   assert.equal(container.querySelector('.design-canvas-overlay'), null, '高清处理只遮罩副本容器，不遮罩整个画布')
+  // 工具按钮带快捷键提示（kbd）和菜单勾选标记，按去掉这些之后的文字找；工具下拉的触发器和菜单项文字相同，点菜单项才会切换工具
+  const label = (node: Element) => [...node.childNodes].filter(child => !(child instanceof window.HTMLElement && (child.tagName === 'KBD' || child.classList.contains('design-tool-menu-check')))).map(child => child.textContent).join('')
   const click = async (text: string) => {
-    const target = [...container.querySelectorAll('button')].find(node => node.textContent === text)!
+    const candidates = [...container.querySelectorAll('button')].filter(node => label(node) === text)
+    const target = candidates.find(node => node.querySelector('.design-tool-menu-check')) ?? candidates[0]!
     assert.ok(target, text)
     assert.equal(target.disabled, false)
     await React.act(async () => target.click())
@@ -121,8 +129,10 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   selections.length = 0
   const background = container.querySelector('.design-canvas-node') as HTMLElement
   await React.act(async () => dispatch(background, 'pointerdown', 90, 90, { shiftKey: true }))
-  assert.deepEqual(selections.pop(), { nodeIds: ['flower', 'background'], focusedNodeId: 'background' }, 'Shift 点击应追加容器')
-  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  assert.deepEqual(selections.pop(), { nodeIds: ['background'], focusedNodeId: 'background' }, '锁定容器不参与多选，Shift 点击也只选中它自己')
+  const other = [...container.querySelectorAll('.design-canvas-node')].at(-1) as HTMLElement
+  await React.act(async () => dispatch(other, 'pointerdown', 720, 20, { shiftKey: true }))
+  assert.deepEqual(selections.pop(), { nodeIds: ['flower', 'other'], focusedNodeId: 'other' }, 'Shift 点击应追加容器')
   const transfer = {
     types: [WORKSPACE_IMAGE_DRAG_TYPE], files: [], dropEffect: '',
     getData: (type: string) => type === WORKSPACE_IMAGE_DRAG_TYPE ? JSON.stringify({ sessionId: 's', path: 'outputs/poster.png', name: 'poster.png' }) : '',
@@ -137,8 +147,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.match(container.querySelector('.design-canvas-drop-hint')?.textContent ?? '', /松手添加图片/)
   await React.act(async () => dispatchDrag('drop'))
   await dom.settle()
-  assert.deepEqual(imports.pop(), { name: 'poster.png', dataUrl: 'data:image/png;base64,AA==', x: 200, y: 100 })
-  viewport.setPointerCapture = () => {}
+  assert.deepEqual(imports.pop(), { name: 'poster.png', dataUrl: 'data:image/png;base64,AA==', x: 220, y: 150 }, '图片落在指针所在的画布坐标')
   await React.act(async () => dispatch(viewport, 'pointerdown', 70, 70, { shiftKey: true }))
   await React.act(async () => dispatch(viewport, 'pointermove', 400, 300, { shiftKey: true }))
   assert.ok(container.querySelector('.design-canvas-marquee'), '拖动画布空白区域应显示框选框')
@@ -154,17 +163,17 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   resizeHandle.setPointerCapture = () => {}
   await React.act(async () => dispatch(resizeHandle, 'pointerdown', 108, 101))
   await React.act(async () => dispatch(selected, 'pointermove', 80, 73))
-  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.width, '80px')
+  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.width, '92px', '尺寸随指针位移变化：120 - 28')
   assert.equal(((container.querySelector('.is-selected img') as HTMLElement).style.width), '200%', '图片保持相对尺寸并随容器缩小')
   await React.act(async () => dispatch(selected, 'pointerup', 80, 73))
-  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'flower', width: 80, height: 60 }] })
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'flower', width: 92, height: 72 }] })
   await React.act(async () => dispatch(selected, 'pointerdown', 108, 101))
   await React.act(async () => dispatch(selected, 'pointermove', 178, 171))
-  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.left, '140px')
+  assert.equal((container.querySelector('.is-selected') as HTMLElement).style.left, '110px', '位置随指针位移变化：40 + 70')
   assert.equal((container.querySelector('.design-canvas-node') as HTMLElement).style.left, '0px')
   await React.act(async () => dispatch(selected, 'pointerup', 178, 171))
   assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
-    { type: 'node.move', nodeId: 'flower', x: 140, y: 130 },
+    { type: 'node.move', nodeId: 'flower', x: 110, y: 100 },
   ] }, '拖动容器时应保留原有图层顺序')
   await click('删除')
   assert.deepEqual(operations.pop(), { type: 'node.delete', nodeId: 'flower' })
@@ -180,14 +189,15 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const processingNode = container.querySelector('.design-image-processing.is-running')!.closest('.design-canvas-node') as HTMLElement
   assert.match(processingNode.textContent ?? '', /高清中/)
   assert.ok(processingNode.querySelector('.design-image-processing-pill.is-compact'))
+  // 正在处理的容器和锁定容器一样不能拖动：按下只选中它，位置不变，也不写入移动
+  operations.length = 0
   processingNode.setPointerCapture = () => {}
   await React.act(async () => dispatch(processingNode.querySelector('.design-image-processing')!, 'pointerdown', 108, 101))
   await React.act(async () => dispatch(processingNode, 'pointermove', 178, 171))
-  assert.equal(processingNode.style.left, '140px', '生成中的容器应显示拖动预览')
+  assert.equal(processingNode.style.left, '40px', '生成中的容器被锁定，拖动不产生预览')
   await React.act(async () => dispatch(processingNode, 'pointerup', 178, 171))
-  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
-    { type: 'node.move', nodeId: 'flower', x: 140, y: 130 },
-  ] }, '拖动容器时应保留原有图层顺序')
+  assert.deepEqual(operations, [], '生成中的容器不能移动')
+  assert.deepEqual(selections.at(-1), { nodeIds: ['flower'], focusedNodeId: 'flower' }, '按下生成中的容器仍会选中它')
 })
 
 test('clicking outside an editing container exits edit mode', async (t) => {

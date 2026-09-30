@@ -59,6 +59,7 @@ export const ErrorCode = {
   invalidBrowserUrl: 'invalid_browser_url',
   htmlPreviewUnavailable: 'html_preview_unavailable',
   invalidHtmlPreview: 'invalid_html_preview',
+  previewHttpUnavailable: 'preview_http_unavailable',
   invalidPreviewBounds: 'invalid_preview_bounds',
   terminalNotFound: 'terminal_not_found',
   terminalExited: 'terminal_exited',

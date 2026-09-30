@@ -46,6 +46,7 @@ function fixture() {
     }
     setVisible(value) { this.visible = value }
     setBounds(value) { this.bounds = value }
+    setBorderRadius(value) { this.radius = value }
   }
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身

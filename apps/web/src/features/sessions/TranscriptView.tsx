@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type DesignCatalogItem, type SessionFileChange } from '@monkeyai/protocol'
+import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -58,6 +58,7 @@ const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escap
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
 
 type ReuseMessage = (message: ViewMessage) => void
+type FilePart = Extract<MessagePart, { type: 'file' }>
 
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
 export type OpenWorkspaceFile = (path: string) => void
@@ -326,8 +327,10 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
   const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
   const nodes = visible.filter(part => part.type === 'canvas_node')
-  const files = visible.filter(part => part.type === 'file' && !isImageFile(part.name))
-  const images = visible.filter(part => part.type === 'file' && isImageFile(part.name))
+  // filter 里带上 isImageFile 的条件后 TypeScript 推不出类型谓词，先按类型分出文件段再按扩展名分组
+  const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
+  const files = fileParts.filter(part => !isImageFile(part.name))
+  const images = fileParts.filter(part => isImageFile(part.name))
   const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length || nodes.length || files.length)
   return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}`} data-message-id={id} data-role="user">

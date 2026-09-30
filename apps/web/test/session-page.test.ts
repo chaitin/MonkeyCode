@@ -76,7 +76,7 @@ test('approval and question prompts take priority while the send acknowledgement
   view.ask = {}
   assert.equal(activity(), 'awaitingApproval')
   view.ask = null
-  view.question = {}
+  view.question = { questions: [] }
   assert.equal(activity(), 'awaitingInput')
   view.question = null
   assert.equal(activity(), 'submitting')

@@ -6,6 +6,7 @@ import { createInstance } from 'i18next'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
 import * as preview from '../src/shared/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
+import * as htmlArtifact from '../src/entities/design-canvas/html-artifact.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
@@ -80,6 +81,7 @@ async function fixture(language = 'zh-CN') {
     '@/features/workspace/useContextPanel': { useContextPanel: () => panel },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     '@/services/host': { host: { revealInFolder: async () => {} } },
+    '@/entities/design-canvas/html-artifact': htmlArtifact,
     '@/services/acp': {
       connect: async () => ({
         request: async (_: string, params: unknown) => {
@@ -421,7 +423,8 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
     addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
     removeEventListener: (name: string) => listeners.delete(name),
   }
-  const element = { ownerDocument: document, getBoundingClientRect: () => box(rect) }
+  // 视口不在内嵌浏览器和圆角面板里：closest 找不到祖先，原生视图的边界不裁圆角
+  const element = { ownerDocument: document, getBoundingClientRect: () => box(rect), closest: () => null }
   const layer = { style: { backgroundImage: '' }, dataset: {} as Record<string, string> }
   const globals: Record<string, unknown> = {
     document,
@@ -466,10 +469,10 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   const runTimer = (delay: number) => {
     for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); timer.callback() }
   }
-  const changed = async () => { observers.at(-1).callback(); flush(); await tick() }
+  const changed = async () => { observers.at(-1).callback([]); flush(); await tick() }
   flush()
   await tick()
-  assert.deepEqual(shown, [[{ ...rect }]])
+  assert.deepEqual(shown, [[{ ...rect, radius: 0 }]])
   runTimer(100)
   await tick()
   assert.equal(captures, 1, 'prewarm the cache after the native view has painted')
@@ -513,7 +516,7 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   overlays = []
   rect.width = 500
   await changed()
-  assert.deepEqual(shown.at(-1), [{ ...rect }])
+  assert.deepEqual(shown.at(-1), [{ ...rect, radius: 0 }])
   assert.equal(layer.style.backgroundImage, cached, 'keep the cache behind the restored live view')
 
   let finish!: (value: string) => void

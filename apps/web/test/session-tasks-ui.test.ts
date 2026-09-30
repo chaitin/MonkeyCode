@@ -75,7 +75,7 @@ test('a resumed background agent is visible in the composer even when an old pla
   const { createRoot } = await import('react-dom/client')
   const shown: string[] = []
   const view = {
-    id: 's', cwd: '/w', status: 'idle', mode: 'auto',
+    id: 's', cwd: '/w', status: 'idle', mode: 'auto', messages: [],
     tasks: [{ ...agent, background: true, status: 'running', startedAt: Date.now(), finishedAt: undefined }],
     plan: [{ content: 'Previous plan', status: 'completed', priority: 'medium' }],
   }

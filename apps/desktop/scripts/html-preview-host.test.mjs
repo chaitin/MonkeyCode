@@ -35,12 +35,14 @@ function fixture() {
         setWindowOpenHandler() {},
         on() {},
         loadURL: async () => {},
+        focus() {},
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
       }
     }
     setVisible(value) { this.visible = value }
     setBounds(value) { this.bounds = value }
+    setBorderRadius(value) { this.radius = value }
   }
   // 离屏渲染改用隐藏的 BrowserWindow：记进同一份 views 列表，尺寸来自构造参数，render 结束后 destroy
   class BrowserWindow {
