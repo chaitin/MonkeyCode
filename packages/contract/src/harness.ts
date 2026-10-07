@@ -51,9 +51,12 @@ export async function newSession(wire: Wire, rt: RuntimeProcess, meta: Record<st
   return result.sessionId
 }
 
-/** 等到这一轮的用户消息回显，之后再发的请求与这一轮的先后才确定 */
-export function turnStarted(wire: Wire, sessionId: string): Promise<void> {
-  const echoed = () => wire.notifications('session/update').some((params) => params.sessionId === sessionId && (params.update as { sessionUpdate?: string }).sessionUpdate === 'user_message_chunk')
+/** 等到这一轮的用户消息回显（from 之后的帧里），之后再发的请求与这一轮的先后才确定 */
+export function turnStarted(wire: Wire, sessionId: string, from = 0): Promise<void> {
+  const echoed = () => wire.frames.slice(from).some((frame) => {
+    const params = frame.message.params as { sessionId?: string; update?: { sessionUpdate?: string } } | undefined
+    return frame.direction === 'in' && frame.message.method === 'session/update' && params?.sessionId === sessionId && params.update?.sessionUpdate === 'user_message_chunk'
+  })
   return wire.until(echoed, 'user message echo')
 }
 

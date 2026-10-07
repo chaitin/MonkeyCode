@@ -3027,20 +3027,6 @@
       "version": 1,
       "seq": 151,
       "at": "<time>",
-      "direction": "out",
-      "message": {
-        "jsonrpc": "2.0",
-        "id": 16,
-        "method": "cancel",
-        "params": {
-          "session_id": "<id:1>"
-        }
-      }
-    },
-    {
-      "version": 1,
-      "seq": 152,
-      "at": "<time>",
       "direction": "in",
       "message": {
         "jsonrpc": "2.0",
@@ -3053,7 +3039,7 @@
     },
     {
       "version": 1,
-      "seq": 153,
+      "seq": 152,
       "at": "<time>",
       "direction": "in",
       "message": {
@@ -3069,6 +3055,20 @@
           },
           "timestamp": "<ms>",
           "seq": 120
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 153,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "method": "cancel",
+        "params": {
+          "session_id": "<id:1>"
         }
       }
     },

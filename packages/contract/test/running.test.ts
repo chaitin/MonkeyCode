@@ -11,8 +11,9 @@ test('loading a running session replays what happened and then follows it live',
   const first = await client(rt)
   const sessionId = await newSession(first, rt)
   await prompt(first, sessionId, 'echo:第一轮')
+  const started = first.frames.length
   const hanging = prompt(first, sessionId, 'hang')
-  await turnStarted(first, sessionId)
+  await turnStarted(first, sessionId, started)
   const second = await client(rt)
   const from = second.frames.length
   await second.request('session/load', { sessionId, cwd: rt.workspace, mcpServers: [] })

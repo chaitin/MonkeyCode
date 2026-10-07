@@ -95,8 +95,9 @@ test('a rich conversation projects the same from the replay cache and from the e
   await prompt(wire, sessionId, 'background:构建:80')
   await followUp(wire, sessionId, mark)
   await wire.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'error:模型服务不可用' }] })
+  const started = wire.frames.length
   const hanging = prompt(wire, sessionId, 'hang')
-  await turnStarted(wire, sessionId)
+  await turnStarted(wire, sessionId, started)
   wire.notify('session/cancel', { sessionId })
   assert.equal((await hanging).stopReason, 'cancelled')
   await wire.request('_monkeyai/session/rename', { sessionId, title: '投影金样' })
