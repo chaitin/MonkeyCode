@@ -1,0 +1,125 @@
+{
+  "exchanges": [
+    {
+      "send": "session/load",
+      "params": {
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "mcpServers": []
+      },
+      "reply": {
+        "modes": {
+          "currentModeId": "auto",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "eventSeq": "<seq>",
+          "history": {
+            "hasMore": false,
+            "nextCursor": null
+          }
+        }
+      }
+    }
+  ],
+  "streams": {
+    "_monkeyai/session/state <id:1>": [
+      {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "interrupted"
+        },
+        "finish": true,
+        "eventSeq": "<seq>",
+        "queueContinues": false
+      }
+    ],
+    "_monkeyai/session/state <id:1> queue": [
+      {
+        "sessionId": "<id:1>",
+        "queue": {
+          "paused": true,
+          "messages": [],
+          "editingIds": []
+        },
+        "eventSeq": "<seq>",
+        "state": {},
+        "finish": false
+      }
+    ],
+    "session/update <id:1>": [
+      {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "echo:第一轮"
+          }
+        },
+        "_meta": {
+          "messageId": "u-turn-<1>",
+          "messageAt": "<ms>",
+          "eventSeq": "<seq>",
+          "replay": true,
+          "messageCanvasNodes": []
+        }
+      },
+      {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "第一轮"
+          }
+        },
+        "_meta": {
+          "messageId": "a-turn-<1>",
+          "messageAt": "<ms>",
+          "eventSeq": "<seq>",
+          "replay": true,
+          "messageCanvasNodes": []
+        }
+      },
+      {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "hang"
+          }
+        },
+        "_meta": {
+          "messageId": "u-turn-<2>",
+          "messageAt": "<ms>",
+          "eventSeq": "<seq>",
+          "replay": true,
+          "messageCanvasNodes": []
+        }
+      }
+    ]
+  }
+}

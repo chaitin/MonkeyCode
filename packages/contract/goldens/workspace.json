@@ -1,0 +1,413 @@
+[
+  {
+    "send": "_monkeyai/workspace/list",
+    "id": 3,
+    "params": {
+      "sessionId": "<id:1>"
+    }
+  },
+  {
+    "reply": 3,
+    "result": {
+      "path": "<root>/workspace",
+      "entries": [
+        {
+          "name": ".git",
+          "path": "<root>/workspace/.git",
+          "kind": "directory"
+        },
+        {
+          "name": ".hidden",
+          "path": "<root>/workspace/.hidden",
+          "kind": "directory"
+        },
+        {
+          "name": "notes",
+          "path": "<root>/workspace/notes",
+          "kind": "directory"
+        },
+        {
+          "name": "src",
+          "path": "<root>/workspace/src",
+          "kind": "directory"
+        },
+        {
+          "name": "apple.txt",
+          "path": "<root>/workspace/apple.txt",
+          "kind": "file"
+        },
+        {
+          "name": "logo.png",
+          "path": "<root>/workspace/logo.png",
+          "kind": "file"
+        },
+        {
+          "name": "README-link.md",
+          "path": "<root>/workspace/README-link.md",
+          "kind": "symlink"
+        },
+        {
+          "name": "README.md",
+          "path": "<root>/workspace/README.md",
+          "kind": "file"
+        },
+        {
+          "name": "Zebra.txt",
+          "path": "<root>/workspace/Zebra.txt",
+          "kind": "file"
+        }
+      ],
+      "nextOffset": null
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/list",
+    "id": 4,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "src"
+    }
+  },
+  {
+    "reply": 4,
+    "result": {
+      "path": "<root>/workspace/src",
+      "entries": [
+        {
+          "name": "lib",
+          "path": "<root>/workspace/src/lib",
+          "kind": "directory"
+        },
+        {
+          "name": "app.ts",
+          "path": "<root>/workspace/src/app.ts",
+          "kind": "file"
+        }
+      ],
+      "nextOffset": null
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/list",
+    "id": 5,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "../"
+    }
+  },
+  {
+    "reply": 5,
+    "error": {
+      "code": -32603
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/list",
+    "id": 6,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "nope"
+    }
+  },
+  {
+    "reply": 6,
+    "error": {
+      "code": -32603
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/read",
+    "id": 7,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "README.md"
+    }
+  },
+  {
+    "reply": 7,
+    "result": {
+      "path": "<root>/workspace/README.md",
+      "kind": "markdown",
+      "content": "# 示例\n\n第二版，多了一行。\n"
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/read",
+    "id": 8,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "notes/日志.txt"
+    }
+  },
+  {
+    "reply": 8,
+    "result": {
+      "path": "<root>/workspace/notes/日志.txt",
+      "kind": "text",
+      "content": "周一：开工\n"
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/read",
+    "id": 9,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "logo.png"
+    }
+  },
+  {
+    "reply": 9,
+    "result": {
+      "path": "<root>/workspace/logo.png",
+      "kind": "image",
+      "imageUrl": "data:image/png;base64,iVBORw0KGgo="
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/read",
+    "id": 10,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "missing.txt"
+    }
+  },
+  {
+    "reply": 10,
+    "result": {
+      "path": "<root>/workspace/missing.txt",
+      "kind": "unavailable",
+      "reason": "missing"
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/read",
+    "id": 11,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "../outside.txt"
+    }
+  },
+  {
+    "reply": 11,
+    "error": {
+      "code": -32603
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/search",
+    "id": 12,
+    "params": {
+      "sessionId": "<id:1>",
+      "query": "app"
+    }
+  },
+  {
+    "reply": 12,
+    "result": {
+      "entries": [
+        {
+          "path": "apple.txt",
+          "kind": "file"
+        },
+        {
+          "path": "src/app.ts",
+          "kind": "file"
+        }
+      ],
+      "indexed": 14,
+      "truncated": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/search",
+    "id": 13,
+    "params": {
+      "sessionId": "<id:1>",
+      "query": "util",
+      "limit": 1
+    }
+  },
+  {
+    "reply": 13,
+    "result": {
+      "entries": [
+        {
+          "path": "src/lib/util.ts",
+          "kind": "file"
+        }
+      ],
+      "indexed": 14,
+      "truncated": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/search",
+    "id": 14,
+    "params": {
+      "cwd": "<root>/workspace",
+      "query": "日志"
+    }
+  },
+  {
+    "reply": 14,
+    "result": {
+      "entries": [
+        {
+          "path": "notes/日志.txt",
+          "kind": "file"
+        }
+      ],
+      "indexed": 14,
+      "truncated": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/search",
+    "id": 15,
+    "params": {
+      "sessionId": "<id:1>",
+      "cwd": "<root>/workspace",
+      "query": "x"
+    }
+  },
+  {
+    "reply": 15,
+    "error": {
+      "code": -32602,
+      "data": {
+        "reason": "invalid_scope"
+      }
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/changes",
+    "id": 16,
+    "params": {
+      "sessionId": "<id:1>"
+    }
+  },
+  {
+    "reply": 16,
+    "result": {
+      "git": true,
+      "files": [
+        {
+          "path": "<root>/workspace/README.md",
+          "operation": "updated",
+          "staged": false
+        },
+        {
+          "path": "<root>/workspace/apple.txt",
+          "operation": "updated",
+          "staged": true
+        },
+        {
+          "path": "<root>/workspace/src/lib/util.ts",
+          "operation": "deleted",
+          "staged": false
+        },
+        {
+          "path": "<root>/workspace/notes/todo.txt",
+          "operation": "created",
+          "staged": false
+        }
+      ]
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 17,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "<root>/workspace/README.md"
+    }
+  },
+  {
+    "reply": 17,
+    "result": {
+      "path": "<root>/workspace/README.md",
+      "diff": "diff --git a/README.md b/README.md\nindex a606ab5..0308b27 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,3 @@\n # 示例\n \n-第一版。\n+第二版，多了一行。\n",
+      "truncated": false,
+      "untracked": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 18,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "<root>/workspace/apple.txt"
+    }
+  },
+  {
+    "reply": 18,
+    "result": {
+      "path": "<root>/workspace/apple.txt",
+      "diff": "diff --git a/apple.txt b/apple.txt\nindex 7898192..19d9cc8 100644\n--- a/apple.txt\n+++ b/apple.txt\n@@ -1 +1 @@\n-a\n+staged\n",
+      "truncated": false,
+      "untracked": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 19,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "<root>/workspace/src/lib/util.ts"
+    }
+  },
+  {
+    "reply": 19,
+    "result": {
+      "path": "<root>/workspace/src/lib/util.ts",
+      "diff": "diff --git a/src/lib/util.ts b/src/lib/util.ts\ndeleted file mode 100644\nindex df55bb4..0000000\n--- a/src/lib/util.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const util = 2\n",
+      "truncated": false,
+      "untracked": false
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 20,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "<root>/workspace/notes/todo.txt"
+    }
+  },
+  {
+    "reply": 20,
+    "result": {
+      "path": "<root>/workspace/notes/todo.txt",
+      "diff": "",
+      "truncated": false,
+      "untracked": true
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 21,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "README.md"
+    }
+  },
+  {
+    "reply": 21,
+    "error": {
+      "code": -32603
+    }
+  },
+  {
+    "send": "_monkeyai/workspace/diff",
+    "id": 22,
+    "params": {
+      "sessionId": "<id:1>",
+      "path": "<root>/workspace/Zebra.txt"
+    }
+  },
+  {
+    "reply": 22,
+    "error": {
+      "code": -32603
+    }
+  }
+]

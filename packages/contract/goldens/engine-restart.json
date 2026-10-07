@@ -1,0 +1,127 @@
+{
+  "capability": [
+    {
+      "recv": "_monkeyai/capability/reset",
+      "id": "<request:1>",
+      "params": {
+        "capability": "contract"
+      }
+    },
+    {
+      "send": "_monkeyai/capabilities/register",
+      "id": 3,
+      "params": {
+        "manifest": {
+          "schema_version": 1,
+          "kind": "capability",
+          "id": "contract",
+          "version": "1.0.0",
+          "lifecycle": true,
+          "provides": {
+            "mcp": [
+              {
+                "name": "contract-tools",
+                "url": "http://127.0.0.1:1/mcp/tools",
+                "headers": {
+                  "Authorization": "Bearer bearer-2"
+                },
+                "agent": true,
+                "tools": [
+                  "echo"
+                ]
+              }
+            ]
+          },
+          "session": {
+            "auto": true,
+            "profiles": {
+              "default": {
+                "preload_tools": [
+                  "mcp__contract-tools__echo"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "revision": 2,
+        "capabilities": [
+          {
+            "id": "contract",
+            "version": "1.0.0",
+            "servers": [
+              "contract-tools"
+            ],
+            "state": "ready",
+            "available": false,
+            "reason": "engine_not_started"
+          }
+        ]
+      }
+    },
+    {
+      "answer": "<request:1>",
+      "result": {}
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:2>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "preparing",
+        "mode": "auto",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": false,
+        "servers": {
+          "contract-tools": {
+            "enabled": false,
+            "tools": []
+          }
+        }
+      }
+    },
+    {
+      "answer": "<request:2>",
+      "result": {}
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:3>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "active",
+        "mode": "auto",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": false,
+        "servers": {
+          "contract-tools": {
+            "enabled": true,
+            "tools": [
+              "echo"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "answer": "<request:3>",
+      "result": {}
+    }
+  ],
+  "engineBearers": [
+    "Bearer bearer-1",
+    "Bearer bearer-2"
+  ]
+}
