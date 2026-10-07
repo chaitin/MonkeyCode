@@ -1,4 +1,5 @@
-import { fork, type ChildProcess } from 'node:child_process'
+import { fork, spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,10 +12,14 @@ import { Wire, type WireOptions } from './wire.ts'
 // parent-port-shim 在 fork 的 IPC 上模拟，和 Electron 宿主一样发 init、收 ready。Go 内核换成 stdin 交钥匙、
 // stdout 报状态行后，只需要在这里加一种启动方式，场景与金样不动。
 // 引擎是假引擎（packages/runtime/src/test-helpers/fake-engine.ts），用一个包装脚本当作引擎可执行文件交给 --engine-bin。
+// CONTRACT_KERNEL=go 时起 Go 内核（apps/runtime，MONKEYAI_RUNTIME_BIN 指定二进制）：stdin 第一行交 init（含 token），stdout 状态行报端口。
 
 const RUNTIME_ENTRY = fileURLToPath(new URL('../../runtime/src/index.ts', import.meta.url))
 const PARENT_PORT_SHIM = fileURLToPath(new URL('../../runtime/src/test-helpers/parent-port-shim.ts', import.meta.url))
 export const FAKE_ENGINE = fileURLToPath(new URL('../../runtime/src/test-helpers/fake-engine.ts', import.meta.url))
+/** 被测内核：ts（默认）或 go */
+export const KERNEL = process.env.CONTRACT_KERNEL === 'go' ? 'go' : 'ts'
+const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN ?? fileURLToPath(new URL('../../../apps/runtime/bin/monkeyai-runtime', import.meta.url))
 
 /** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项 */
 const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'USERPROFILE']
@@ -75,28 +80,7 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   chmodSync(engine, 0o755)
   const engineLogFile = join(root, 'engine.log')
 
-  const proc: ChildProcess = fork(RUNTIME_ENTRY, ['--profile-dir', profileDir, '--engine-bin', engine], {
-    execArgv: ['--import', PARENT_PORT_SHIM],
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...inheritedEnv(), FAKE_ENGINE_LOG: engineLogFile, ...options.env },
-  })
-  let output = ''
-  proc.stdout!.on('data', (chunk) => (output += chunk))
-  proc.stderr!.on('data', (chunk) => (output += chunk))
-  const exited = new Promise<number | null>((resolve) => proc.once('exit', resolve))
-  const ready = new Promise<{ version: string; http: { port: number; token: string } }>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
-    proc.on('message', (message: { type?: string; version: string; http: { port: number; token: string } }) => {
-      if (message.type !== 'ready') return
-      clearTimeout(timer)
-      resolve(message)
-    })
-    void exited.then((code) => {
-      clearTimeout(timer)
-      reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
-    })
-  })
-  proc.send({
+  const init = {
     type: 'init',
     serverUrl: options.serverUrl ?? null,
     userId: options.userId ?? (options.serverUrl ? 'owner' : ''),
@@ -106,14 +90,71 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     platform: 'desktop',
     webOrigin: WEB_ORIGIN,
     ...(options.credentials ? { credentials: options.credentials } : {}),
-  })
+  }
+  const env = { ...inheritedEnv(), FAKE_ENGINE_LOG: engineLogFile, ...options.env }
+  let output = ''
+  let proc: ChildProcess
+  let ready: Promise<{ version: string; http: { port: number; token: string } }>
+  if (KERNEL === 'go') {
+    // Go 内核：token 由宿主生成、随 init 经 stdin 交过去；stdout 一行一个状态事件
+    const token = randomBytes(32).toString('base64url')
+    proc = spawn(GO_BIN, ['serve', '--profile-dir', profileDir, '--engine-bin', engine], { stdio: ['pipe', 'pipe', 'pipe'], env })
+    proc.stderr!.on('data', (chunk) => (output += chunk))
+    ready = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
+      let pending = ''
+      proc.stdout!.on('data', (chunk) => {
+        pending += chunk
+        let newline: number
+        while ((newline = pending.indexOf('\n')) !== -1) {
+          const line = pending.slice(0, newline)
+          pending = pending.slice(newline + 1)
+          output += line + '\n'
+          let event: { event?: string; version?: string; port?: number }
+          try { event = JSON.parse(line) } catch { continue }
+          if (event.event !== 'ready' || typeof event.port !== 'number') continue
+          clearTimeout(timer)
+          resolve({ version: event.version ?? '', http: { port: event.port, token } })
+        }
+      })
+      proc.once('exit', (code) => {
+        clearTimeout(timer)
+        reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
+      })
+    })
+    proc.stdin!.write(JSON.stringify({ ...init, token }) + '\n')
+  } else {
+    proc = fork(RUNTIME_ENTRY, ['--profile-dir', profileDir, '--engine-bin', engine], {
+      execArgv: ['--import', PARENT_PORT_SHIM],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env,
+    })
+    proc.stdout!.on('data', (chunk) => (output += chunk))
+    proc.stderr!.on('data', (chunk) => (output += chunk))
+    ready = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
+      proc.on('message', (message: { type?: string; version: string; http: { port: number; token: string } }) => {
+        if (message.type !== 'ready') return
+        clearTimeout(timer)
+        resolve(message)
+      })
+      proc.once('exit', (code) => {
+        clearTimeout(timer)
+        reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
+      })
+    })
+    proc.send(init)
+  }
+  const exited = new Promise<number | null>((resolve) => proc.once('exit', resolve))
   const { version, http } = await ready
   const endpoint: RuntimeEndpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
   const wires: Wire[] = []
   let disposed = false
   const stop = async () => {
     for (const wire of wires) await wire.close().catch(() => {})
-    if (proc.connected) proc.disconnect()
+    // 像宿主退出那样断开：TS 内核是 IPC 断开，Go 内核是 stdin 关闭
+    if (KERNEL === 'go') proc.stdin?.end()
+    else if (proc.connected) proc.disconnect()
     return exited
   }
   return {

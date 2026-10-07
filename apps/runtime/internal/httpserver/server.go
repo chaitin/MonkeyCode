@@ -1,0 +1,303 @@
+// Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
+// /acp、/cap/<server>/mcp、/files/<grant>/<path>、/health。只监听 127.0.0.1，端口由系统分配，token 由宿主给。
+// 每个请求先过三道检查：Host 必须是 127.0.0.1:<port>（挡 DNS rebinding）；带 Origin 的必须在白名单里（挡网页跨站请求），
+// 没有 Origin 的是本机的非浏览器客户端；token 在 HTTP 请求里放 Authorization: Bearer，在 WebSocket 握手里放子协议。
+// 页面的 fetch 是跨源请求：白名单来源拿到 CORS 头；预检请求不带 token，只过前两道检查。
+// /files 的授权是路径里的签名，不要主 token。
+package httpserver
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+const (
+	ACPPath            = "/acp"
+	ACPSubprotocol     = "monkeyai.v1"
+	TokenSubprotocol   = "monkeyai.token."
+	defaultMaxFrame    = 256 * 1024 * 1024
+	corsAllowHeaders   = "authorization, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id"
+	corsExposeHeaders  = "mcp-session-id, mcp-protocol-version, www-authenticate"
+	shutdownGraceLimit = 2 * time.Second
+)
+
+var (
+	capPath   = regexp.MustCompile(`^/cap/([^/]+)/mcp$`)
+	filesPath = regexp.MustCompile(`^/files/([^/]+)/(.+)$`)
+)
+
+// Options 配置本机 HTTP 面。
+type Options struct {
+	// Origins 是放行的页面来源，如 app://monkeyai
+	Origins []string
+	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
+	Token string
+	// ACP 接手通过检查的 /acp 连接
+	ACP func(conn *websocket.Conn)
+	// Capability 给出 /cap/<server>/mcp 的转发目标；没有注册这个服务时返回 nil
+	Capability func(server string) http.Handler
+	// Files 处理 /files/<grant>/<path>；签名在 grant 里
+	Files func(w http.ResponseWriter, r *http.Request, grant, path string)
+	Log   func(line string)
+	// MaxFrameBytes 是单帧上限；默认 256 MiB，要盖住经 ACP 以 data URL 回传的最大画布预览截图
+	MaxFrameBytes int64
+}
+
+// Server 是正在监听的本机 HTTP 面。
+type Server struct {
+	Port     int
+	server   *http.Server
+	listener net.Listener
+	conns    sync.Map // *websocket.Conn → struct{}
+	closing  sync.Once
+	done     chan struct{}
+}
+
+// Start 开始监听；起不来就是 runtime 启动失败。
+func Start(opts Options) (*Server, error) {
+	if opts.Token == "" {
+		return nil, errors.New("httpserver: token required")
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	s := &Server{Port: port, listener: listener, done: make(chan struct{})}
+	h := &handler{opts: opts, host: "127.0.0.1:" + strconv.Itoa(port), server: s}
+	if h.opts.MaxFrameBytes <= 0 {
+		h.opts.MaxFrameBytes = defaultMaxFrame
+	}
+	h.origins = map[string]struct{}{}
+	for _, origin := range opts.Origins {
+		h.origins[origin] = struct{}{}
+	}
+	s.server = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second}
+	go func() {
+		defer close(s.done)
+		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && opts.Log != nil {
+			opts.Log("http server error: " + err.Error())
+		}
+	}()
+	return s, nil
+}
+
+// Close 停止接受连接并立即断开已有连接；关停流程不能被不回应的对端拖住。
+func (s *Server) Close() {
+	s.closing.Do(func() {
+		s.conns.Range(func(key, _ any) bool {
+			_ = key.(*websocket.Conn).Close(websocket.StatusGoingAway, "shutdown")
+			return true
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownGraceLimit)
+		defer cancel()
+		if err := s.server.Shutdown(ctx); err != nil {
+			_ = s.server.Close()
+		}
+		<-s.done
+	})
+}
+
+type handler struct {
+	opts    Options
+	host    string
+	origins map[string]struct{}
+	server  *Server
+}
+
+// screen 是 Host 与 Origin 两道检查；通过返回 0，否则返回状态码。
+func (h *handler) screen(r *http.Request) int {
+	if r.Host != h.host {
+		return http.StatusForbidden
+	}
+	origin := r.Header.Values("Origin")
+	if len(origin) == 0 {
+		return 0
+	}
+	if _, ok := h.origins[origin[0]]; ok {
+		return 0
+	}
+	return http.StatusForbidden
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isUpgrade(r) {
+		h.upgrade(w, r)
+		return
+	}
+	if status := h.screen(r); status != 0 {
+		reply(w, status, nil)
+		return
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Expose-Headers", corsExposeHeaders)
+		w.Header().Set("Vary", "Origin")
+	}
+	if r.Method == http.MethodOptions {
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", corsAllowHeaders)
+		w.Header().Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	path := r.URL.Path
+	if match := filesPath.FindStringSubmatch(path); match != nil && h.opts.Files != nil {
+		h.opts.Files(w, r, match[1], match[2])
+		return
+	}
+	if !h.tokenMatches(bearer(r.Header.Get("Authorization"))) {
+		reply(w, http.StatusUnauthorized, nil)
+		return
+	}
+	if r.Method == http.MethodGet && path == "/health" {
+		reply(w, http.StatusOK, map[string]any{"status": "ok"})
+		return
+	}
+	if match := capPath.FindStringSubmatch(path); match != nil {
+		name, err := url.PathUnescape(match[1])
+		if err != nil {
+			reply(w, http.StatusNotFound, nil)
+			return
+		}
+		if h.opts.Capability != nil {
+			if target := h.opts.Capability(name); target != nil {
+				target.ServeHTTP(w, r)
+				return
+			}
+		}
+		reply(w, http.StatusNotFound, nil)
+		return
+	}
+	reply(w, http.StatusNotFound, nil)
+}
+
+func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
+	status := h.screen(r)
+	if status == 0 && !h.subprotocolToken(r) {
+		status = http.StatusUnauthorized
+	}
+	if status == 0 && r.URL.Path != ACPPath {
+		status = http.StatusNotFound
+	}
+	if status != 0 {
+		// 拒绝握手：写完状态就关，与 ws 的 abortHandshake 一致
+		w.Header().Set("Connection", "close")
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(status)
+		return
+	}
+	// 来源已经查过；子协议里带着 token，服务端只回选协议名，token 不会出现在响应里
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{ACPSubprotocol}, InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		if h.opts.Log != nil {
+			h.opts.Log("acp upgrade failed: " + err.Error())
+		}
+		return
+	}
+	conn.SetReadLimit(h.opts.MaxFrameBytes)
+	h.server.conns.Store(conn, struct{}{})
+	if h.opts.ACP != nil {
+		h.opts.ACP(conn)
+	}
+}
+
+// Forget 在连接结束后把它从关停名单里去掉。
+func (s *Server) Forget(conn *websocket.Conn) { s.conns.Delete(conn) }
+
+func (h *handler) subprotocolToken(r *http.Request) bool {
+	var offered []string
+	for _, header := range r.Header.Values("Sec-WebSocket-Protocol") {
+		for _, value := range strings.Split(header, ",") {
+			offered = append(offered, strings.TrimSpace(value))
+		}
+	}
+	hasProtocol := false
+	presented := ""
+	for _, value := range offered {
+		if value == ACPSubprotocol {
+			hasProtocol = true
+		}
+		if presented == "" && strings.HasPrefix(value, TokenSubprotocol) {
+			presented = strings.TrimPrefix(value, TokenSubprotocol)
+		}
+	}
+	return hasProtocol && presented != "" && h.tokenMatches(presented)
+}
+
+// tokenMatches 是常量时间比较；token 长度固定且公开。
+func (h *handler) tokenMatches(value string) bool {
+	if value == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(value), []byte(h.opts.Token)) == 1
+}
+
+func bearer(header string) string {
+	if len(header) < 7 || !strings.EqualFold(header[:7], "bearer ") {
+		return ""
+	}
+	value := strings.TrimSpace(header[7:])
+	if value == "" || strings.ContainsAny(value, " \t") {
+		return ""
+	}
+	return value
+}
+
+func isUpgrade(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+}
+
+var errorBodies = map[int]string{http.StatusUnauthorized: "unauthorized", http.StatusForbidden: "forbidden", http.StatusNotFound: "not_found"}
+
+func reply(w http.ResponseWriter, status int, body any) {
+	if body == nil {
+		body = map[string]any{"error": errorBodies[status]}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	data, _ := json.Marshal(body)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+// WebSocketTransport 把一条 WebSocket 连接当作一帧一条消息的传输层；二进制帧忽略。
+type WebSocketTransport struct {
+	Conn *websocket.Conn
+}
+
+func (t *WebSocketTransport) Read(ctx context.Context) ([]byte, error) {
+	for {
+		typ, data, err := t.Conn.Read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if typ == websocket.MessageText {
+			return data, nil
+		}
+	}
+}
+
+func (t *WebSocketTransport) Write(ctx context.Context, data []byte) error {
+	return t.Conn.Write(ctx, websocket.MessageText, data)
+}
+
+func (t *WebSocketTransport) Close() error {
+	return t.Conn.Close(websocket.StatusNormalClosure, "")
+}
