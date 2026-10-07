@@ -145,7 +145,7 @@ export function SessionPage() {
   const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
   const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
   const styleQuestion = styleQuestionOf(view)
-  const showStyleCard = styleCardVisible(view, { running, styleChosen: Boolean(style), styleSkipped, hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html') ?? false, assistantRequestedStyle })
+  const showStyleCard = styleCardVisible(view, { submitting: Boolean(view.queue?.submittingId), styleChosen: Boolean(style), styleSkipped, hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html') ?? false, assistantRequestedStyle })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表

@@ -12,7 +12,8 @@ export function styleQuestionOf(view: Pick<SessionView, 'question'>): Question |
 }
 
 export interface StyleCardInput {
-  running: boolean
+  /** 正在把一条消息交给 runtime */
+  submitting: boolean
   /** 本页已经选了风格 */
   styleChosen: boolean
   styleSkipped: boolean
@@ -28,7 +29,9 @@ export function styleCardVisible(view: SessionView, input: StyleCardInput): bool
   const question = styleQuestionOf(view)
   // 引擎正等着风格答案：必须显示，不管设计状态有没有从设计能力拿回来；只按正文猜的那条路才等设计状态
   if (view.designPending && !question) return false
-  if (input.running || view.status === 'interrupted' || view.status === 'error') return false
+  // 轮次还在跑也要显示：提问挂着时会话本来就是 running；模型按正文要求选风格却没结束本轮（它在轮询设计文件等用户选），
+  // 这时卡片是用户唯一能让它继续的入口。只在消息正在发送、轮次已中断或出错时不显示
+  if (input.submitting || view.status === 'interrupted' || view.status === 'error') return false
   if (view.question && !question) return false
   if (input.styleChosen || input.styleSkipped || view.design?.styleRef || view.design?.styleDecision) return false
   if (input.hasHtmlNodes) return false
