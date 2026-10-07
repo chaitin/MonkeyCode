@@ -9,6 +9,7 @@ import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceStat
 import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, type CapabilityManifest, type CapabilityResetRequest, type CapabilitySessionRequest } from './capabilities.ts'
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionsDeleteRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
 import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX } from './sessions.ts'
+import { codePointLength } from './text.ts'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -28,6 +29,8 @@ export class InvalidParams extends Error {
 export interface MethodSpec<P = unknown> {
   name: `_monkeyai/${string}`
   direction: MethodDirection
+  /** request 要应答，notification 不应答 */
+  kind: 'request' | 'notification'
   summary: string
   /** 校验并返回参数；不合法时抛 InvalidParams */
   params: (value: unknown) => P
@@ -36,6 +39,19 @@ export interface MethodSpec<P = unknown> {
 type Kind = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'string[]' | 'thinking'
 /** `kind`、`kind?`（可省略）、`kind|null`（可为 null）、`kind?|null`，或枚举值列表 */
 type Rule = Kind | `${Kind}?` | `${Kind}|null` | `${Kind}?|null` | readonly string[]
+
+/** 参数校验器的可导出描述：逐字段规则，外加手写校验器在形状之外检查的东西 */
+interface ParamsDescription {
+  fields: Record<string, Rule>
+  checks?: string
+}
+const descriptions = new WeakMap<(value: unknown) => unknown, ParamsDescription>()
+
+/** 给手写的校验器挂上描述，导出方法表时用 */
+function described<P>(fields: Record<string, Rule>, checks: string, params: (value: unknown) => P): (value: unknown) => P {
+  descriptions.set(params, { fields, checks })
+  return params
+}
 
 const MANAGED_RESOURCE_TYPES = ['rule', 'skill', 'connector', 'expert'] as const satisfies readonly ManagedResourceType[]
 
@@ -77,21 +93,25 @@ function check(key: string, rule: Rule, value: unknown, present: boolean): void 
 /** 对象参数：逐字段校验，未知字段透传。没有字段的方法允许省略参数。 */
 function shape<P>(fields: Record<string, Rule>): (value: unknown) => P {
   const entries = Object.entries(fields)
-  return (value) => {
+  const params = (value: unknown) => {
     const input = value === undefined || value === null ? {} : value
     if (!isRecord(input)) throw new InvalidParams('params_object_required')
     for (const [key, rule] of entries) check(key, rule, input[key], Object.hasOwn(input, key))
     return input as P
   }
+  descriptions.set(params, { fields })
+  return params
 }
 
 const passthrough = <P>() => (value: unknown) => value as P
 
-function method<P>(name: `_monkeyai/${string}`, direction: MethodDirection, summary: string, params: (value: unknown) => P): MethodSpec<P> {
-  return { name, direction, summary, params }
+function method<P>(name: `_monkeyai/${string}`, direction: MethodDirection, kind: MethodSpec['kind'], summary: string, params: (value: unknown) => P): MethodSpec<P> {
+  return { name, direction, kind, summary, params }
 }
-const request = <P>(name: `_monkeyai/${string}`, summary: string, params: (value: unknown) => P) => method(name, 'client→runtime', summary, params)
-const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', summary, passthrough<P>())
+const request = <P>(name: `_monkeyai/${string}`, summary: string, params: (value: unknown) => P) => method(name, 'client→runtime', 'request', summary, params)
+const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', 'notification', summary, passthrough<P>())
+/** runtime 发给客户端、要应答的请求；参数由 runtime 生成，不校验 */
+const ask = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', 'request', summary, passthrough<P>())
 
 const session = { sessionId: 'string' } as const
 const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
@@ -99,39 +119,40 @@ const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 export const MAX_SESSIONS_DELETE = 200
 
 /** 去重后返回新对象：重复的 id 只删一次，也只通知一次。`deleteWorkspace` 省略按 false */
-function sessionsDeleteParams(value: unknown): SessionsDeleteRequest {
+const sessionsDeleteParams = described({ sessionIds: 'string[]', deleteWorkspace: 'boolean?' }, `sessionIds 去重后 1–${MAX_SESSIONS_DELETE} 个，每个匹配 ${SESSION_ID.source}（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）`, function (value: unknown): SessionsDeleteRequest {
   const input = shape<SessionsDeleteRequest>({ sessionIds: 'string[]', deleteWorkspace: 'boolean?' })(value)
   const sessionIds = [...new Set(input.sessionIds)]
   if (!sessionIds.length) throw new InvalidParams('missing_sessionIds')
   if (sessionIds.length > MAX_SESSIONS_DELETE) throw new InvalidParams('too_many_sessionIds')
   if (sessionIds.some((id) => !SESSION_ID.test(id))) throw new InvalidParams('invalid_sessionIds')
   return { ...input, sessionIds }
-}
+})
 const byId = { id: 'string' } as const
 
 /** 一次批量新建的模型数上限 */
 export const MAX_MODELS_CREATE = 50
 
 /** 试调用两种形态：给 id 测已保存的模型，给接入信息测还没保存的草稿 */
-function modelTestParams(value: unknown): ModelTestRequest {
+const modelTestParams = described({ id: 'string?', protocol: 'string?', base_url: 'string?', api_key: 'string?', model_id: 'string?' }, `给非空 id 时只取 id；否则 protocol（${CHAT_PROTOCOLS.join('、')}）、base_url、api_key、model_id 都必填`, function (value: unknown): ModelTestRequest {
   const input = value === undefined || value === null ? {} : value
   if (!isRecord(input)) throw new InvalidParams('params_object_required')
   if (typeof input.id === 'string' && input.id) return { id: input.id }
   return shape<TestModelInput>({ protocol: CHAT_PROTOCOLS, base_url: 'string', api_key: 'string', model_id: 'string' })(value)
-}
+})
 
 /** 批量新建：这里只管条数与形状，每一条仍由运行时按单条规则校验 */
-function modelsCreateManyParams(value: unknown): { inputs: CreateUserModelInput[] } {
+const modelsCreateManyParams = described({ inputs: 'array' }, `inputs 1–${MAX_MODELS_CREATE} 条，每条是对象（missing_inputs、too_many_inputs、invalid_inputs）`, function (value: unknown): { inputs: CreateUserModelInput[] } {
   const input = shape<{ inputs: unknown[] }>({ inputs: 'array' })(value)
   if (!input.inputs.length) throw new InvalidParams('missing_inputs')
   if (input.inputs.length > MAX_MODELS_CREATE) throw new InvalidParams('too_many_inputs')
   if (!input.inputs.every(isRecord)) throw new InvalidParams('invalid_inputs')
   return input as { inputs: CreateUserModelInput[] }
-}
+})
 
 /** 只挑选白名单字段：账务查询不能指定其他账号或任意服务端地址。 */
-function billingEntriesParams(value: unknown): CreditEntriesQuery {
-  const input = shape<CreditEntriesQuery>({ page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' })(value)
+const BILLING_ENTRIES_FIELDS = { page: 'number?', page_size: 'number?', content: 'string?', category: 'string?', mode: 'string?', entry_type: 'string?', from: 'string?', until: 'string?' } as const
+const billingEntriesParams = described(BILLING_ENTRIES_FIELDS, '只保留这些字段；page 整数 1–100000、page_size 整数 1–100；content 不超过 200 个 UTF-8 字节；category、mode、entry_type 取计费枚举；from、until 是计费时间戳且 from 早于 until（invalid_time_range）', function (value: unknown): CreditEntriesQuery {
+  const input = shape<CreditEntriesQuery>(BILLING_ENTRIES_FIELDS)(value)
   const out: CreditEntriesQuery = {}
   for (const [key, max] of [['page', 100_000], ['page_size', 100]] as const) {
     const n = input[key]
@@ -159,11 +180,12 @@ function billingEntriesParams(value: unknown): CreditEntriesQuery {
   }
   if (out.from && out.until && Date.parse(out.from) >= Date.parse(out.until)) throw new InvalidParams('invalid_time_range')
   return out
-}
+})
 
 /** 只挑选白名单字段，上限与服务端一致；正文和图片至少给一项。图片只查 dataUrl 形状和字节数，真实格式由运行时和服务端解码时验证。 */
-function feedbackSubmitParams(value: unknown): FeedbackSubmitRequest {
-  const input = shape<FeedbackSubmitRequest>({ category: FEEDBACK_CATEGORIES, content: 'string?', rating: 'number?', images: 'string[]?', idempotencyKey: 'string?' })(value)
+const FEEDBACK_FIELDS = { category: FEEDBACK_CATEGORIES, content: 'string?', rating: 'number?', images: 'string[]?', idempotencyKey: 'string?' } as const
+const feedbackSubmitParams = described(FEEDBACK_FIELDS, `只保留这些字段；content 不超过 ${FEEDBACK_CONTENT_MAX} 个码点；rating 整数 ${FEEDBACK_RATING_MIN}–${FEEDBACK_RATING_MAX}；images 至多 ${FEEDBACK_IMAGES_MAX} 张 data URL，单张 ${FEEDBACK_IMAGE_BYTES_MAX} 字节、合计 ${FEEDBACK_IMAGES_TOTAL_BYTES_MAX} 字节；正文去空白后与图片至少一项（empty_feedback）；idempotencyKey 匹配 ${FEEDBACK_IDEMPOTENCY_KEY.source}`, function (value: unknown): FeedbackSubmitRequest {
+  const input = shape<FeedbackSubmitRequest>(FEEDBACK_FIELDS)(value)
   const out: FeedbackSubmitRequest = { category: input.category }
   if (input.content !== undefined) {
     if ([...input.content].length > FEEDBACK_CONTENT_MAX) throw new InvalidParams('invalid_content')
@@ -190,19 +212,21 @@ function feedbackSubmitParams(value: unknown): FeedbackSubmitRequest {
     out.idempotencyKey = input.idempotencyKey
   }
   return out
-}
+})
 
 /** 会话 id 与文件夹二选一；查询去空后有长度上限，条数范围 1–200 */
-function workspaceSearchParams(value: unknown): WorkspaceSearchRequest {
-  const input = shape<WorkspaceSearchRequest>({ sessionId: 'string?', cwd: 'string?', query: 'string', limit: 'number?' })(value)
+const WORKSPACE_SEARCH_FIELDS = { sessionId: 'string?', cwd: 'string?', query: 'string', limit: 'number?' } as const
+const workspaceSearchParams = described(WORKSPACE_SEARCH_FIELDS, `sessionId 与 cwd 恰好给一个（invalid_scope）；query 去首尾空白后不超过 ${WORKSPACE_SEARCH_QUERY_MAX} 个码点且不含 NUL；limit 整数 1–${WORKSPACE_SEARCH_LIMIT_MAX}`, function (value: unknown): WorkspaceSearchRequest {
+  const input = shape<WorkspaceSearchRequest>(WORKSPACE_SEARCH_FIELDS)(value)
   if ((input.sessionId === undefined) === (input.cwd === undefined)) throw new InvalidParams('invalid_scope')
-  if (input.query.trim().length > WORKSPACE_SEARCH_QUERY_MAX || input.query.includes('\0')) throw new InvalidParams('invalid_query')
+  if (codePointLength(input.query.trim()) > WORKSPACE_SEARCH_QUERY_MAX || input.query.includes('\0')) throw new InvalidParams('invalid_query')
   if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > WORKSPACE_SEARCH_LIMIT_MAX)) throw new InvalidParams('invalid_limit')
   return input
-}
+})
 
-function queueParams(value: unknown): SessionQueueRequest {
-  const input = shape<SessionQueueRequest>({ ...session, action: ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] })(value)
+const QUEUE_ACTIONS = ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] as const
+const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项 { uri, name }；editId 同 id 的格式', function (value: unknown): SessionQueueRequest {
+  const input = shape<SessionQueueRequest>({ ...session, action: QUEUE_ACTIONS })(value)
   if (input.action === 'get' || input.action === 'resume') return input
   shape({ id: 'string' })(input)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new InvalidParams('invalid_id')
@@ -215,9 +239,9 @@ function queueParams(value: unknown): SessionQueueRequest {
   }
   if ('editId' in input && input.editId !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.editId)) throw new InvalidParams('invalid_editId')
   return input
-}
+})
 
-function capabilityRegisterParams(value: unknown): { manifest: CapabilityManifest } {
+const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按 capability-manifest.schema.json 与 parseCapabilityManifest 校验，不合法时以 invalid_capability_* 为原因', function (value: unknown): { manifest: CapabilityManifest } {
   const input = shape<{ manifest: unknown }>({ manifest: 'object' })(value)
   try {
     return { manifest: parseCapabilityManifest(input.manifest) }
@@ -225,7 +249,7 @@ function capabilityRegisterParams(value: unknown): { manifest: CapabilityManifes
     if (isManifestError(error)) throw new InvalidParams(error.reason)
     throw error
   }
-}
+})
 
 export const MONKEYAI_METHODS = {
   // ---------- 能力 ----------
@@ -276,7 +300,7 @@ export const MONKEYAI_METHODS = {
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
   drafts: request<Record<string, never>>('_monkeyai/drafts', '本机所有未发送的输入草稿，客户端连上后读一次', shape({})),
   draftSet: request<{ target: DraftTarget; draft: ComposerDraft | null }>('_monkeyai/draft/set', '保存或清除一个输入框的草稿；draft 为 null 表示清除', shape({ target: 'object', draft: 'object|null' })),
-  resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({})),
+  resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({ enabled: 'object', tool_states: 'object', builtin_tools: 'object?', connector_bindings: 'object' })),
   configModelsGet: request<{ id: string }>('_monkeyai/config/models/get', '读取个人模型', shape(byId)),
   configModelsRecipients: request<{ id: string }>('_monkeyai/config/models/recipients', '模型的共享对象', shape(byId)),
   configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),
@@ -334,9 +358,9 @@ export const MONKEYAI_METHODS = {
   sessionToolProgress: notify<SessionToolProgressNotification>('_monkeyai/session/tool_progress', '本轮工具执行的进度快照：按更大的 sequence 原地替换进度条，轮次结束即清除；瞬态，不持久化也不回放'),
   sessionToolSummary: notify<SessionToolSummaryNotification>('_monkeyai/session/tool_summary', '一批工具完成后的展示小结，按 toolCallIds 补到已发出的工具卡上；历史随工具记录一起回放'),
   capabilitiesChanged: notify<CapabilitiesSnapshot>('_monkeyai/capabilities/changed', '在线能力变化'),
-  capabilitySession: method<CapabilitySessionRequest>('_monkeyai/capability/session', 'runtime→client', '会话状态变化，发给声明了 lifecycle 的能力；启用过的会话必须得到应答', passthrough()),
-  capabilityReset: method<CapabilityResetRequest>('_monkeyai/capability/reset', 'runtime→client', '引擎重启：能力作废旧凭据、重新注册后应答', passthrough()),
-  sessionQuestion: method<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', 'runtime→client', '引擎向用户提问（请求，需要回答）', passthrough()),
+  capabilitySession: ask<CapabilitySessionRequest>('_monkeyai/capability/session', '会话状态变化，发给声明了 lifecycle 的能力；启用过的会话必须得到应答'),
+  capabilityReset: ask<CapabilityResetRequest>('_monkeyai/capability/reset', '引擎重启：能力作废旧凭据、重新注册后应答'),
+  sessionQuestion: ask<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', '引擎向用户提问（请求，需要回答）'),
   configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),
 } as const
 
@@ -345,4 +369,40 @@ export type MonkeyaiMethodKey = keyof typeof MONKEYAI_METHODS
 /** 表里所有方法名，供测试与文档使用 */
 export function monkeyaiMethodNames(direction?: MethodDirection): string[] {
   return Object.values(MONKEYAI_METHODS).filter((spec) => !direction || spec.direction === direction).map((spec) => spec.name)
+}
+
+export type FieldContract = { type: Kind; optional?: true; nullable?: true } | { enum: string[] }
+
+export interface MethodContract {
+  name: string
+  direction: MethodDirection
+  kind: MethodSpec['kind']
+  summary: string
+  /** 客户端发来的请求才有：参数逐字段的规则；未列出的字段原样透传。checks 是形状之外的检查 */
+  params?: { fields: Record<string, FieldContract>; checks?: string }
+}
+
+function fieldContract(rule: Rule): FieldContract {
+  if (Array.isArray(rule)) return { enum: [...rule] }
+  let text = rule as string
+  const nullable = text.endsWith('|null')
+  if (nullable) text = text.slice(0, -'|null'.length)
+  const optional = text.endsWith('?')
+  if (optional) text = text.slice(0, -1)
+  return { type: text as Kind, ...(optional ? { optional: true as const } : {}), ...(nullable ? { nullable: true as const } : {}) }
+}
+
+/** 整张方法表的可导出形式（packages/contract 写成 methods.json，供其它语言的内核对照） */
+export function methodContract(): MethodContract[] {
+  return Object.values(MONKEYAI_METHODS).map((spec: MethodSpec) => {
+    const described = spec.direction === 'client→runtime' ? descriptions.get(spec.params) : undefined
+    if (spec.direction === 'client→runtime' && !described) throw new Error(`method ${spec.name} has an undescribed params validator`)
+    return {
+      name: spec.name,
+      direction: spec.direction,
+      kind: spec.kind,
+      summary: spec.summary,
+      ...(described ? { params: { fields: Object.fromEntries(Object.entries(described.fields).map(([key, rule]) => [key, fieldContract(rule)])), ...(described.checks ? { checks: described.checks } : {}) } } : {}),
+    }
+  })
 }

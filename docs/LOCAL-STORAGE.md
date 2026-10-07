@@ -55,8 +55,8 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       <类型>/.catalog.json              资源清单：ID、名称、归属、所有者、版本、相对路径
       skills/<归属>/<资源ID>/<版本>/     服务端技能包，直接传给 agent
       skills/user/local/<名称>/
-        resource.json                   本机技能当前版本
-        <版本>/                         本机技能包，直接传给 agent
+        resource.json                   本机技能当前版本（包内文件按路径码点序的 SHA-256 摘要）
+        <版本>/                         本机技能包，直接传给 agent；旧的按 localeCompare 算出的版本加载时迁移
       experts/<归属>/<资源ID>/<版本>/    可供 agent 加载的 expert.json、Prompt 与依赖
       experts/<归属>/<专家ID>/skills/<技能ID>/<包SHA>/  专家私有技能缓存
       experts/user/local.json           本机专家编辑定义
@@ -144,7 +144,7 @@ MonkeyAI 客户端在 `initialize.clientCapabilities._meta.messageSnapshots` 声
 
 写入顺序为先追加原始消息、再更新投影、最后原子替换 meta。提交检查点前 fsync 事件与 replay；用户输入和交互决定在送往引擎前强制刷盘，流式期间最多每 300ms 刷盘一次。未完成轮次只在内存保存当前消息，检查点停在它之前；进程重启从检查点之后的原始消息恢复，保留部分输出并将轮次标为 `interrupted`，未闭合的工具标为失败。原始 `turn/stopped` 是正常轮次的结束依据；异常收口不往日志追加合成的 `state/turn/stopped`。突然断电仍可能丢失最近尚未 fsync 的流式片段。
 
-首条输入只生成 `titleSource=prompt` 的临时标题。引擎的每次 `session_summary` 更新自动标题，标为 `agent`，并通过 ACP `session_info_update` 同步侧边栏和会话 header；摘要事件不会增加聊天消息。手动改名标为 `user`，之后的自动摘要不会覆盖它，重启或重建投影后也保留手动名称。读取历史快照时同时同步侧边栏摘要，快照读取期间到达的新标题按视图修订号重放。
+首条输入只生成 `titleSource=prompt` 的临时标题（空白折叠后取前 60 个码点）。引擎的每次 `session_summary` 更新自动标题，标为 `agent`，并通过 ACP `session_info_update` 同步侧边栏和会话 header；摘要事件不会增加聊天消息。手动改名标为 `user`，之后的自动摘要不会覆盖它，重启或重建投影后也保留手动名称。读取历史快照时同时同步侧边栏摘要，快照读取期间到达的新标题按视图修订号重放。
 
 replay 缺失、被截短或投影检查点无效时，从原始消息顺序重建展示投影。meta 的身份和配置不能从消息正文猜测，文件缺失或损坏时会报错并保留日志。崩溃留下的最后一条未换行记录会截去；完整行中的非法 JSON 或不连续序号会报错，不会静默跳过。replay 写入后、meta 提交前中断时，先截去未提交的投影尾部，再重做原始消息，避免重复展示。
 

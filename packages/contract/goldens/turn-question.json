@@ -1,0 +1,261 @@
+[
+  {
+    "send": "session/prompt",
+    "id": 3,
+    "params": {
+      "sessionId": "<id:1>",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "question:选择|要哪一个？|甲,乙"
+        }
+      ]
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "running"
+      },
+      "finish": false,
+      "eventSeq": 1
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "user_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "question:选择|要哪一个？|甲,乙"
+        }
+      },
+      "_meta": {
+        "eventSeq": 3,
+        "updateIndex": 0,
+        "messageId": "u-turn-1",
+        "messageAt": "<ms>",
+        "messageCanvasNodes": []
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "<tc:1>",
+        "title": "AskUserQuestion",
+        "name": "AskUserQuestion",
+        "kind": "other",
+        "status": "in_progress",
+        "rawInput": {
+          "questions": [
+            {
+              "question": "要哪一个？",
+              "header": "选择",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "甲",
+                  "description": ""
+                },
+                {
+                  "label": "乙",
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        "locations": []
+      },
+      "_meta": {
+        "eventSeq": 6,
+        "updateIndex": 0,
+        "messageId": "a-turn-1",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "_monkeyai/session/question",
+    "id": "<request:1>",
+    "params": {
+      "sessionId": "<id:1>",
+      "requestId": "<id:2>",
+      "questions": [
+        {
+          "question": "要哪一个？",
+          "header": "选择",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "甲",
+              "description": ""
+            },
+            {
+              "label": "乙",
+              "description": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "answer": "<request:1>",
+    "result": {
+      "answers": [
+        {
+          "header": "选择",
+          "question": "要哪一个？",
+          "selected": [
+            "乙"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "<tc:1>",
+        "title": "AskUserQuestion",
+        "name": "AskUserQuestion",
+        "kind": "other",
+        "status": "completed",
+        "rawInput": {
+          "questions": [
+            {
+              "question": "要哪一个？",
+              "header": "选择",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "甲",
+                  "description": ""
+                },
+                {
+                  "label": "乙",
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        "locations": [],
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "answered: 乙"
+            }
+          }
+        ],
+        "rawOutput": "answered: 乙"
+      },
+      "_meta": {
+        "eventSeq": 11,
+        "updateIndex": 0,
+        "messageId": "a-turn-1",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "answe"
+        }
+      },
+      "_meta": {
+        "eventSeq": 13,
+        "updateIndex": 0,
+        "messageId": "a-turn-1",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "red: "
+        }
+      },
+      "_meta": {
+        "eventSeq": 14,
+        "updateIndex": 0,
+        "messageId": "a-turn-1",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "乙"
+        }
+      },
+      "_meta": {
+        "eventSeq": 15,
+        "updateIndex": 0,
+        "messageId": "a-turn-1",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "idle",
+        "context": {
+          "used": 42,
+          "window": 2000
+        }
+      },
+      "finish": true,
+      "eventSeq": 19,
+      "queueContinues": false
+    }
+  },
+  {
+    "reply": 3,
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 31,
+        "outputTokens": 11,
+        "totalTokens": 42,
+        "cachedReadTokens": null,
+        "cachedWriteTokens": null
+      }
+    }
+  }
+]

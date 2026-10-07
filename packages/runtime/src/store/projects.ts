@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { isProjectSort, type Project, type ProjectInput, type ProjectMove, type ProjectUpdate } from '@monkeyai/protocol'
+import { codePointLength, isProjectSort, type Project, type ProjectInput, type ProjectMove, type ProjectUpdate } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 
 /** 存储抛出的原因码。界面按它显示具体提示，所以运行时边界必须把它放进错误的结构化字段，
@@ -57,7 +57,7 @@ export class ProjectStore {
 
   private projectName(input: unknown): string {
     const name = typeof input === 'string' ? input.trim() : ''
-    if (!name || name.length > 80) throw new Error('project_name_invalid')
+    if (!name || codePointLength(name) > 80) throw new Error('project_name_invalid')
     return name
   }
 

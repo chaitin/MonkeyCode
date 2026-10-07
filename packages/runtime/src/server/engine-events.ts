@@ -1,6 +1,7 @@
 import type { SessionUpdate, ToolKind } from '@agentclientprotocol/sdk'
 import type { CompactionPart, ErrorPart } from '@monkeyai/protocol'
 import { TOOL_OUTPUT_PREVIEW_CHARS } from '@monkeyai/protocol/sessions'
+import { codePointLength, truncateCodePoints } from '@monkeyai/protocol/text'
 import type { EngineEvent } from '../engines/types.ts'
 import { toolTitle, toolKind, toolLocations } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
@@ -18,12 +19,15 @@ export type ToolOutputMeta = { outputTruncated: true; outputLength: number }
  * 发给客户端的工具调用只带输出头部；磁盘上的记录不截断，全文经 _monkeyai/session/tool_output 按需读取。
  */
 export function previewToolCall(t: StoredToolCall): StoredToolCall {
-  if (t.output === undefined || t.output.length <= TOOL_OUTPUT_PREVIEW_CHARS) return t
-  return { ...t, output: t.output.slice(0, TOOL_OUTPUT_PREVIEW_CHARS), outputTruncated: true, outputLength: t.output.length }
+  const meta = toolOutputMeta(t)
+  return meta ? { ...t, output: truncateCodePoints(t.output!, TOOL_OUTPUT_PREVIEW_CHARS), ...meta } : t
 }
 
+/** 输出长度按码点计 */
 export function toolOutputMeta(t: StoredToolCall): ToolOutputMeta | undefined {
-  return t.output !== undefined && t.output.length > TOOL_OUTPUT_PREVIEW_CHARS ? { outputTruncated: true, outputLength: t.output.length } : undefined
+  if (t.output === undefined || t.output.length <= TOOL_OUTPUT_PREVIEW_CHARS) return undefined
+  const length = codePointLength(t.output)
+  return length > TOOL_OUTPUT_PREVIEW_CHARS ? { outputTruncated: true, outputLength: length } : undefined
 }
 
 export interface EngineEventOutcome {

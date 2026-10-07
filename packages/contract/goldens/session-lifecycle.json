@@ -1,0 +1,679 @@
+{
+  "first": [
+    {
+      "send": "initialize",
+      "id": 1,
+      "params": {
+        "protocolVersion": 1,
+        "clientCapabilities": {}
+      }
+    },
+    {
+      "reply": 1,
+      "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": false,
+            "embeddedContext": true
+          },
+          "sessionCapabilities": {
+            "list": {},
+            "delete": {},
+            "close": {}
+          },
+          "_meta": {
+            "capabilities": {}
+          }
+        },
+        "agentInfo": {
+          "name": "monkeyai-runtime",
+          "version": "<version>"
+        }
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 2,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "model": "model"
+        }
+      }
+    },
+    {
+      "reply": 2,
+      "result": {
+        "sessionId": "<id:1>",
+        "modes": {
+          "currentModeId": "auto",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "cwd": "<root>/workspace",
+          "isDefaultWorkspace": false,
+          "model": "model",
+          "thinking": {
+            "enabled": true,
+            "effort": "medium"
+          },
+          "contextWindow": 2000
+        }
+      }
+    },
+    {
+      "send": "session/prompt",
+      "id": 3,
+      "params": {
+        "sessionId": "<id:1>",
+        "prompt": [
+          {
+            "type": "text",
+            "text": "echo:hello world"
+          }
+        ]
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "running"
+        },
+        "finish": false,
+        "eventSeq": 1
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "echo:hello world"
+          }
+        },
+        "_meta": {
+          "eventSeq": 3,
+          "updateIndex": 0,
+          "messageId": "u-turn-1",
+          "messageAt": "<ms>",
+          "messageCanvasNodes": []
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "hello"
+          }
+        },
+        "_meta": {
+          "eventSeq": 6,
+          "updateIndex": 0,
+          "messageId": "a-turn-1",
+          "messageAt": "<ms>"
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": " worl"
+          }
+        },
+        "_meta": {
+          "eventSeq": 7,
+          "updateIndex": 0,
+          "messageId": "a-turn-1",
+          "messageAt": "<ms>"
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "d"
+          }
+        },
+        "_meta": {
+          "eventSeq": 8,
+          "updateIndex": 0,
+          "messageId": "a-turn-1",
+          "messageAt": "<ms>"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "idle",
+          "context": {
+            "used": 37,
+            "window": 2000
+          }
+        },
+        "finish": true,
+        "eventSeq": 12,
+        "queueContinues": false
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 26,
+          "outputTokens": 11,
+          "totalTokens": 37,
+          "cachedReadTokens": null,
+          "cachedWriteTokens": null
+        }
+      }
+    },
+    {
+      "send": "session/list",
+      "id": 4,
+      "params": {}
+    },
+    {
+      "reply": 4,
+      "result": {
+        "sessions": [
+          {
+            "sessionId": "<id:1>",
+            "cwd": "<root>/workspace",
+            "title": "echo:hello world",
+            "updatedAt": "<time>",
+            "_meta": {
+              "status": "idle",
+              "createdAt": "<time>",
+              "titleSource": "prompt"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "send": "_monkeyai/session/messages",
+      "id": 5,
+      "params": {
+        "sessionId": "<id:1>",
+        "limit": 10
+      }
+    },
+    {
+      "reply": 5,
+      "result": {
+        "session": {
+          "id": "<id:1>",
+          "cwd": "<root>/workspace",
+          "title": "echo:hello world",
+          "titleSource": "prompt",
+          "model": "model",
+          "resourceRevision": 1,
+          "resourceIds": [],
+          "resourcePreferences": {
+            "enabled": {},
+            "tool_states": {},
+            "builtin_tools": {
+              "whitelist": [],
+              "blacklist": []
+            },
+            "connector_bindings": {}
+          },
+          "resourcePreferencesRevision": 1,
+          "skillSelectionVersion": 2,
+          "thinking": {
+            "enabled": true,
+            "effort": "medium"
+          },
+          "mode": "auto",
+          "status": "idle",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "context": {
+            "used": 37,
+            "window": 2000
+          },
+          "files": []
+        },
+        "eventSeq": 12,
+        "messages": [
+          {
+            "id": "u-turn-1",
+            "role": "user",
+            "at": "<ms>",
+            "parts": [
+              {
+                "type": "text",
+                "text": "echo:hello world"
+              }
+            ]
+          },
+          {
+            "id": "a-turn-1",
+            "role": "assistant",
+            "at": "<ms>",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello world"
+              }
+            ]
+          }
+        ],
+        "toolCalls": {},
+        "olderCursor": null,
+        "newerCursor": null
+      }
+    },
+    {
+      "send": "_monkeyai/session/outline",
+      "id": 6,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 6,
+      "result": {
+        "eventSeq": 12,
+        "entries": [
+          {
+            "id": "u-turn-1",
+            "at": "<ms>",
+            "text": "echo:hello world",
+            "attachments": 0,
+            "cursor": "<cursor>"
+          }
+        ]
+      }
+    },
+    {
+      "send": "_monkeyai/session/rename",
+      "id": 7,
+      "params": {
+        "sessionId": "<id:1>",
+        "title": "  改个名字 🎉  "
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "title": "改个名字 🎉",
+          "titleSource": "user"
+        },
+        "finish": false,
+        "eventSeq": 13
+      }
+    },
+    {
+      "reply": 7,
+      "result": {
+        "title": "改个名字 🎉",
+        "titleSource": "user"
+      }
+    },
+    {
+      "send": "_monkeyai/session/flags",
+      "id": 8,
+      "params": {
+        "sessionId": "<id:1>",
+        "pinned": true
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "pinned": true
+        },
+        "finish": false,
+        "eventSeq": 14
+      }
+    },
+    {
+      "reply": 8,
+      "result": {
+        "pinned": true,
+        "archivedAt": null
+      }
+    },
+    {
+      "send": "session/set_mode",
+      "id": 9,
+      "params": {
+        "sessionId": "<id:1>",
+        "modeId": "plan"
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "current_mode_update",
+          "currentModeId": "plan"
+        },
+        "_meta": {
+          "eventSeq": 17
+        }
+      }
+    },
+    {
+      "reply": 9,
+      "result": {}
+    },
+    {
+      "send": "session/close",
+      "id": 10,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 10,
+      "result": {}
+    }
+  ],
+  "firstWhileSecondWorks": [
+    {
+      "recv": "_monkeyai/session/deleted",
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    }
+  ],
+  "second": [
+    {
+      "send": "session/load",
+      "id": 2,
+      "params": {
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "mcpServers": []
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "resourceRevision": 2,
+          "resourceIds": []
+        },
+        "finish": false,
+        "eventSeq": 20
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "echo:hello world"
+          }
+        },
+        "_meta": {
+          "messageId": "u-turn-1",
+          "messageAt": "<ms>",
+          "eventSeq": 20,
+          "replay": true,
+          "messageCanvasNodes": []
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "hello world"
+          }
+        },
+        "_meta": {
+          "messageId": "a-turn-1",
+          "messageAt": "<ms>",
+          "eventSeq": 20,
+          "replay": true,
+          "messageCanvasNodes": []
+        }
+      }
+    },
+    {
+      "reply": 2,
+      "result": {
+        "modes": {
+          "currentModeId": "plan",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "eventSeq": 20,
+          "history": {
+            "hasMore": false,
+            "nextCursor": null
+          }
+        }
+      }
+    },
+    {
+      "send": "session/prompt",
+      "id": 3,
+      "params": {
+        "sessionId": "<id:1>",
+        "prompt": [
+          {
+            "type": "text",
+            "text": "echo:again"
+          }
+        ]
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "running"
+        },
+        "finish": false,
+        "eventSeq": 21
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "echo:again"
+          }
+        },
+        "_meta": {
+          "eventSeq": 23,
+          "updateIndex": 0,
+          "messageId": "u-turn-15",
+          "messageAt": "<ms>",
+          "messageCanvasNodes": []
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "again"
+          }
+        },
+        "_meta": {
+          "eventSeq": 26,
+          "updateIndex": 0,
+          "messageId": "a-turn-15",
+          "messageAt": "<ms>"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "idle",
+          "context": {
+            "used": 25,
+            "window": 2000
+          }
+        },
+        "finish": true,
+        "eventSeq": 30,
+        "queueContinues": false
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 5,
+          "totalTokens": 25,
+          "cachedReadTokens": null,
+          "cachedWriteTokens": null
+        }
+      }
+    },
+    {
+      "send": "session/list",
+      "id": 4,
+      "params": {}
+    },
+    {
+      "reply": 4,
+      "result": {
+        "sessions": [
+          {
+            "sessionId": "<id:1>",
+            "cwd": "<root>/workspace",
+            "title": "改个名字 🎉",
+            "updatedAt": "<time>",
+            "_meta": {
+              "status": "idle",
+              "createdAt": "<time>",
+              "titleSource": "user",
+              "pinned": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "send": "session/delete",
+      "id": 5,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "recv": "_monkeyai/session/deleted",
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 5,
+      "result": {}
+    },
+    {
+      "send": "session/list",
+      "id": 6,
+      "params": {}
+    },
+    {
+      "reply": 6,
+      "result": {
+        "sessions": []
+      }
+    }
+  ]
+}

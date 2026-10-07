@@ -1,12 +1,12 @@
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
-import { packageVersion, publishPackage } from '../store/resource-package.ts'
+import { legacyPackageVersion, packageVersion, publishPackage } from '../store/resource-package.ts'
 import { createHash } from 'node:crypto'
 import { existsSync, rmSync, rmdirSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import type { AgentConnector, ResourceCategory, ResourceOrigin, ResourceOwnership, ResourceIssue, ConversationRule, ExpertSummary, LocalExpertDefinition, ResourcePreferenceChange, ResourcePreferences, ResourceSnapshot } from '@monkeyai/protocol'
 import type { EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
-import { getExperts, getMySkills, skillMeta } from '../engines/ohmyagent/config.ts'
+import { getExperts, getMySkills, migrateLocalSkill, skillMeta } from '../engines/ohmyagent/config.ts'
 import { validateResourcePreferences, type LocalConfig } from '../store/local-config.ts'
 import { readSkillEntries, skillFingerprint } from '../store/skill-package.ts'
 import type { ZipEntry } from '../store/zip.ts'
@@ -149,10 +149,16 @@ export class ResourceLibrary {
       try {
         const { entries: files, version } = this.packageFiles(skill.path)
         const meta = skillMeta(files.find(f => f.name === 'SKILL.md')!.data.toString('utf8'))
-        if (version !== skill.version) throw new Error('Local skill version was modified')
-        this.current.add(skill.path)
-        this.known.add(skill.path)
-        this.skills.push({ ...skill, ...meta, commandName: meta.name, enabled: true })
+        let current = skill
+        if (version !== skill.version) {
+          // 旧版本按 localeCompare 排序算版本号：内容没变就换成新版本号重新发布一份；旧目录没有会话再用时由回收清掉
+          if (legacyPackageVersion(files) !== skill.version) throw new Error('Local skill version was modified')
+          current = migrateLocalSkill(skill, files)
+          this.known.add(skill.path)
+        }
+        this.current.add(current.path)
+        this.known.add(current.path)
+        this.skills.push({ ...current, ...meta, commandName: meta.name, enabled: true })
       } catch {
         this.skills.push({ ...skill, path: join(this.root, '.unavailable', hash(skill.id)), version: 'unavailable', enabled: true, error: 'skill_package_unavailable' })
       }

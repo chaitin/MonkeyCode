@@ -8,7 +8,7 @@ import {
   type AgentApp,
 } from '@agentclientprotocol/sdk'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
-import type { CapabilitiesSnapshot, SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
+import { truncateCodePoints, type CapabilitiesSnapshot, type SessionDeleteOptions, type SessionInfo, type SessionsDeleteResult } from '@monkeyai/protocol'
 import { CapabilityConflictError, CapabilityRegistry } from './capabilities/registry.ts'
 import { CapabilitySessions } from './capabilities/sessions.ts'
 import { WorkspaceFiles } from './http/files.ts'
@@ -462,9 +462,7 @@ export class Runtime {
           ({ params }) => {
             const stored = this.store.get(params.sessionId)
             if (!stored) throw RequestError.resourceNotFound(params.sessionId)
-            const manual = String(params.title ?? '')
-              .trim()
-              .slice(0, 120)
+            const manual = truncateCodePoints(String(params.title ?? '').trim(), 120)
             const generated = manual ? undefined : this.store.generatedTitle(stored.id)
             const title = manual || generated?.title || ''
             const titleSource = manual ? ('user' as const) : generated?.titleSource

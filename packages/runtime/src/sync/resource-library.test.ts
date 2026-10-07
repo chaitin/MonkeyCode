@@ -4,7 +4,9 @@ import { localRulesFile } from '../store/resource-paths.ts'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { legacyPackageVersion, packageVersion } from '../store/resource-package.ts'
+import { readSkillEntries } from '../store/skill-package.ts'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ResourceLibrary } from './resource-library.ts'
@@ -296,4 +298,34 @@ test('the version ledger is only rewritten when its content changes', async t =>
   resources.settled('nobody', { revision: 1, state_version: 1, items: [] })
   resources.discard('nobody', 1)
   assert.equal(statSync(ledger).mtimeMs, before)
+})
+
+test('local skills published under the old localeCompare digest move to the code-point digest; edited ones stay unavailable', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-skill-digest-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  // 'Z.md' 与 'a.md'：localeCompare 把 a 排前，码点序把 Z 排前，两种算法得出不同版本号
+  const skill = installSkill(root, '---\nname: digest\ndescription: Digest order\n---\nbody', { 'Z.md': 'upper', 'a.md': 'lower' })
+  const entries = readSkillEntries(skill.path)
+  assert.equal(skill.version, packageVersion(entries))
+  const legacy = legacyPackageVersion(entries)
+  assert.notEqual(legacy, skill.version)
+  const folder = join(skill.path, '..')
+  const legacyPath = join(folder, legacy)
+  renameSync(skill.path, legacyPath)
+  writeFileSync(join(folder, 'resource.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, 'resource.json'), 'utf8')), version: legacy }))
+
+  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
+  resources.refresh()
+  const migrated = resources.skills.find(item => item.name === 'digest')!
+  assert.equal(migrated.error, undefined)
+  assert.equal(migrated.version, skill.version)
+  assert.equal(migrated.path, skill.path)
+  assert.equal(JSON.parse(readFileSync(join(folder, 'resource.json'), 'utf8')).version, skill.version)
+  assert.equal(readFileSync(join(skill.path, 'Z.md'), 'utf8'), 'upper')
+  assert.equal(existsSync(legacyPath), false)
+
+  // 内容被改过的旧技能既不匹配新版本号也不匹配旧版本号：仍然不可用
+  writeFileSync(join(skill.path, 'a.md'), 'edited')
+  resources.refresh()
+  assert.equal(resources.skills.find(item => item.name === 'digest')?.error, 'skill_package_unavailable')
 })

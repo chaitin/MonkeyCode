@@ -1,6 +1,8 @@
 // 能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
 // 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
 
+import { codePointLength } from './text.ts'
+
 /** 按会话装进引擎的服务带上这个头，能力进程据此知道请求属于哪个会话 */
 export const CAPABILITY_SESSION_HEADER = 'X-MonkeyAI-Session-ID'
 
@@ -120,6 +122,9 @@ export interface CapabilityAvailability {
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const TOOL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
+const PRELOAD = /^[A-Za-z0-9_.-]{1,256}$/
+const HEADER = /^[A-Za-z0-9-]{1,64}$/
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 class ManifestError extends Error {
@@ -147,7 +152,7 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
   if (value.rules !== undefined) {
     if (!Array.isArray(value.rules) || value.rules.length > 32) throw new ManifestError('invalid_capability_profile')
     out.rules = value.rules.map(rule => {
-      if (!isRecord(rule) || typeof rule.id !== 'string' || !NAME.test(rule.id) || typeof rule.path !== 'string' || !rule.path || rule.path.length > 4096) throw new ManifestError('invalid_capability_rule')
+      if (!isRecord(rule) || typeof rule.id !== 'string' || !NAME.test(rule.id) || typeof rule.path !== 'string' || !rule.path || codePointLength(rule.path) > 4096) throw new ManifestError('invalid_capability_rule')
       return { id: rule.id, path: rule.path }
     })
   }
@@ -162,7 +167,7 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
       out.mcp[name] = whitelist ? { whitelist } : {}
     }
   }
-  if (value.preload_tools !== undefined) out.preload_tools = strings(value.preload_tools, /^[A-Za-z0-9_.-]{1,256}$/, 'invalid_capability_profile', 128)
+  if (value.preload_tools !== undefined) out.preload_tools = strings(value.preload_tools, PRELOAD, 'invalid_capability_profile', 128)
   if (value.builtin_tools !== undefined) {
     if (!isRecord(value.builtin_tools)) throw new ManifestError('invalid_capability_profile')
     out.builtin_tools = value.builtin_tools.whitelist === undefined ? {} : { whitelist: strings(value.builtin_tools.whitelist, TOOL, 'invalid_capability_profile') }
@@ -180,7 +185,7 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
     if (!Array.isArray(value.variants) || value.variants.length > 16) throw new ManifestError('invalid_capability_profile')
     out.variants = value.variants.map(variant => {
       if (!isRecord(variant) || !isRecord(variant.when) || Object.values(variant.when).some(v => !['string', 'number', 'boolean'].includes(typeof v))) throw new ManifestError('invalid_capability_profile')
-      return { when: { ...variant.when } as Record<string, string | number | boolean>, ...(variant.preload_tools === undefined ? {} : { preload_tools: strings(variant.preload_tools, /^[A-Za-z0-9_.-]{1,256}$/, 'invalid_capability_profile', 128) }) }
+      return { when: { ...variant.when } as Record<string, string | number | boolean>, ...(variant.preload_tools === undefined ? {} : { preload_tools: strings(variant.preload_tools, PRELOAD, 'invalid_capability_profile', 128) }) }
     })
   }
   return out
@@ -190,7 +195,7 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
 export function parseCapabilityManifest(value: unknown): CapabilityManifest {
   if (!isRecord(value) || value.schema_version !== 1 || value.kind !== 'capability') throw new ManifestError('invalid_capability_manifest')
   if (typeof value.id !== 'string' || !NAME.test(value.id)) throw new ManifestError('invalid_capability_id')
-  if (typeof value.version !== 'string' || !value.version || value.version.length > 64) throw new ManifestError('invalid_capability_version')
+  if (typeof value.version !== 'string' || !value.version || codePointLength(value.version) > 64) throw new ManifestError('invalid_capability_version')
   if (!isRecord(value.provides)) throw new ManifestError('invalid_capability_manifest')
   const servers = new Map<string, CapabilityMcpServer>()
   if (value.provides.mcp !== undefined && !(Array.isArray(value.provides.mcp) && value.provides.mcp.length <= 16)) throw new ManifestError('invalid_capability_server')
@@ -204,7 +209,7 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
       if (!isRecord(item.headers) || Object.keys(item.headers).length > 16) throw new ManifestError('invalid_capability_server')
       headers = {}
       for (const [key, header] of Object.entries(item.headers)) {
-        if (!/^[A-Za-z0-9-]{1,64}$/.test(key) || typeof header !== 'string' || header.length > 4096 || /[\r\n]/.test(header)) throw new ManifestError('invalid_capability_server')
+        if (!HEADER.test(key) || typeof header !== 'string' || codePointLength(header) > 4096 || /[\r\n]/.test(header)) throw new ManifestError('invalid_capability_server')
         headers[key] = header
       }
     }
@@ -214,7 +219,7 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
   const experts = value.provides.experts === undefined ? undefined : Array.isArray(value.provides.experts) && value.provides.experts.length <= 8
     ? value.provides.experts.map(expert => {
       // 本机目录的绝对路径：runtime 从这里读专家包
-      if (!isRecord(expert) || typeof expert.id !== 'string' || !NAME.test(expert.id) || typeof expert.path !== 'string' || expert.path.length > 4096 || !(expert.path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(expert.path))) throw new ManifestError('invalid_capability_expert')
+      if (!isRecord(expert) || typeof expert.id !== 'string' || !NAME.test(expert.id) || typeof expert.path !== 'string' || codePointLength(expert.path) > 4096 || !ABSOLUTE_PATH.test(expert.path)) throw new ManifestError('invalid_capability_expert')
       return { id: expert.id, path: expert.path }
     })
     : (() => { throw new ManifestError('invalid_capability_expert') })()
@@ -253,3 +258,86 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
 export function isManifestError(error: unknown): error is { reason: string } {
   return error instanceof ManifestError
 }
+
+const names = { type: 'string', pattern: NAME.source } as const
+const tools = (maxItems: number) => ({ type: 'array', maxItems, items: { type: 'string', pattern: TOOL.source } }) as const
+const preloads = { type: 'array', maxItems: 128, items: { type: 'string', pattern: PRELOAD.source } } as const
+
+/**
+ * 清单的 JSON Schema（draft-07），与 parseCapabilityManifest 同步维护，packages/contract 导出成 capability-manifest.schema.json。
+ * 结构上的约束都在这里；跨字段的约束 schema 表达不了，由解析器另查（见 $comment）。长度上限按码点计，与 JSON Schema 的 maxLength 一致。
+ */
+export const CAPABILITY_MANIFEST_SCHEMA = {
+  $schema: 'http://json-schema.org/draft-07/schema#',
+  title: 'MonkeyAI capability manifest',
+  $comment: '解析器另查：mcp 服务名不重复；url 按 WHATWG URL 解析后必须是 http、主机为 127.0.0.1 / localhost / [::1]、不带用户名密码（schema 只认规范写法）；profiles.*.mcp 的键必须是 agent 为 true 的服务，whitelist 是该服务 tools 的子集',
+  type: 'object',
+  required: ['schema_version', 'kind', 'id', 'version', 'provides'],
+  properties: {
+    schema_version: { const: 1 },
+    kind: { const: 'capability' },
+    id: names,
+    version: { type: 'string', minLength: 1, maxLength: 64 },
+    provides: {
+      type: 'object',
+      properties: {
+        mcp: { type: 'array', maxItems: 16, items: { $ref: '#/definitions/server' } },
+        experts: {
+          type: 'array',
+          maxItems: 8,
+          items: { type: 'object', required: ['id', 'path'], properties: { id: names, path: { type: 'string', maxLength: 4096, pattern: ABSOLUTE_PATH.source } } },
+        },
+      },
+    },
+    requires: { type: 'object', properties: { capabilities: { type: 'array', maxItems: 16, items: names } } },
+    lifecycle: { type: 'boolean' },
+    session: {
+      type: 'object',
+      properties: {
+        auto: { type: 'boolean' },
+        profiles: { type: 'object', maxProperties: 16, propertyNames: { pattern: NAME.source }, additionalProperties: { $ref: '#/definitions/profile' } },
+      },
+    },
+  },
+  definitions: {
+    server: {
+      type: 'object',
+      required: ['name', 'url', 'tools'],
+      properties: {
+        name: names,
+        url: { type: 'string', pattern: '^http://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::[0-9]{1,5})?(?:/[!-~]*)?$' },
+        headers: { type: 'object', maxProperties: 16, propertyNames: { pattern: HEADER.source }, additionalProperties: { type: 'string', maxLength: 4096, pattern: '^[^\\r\\n]*$' } },
+        agent: { type: 'boolean' },
+        tools: tools(512),
+      },
+    },
+    profile: {
+      type: 'object',
+      properties: {
+        expert: { type: 'string', minLength: 1 },
+        rules: {
+          type: 'array',
+          maxItems: 32,
+          items: { type: 'object', required: ['id', 'path'], properties: { id: names, path: { type: 'string', minLength: 1, maxLength: 4096 } } },
+        },
+        mcp: { type: 'object', additionalProperties: { type: 'object', properties: { whitelist: tools(512) } } },
+        preload_tools: preloads,
+        builtin_tools: { type: 'object', properties: { whitelist: tools(512) } },
+        variants: {
+          type: 'array',
+          maxItems: 16,
+          items: {
+            type: 'object',
+            required: ['when'],
+            properties: { when: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, preload_tools: preloads },
+          },
+        },
+        restrict_servers: {
+          type: 'array',
+          maxItems: 8,
+          items: { type: 'object', required: ['match', 'whitelist'], properties: { match: { ...tools(32), minItems: 1 }, whitelist: tools(128) } },
+        },
+      },
+    },
+  },
+} as const

@@ -2,7 +2,7 @@ import { lstat, readdir, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import type { WorkspaceChange, WorkspaceChanges, WorkspaceDiff, WorkspaceDirectory } from '@monkeyai/protocol'
+import { compareNames, type WorkspaceChange, type WorkspaceChanges, type WorkspaceDiff, type WorkspaceDirectory } from '@monkeyai/protocol'
 import { previewFile } from './file-preview.ts'
 import type { SessionStore } from './sessions.ts'
 
@@ -53,7 +53,7 @@ export async function listWorkspace(store: SessionStore, id: string, input = '',
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid directory offset')
   const root = await workspaceRoot(store, id)
   const path = await workspacePath(root, inputPath(store, id, root, input))
-  const all = (await readdir(path, { withFileTypes: true })).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+  const all = (await readdir(path, { withFileTypes: true })).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || compareNames(a.name, b.name))
   const entries = all
     .slice(offset, offset + 500)
     .map((entry) => ({

@@ -1,0 +1,22 @@
+{
+  "name": "@monkeyai/contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Black-box contract suite for the runtime: method table, manifest schema, protocol and storage goldens",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "export": "node scripts/export.ts",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@monkeyai/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/ws": "^8.18.1",
+    "ajv": "^8.20.0",
+    "typescript": "~6.0.3",
+    "ws": "^8.21.3"
+  }
+}

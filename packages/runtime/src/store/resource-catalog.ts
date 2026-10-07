@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import type { ResourceCategory, ResourceOrigin, ResourceOwnership } from '@monkeyai/protocol'
+import { compareCodePoints, type ResourceCategory, type ResourceOrigin, type ResourceOwnership } from '@monkeyai/protocol'
 import { readJson, writeJson } from './files.ts'
 import { resourceRoot, type ResourceKind } from './resource-paths.ts'
 
@@ -29,7 +29,7 @@ export function writeResourceCatalog(profileDir: string, kind: ResourceKind, res
       ...(resource.shared_users ? { shared_users: resource.shared_users.map(person) } : {}), ...(resource.revision !== undefined ? { revision: resource.revision } : {}),
       ...(resource.version ? { version: resource.version } : {}), ...(location && !location.startsWith('../') ? { path: location } : {}),
       ...(resource.available !== undefined ? { available: resource.available } : {}) }
-  }).sort((a, b) => a.scope.localeCompare(b.scope) || a.origin.localeCompare(b.origin) || a.id.localeCompare(b.id)) }
+  }).sort((a, b) => compareCodePoints(a.scope, b.scope) || compareCodePoints(a.origin, b.origin) || compareCodePoints(a.id, b.id)) }
   if (!previous && !value.resources.length) return
   if (JSON.stringify(previous) !== JSON.stringify(value)) writeJson(path, value)
 }

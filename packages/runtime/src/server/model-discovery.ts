@@ -1,7 +1,7 @@
 import { InvalidParams } from '@monkeyai/protocol/methods'
 import { CHAT_PROTOCOLS } from '@monkeyai/protocol/models'
 import { catalogCapabilities } from '@monkeyai/protocol/model-capabilities'
-import type { DiscoverModelsInput, DiscoveredModel, ModelTestResult, TestModelInput, TextModelProtocol, UpstreamReason } from '@monkeyai/protocol'
+import { codePointLength, collapseWhitespace, truncateCodePoints, type DiscoverModelsInput, type DiscoveredModel, type ModelTestResult, type TestModelInput, type TextModelProtocol, type UpstreamReason } from '@monkeyai/protocol'
 import { diagnosticUrl } from './api.ts'
 
 // 新增模型时替前端直连服务商：列出可选型号，以及对某个型号发一次最小请求确认能调通。
@@ -183,8 +183,8 @@ function providerMessage(body: unknown, fallback: string, apiKey: string): strin
     return pick(value.message) ?? pick(value.error) ?? pick(value.detail) ?? null
   }
   const found = pick(body) ?? fallback
-  const text = redact(found, apiKey).replace(/\s+/g, ' ').trim()
-  return text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) + '…' : text
+  const text = collapseWhitespace(redact(found, apiKey))
+  return codePointLength(text) > MAX_MESSAGE_CHARS ? truncateCodePoints(text, MAX_MESSAGE_CHARS) + '…' : text
 }
 
 const TEST_REASONS: Record<number, UpstreamReason> = { 400: 'upstream_request_rejected', 401: 'upstream_unauthorized', 403: 'upstream_unauthorized', 404: 'upstream_model_not_found', 422: 'upstream_request_rejected', 429: 'upstream_rate_limited' }

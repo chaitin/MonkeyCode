@@ -1,0 +1,2 @@
+{"version":11,"from_seq":1,"to_seq":8,"message":{"id":"u-turn-1","role":"user","at":1791369529534,"parts":[{"type":"text","text":"echo:第二个会话"}]},"toolCalls":{}}
+{"version":11,"from_seq":1,"to_seq":8,"message":{"id":"a-turn-1","role":"assistant","at":1791369529547,"parts":[{"type":"text","text":"第二个会话"}]},"toolCalls":{}}

@@ -284,6 +284,28 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  packages/contract:
+    dependencies:
+      '@monkeyai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.13.3
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      ws:
+        specifier: ^8.21.3
+        version: 8.21.3
+
   packages/design-expert: {}
 
   packages/host-bridge:

@@ -1,0 +1,148 @@
+{
+  "wire": [
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 3,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "assets/logo.svg"
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "url": "http://127.0.0.1:<port>/files/<grant>/assets/logo.svg"
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 4,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "notes.txt"
+      }
+    },
+    {
+      "reply": 4,
+      "result": {
+        "url": "http://127.0.0.1:<port>/files/<grant>/notes.txt"
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 5,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "../outside.txt"
+      }
+    },
+    {
+      "reply": 5,
+      "error": {
+        "code": -32602,
+        "data": {
+          "reason": "invalid_workspace_path"
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 6,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "missing.txt"
+      }
+    },
+    {
+      "reply": 6,
+      "result": {
+        "url": "http://127.0.0.1:<port>/files/<grant>/missing.txt"
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 7,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "notes.txt",
+        "ttl": 172800000
+      }
+    },
+    {
+      "reply": 7,
+      "result": {
+        "url": "http://127.0.0.1:<port>/files/<grant>/notes.txt"
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/publish",
+      "id": 8,
+      "params": {
+        "sessionId": "<id:1>",
+        "path": "preview/index.html",
+        "content": "<!doctype html><img src=\"../assets/logo.svg\">"
+      }
+    },
+    {
+      "reply": 8,
+      "result": {
+        "url": "http://127.0.0.1:<port>/files/<grant>/preview/index.html"
+      }
+    },
+    {
+      "send": "_monkeyai/workspace/link",
+      "id": 9,
+      "params": {
+        "sessionId": "<id:2>",
+        "path": "notes.txt"
+      }
+    },
+    {
+      "reply": 9,
+      "error": {
+        "code": -32002
+      }
+    }
+  ],
+  "fetched": {
+    "svg": {
+      "status": 200,
+      "type": "image/svg+xml",
+      "body": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+    },
+    "text file": {
+      "status": 404
+    },
+    "svg by HEAD": {
+      "status": 200,
+      "type": "image/svg+xml",
+      "body": ""
+    },
+    "svg by POST": {
+      "status": 405
+    },
+    "page": {
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "body": "<!doctype html><img src=\"../assets/logo.svg\">",
+      "csp": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+    },
+    "asset next to the page": {
+      "status": 200,
+      "type": "image/svg+xml",
+      "body": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+    },
+    "encoded dot-dot escaping the workspace": {
+      "refused": true
+    },
+    "encoded slash escaping the workspace": {
+      "refused": true
+    },
+    "absolute path": {
+      "refused": true
+    },
+    "tampered signature": {
+      "status": 403
+    }
+  }
+}

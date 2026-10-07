@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load } from 'js-yaml'
-import type { SkillImportSource } from '@monkeyai/protocol'
+import { compareCodePoints, type SkillImportSource } from '@monkeyai/protocol'
 import { readSkillPackage } from './skill-package.ts'
 import { readZip } from './zip.ts'
 
@@ -33,7 +33,7 @@ export function discoverSkillImports(values: string[]): SkillImportSource[] {
       }
       if (!stat.isDirectory()) throw new Error('Select skill ZIPs or folders')
       let found = false
-      for (const child of readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const child of readdirSync(path, { withFileTypes: true }).sort((a, b) => compareCodePoints(a.name, b.name))) {
         if (!child.isDirectory() && !child.isSymbolicLink()) continue
         const directory = join(path, child.name)
         try {

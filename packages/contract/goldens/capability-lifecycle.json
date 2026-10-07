@@ -1,0 +1,664 @@
+{
+  "capability": [
+    {
+      "send": "initialize",
+      "id": 1,
+      "params": {
+        "protocolVersion": 1,
+        "clientCapabilities": {
+          "_meta": {
+            "role": "capability"
+          }
+        }
+      }
+    },
+    {
+      "reply": 1,
+      "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": false,
+            "embeddedContext": true
+          },
+          "sessionCapabilities": {
+            "list": {},
+            "delete": {},
+            "close": {}
+          },
+          "_meta": {
+            "capabilities": {}
+          }
+        },
+        "agentInfo": {
+          "name": "monkeyai-runtime",
+          "version": "<version>"
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/capabilities/register",
+      "id": 2,
+      "params": {
+        "manifest": {
+          "schema_version": 1,
+          "kind": "capability",
+          "id": "Bad Id",
+          "version": "1.0.0",
+          "provides": {
+            "mcp": [
+              {
+                "name": "contract-tools",
+                "url": "<capability>/mcp/tools",
+                "headers": {
+                  "x-capability-secret": "registered-header"
+                },
+                "agent": true,
+                "tools": [
+                  "echo"
+                ]
+              },
+              {
+                "name": "contract-ui",
+                "url": "<capability>/mcp/ui",
+                "headers": {
+                  "x-capability-secret": "registered-header"
+                },
+                "tools": [
+                  "ui_echo"
+                ]
+              }
+            ]
+          },
+          "lifecycle": true,
+          "session": {
+            "profiles": {
+              "default": {
+                "rules": [
+                  {
+                    "id": "task",
+                    "path": "${cwd}/${capability.taskFile}"
+                  }
+                ],
+                "preload_tools": [
+                  "echo"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "reply": 2,
+      "error": {
+        "code": -32602,
+        "data": {
+          "reason": "invalid_capability_id"
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/capabilities/register",
+      "id": 3,
+      "params": {
+        "manifest": {
+          "schema_version": 1,
+          "kind": "capability",
+          "id": "contract",
+          "version": "1.0.0",
+          "provides": {
+            "mcp": [
+              {
+                "name": "contract-tools",
+                "url": "<capability>/mcp/tools",
+                "headers": {
+                  "x-capability-secret": "registered-header"
+                },
+                "agent": true,
+                "tools": [
+                  "echo"
+                ]
+              },
+              {
+                "name": "contract-ui",
+                "url": "<capability>/mcp/ui",
+                "headers": {
+                  "x-capability-secret": "registered-header"
+                },
+                "tools": [
+                  "ui_echo"
+                ]
+              }
+            ]
+          },
+          "lifecycle": true,
+          "session": {
+            "profiles": {
+              "default": {
+                "rules": [
+                  {
+                    "id": "task",
+                    "path": "${cwd}/${capability.taskFile}"
+                  }
+                ],
+                "preload_tools": [
+                  "echo"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "revision": 1,
+        "capabilities": [
+          {
+            "id": "contract",
+            "version": "1.0.0",
+            "servers": [
+              "contract-tools",
+              "contract-ui"
+            ],
+            "state": "ready",
+            "available": false,
+            "reason": "engine_not_started"
+          }
+        ]
+      }
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:1>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "creating",
+        "mode": "auto",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": false,
+        "servers": {},
+        "payload": {
+          "taskFile": "IGNORED.md",
+          "note": "页面给的负载"
+        }
+      }
+    },
+    {
+      "answer": "<request:1>",
+      "result": {
+        "payload": {
+          "taskFile": "TASK.md",
+          "createdBy": "capability"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:2>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "active",
+        "mode": "auto",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": false,
+        "servers": {
+          "contract-tools": {
+            "enabled": true,
+            "tools": [
+              "echo"
+            ]
+          }
+        },
+        "payload": {
+          "taskFile": "TASK.md",
+          "note": "页面给的负载",
+          "createdBy": "capability"
+        }
+      }
+    },
+    {
+      "answer": "<request:2>",
+      "result": {}
+    },
+    {
+      "send": "_monkeyai/session/workspace",
+      "id": 4,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 4,
+      "result": {
+        "cwd": "<root>/workspace",
+        "model": "model",
+        "capabilities": {
+          "contract": {
+            "taskFile": "TASK.md",
+            "note": "页面给的负载",
+            "createdBy": "capability"
+          }
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:3>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "closed",
+        "mode": "auto",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": true,
+        "servers": {},
+        "payload": {
+          "taskFile": "TASK.md",
+          "note": "页面给的负载",
+          "createdBy": "capability"
+        }
+      }
+    },
+    {
+      "answer": "<request:3>",
+      "result": {}
+    },
+    {
+      "recv": "_monkeyai/capability/session",
+      "id": "<request:4>",
+      "params": {
+        "capability": "contract",
+        "sessionId": "<id:1>",
+        "cwd": "<root>/workspace",
+        "phase": "released",
+        "mode": "",
+        "model": {
+          "supportsImages": false
+        },
+        "stopped": true,
+        "servers": {}
+      }
+    },
+    {
+      "answer": "<request:4>",
+      "result": {}
+    },
+    {
+      "recv": "_monkeyai/session/deleted",
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "send": "_monkeyai/capabilities/unregister",
+      "id": 5,
+      "params": {
+        "id": "contract"
+      }
+    },
+    {
+      "reply": 5,
+      "result": {
+        "revision": 2,
+        "capabilities": []
+      }
+    }
+  ],
+  "page": [
+    {
+      "send": "initialize",
+      "id": 1,
+      "params": {
+        "protocolVersion": 1,
+        "clientCapabilities": {}
+      }
+    },
+    {
+      "reply": 1,
+      "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {
+          "loadSession": true,
+          "promptCapabilities": {
+            "image": false,
+            "embeddedContext": true
+          },
+          "sessionCapabilities": {
+            "list": {},
+            "delete": {},
+            "close": {}
+          },
+          "_meta": {
+            "capabilities": {
+              "contract": {
+                "version": "1.0.0",
+                "servers": [
+                  "contract-tools",
+                  "contract-ui"
+                ],
+                "state": "ready"
+              }
+            }
+          }
+        },
+        "agentInfo": {
+          "name": "monkeyai-runtime",
+          "version": "<version>"
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/capabilities/list",
+      "id": 2,
+      "params": {}
+    },
+    {
+      "reply": 2,
+      "result": {
+        "revision": 1,
+        "capabilities": [
+          {
+            "id": "contract",
+            "version": "1.0.0",
+            "servers": [
+              "contract-tools",
+              "contract-ui"
+            ],
+            "state": "ready",
+            "available": false,
+            "reason": "engine_not_started"
+          }
+        ]
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 3,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "model": "model",
+          "capabilities": {
+            "contract": {
+              "taskFile": "IGNORED.md",
+              "note": "页面给的负载"
+            }
+          }
+        }
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "sessionId": "<id:1>",
+        "modes": {
+          "currentModeId": "auto",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "cwd": "<root>/workspace",
+          "isDefaultWorkspace": false,
+          "model": "model",
+          "thinking": {
+            "enabled": true,
+            "effort": "medium"
+          },
+          "contextWindow": 2000,
+          "capabilities": {
+            "contract": {
+              "taskFile": "TASK.md",
+              "note": "页面给的负载",
+              "createdBy": "capability"
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": "session/prompt",
+      "id": 4,
+      "params": {
+        "sessionId": "<id:1>",
+        "prompt": [
+          {
+            "type": "text",
+            "text": "echo:用一下能力"
+          }
+        ]
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "running"
+        },
+        "finish": false,
+        "eventSeq": 1
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "echo:用一下能力"
+          }
+        },
+        "_meta": {
+          "eventSeq": 3,
+          "updateIndex": 0,
+          "messageId": "u-turn-1",
+          "messageAt": "<ms>",
+          "messageCanvasNodes": []
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "用一下能力"
+          }
+        },
+        "_meta": {
+          "eventSeq": 6,
+          "updateIndex": 0,
+          "messageId": "a-turn-1",
+          "messageAt": "<ms>"
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "status": "idle",
+          "context": {
+            "used": 25,
+            "window": 2000
+          }
+        },
+        "finish": true,
+        "eventSeq": 10,
+        "queueContinues": false
+      }
+    },
+    {
+      "reply": 4,
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 5,
+          "totalTokens": 25,
+          "cachedReadTokens": null,
+          "cachedWriteTokens": null
+        }
+      }
+    },
+    {
+      "send": "session/close",
+      "id": 5,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 5,
+      "result": {}
+    },
+    {
+      "send": "session/delete",
+      "id": 6,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "recv": "_monkeyai/session/deleted",
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 6,
+      "result": {}
+    },
+    {
+      "send": "_monkeyai/capabilities/list",
+      "id": 7,
+      "params": {}
+    },
+    {
+      "reply": 7,
+      "result": {
+        "revision": 2,
+        "capabilities": []
+      }
+    }
+  ],
+  "pageCall": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"text\":\"界面调用\"}"
+          }
+        ],
+        "structuredContent": {
+          "result": {
+            "text": "界面调用"
+          }
+        }
+      }
+    }
+  },
+  "proxied": [
+    {
+      "path": "/mcp/ui",
+      "method": "tools/call",
+      "headers": {
+        "x-capability-secret": "registered-header",
+        "content-type": "application/json"
+      },
+      "params": {
+        "name": "ui_echo",
+        "arguments": {
+          "text": "界面调用"
+        }
+      }
+    }
+  ],
+  "engineSessionConfig": [
+    {
+      "resource_config": {
+        "revision": 1,
+        "rules": [
+          {
+            "id": "capability/contract/task",
+            "path": "<root>/workspace/TASK.md",
+            "version": "1",
+            "enabled": true
+          }
+        ],
+        "skills": [],
+        "experts": [],
+        "builtin_tools": {
+          "whitelist": [],
+          "blacklist": []
+        },
+        "mcp_config": {
+          "servers": [
+            {
+              "name": "contract-tools",
+              "transport": "streamable-http",
+              "url": "<capability>/mcp/tools",
+              "headers": {
+                "x-capability-secret": "registered-header",
+                "X-MonkeyAI-Session-ID": "<id:1>"
+              },
+              "enabled": true,
+              "tool_filter": {
+                "whitelist": [
+                  "echo"
+                ]
+              },
+              "tool_states": {}
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

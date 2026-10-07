@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { migrateToolFilter } from '@monkeyai/protocol'
+import { collapseWhitespace, compareCodePoints, migrateToolFilter, truncateCodePoints } from '@monkeyai/protocol'
 import { OUTLINE_TEXT_CHARS, type HistoryDirection, type SessionEvent, type SessionHistoryPage, type SessionInfo, type SessionOutline, type SessionOutlineEntry, type StoredMessage, type StoredToolCall, type SessionStatus, type ToolStatus } from '@monkeyai/protocol'
 import { writeJson } from './files.ts'
 import { readJsonLines, readJsonLinesReverse } from './jsonl.ts'
@@ -72,12 +72,8 @@ const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 
 /** 大纲条目：正文空白折叠后取开头一段，另计附件数 */
 function outlineEntry(message: StoredMessage): Omit<SessionOutlineEntry, 'cursor'> {
-  const text = message.parts
-    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return { id: message.id, at: message.at, text: text.slice(0, OUTLINE_TEXT_CHARS), attachments: message.parts.filter((part) => part.type === 'file').length }
+  const text = collapseWhitespace(message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' '))
+  return { id: message.id, at: message.at, text: truncateCodePoints(text, OUTLINE_TEXT_CHARS), attachments: message.parts.filter((part) => part.type === 'file').length }
 }
 const MAX_PAGE_BYTES = 8 * 1024 * 1024
 
@@ -766,7 +762,7 @@ export class SessionStore {
       .filter((entry) => entry.isDirectory() && ID.test(entry.name))
       .flatMap((entry) => this.summary(entry.name) ?? [])
       // 置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt))
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || compareCodePoints(b.updatedAt, a.updatedAt))
   }
 
   delete(id: string): void {

@@ -1,0 +1,1572 @@
+{
+  "$comment": "由 packages/protocol/src/methods.ts 生成，不要手改。ACP 标准方法按官方 schema（protocolVersion 见 acp）；这里只列 _monkeyai 扩展",
+  "acp": {
+    "protocolVersion": 1
+  },
+  "kinds": {
+    "string": "JSON 字符串",
+    "number": "有限的 JSON 数",
+    "boolean": "true 或 false",
+    "object": "非 null、非数组的对象",
+    "array": "数组",
+    "string[]": "元素都是字符串的数组",
+    "thinking": "{ enabled: boolean, effort?: string }"
+  },
+  "rules": [
+    "参数省略或为 null 时按 {} 处理；不是对象时以 params_object_required 拒绝",
+    "必填字段缺失：missing_<字段>；类型不对：invalid_<字段>；枚举字段缺失或取值不在枚举里：invalid_<字段>。错误码 -32602，原因放在 error.data.reason",
+    "未列出的字段原样透传，不报错"
+  ],
+  "methods": [
+    {
+      "name": "_monkeyai/capabilities/register",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "注册或更新一项能力：同 id 再注册即更新，注册它的连接断开即注销",
+      "params": {
+        "fields": {
+          "manifest": {
+            "type": "object"
+          }
+        },
+        "checks": "manifest 按 capability-manifest.schema.json 与 parseCapabilityManifest 校验，不合法时以 invalid_capability_* 为原因"
+      }
+    },
+    {
+      "name": "_monkeyai/capabilities/unregister",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "注销本连接注册的一项能力",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/capabilities/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "在线能力与注册表 revision",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/billing/account",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前用户的积分与计费状态",
+      "params": {
+        "fields": {
+          "refresh": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/billing/entries",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前用户的积分消费与退款记录",
+      "params": {
+        "fields": {
+          "page": {
+            "type": "number",
+            "optional": true
+          },
+          "page_size": {
+            "type": "number",
+            "optional": true
+          },
+          "content": {
+            "type": "string",
+            "optional": true
+          },
+          "category": {
+            "type": "string",
+            "optional": true
+          },
+          "mode": {
+            "type": "string",
+            "optional": true
+          },
+          "entry_type": {
+            "type": "string",
+            "optional": true
+          },
+          "from": {
+            "type": "string",
+            "optional": true
+          },
+          "until": {
+            "type": "string",
+            "optional": true
+          }
+        },
+        "checks": "只保留这些字段；page 整数 1–100000、page_size 整数 1–100；content 不超过 200 个 UTF-8 字节；category、mode、entry_type 取计费枚举；from、until 是计费时间戳且 from 早于 until（invalid_time_range）"
+      }
+    },
+    {
+      "name": "_monkeyai/feedback/submit",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "以当前账号提交一条反馈：分类、正文、评分和最多 3 张截图；运行时补上客户端版本与平台后经 OAuth 上传",
+      "params": {
+        "fields": {
+          "category": {
+            "enum": [
+              "bug",
+              "feature",
+              "experience",
+              "other"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "optional": true
+          },
+          "rating": {
+            "type": "number",
+            "optional": true
+          },
+          "images": {
+            "type": "string[]",
+            "optional": true
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "optional": true
+          }
+        },
+        "checks": "只保留这些字段；content 不超过 5000 个码点；rating 整数 1–5；images 至多 3 张 data URL，单张 5242880 字节、合计 15728640 字节；正文去空白后与图片至少一项（empty_feedback）；idempotencyKey 匹配 ^[A-Za-z0-9_-]{1,128}$"
+      }
+    },
+    {
+      "name": "_monkeyai/projects/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "列出本机项目",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/projects/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新建本机项目",
+      "params": {
+        "fields": {
+          "name": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/projects/update",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "改名、换文件夹，或记住本机项目在侧栏是否展开、任务怎么排",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "optional": true
+          },
+          "cwd": {
+            "type": "string",
+            "optional": true
+          },
+          "expanded": {
+            "type": "boolean",
+            "optional": true
+          },
+          "sort": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/projects/remove",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "移除本机项目；只删这条书签，它下面的会话保留并回到主列表",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/projects/move",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "调整项目顺序：插到 beforeId 前面，null 表示末尾；返回完整列表",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "beforeId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/messages",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按记录边界游标读一页会话历史，可向前或向后",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "optional": true
+          },
+          "cursor": {
+            "type": "string",
+            "optional": true
+          },
+          "direction": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/queue",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取和操作会话待发送列表",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "get",
+              "add",
+              "update",
+              "move",
+              "remove",
+              "resume",
+              "sendNow",
+              "beginEdit",
+              "endEdit"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "beforeId": {
+            "type": "string",
+            "optional": true,
+            "nullable": true
+          },
+          "sendIfIdle": {
+            "type": "boolean",
+            "optional": true
+          },
+          "editId": {
+            "type": "string",
+            "optional": true
+          },
+          "text": {
+            "type": "string",
+            "optional": true
+          },
+          "attachments": {
+            "type": "array",
+            "optional": true
+          },
+          "keepAttachments": {
+            "type": "string[]",
+            "optional": true
+          }
+        },
+        "checks": "get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项 { uri, name }；editId 同 id 的格式"
+      }
+    },
+    {
+      "name": "_monkeyai/session/outline",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "整个会话的用户轮次，供对话大纲列出并定位到某一轮",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/tool_output",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取某次工具调用的完整输出",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "toolCallId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/files/preview",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "预览会话改动过的文件",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "toolCallId": {
+            "type": "string",
+            "optional": true
+          },
+          "messageId": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/rename",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "手动命名会话，优先于自动标题",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/sessions/delete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理。deleteWorkspace 为真时连普通对话的工作区一起删，默认保留",
+      "params": {
+        "fields": {
+          "sessionIds": {
+            "type": "string[]"
+          },
+          "deleteWorkspace": {
+            "type": "boolean",
+            "optional": true
+          }
+        },
+        "checks": "sessionIds 去重后 1–200 个，每个匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）"
+      }
+    },
+    {
+      "name": "_monkeyai/session/compact",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/flags",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "置顶或归档会话，只改给出的字段；归档同时取消置顶",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean",
+            "optional": true
+          },
+          "archived": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/task",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "get",
+              "cancel"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/resources",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "会话的资源状态",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/resources/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "修改本会话的资源选择",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "change": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/model/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "给会话换模型",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "thinking": {
+            "type": "thinking",
+            "optional": true,
+            "nullable": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/thinking/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "修改会话的思考深度",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "thinking": {
+            "type": "thinking",
+            "nullable": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "列出工作区目录",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "optional": true
+          },
+          "offset": {
+            "type": "number",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/read",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取工作区文件",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/changes",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "工作区改动列表",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/diff",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "工作区文件差异",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/link",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "会话工作区内一个文件的限时地址，放进 <img> 或预览窗口；ttl 毫秒，默认 12 小时、最长 24 小时",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "number",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/publish",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "把一页 HTML 挂到会话下的这个路径上，返回限时地址供内置浏览器打开；同目录的资源从工作区读",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/workspace",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "会话的工作目录、模型与能力负载 { cwd, model?, capabilities? }；宿主据此开终端、预览与内置浏览器，能力据此找回会话上下文",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/workspace/search",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按模糊查询搜索工作区里的文件和目录；给会话 id，或首页选好的文件夹",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string",
+            "optional": true
+          },
+          "cwd": {
+            "type": "string",
+            "optional": true
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "optional": true
+          }
+        },
+        "checks": "sessionId 与 cwd 恰好给一个（invalid_scope）；query 去首尾空白后不超过 256 个码点且不含 NUL；limit 整数 1–200"
+      }
+    },
+    {
+      "name": "_monkeyai/runtime/status",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "运行时诊断信息",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/runtime/restart",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "重启引擎",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/gateway/image-model",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前的图片模型与网关调用凭据 { id, baseUrl, apiKey, model }，没有时为 null；只给能力进程（_meta.role = capability）",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/auth/logout",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/config/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/config/sync",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "立即刷新服务端目录",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/preferences/model-thinking/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "记住某模型下次的思考深度",
+      "params": {
+        "fields": {
+          "model": {
+            "type": "string"
+          },
+          "thinking": {
+            "type": "thinking"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/drafts",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "本机所有未发送的输入草稿，客户端连上后读一次",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/draft/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存或清除一个输入框的草稿；draft 为 null 表示清除",
+      "params": {
+        "fields": {
+          "target": {
+            "type": "object"
+          },
+          "draft": {
+            "type": "object",
+            "nullable": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/preferences/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新会话的资源默认选择",
+      "params": {
+        "fields": {
+          "enabled": {
+            "type": "object"
+          },
+          "tool_states": {
+            "type": "object"
+          },
+          "builtin_tools": {
+            "type": "object",
+            "optional": true
+          },
+          "connector_bindings": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取个人模型",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/recipients",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "模型的共享对象",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/share",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "共享模型",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "user_ids": {
+            "type": "string[]"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/unshare",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "撤销模型共享",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "user_ids": {
+            "type": "string[]"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/save",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新建或修改个人模型",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/discover",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新增模型前用填写的接口地址和密钥向服务商拉取可选型号；运行时代发请求，密钥只用于本次",
+      "params": {
+        "fields": {
+          "protocol": {
+            "enum": [
+              "openai_chat_completions",
+              "openai_responses",
+              "anthropic"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/create-many",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "批量新建个人模型：先全部校验再逐条创建并汇报每条结果，目录只刷新一次",
+      "params": {
+        "fields": {
+          "inputs": {
+            "type": "array"
+          }
+        },
+        "checks": "inputs 1–50 条，每条是对象（missing_inputs、too_many_inputs、invalid_inputs）"
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/test",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "发一次最小请求确认模型能调通：给 id 测已保存的模型（经网关），给接入信息测还没保存的草稿（直连服务商）；调不通是正常结果，带分类原因返回",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "protocol": {
+            "type": "string",
+            "optional": true
+          },
+          "base_url": {
+            "type": "string",
+            "optional": true
+          },
+          "api_key": {
+            "type": "string",
+            "optional": true
+          },
+          "model_id": {
+            "type": "string",
+            "optional": true
+          }
+        },
+        "checks": "给非空 id 时只取 id；否则 protocol（openai_chat_completions、openai_responses、anthropic）、base_url、api_key、model_id 都必填"
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/delete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "删除个人模型",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/models/default",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "设置默认模型",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/mcp/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存本机 MCP 配置；同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除",
+      "params": {
+        "fields": {
+          "servers": {
+            "type": "array",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/mcp/test",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "测试一条本机 MCP 配置：值为空串的 header/env 键用同名服务器已保存的值补齐，握手并列出工具；不保存，结果不含凭据",
+      "params": {
+        "fields": {
+          "server": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/rules/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存本机规则",
+      "params": {
+        "fields": {
+          "content": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/workspace/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效",
+      "params": {
+        "fields": {
+          "additional_directories": {
+            "type": "string[]",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/display/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存展示偏好；tool_summaries 关掉后不再下发工具批次小结与执行进度条",
+      "params": {
+        "fields": {
+          "tool_summaries": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/experts/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存本机专家",
+      "params": {
+        "fields": {
+          "experts": {
+            "type": "array",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/skills/import",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "导入本机技能",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/skills/remove",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "移除本机技能",
+      "params": {
+        "fields": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/users/search",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "搜索用户（共享对象）",
+      "params": {
+        "fields": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取资源详情",
+      "params": {
+        "fields": {
+          "kind": {
+            "enum": [
+              "rule",
+              "skill",
+              "connector",
+              "expert"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/experts/details",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按需读取专家指令与依赖，不准备技能包",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/save",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新建或修改资源",
+      "params": {
+        "fields": {
+          "kind": {
+            "enum": [
+              "rule",
+              "skill",
+              "connector",
+              "expert"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "etag": {
+            "type": "string",
+            "optional": true
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/delete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "删除资源",
+      "params": {
+        "fields": {
+          "kind": {
+            "enum": [
+              "rule",
+              "skill",
+              "connector",
+              "expert"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/recipients",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "资源的共享对象",
+      "params": {
+        "fields": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/share",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "共享或撤销共享资源",
+      "params": {
+        "fields": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "user_ids": {
+            "type": "string[]"
+          },
+          "remove": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/content",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取技能包的 SKILL.md",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/tags",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取技能标签目录",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/prepare",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按明确选择准备技能，不修改默认值",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/packages",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "技能包准备状态",
+      "params": {
+        "fields": {
+          "ids": {
+            "type": "string[]"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/retry",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "重试一个技能包",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/manifest",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取技能清单",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/discover",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "解析待导入的技能路径",
+      "params": {
+        "fields": {
+          "paths": {
+            "type": "string[]"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/import",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "导入或替换技能包",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "etag": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新建 Markdown 技能",
+      "params": {
+        "fields": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/credentials",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "连接器的凭证列表",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/credentials/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取凭证",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/credentials/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "新建凭证",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/credentials/update",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "修改凭证",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/credentials/revoke",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "撤销凭证",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/test",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "测试连接器",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/tools",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "连接器的工具目录",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/authorize",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "发起连接器授权",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string",
+            "optional": true
+          },
+          "etag": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/authorization",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "连接器授权状态",
+      "params": {
+        "fields": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/skills/packages/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "技能包状态增量"
+    },
+    {
+      "name": "_monkeyai/session/state",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "会话元信息变化（状态、标题、模型等）"
+    },
+    {
+      "name": "_monkeyai/session/message",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "按 ID 更新完整消息，与实时增量分开处理"
+    },
+    {
+      "name": "_monkeyai/session/deleted",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "会话已从本机删除；单删与批删都逐个通知所有在线客户端"
+    },
+    {
+      "name": "_monkeyai/session/resources/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "会话资源状态变化"
+    },
+    {
+      "name": "_monkeyai/session/request_cancelled",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）"
+    },
+    {
+      "name": "_monkeyai/session/tool_progress",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "本轮工具执行的进度快照：按更大的 sequence 原地替换进度条，轮次结束即清除；瞬态，不持久化也不回放"
+    },
+    {
+      "name": "_monkeyai/session/tool_summary",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "一批工具完成后的展示小结，按 toolCallIds 补到已发出的工具卡上；历史随工具记录一起回放"
+    },
+    {
+      "name": "_monkeyai/capabilities/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "在线能力变化"
+    },
+    {
+      "name": "_monkeyai/capability/session",
+      "direction": "runtime→client",
+      "kind": "request",
+      "summary": "会话状态变化，发给声明了 lifecycle 的能力；启用过的会话必须得到应答"
+    },
+    {
+      "name": "_monkeyai/capability/reset",
+      "direction": "runtime→client",
+      "kind": "request",
+      "summary": "引擎重启：能力作废旧凭据、重新注册后应答"
+    },
+    {
+      "name": "_monkeyai/session/question",
+      "direction": "runtime→client",
+      "kind": "request",
+      "summary": "引擎向用户提问（请求，需要回答）"
+    },
+    {
+      "name": "_monkeyai/config/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "设置页数据需要重新读取"
+    }
+  ]
+}

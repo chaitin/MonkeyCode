@@ -79,7 +79,10 @@ async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer 
     acp: (stream) => attach(stream, 'websocket'),
     log,
     capability: (name) => runtime?.capabilityTarget(name),
-    files: (request, response, grant, path) => files?.serve(request, response, grant, path) ?? response.writeHead(404).end(),
+    files: (request, response, grant, path) => {
+      if (files) files.serve(request, response, grant, path)
+      else response.writeHead(404).end()
+    },
   })
   if (exiting) {
     await server.close()

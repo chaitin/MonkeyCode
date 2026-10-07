@@ -1,6 +1,6 @@
 # 运行时架构：内核、能力与宿主
 
-状态：S1、S2 已完成（TS 阶段）。已落地：本机 HTTP 面的 `/acp`、`/files`、`/cap`、`/health`，页面与 main 都经 WebSocket 连 runtime，MessagePort 已删除（3.1）；能力注册表、清单编排、会话生命周期与一次性会话，main 以能力进程身份注册浏览器与渲染能力（4.8）；token 的保管、续期与撤销归 runtime，HostLink 只剩启动时的 `init`/`ready`（7.1）；设计拆成独立进程 `apps/design-provider`，runtime 不再有设计代码与原生图像库（6.1）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
+状态：S1–S3 已完成（TS 阶段）。已落地：本机 HTTP 面的 `/acp`、`/files`、`/cap`、`/health`，页面与 main 都经 WebSocket 连 runtime，MessagePort 已删除（3.1）；能力注册表、清单编排、会话生命周期与一次性会话，main 以能力进程身份注册浏览器与渲染能力（4.8）；token 的保管、续期与撤销归 runtime，HostLink 只剩启动时的 `init`/`ready`（7.1）；设计拆成独立进程 `apps/design-provider`，runtime 不再有设计代码与原生图像库（6.1）；黑盒契约套件 `packages/contract`、导出的方法表与清单 schema、移植约定（11.1）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
 
 本文定义 runtime 拆分后的目标架构：内核只做通用的事，产品能力（设计画布、媒体、浏览器、渲染）以统一的能力协议接入，宿主（desktop main）退回到纯宿主。拆分完成后内核用 Go 重写，实施顺序在第 11 节。全部工作在本机完成，不改控制面；远程接入是同一架构的延伸，见第 10 节。
 
@@ -349,11 +349,50 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 |---|---|---|---|
 | S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`sessionWorkspace()`、`HostResources` 删除；desktop 全功能回归 | 4–5 |
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
-| S3 契约与金样 | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
-| S4 Go 内核 | 按第 12 节移植；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
+| S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
+| S4 Go 内核 | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
 | S5 灰度 | Go runtime 进安装包；TS runtime 保留两个版本可回退；按平台放量；Windows 子程序签名 | Go 成为默认；`packages/runtime` 删除 | 2 |
 
 合计 19–24 工程周。S3 可与 S1、S2 并行。S1 与 S2 期间新增的 runtime 方法必须同时补契约测试。
+
+### 11.1 S3 的落地
+
+**契约套件** `packages/contract` 把 runtime 当黑盒：`src/launch.ts` 像 Electron 宿主那样起 `packages/runtime/src/index.ts`（parentPort 由 fork 的 IPC 模拟，`init` 交钥匙、`ready` 拿回地址与 token），引擎是 `fake-engine.ts`，经一个包装脚本交给 `--engine-bin`；控制面替身（`src/control-plane.ts`）在回环地址上给一个带网关的模型、空的规则/技能/专家/连接器、能建能轮换能删的网关密钥、能续期能撤销的 OAuth，并记下每个请求。客户端（`src/wire.ts`）不用 ACP SDK，直接在 `/acp` 的 WebSocket 上收发 JSON-RPC 并记下每一帧，能发畸形消息、看到原始错误对象。`scripts/check-layers.mjs` 禁止它 import runtime 的代码。
+
+场景与金样（`goldens/*.json`，`UPDATE_GOLDENS=1` 时改写，没有金样直接失败）：
+
+| 场景 | 覆盖 |
+|---|---|
+| `handshake` | 本机 HTTP 面的鉴权、Host 与 Origin 检查、各端点状态码；`initialize`；未知方法、畸形帧；没有账号时建会话的原因 |
+| `sessions` | 新建、对话、列表、历史、大纲、改名、置顶、换模式、关闭；另一个客户端载入回放、续聊、删除，删除广播 |
+| `turns` | 逐项审批的放行与拒绝、引擎提问、取消、引擎出错收尾、待发送队列 |
+| `capabilities` | 注册与清单校验、`creating` 负载合并、各阶段生命周期请求、`session/workspace`、`/cap` 代理转发与剥离的请求头、装进引擎的服务与规则、注销 |
+| `files` | 工作区文件的签名地址、发布的页面与 CSP、类型白名单、越界与伪造 |
+| `identity` | 交来的 token 封进凭据文件、到期前续期、建网关密钥；退出登录先撤网关密钥再撤两个 token；秘密不进日志、不以明文落盘 |
+| `run-once` | 一次性会话只跑一轮、只发给创建者、不进列表 |
+| `conformance` | 方法表里每个客户端方法对空参数与非对象参数的应答（成功或拒绝原因），能力专用方法 |
+| `storage` | 会话目录的 `meta.json`、`events.jsonl`、`replay.jsonl`；同一 profile 重启后读回一致 |
+| `fixture-profile` | `fixtures/profile-v1` 是 S3 时写下的 profile，冻结不重生成：列表、历史、大纲、项目、草稿必须原样读出，事件日志不被改动 |
+
+金样只比契约，不比实现细节。归一化（`src/normalize.ts`、`src/harness.ts`）：UUID 按首次出现编号成 `<id:N>`；严格的 ISO 时刻换成 `<time>`，毫秒时间戳换成 `<ms>`（别的时间写法原样留下，对不上就是格式变了）；临时目录、端口、token、版本号换成占位符；游标不透明；错误只比 `code` 与 `data.reason`；紧挨着的相同通知算一条；条数随时序变的通知（`config/changed`、`session/resources/changed`、技能包与能力变化）不入金样；OAuth 元数据发现请求、`meta.json` 的字节偏移不入金样。队列这类 runtime 自己发起、与引擎事件交错的场景按流比较（`channels()`）：每条流内的先后要一致，`eventSeq` 与由它派生的消息 id 不比。
+
+**导出的契约文件**（`pnpm --filter @monkeyai/contract export` 生成，测试核对没有过期）：
+
+- `generated/methods.json`：`_monkeyai/*` 方法表，来自 `methodContract()`。每个校验器都带描述，`shape()` 的逐字段规则自动导出，手写的校验器用 `described()` 写明形状之外查什么；没有描述的方法让导出直接失败。
+- `generated/capability-manifest.schema.json`：清单的 JSON Schema（draft-07），与 `parseCapabilityManifest` 写在同一个文件里维护；测试用 ajv 与解析器对同一批样例对拍，schema 表达不了的跨字段约束（服务名重复、profile 引用未声明或界面专用的服务、白名单越出服务的工具）单列。
+
+#### 移植约定
+
+写进磁盘或交给客户端的结果要与语言无关，TS 内核已按下面改好，Go 内核照做；`packages/protocol/src/text.ts` 是定义，`packages/contract/vectors/text.json` 是两边共用的测试向量。
+
+1. **长度与截断按码点。** `truncateCodePoints`、`tailCodePoints`、`codePointLength`：会话标题 60、手动改名 120、大纲正文 200、工具输出预览 64000（`outputLength` 是码点数）、MCP 工具描述、上游错误摘要。可见文字的上限（项目名、画布节点标题、清单里的版本与路径、工作区搜索词）也按码点计；JSON 体积、文件字节这类体积上限只是护栏，边界不入契约。
+2. **排序按码点。** `compareCodePoints`（与 UTF-8 字节序一致），给人看的名字用 `compareNames`：只折叠 ASCII 大小写，再按原文码点序（完整的 Unicode 小写各语言不一致）。技能包版本是按路径码点序摘要的；以前按 `localeCompare` 算版本号的本机技能，加载时内容核对一致就以新版本号重新发布，旧目录没有会话再用时回收。
+3. **空白按 JS 的 `\s`。** `WHITESPACE` 把字符集写全（含全角空格与 BOM，不含 U+0085），`collapseWhitespace` 折叠并去首尾。
+4. **时刻统一格式。** 落盘与协议里的时刻都是 UTC 毫秒精度的 `YYYY-MM-DDTHH:mm:ss.sssZ`，消息的 `at` 等是毫秒整数；只有这种格式才能按字符串排序。读入时接受任意 RFC 3339。
+
+S3 期间契约套件抓到并修掉的问题：runtime 入口对 `/files` 的转发在 `serve()` 应答后又写一次响应头，任何 `/files` 请求都会让 runtime 崩溃；`_monkeyai/resources/preferences/set` 缺字段时报内部错误，改为按方法表拒绝（`missing_enabled` 等）。
+
+Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout 状态行），场景与金样不动；`packages/runtime` 删除前把 `fake-engine.ts` 与 `parent-port-shim.ts` 搬进契约包。
 
 ## 12. 与现有代码的对应
 

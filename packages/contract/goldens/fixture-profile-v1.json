@@ -1,0 +1,246 @@
+{
+  "list": {
+    "sessions": [
+      {
+        "sessionId": "d717e504-59b3-4b10-af52-7d60a7788467",
+        "cwd": "/nonexistent/monkeyai-fixture/workspace",
+        "title": "echo:第二个会话",
+        "updatedAt": "2026-10-07T10:38:49.619Z",
+        "_meta": {
+          "status": "idle",
+          "createdAt": "2026-10-07T10:38:49.501Z",
+          "titleSource": "prompt",
+          "pinned": true
+        }
+      },
+      {
+        "sessionId": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
+        "cwd": "/nonexistent/monkeyai-fixture/workspace",
+        "title": "旧会话",
+        "updatedAt": "2026-10-07T10:38:49.634Z",
+        "_meta": {
+          "status": "idle",
+          "createdAt": "2026-10-07T10:38:49.357Z",
+          "titleSource": "user"
+        }
+      }
+    ]
+  },
+  "projects": [
+    {
+      "id": "34478500-36c6-457d-8579-545b712363fe",
+      "name": "示例项目",
+      "cwd": "/nonexistent/monkeyai-fixture/workspace",
+      "createdAt": "2026-10-07T10:38:49.185Z",
+      "missing": true
+    }
+  ],
+  "drafts": {
+    "sessions": {
+      "d717e504-59b3-4b10-af52-7d60a7788467": {
+        "text": "没发出去的草稿",
+        "files": []
+      }
+    },
+    "newSessions": {}
+  },
+  "messages d4d40964-b5b3-434e-80df-859bfe00a2e8": {
+    "session": {
+      "id": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
+      "cwd": "/nonexistent/monkeyai-fixture/workspace",
+      "title": "旧会话",
+      "titleSource": "user",
+      "model": "model",
+      "resourceRevision": 1,
+      "resourceIds": [],
+      "resourcePreferences": {
+        "enabled": {},
+        "tool_states": {},
+        "builtin_tools": {
+          "whitelist": [],
+          "blacklist": []
+        },
+        "connector_bindings": {}
+      },
+      "resourcePreferencesRevision": 1,
+      "skillSelectionVersion": 2,
+      "thinking": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "mode": "default",
+      "status": "idle",
+      "createdAt": "2026-10-07T10:38:49.357Z",
+      "updatedAt": "2026-10-07T10:38:49.634Z",
+      "context": {
+        "used": 64,
+        "window": 2000
+      },
+      "files": []
+    },
+    "eventSeq": 36,
+    "messages": [
+      {
+        "id": "u-turn-3",
+        "role": "user",
+        "at": 1791369529411,
+        "parts": [
+          {
+            "type": "text",
+            "text": "echo:第一轮 👋"
+          }
+        ]
+      },
+      {
+        "id": "a-turn-3",
+        "role": "assistant",
+        "at": 1791369529422,
+        "parts": [
+          {
+            "type": "text",
+            "text": "第一轮 👋"
+          }
+        ]
+      },
+      {
+        "id": "u-turn-12",
+        "role": "user",
+        "at": 1791369529440,
+        "parts": [
+          {
+            "type": "text",
+            "text": "tool:Read:文件内容"
+          }
+        ]
+      },
+      {
+        "id": "a-turn-12",
+        "role": "assistant",
+        "at": 1791369529475,
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "tc-f20ec306"
+          },
+          {
+            "type": "text",
+            "text": "tool finished"
+          }
+        ]
+      }
+    ],
+    "toolCalls": {
+      "tc-f20ec306": {
+        "id": "tc-f20ec306",
+        "name": "Read",
+        "title": "Read fake Read",
+        "kind": "read",
+        "status": "completed",
+        "input": {
+          "command": "fake Read"
+        },
+        "startedAt": 1791369529452,
+        "isError": false,
+        "output": "文件内容",
+        "endedAt": 1791369529474
+      }
+    },
+    "olderCursor": null,
+    "newerCursor": null
+  },
+  "outline d4d40964-b5b3-434e-80df-859bfe00a2e8": {
+    "eventSeq": 36,
+    "entries": [
+      {
+        "id": "u-turn-3",
+        "at": 1791369529411,
+        "text": "echo:第一轮 👋",
+        "attachments": 0,
+        "cursor": "<cursor>"
+      },
+      {
+        "id": "u-turn-12",
+        "at": 1791369529440,
+        "text": "tool:Read:文件内容",
+        "attachments": 0,
+        "cursor": "<cursor>"
+      }
+    ]
+  },
+  "messages d717e504-59b3-4b10-af52-7d60a7788467": {
+    "session": {
+      "id": "d717e504-59b3-4b10-af52-7d60a7788467",
+      "cwd": "/nonexistent/monkeyai-fixture/workspace",
+      "title": "echo:第二个会话",
+      "titleSource": "prompt",
+      "pinned": true,
+      "model": "model",
+      "resourceRevision": 1,
+      "resourceIds": [],
+      "resourcePreferences": {
+        "enabled": {},
+        "tool_states": {},
+        "builtin_tools": {
+          "whitelist": [],
+          "blacklist": []
+        },
+        "connector_bindings": {}
+      },
+      "resourcePreferencesRevision": 1,
+      "skillSelectionVersion": 2,
+      "thinking": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "mode": "auto",
+      "status": "idle",
+      "createdAt": "2026-10-07T10:38:49.501Z",
+      "updatedAt": "2026-10-07T10:38:49.619Z",
+      "context": {
+        "used": 25,
+        "window": 2000
+      },
+      "files": []
+    },
+    "eventSeq": 13,
+    "messages": [
+      {
+        "id": "u-turn-1",
+        "role": "user",
+        "at": 1791369529534,
+        "parts": [
+          {
+            "type": "text",
+            "text": "echo:第二个会话"
+          }
+        ]
+      },
+      {
+        "id": "a-turn-1",
+        "role": "assistant",
+        "at": 1791369529547,
+        "parts": [
+          {
+            "type": "text",
+            "text": "第二个会话"
+          }
+        ]
+      }
+    ],
+    "toolCalls": {},
+    "olderCursor": null,
+    "newerCursor": null
+  },
+  "outline d717e504-59b3-4b10-af52-7d60a7788467": {
+    "eventSeq": 13,
+    "entries": [
+      {
+        "id": "u-turn-1",
+        "at": 1791369529534,
+        "text": "echo:第二个会话",
+        "attachments": 0,
+        "cursor": "<cursor>"
+      }
+    ]
+  }
+}

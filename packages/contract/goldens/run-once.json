@@ -1,0 +1,157 @@
+{
+  "owner": [
+    {
+      "send": "session/new",
+      "id": 2,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "runOnce": true
+        }
+      }
+    },
+    {
+      "reply": 2,
+      "error": {
+        "code": -32602,
+        "data": {
+          "reason": "missing_model"
+        }
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 3,
+      "params": {
+        "cwd": "<root>/workspace/missing",
+        "mcpServers": [],
+        "_meta": {
+          "runOnce": true,
+          "model": "model"
+        }
+      }
+    },
+    {
+      "reply": 3,
+      "error": {
+        "code": -32602,
+        "data": {
+          "reason": "invalid_cwd"
+        }
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 4,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "runOnce": true,
+          "model": "model"
+        }
+      }
+    },
+    {
+      "reply": 4,
+      "result": {
+        "sessionId": "<id:1>",
+        "modes": {
+          "currentModeId": "bypassPermissions",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "runOnce": true,
+          "cwd": "<root>/workspace",
+          "model": "model"
+        }
+      }
+    },
+    {
+      "send": "session/prompt",
+      "id": 5,
+      "params": {
+        "sessionId": "<id:1>",
+        "prompt": [
+          {
+            "type": "text",
+            "text": "echo:只跑一次"
+          }
+        ]
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
+        "sessionId": "<id:1>",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "只跑一次"
+          }
+        }
+      }
+    },
+    {
+      "reply": 5,
+      "result": {
+        "stopReason": "end_turn"
+      }
+    },
+    {
+      "send": "session/prompt",
+      "id": 6,
+      "params": {
+        "sessionId": "<id:1>",
+        "prompt": [
+          {
+            "type": "text",
+            "text": "echo:再来一次"
+          }
+        ]
+      }
+    },
+    {
+      "reply": 6,
+      "error": {
+        "code": -32002
+      }
+    }
+  ],
+  "other": [
+    {
+      "send": "session/list",
+      "id": 2,
+      "params": {}
+    },
+    {
+      "reply": 2,
+      "result": {
+        "sessions": []
+      }
+    }
+  ]
+}

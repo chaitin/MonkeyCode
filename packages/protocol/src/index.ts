@@ -12,10 +12,11 @@ export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem,
 export type { CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, CanvasNode, CanvasPoint, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasJuryResult, CanvasChangedNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX } from './sessions.ts'
-export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
+export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, methodContract, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
+export { codePointLength, truncateCodePoints, tailCodePoints, compareCodePoints, compareNames, collapseWhitespace, WHITESPACE } from './text.ts'
 export type { LocalMcpServer, MaskedMcpKeys, LocalMcpTestFailure, LocalMcpTestTool, LocalMcpTestResult } from './mcp'
-export type { MethodSpec, MethodDirection, MonkeyaiMethodKey } from './methods'
+export type { MethodSpec, MethodDirection, MonkeyaiMethodKey, MethodContract, FieldContract } from './methods'
 export type {
   SessionStatus,
   SessionPermissionMode,
@@ -155,4 +156,4 @@ export { PROJECT_SORTS, DEFAULT_PROJECT_SORT, isProjectSort } from './projects.t
 export type { RuntimeEndpoint } from './runtime-endpoint'
 export { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX, runtimeAcpTarget, runtimeCapabilityUrl } from './runtime-endpoint.ts'
 export type { CapabilityManifest, CapabilityMcpServer, CapabilityProfile, CapabilityRule, CapabilityPhase, CapabilityServerAccess, CapabilitySessionRequest, CapabilityCreateResponse, CapabilityResetRequest, CapabilityStatus, CapabilitiesSnapshot, CapabilityAvailability } from './capabilities'
-export { CAPABILITY_SESSION_HEADER, parseCapabilityManifest, isManifestError } from './capabilities.ts'
+export { CAPABILITY_SESSION_HEADER, CAPABILITY_MANIFEST_SCHEMA, parseCapabilityManifest, isManifestError } from './capabilities.ts'

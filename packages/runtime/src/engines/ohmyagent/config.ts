@@ -1,13 +1,13 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { load } from 'js-yaml'
-import { isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
+import { compareCodePoints, compareNames, isInfrastructureTool, migrateToolFilter } from '@monkeyai/protocol'
 import type { LocalExpertDefinition, ResourceOwnership, ToolFilter } from '@monkeyai/protocol'
 import { readJson, writeJson } from '../../store/files.ts'
 import { localExpertsFile, localSkillsDir, resourceRoot } from '../../store/resource-paths.ts'
 import { publishPackage } from '../../store/resource-package.ts'
 import { readSkillPackage } from '../../store/skill-package.ts'
-import { readZip } from '../../store/zip.ts'
+import { readZip, type ZipEntry } from '../../store/zip.ts'
 
 export const engineDirOf = resourceRoot
 export const skillsDirOf = localSkillsDir
@@ -38,7 +38,7 @@ export function getExperts(profileDir: string): Expert[] {
   if (!existsSync(path)) return []
   const value = JSON.parse(readFileSync(path, 'utf8')) as LocalExpertDefinition[]
   if (!Array.isArray(value)) throw new Error('Invalid local expert catalog')
-  return value.map(e => ({ ...e, builtin_tools: migrateToolFilter(e.builtin_tools), source: 'user' as const, origin: 'local' as const, scope: 'mine' as const })).sort((a, b) => a.id.localeCompare(b.id))
+  return value.map(e => ({ ...e, builtin_tools: migrateToolFilter(e.builtin_tools), source: 'user' as const, origin: 'local' as const, scope: 'mine' as const })).sort((a, b) => compareCodePoints(a.id, b.id))
 }
 
 export function setExperts(profileDir: string, experts: LocalExpertDefinition[], reservedIds = new Set<string>()): Expert[] {
@@ -94,7 +94,16 @@ export function getMySkills(profileDir: string): SkillInfo[] {
     const version = metadata.version
     if (!/^[a-f0-9]{64}$/.test(version)) throw new Error('Invalid local skill version')
     return [{ id: 'skill/local/' + e.name, name: metadata.name, description: metadata.description, path: join(folder, version), version, origin: 'local' as const, scope: 'mine' as const }]
-  }).sort((a, b) => a.name.localeCompare(b.name))
+  }).sort((a, b) => compareNames(a.name, b.name))
+}
+
+/** 本机技能的版本号换成按码点序算的新版本号：发布一份新版本目录、改写记录；内容不变 */
+export function migrateLocalSkill(skill: SkillInfo, entries: ZipEntry[]): SkillInfo {
+  const target = dirname(skill.path)
+  const published = publishPackage(target, entries)
+  const record = readJson<Record<string, unknown>>(join(target, 'resource.json')) ?? {}
+  writeJson(join(target, 'resource.json'), { ...record, version: published.version })
+  return { ...skill, path: published.path, version: published.version }
 }
 
 export function importSkill(profileDir: string, sourceDir: string): SkillInfo[] {

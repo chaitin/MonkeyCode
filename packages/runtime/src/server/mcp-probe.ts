@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { LocalMcpTestFailure, LocalMcpTestResult, LocalMcpTestTool } from '@monkeyai/protocol'
+import { truncateCodePoints, type LocalMcpTestFailure, type LocalMcpTestResult, type LocalMcpTestTool } from '@monkeyai/protocol'
 import type { EngineMcpServer } from '../engines/types.ts'
 import { repairedPath, stripRuntimeSecrets } from './child-env.ts'
 
@@ -183,7 +183,7 @@ export async function probeMcpServer(server: EngineMcpServer, options: McpProbeO
       const page = await client.listTools(cursor ? { cursor } : undefined, requestOptions)
       for (const tool of page.tools) {
         if (tools.length >= MAX_TOOLS) break
-        tools.push({ name: tool.name, ...(tool.description ? { description: tool.description.slice(0, MAX_DESCRIPTION_CHARS) } : {}) })
+        tools.push({ name: tool.name, ...(tool.description ? { description: truncateCodePoints(tool.description, MAX_DESCRIPTION_CHARS) } : {}) })
       }
       cursor = tools.length >= MAX_TOOLS ? undefined : page.nextCursor
     } while (cursor)

@@ -1,0 +1,696 @@
+{
+  "<id:1>/events.jsonl": [
+    {
+      "version": 1,
+      "seq": 1,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "session/switchMode",
+        "params": {
+          "session_id": "<id:1>",
+          "permission_mode": "default"
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 2,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "permission_mode": "default"
+        }
+      },
+      "requestMethod": "session/switchMode"
+    },
+    {
+      "version": 1,
+      "seq": 3,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/sendMessage",
+        "params": {
+          "session_id": "<id:1>",
+          "message": "echo:第一轮 👋"
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 4,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+          "status": "ok"
+        }
+      },
+      "requestMethod": "session/sendMessage"
+    },
+    {
+      "version": 1,
+      "seq": 5,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "user_message",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": {
+            "message": "echo:第一轮 👋"
+          },
+          "timestamp": "<ms>",
+          "seq": 1
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 6,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_start",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": null,
+          "timestamp": "<ms>",
+          "seq": 2
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 7,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_delta",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": {
+            "text": "第一轮 \ud83d"
+          },
+          "timestamp": "<ms>",
+          "seq": 3
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 8,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_delta",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": {
+            "text": "\udc4b"
+          },
+          "timestamp": "<ms>",
+          "seq": 4
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 9,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_done",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": {
+            "text": "第一轮 👋",
+            "thinking": ""
+          },
+          "timestamp": "<ms>",
+          "seq": 5
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 10,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "turn_done",
+          "session_id": "<id:1>",
+          "turn_id": "<id:2>",
+          "tool_call_id": "",
+          "data": null,
+          "timestamp": "<ms>",
+          "seq": 6
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 11,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "turn/stopped",
+        "params": {
+          "session_id": "<id:1>",
+          "stop_reason": "complete",
+          "usage": {
+            "input_tokens": 21,
+            "output_tokens": 6
+          },
+          "context_used": 27,
+          "context_window": 2000
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 12,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "session/sendMessage",
+        "params": {
+          "session_id": "<id:1>",
+          "message": "tool:Read:文件内容"
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 13,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "status": "ok"
+        }
+      },
+      "requestMethod": "session/sendMessage"
+    },
+    {
+      "version": 1,
+      "seq": 14,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "user_message",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "message": "tool:Read:文件内容"
+          },
+          "timestamp": "<ms>",
+          "seq": 7
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 15,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_start",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": null,
+          "timestamp": "<ms>",
+          "seq": 8
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 16,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "tool_call",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "<tc:1>",
+          "data": {
+            "id": "<tc:1>",
+            "name": "Read",
+            "input": {
+              "command": "fake Read"
+            }
+          },
+          "timestamp": "<ms>",
+          "seq": 9
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 17,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_done",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "text": "",
+            "thinking": ""
+          },
+          "timestamp": "<ms>",
+          "seq": 10
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 18,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "permission/request",
+        "params": {
+          "request_id": "<id:4>",
+          "session_id": "<id:1>",
+          "tool_call_id": "<tc:1>",
+          "tool": "Read",
+          "input": {
+            "command": "fake Read"
+          }
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 19,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "permission/respond",
+        "params": {
+          "request_id": "<id:4>",
+          "approved": true
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 20,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "status": "ok"
+        }
+      },
+      "requestMethod": "permission/respond"
+    },
+    {
+      "version": 1,
+      "seq": 21,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "tool_result",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "<tc:1>",
+          "data": {
+            "tool": "Read",
+            "content": "文件内容",
+            "is_error": false
+          },
+          "timestamp": "<ms>",
+          "seq": 11
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 22,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_start",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": null,
+          "timestamp": "<ms>",
+          "seq": 12
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 23,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_delta",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "text": "tool "
+          },
+          "timestamp": "<ms>",
+          "seq": 13
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 24,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_delta",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "text": "finis"
+          },
+          "timestamp": "<ms>",
+          "seq": 14
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 25,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_delta",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "text": "hed"
+          },
+          "timestamp": "<ms>",
+          "seq": 15
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 26,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "model_done",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": {
+            "text": "tool finished",
+            "thinking": ""
+          },
+          "timestamp": "<ms>",
+          "seq": 16
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 27,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "event/stream",
+        "params": {
+          "type": "turn_done",
+          "session_id": "<id:1>",
+          "turn_id": "<id:3>",
+          "tool_call_id": "",
+          "data": null,
+          "timestamp": "<ms>",
+          "seq": 17
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 28,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "turn/stopped",
+        "params": {
+          "session_id": "<id:1>",
+          "stop_reason": "complete",
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 13
+          },
+          "context_used": 64,
+          "context_window": 2000
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 29,
+      "at": "<time>",
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "session/destroy",
+        "params": {
+          "session_id": "<id:1>"
+        }
+      }
+    },
+    {
+      "version": 1,
+      "seq": 30,
+      "at": "<time>",
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "result": {
+          "status": "ok"
+        }
+      },
+      "requestMethod": "session/destroy"
+    }
+  ],
+  "<id:1>/meta.json": {
+    "id": "<id:1>",
+    "cwd": "<root>/workspace",
+    "title": "存储金样",
+    "titleSource": "user",
+    "model": "model",
+    "resourceRevision": 1,
+    "resourceIds": [],
+    "resourcePreferences": {
+      "enabled": {},
+      "tool_states": {},
+      "builtin_tools": {
+        "whitelist": [],
+        "blacklist": []
+      },
+      "connector_bindings": {}
+    },
+    "resourcePreferencesRevision": 1,
+    "skillSelectionVersion": 2,
+    "thinking": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "mode": "default",
+    "status": "idle",
+    "createdAt": "<time>",
+    "updatedAt": "<time>",
+    "context": {
+      "used": 64,
+      "window": 2000
+    },
+    "files": [],
+    "schema_version": 1,
+    "replay_version": 11,
+    "engine": "ohmyagent",
+    "engine_session_id": "<id:1>",
+    "replay_generation": "<id:5>",
+    "last_event_seq": 30,
+    "replay_applied_seq": 30,
+    "events_offset": "<bytes>",
+    "replay_bytes": "<bytes>",
+    "message_count": 4,
+    "view_seq": 36
+  },
+  "<id:1>/replay.jsonl": [
+    {
+      "version": 11,
+      "from_seq": 3,
+      "to_seq": 11,
+      "message": {
+        "id": "u-turn-3",
+        "role": "user",
+        "at": "<ms>",
+        "parts": [
+          {
+            "type": "text",
+            "text": "echo:第一轮 👋"
+          }
+        ]
+      },
+      "toolCalls": {}
+    },
+    {
+      "version": 11,
+      "from_seq": 3,
+      "to_seq": 11,
+      "message": {
+        "id": "a-turn-3",
+        "role": "assistant",
+        "at": "<ms>",
+        "parts": [
+          {
+            "type": "text",
+            "text": "第一轮 👋"
+          }
+        ]
+      },
+      "toolCalls": {}
+    },
+    {
+      "version": 11,
+      "from_seq": 12,
+      "to_seq": 28,
+      "message": {
+        "id": "u-turn-12",
+        "role": "user",
+        "at": "<ms>",
+        "parts": [
+          {
+            "type": "text",
+            "text": "tool:Read:文件内容"
+          }
+        ]
+      },
+      "toolCalls": {}
+    },
+    {
+      "version": 11,
+      "from_seq": 12,
+      "to_seq": 28,
+      "message": {
+        "id": "a-turn-12",
+        "role": "assistant",
+        "at": "<ms>",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "<tc:1>"
+          },
+          {
+            "type": "text",
+            "text": "tool finished"
+          }
+        ]
+      },
+      "toolCalls": {
+        "<tc:1>": {
+          "id": "<tc:1>",
+          "name": "Read",
+          "title": "Read fake Read",
+          "kind": "read",
+          "status": "completed",
+          "input": {
+            "command": "fake Read"
+          },
+          "startedAt": "<ms>",
+          "isError": false,
+          "output": "文件内容",
+          "endedAt": "<ms>"
+        }
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import type { WorkspaceSearchEntry } from '@monkeyai/protocol'
+import { compareNames, type WorkspaceSearchEntry } from '@monkeyai/protocol'
 
 /** 索引里的一条：path 是相对根的 POSIX 路径；lower 与 nameStart 建索引时算好，匹配时不重算 */
 export interface IndexedEntry { path: string; kind: 'file' | 'directory'; lower: string; nameStart: number }
@@ -74,6 +74,6 @@ export function childrenOf(entries: Iterable<IndexedEntry>, prefix: string): Wor
     if (entry.path.indexOf('/', prefix.length) >= 0) continue
     out.push(entry)
   }
-  out.sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') || a.path.localeCompare(b.path))
+  out.sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') || compareNames(a.path, b.path))
   return out.map(toEntry)
 }

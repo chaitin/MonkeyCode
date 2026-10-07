@@ -1,7 +1,7 @@
 import { readdir, realpath } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
-import { WORKSPACE_SEARCH_LIMIT_DEFAULT, type WorkspaceSearchEntry, type WorkspaceSearchRequest, type WorkspaceSearchResult } from '@monkeyai/protocol'
+import { WORKSPACE_SEARCH_LIMIT_DEFAULT, compareCodePoints, type WorkspaceSearchEntry, type WorkspaceSearchRequest, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import type { SessionStore } from './sessions.ts'
 import { gitWorkspaceChanges, runGit, workspaceRoot } from './workspace-files.ts'
 import { childrenOf, indexEntry, normalizeQuery, rankEntries, type IndexedEntry } from './workspace-search-match.ts'
@@ -94,7 +94,7 @@ async function walk(root: string, limit: number): Promise<{ files: string[]; dir
     } catch {
       continue
     }
-    entries.sort((a, b) => a.name.localeCompare(b.name))
+    entries.sort((a, b) => compareCodePoints(a.name, b.name))
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue
       const path = dir ? dir + '/' + entry.name : entry.name

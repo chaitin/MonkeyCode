@@ -107,7 +107,7 @@ export interface StoredToolCall {
   kind: string
   status: ToolStatus
   input?: unknown
-  /** 客户端拿到的可能是前 TOOL_OUTPUT_PREVIEW_CHARS 个字符；完整内容见 outputLength 与 tool_output 请求 */
+  /** 客户端拿到的可能是前 TOOL_OUTPUT_PREVIEW_CHARS 个码点；完整内容见 outputLength（码点数）与 tool_output 请求 */
   output?: string
   outputTruncated?: boolean
   outputLength?: number
@@ -356,7 +356,7 @@ export interface SessionOutlineEntry {
   /** 用户消息 id，与历史页里的消息一致 */
   id: string
   at: number
-  /** 正文开头，空白折叠后最多 OUTLINE_TEXT_CHARS 个字符 */
+  /** 正文开头，空白折叠后最多 OUTLINE_TEXT_CHARS 个码点 */
   text: string
   attachments: number
   /** 这一轮用户消息记录的起点游标：从它往后读得到这一轮及其后续。进行中的轮次还没写进 replay，为 null，用最新页 */

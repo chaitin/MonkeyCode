@@ -1,4 +1,4 @@
-import type { SessionEvent, SessionInfo, StoredMessage, StoredToolCall } from '@monkeyai/protocol'
+import { collapseWhitespace, truncateCodePoints, type SessionEvent, type SessionInfo, type StoredMessage, type StoredToolCall } from '@monkeyai/protocol'
 import { toolKind, toolTitle } from '../engines/ohmyagent/tool-display.ts'
 import { taskNotificationSubject, taskNotificationText } from '../engines/ohmyagent/task-notification.ts'
 import { compactionPart } from '../engines/ohmyagent/compaction.ts'
@@ -82,6 +82,9 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
 }
 
 /** 手动命名会覆盖 title；清空时从事件日志找回自动标题：最近一次引擎摘要，没有就用首条输入。 */
+/** 用提问当标题：空白折叠后取前 60 个码点 */
+const promptTitle = (text: string) => truncateCodePoints(collapseWhitespace(text), 60)
+
 export function titleFromEvents(info: Pick<SessionInfo, 'id' | 'cwd'>, newestFirst: Iterable<SessionEvent>): Pick<SessionInfo, 'title' | 'titleSource'> | undefined {
   let prompt = ''
   for (const event of newestFirst) {
@@ -98,7 +101,7 @@ export function titleFromEvents(info: Pick<SessionInfo, 'id' | 'cwd'>, newestFir
       if (params.type === 'user_message' && data.source !== 'steer' && data.message) prompt = String(data.message)
     }
   }
-  return prompt ? { title: prompt.replace(/\s+/g, ' ').slice(0, 60), titleSource: 'prompt' } : undefined
+  return prompt ? { title: promptTitle(prompt), titleSource: 'prompt' } : undefined
 }
 
 function beginInput(state: ProjectionState, event: SessionEvent, previousAt: string): ReplayRecord[] {
@@ -112,7 +115,7 @@ function beginInput(state: ProjectionState, event: SessionEvent, previousAt: str
   const { text, files, canvasNodes } = splitAttachmentMessage(String(event.message.params?.message ?? ''), state.info.cwd)
   turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [...canvasNodes.map(node => ({ type: 'canvas_node' as const, ...node })), ...(text ? [{ type: 'text' as const, text }] : []), ...files], ...(event.queueMessageId ? { queueMessageId: event.queueMessageId } : {}) })
   if (!state.info.title) {
-    state.info.title = (text || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, 60)
+    state.info.title = promptTitle(text || files[0]?.name || '')
     state.info.titleSource = 'prompt'
   }
   state.info.status = 'running'
@@ -206,7 +209,7 @@ export function projectEvent(state: ProjectionState, event: SessionEvent): Repla
         const text = String(data.message ?? '')
         turn.messages.unshift({ id: 'u-' + turn.id, role: 'user', at: Date.parse(event.at), parts: [{ type: 'text', text }] })
         if (!state.info.title) {
-          state.info.title = text.replace(/\s+/g, ' ').slice(0, 60)
+          state.info.title = promptTitle(text)
           state.info.titleSource = 'prompt'
         }
       }

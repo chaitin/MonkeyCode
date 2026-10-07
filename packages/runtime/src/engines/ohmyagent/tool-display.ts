@@ -1,4 +1,5 @@
 import type { ToolKind } from '@agentclientprotocol/sdk'
+import { codePointLength, truncateCodePoints } from '@monkeyai/protocol/text'
 
 // ---------- 工具展示 ----------
 
@@ -12,7 +13,7 @@ function pick(input: unknown, keys: string[]): string | undefined {
 export function toolTitle(name: string, input: unknown): string {
   const ids = name === 'ToolLoad' && input && typeof input === 'object' && 'ids' in input && Array.isArray(input.ids) ? input.ids.filter(id => typeof id === 'string').join(', ') : undefined
   const target = ids || pick(input, ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'name', 'skill', 'id'])
-  return target ? `${name} ${target.length > 120 ? target.slice(0, 120) + '…' : target}` : name
+  return target ? `${name} ${codePointLength(target) > 120 ? truncateCodePoints(target, 120) + '…' : target}` : name
 }
 
 export function toolKind(name: string): ToolKind {

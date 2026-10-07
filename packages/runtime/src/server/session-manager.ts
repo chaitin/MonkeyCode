@@ -16,7 +16,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import { TOOL_OUTPUT_PREVIEW_CHARS, type CanvasNodeReference, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, codePointLength, tailCodePoints, type CanvasNodeReference, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig, EngineResourceConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -94,7 +94,7 @@ function canvasNodeReferences(nodes: unknown): CanvasNodeReference[] {
   if (!Array.isArray(nodes) || nodes.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
   const unique = new Set<string>()
   return nodes.map((node: Partial<CanvasNodeReference> | null) => {
-    if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || typeof node.title !== 'string' || !node.title.trim() || node.title.length > 256 || (node.nodeType !== 'image' && node.nodeType !== 'html') || unique.has(node.id)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+    if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || typeof node.title !== 'string' || !node.title.trim() || codePointLength(node.title) > 256 || (node.nodeType !== 'image' && node.nodeType !== 'html') || unique.has(node.id)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
     unique.add(node.id)
     return { id: node.id, title: node.title.trim(), nodeType: node.nodeType }
   })
@@ -868,7 +868,7 @@ export class SessionManager {
       const info = await this.deps.engine.getTask(s.stored.id, task.id)
       // 后台命令的输出要看最新的那一段：dev server 这类长跑进程的缓冲会一直涨，截开头等于把面板冻在
       // 刚启动那几屏上，越跑越没用。取尾部，和工具调用的输出预览（那是已结束的一次性结果）相反。
-      return { task: { ...task }, ...(info.result !== undefined ? { output: info.result.slice(-TOOL_OUTPUT_PREVIEW_CHARS) } : {}) }
+      return { task: { ...task }, ...(info.result !== undefined ? { output: tailCodePoints(info.result, TOOL_OUTPUT_PREVIEW_CHARS) } : {}) }
     } catch {
       return { task: { ...task } }
     }

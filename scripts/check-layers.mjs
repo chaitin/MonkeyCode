@@ -26,6 +26,7 @@ const WORKSPACE_RULES = {
   'packages/ui': ['@monkeyai/ui'],
   'packages/host-bridge': ['@monkeyai/protocol'],
   'packages/capability-kit': ['@monkeyai/protocol'],
+  'packages/contract': ['@monkeyai/protocol'],
   'packages/protocol': [],
 }
 
@@ -40,8 +41,10 @@ const ENV_RULES = {
   ],
   'apps/design-provider': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '设计能力是普通 Node 进程，不依赖 Electron' }],
   'packages/capability-kit': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '能力工具包与宿主无关' }],
-  'apps/design-provider': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '设计能力是普通 Node 进程，不依赖 Electron' }],
-  'packages/capability-kit': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '能力工具包与宿主无关' }],
+  'packages/contract': [
+    { test: (s) => s === 'electron' || s.startsWith('electron/'), why: '契约套件是普通 Node 测试' },
+    { test: (s) => /(^|\/)runtime\/src(\/|$)/.test(s), why: '契约套件把 runtime 当黑盒：起进程、经 /acp 与 HTTP 交互，不 import 它的代码' },
+  ],
   'packages/ui': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: 'UI 包与宿主无关' }, { test: (s) => NODE_BUILTINS.test(s), why: 'UI 包在浏览器里运行' }],
   'packages/protocol': [{ test: (s) => s === 'electron' || s.startsWith('electron/') || NODE_BUILTINS.test(s), why: '契约包只有类型与纯函数' }],
 }
