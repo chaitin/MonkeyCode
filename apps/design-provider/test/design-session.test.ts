@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import sharp from 'sharp'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type ImageCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
@@ -296,6 +298,63 @@ test('engine tool calls need the session header the runtime put in the session c
   assert.equal((await post({ Authorization: 'Bearer wrong' })).status, 401)
   assert.equal((await post({ Authorization: entry.headers!.Authorization!, Origin: 'https://evil.example' })).status, 403, 'browser pages cannot call it directly')
   assert.equal((await post({ Authorization: entry.headers!.Authorization! })).status, 200)
+})
+
+test('a restarted design provider keeps serving existing sessions: new credentials reach the engine, context is looked up, the page reconnects', async t => {
+  const f = await startDesign(t)
+  const client = f.client('restart-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  const before = f.currentConfig(id)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  assert.equal((await f.agentTool(id, 'monkeyai-canvas', 'canvas_get_document', {})).isError, undefined)
+  await f.ui('canvas_select', { sessionId: id, nodeIds: [] })
+
+  await f.restartDesign()
+  // runtime 把新凭据推给了引擎；旧凭据在新进程上不再认
+  const canvasNow = () => f.currentConfig(id)?.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')
+  await eventually(() => { const entry = canvasNow(); return Boolean(entry) && entry!.headers?.Authorization !== before.headers!.Authorization }, 'new bearer pushed to the engine')
+  const after = canvasNow()!
+  assert.equal(new URL(after.url!).pathname, new URL(before.url!).pathname, 'the loopback port can change, the route cannot')
+  const stale = await fetch(after.url!, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...before.headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  assert.equal(stale.status, 401)
+  // 新进程没见过这个会话：经 session/workspace 找回画布与模型，引擎工具照常
+  const document = await f.agentTool<{ document: { id: string } }>(id, 'monkeyai-canvas', 'canvas_get_document', {})
+  assert.equal(document.isError, undefined)
+  assert.equal(typeof document.result?.document.id, 'string')
+  // 界面换个客户端继续用
+  const ui = await f.freshUi()
+  const state = await ui<{ designSessionId: string }>('design_state', { sessionId: id })
+  assert.equal(state.designSessionId, id)
+  assert.equal((await ui<{ document: { id: string } }>('canvas_get', { sessionId: id })).document.id, document.result!.document.id)
+})
+
+test('engine tool calls without the session header are refused with a stable reason', async t => {
+  const f = await startDesign(t)
+  const client = f.client('no-header-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  const entry = f.currentConfig(id)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  const headers = { ...entry.headers! }
+  delete headers['X-MonkeyAI-Session-ID']
+  const mcp = new Client({ name: 'engine-without-session', version: '1' })
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(entry.url!), { requestInit: { headers } }))
+  t.after(() => mcp.close())
+  // 没有会话头的调用连工具都进不去：以协议错误拒绝，原因是稳定的 design_session_required
+  await assert.rejects(mcp.callTool({ name: 'canvas_get_document', arguments: {} }), (error: Error) => /design_session_required/.test(error.message))
+})
+
+test('after an engine restart the previous bearer is still accepted briefly, so page calls in flight do not fail', async t => {
+  const f = await startDesign(t)
+  const oldAuthorization = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.headers!.Authorization!
+  const url = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.url
+  f.design.reset()
+  const newAuthorization = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.headers!.Authorization!
+  assert.notEqual(newAuthorization, oldAuthorization)
+  const post = (authorization: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', Authorization: authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'page', version: '1' } } }) })
+  assert.equal((await post(oldAuthorization)).status, 200, 'the old bearer works until the new manifest reaches the runtime')
+  assert.equal((await post(newAuthorization)).status, 200)
+  assert.equal((await post('Bearer ' + 'x'.repeat(43))).status, 401)
+  assert.equal((await post('Bearer ' + 'ÿ'.repeat(43))).status, 401, 'a token of the same length in characters but not in bytes is refused, not a crash')
 })
 
 test('canvas crop persists a new PNG node and preserves the original without a media model', async (t) => {

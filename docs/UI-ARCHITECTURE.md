@@ -80,15 +80,13 @@
 ### 3.1 renderer 直连运行时
 
 ```
-                 MessageChannelMain
-main ──────────────────────────────▶ renderer ── ACP client（官方 TS SDK）
-  │   把一端 port 交给运行时、另一端交给 renderer          │
-  │                                                     ▼
-  └── 自己也开一条 ACP 连接 ──────────────────▶ 运行时（多客户端）
-      只管宿主的事：托盘状态、系统通知、窗口不在时接住审批
+main ── runtime:endpoint（地址 + token）──▶ renderer ── ACP client（官方 TS SDK）── WebSocket ──▶ 运行时 /acp（多客户端）
+  │                                                                                      ▲
+  └── 自己也以能力进程身份连 /acp ──────────────────────────────────────────────────────────┘
+      注册浏览器与渲染能力、收会话删除广播、交接凭据；系统通知与窗口不在时接住审批仍是目标
 ```
 
-- 运行时支持多客户端。会话更新发给打开过该会话的所有在线连接；审批请求（`session/request_permission`）发给该会话最近活跃的连接，没有在线客户端时在运行时排队，重连并打开会话后重新投递。【目标】图中 main 的那条 ACP 连接与系统通知兜底，现状 main 不是 ACP client。
+- 运行时支持多客户端。会话更新发给打开过该会话的所有在线连接；审批请求（`session/request_permission`）发给该会话最近活跃的连接（能力进程的连接不算），没有在线客户端时在运行时排队，重连并打开会话后重新投递。【目标】main 那条连接上的系统通知兜底还没做。
 - 页面经 WebSocket 直连运行时的本机 HTTP 面（地址和 token 由宿主的 `getRuntimeEndpoint` 给），远程接入只是换一个地址，ACP client 代码一行不改。没有自定义的会话 IPC。
 - main 与 renderer 之间只剩宿主 IPC（第 7 节）。
 
@@ -246,7 +244,7 @@ HostApi 的方法即通道，preload 实现，main 侧 `main/ipc.ts` 统一校�
 |---|---|
 | invoke | `app:info` `prefs:get` `prefs:set` `auth:*` `accounts:*` `dialog:*` `attachments:*` `runtime:endpoint` |
 | invoke | `workspace:*`（浏览器、HTML 预览、终端）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` `edit:*`（右键菜单的剪贴板与撤销命令） |
-| event | `update:state` `session-notification:click` `acp:port` `acp:closed` |
+| event | `update:state` `session-notification:click` |
 
 会话相关的东西一个都不在这里。
 

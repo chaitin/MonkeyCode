@@ -46,7 +46,7 @@
     [
       {
         "request": "DELETE /api/v1/api-keys/device-key-1",
-        "authorization": "Bearer contract-access-refreshed"
+        "authorization": "Bearer relogin-access"
       }
     ],
     [
@@ -54,7 +54,7 @@
         "request": "POST /oauth/revoke",
         "authorization": null,
         "form": {
-          "token": "contract-access-refreshed",
+          "token": "relogin-access",
           "client_id": "monkeyai-desktop"
         }
       },
@@ -62,7 +62,7 @@
         "request": "POST /oauth/revoke",
         "authorization": null,
         "form": {
-          "token": "contract-refresh-refreshed",
+          "token": "relogin-refresh",
           "client_id": "monkeyai-desktop"
         }
       }

@@ -11,6 +11,7 @@ import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai
 import { truncateCodePoints, type CapabilitiesSnapshot, type SessionDeleteOptions, type SessionInfo, type SessionsDeleteResult } from '@monkeyai/protocol'
 import { CapabilityConflictError, CapabilityRegistry } from './capabilities/registry.ts'
 import { CapabilitySessions } from './capabilities/sessions.ts'
+import { isCredentialHandoff, type CredentialHandoff } from './identity/identity.ts'
 import { WorkspaceFiles } from './http/files.ts'
 import type { BillingClient } from './server/billing-client.ts'
 import type { FeedbackClient } from './server/feedback-client.ts'
@@ -90,6 +91,8 @@ export interface RuntimeOptions {
   onSessionDeleted?: (sessionId: string) => void
   /** 退出登录：撤销网关密钥与 OAuth token、删除凭据文件；本地 profile 没有 */
   logout?: () => Promise<void>
+  /** 宿主交来新登录的凭据；server 不是当前服务器时返回 false */
+  credentials?: (handoff: CredentialHandoff) => Promise<boolean>
 }
 
 export class Runtime {
@@ -110,6 +113,7 @@ export class Runtime {
   private readonly log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
   private readonly logout?: () => Promise<void>
+  private readonly credentials?: (handoff: CredentialHandoff) => Promise<boolean>
   private readonly capabilityRegistry = new CapabilityRegistry()
   private readonly capabilities: CapabilitySessions
   /** /files 的签名地址；本机 HTTP 面起来后才有 */
@@ -132,11 +136,12 @@ export class Runtime {
     this.log = opts.log ?? (() => {})
     this.models = new ModelRegistry(opts.local, this.configSync)
     // 能力带来的专家（设计能力的设计专家）随能力上下线
-    this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources, () => this.capabilities?.experts() ?? [])
+    this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources, () => this.capabilities?.experts() ?? [], this.log)
     this.store = new SessionStore(opts.profileDir, { onError: (id, error) => this.log(`session ${id} is unreadable and was skipped: ${error.message}`) })
     this.projects = new ProjectStore(opts.profileDir)
     this.onSessionDeleted = opts.onSessionDeleted
     this.logout = opts.logout
+    this.credentials = opts.credentials
     this.clients = new ClientRegistry((key) => {
       this.capabilityRegistry.dropOwner(key)
       this.sessions.onClientClosed()
@@ -310,7 +315,12 @@ export class Runtime {
           return this.capabilitiesSnapshot()
         })
         .onRequest(...spec(M.capabilitiesUnregister), ({ params, client }) => {
-          this.capabilityRegistry.unregister(params.id, this.clients.keyOf(client))
+          const key = this.clients.keyOf(client)
+          if (this.capabilityRegistry.owns(params.id, key)) {
+            // 先撤专家包再注销：注销会触发资源刷新，刷新时专家包得已经不在了
+            this.capabilities.unregistered(params.id)
+            this.capabilityRegistry.unregister(params.id, key)
+          }
           return this.capabilitiesSnapshot()
         })
         .onRequest(...spec(M.capabilitiesList), () => this.capabilitiesSnapshot())
@@ -439,8 +449,9 @@ export class Runtime {
           const stored = this.store.get(params.sessionId)
           if (!stored) throw RequestError.resourceNotFound(params.sessionId)
           if (!isAbsolute(stored.cwd) || !folderAvailable(stored.cwd)) throw RequestError.invalidParams({ reason: 'invalid_workspace' })
-          // 能力找回会话上下文：工作目录、模型、session/new 时点名给各能力的负载
-          return { cwd: stored.cwd, ...(stored.model ? { model: stored.model } : {}), ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) }
+          // 能力找回会话上下文：工作目录、模型（及它能不能看图）、session/new 时点名给各能力的负载
+          const modelConfig = stored.model ? this.models.runtimeConfig(stored.model, stored.thinking ?? null) : null
+          return { cwd: stored.cwd, ...(stored.model ? { model: stored.model } : {}), ...(modelConfig ? { supportsImages: Boolean(modelConfig.supports_images) } : {}), ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) }
         })
         // 设计能力生图用的模型与网关凭据：调用密钥只给能力进程
         .onRequest(...spec(M.gatewayImageModel), async ({ client }) => {
@@ -871,6 +882,16 @@ export class Runtime {
             return {}
           },
         )
+        .onRequest(
+          ...spec(M.authCredentials),
+          async ({ params, client }) => {
+            if (!this.clients.isCapabilityClient(client)) throw RequestError.invalidRequest({ reason: 'capability_only' })
+            if (!isCredentialHandoff(params)) throw RequestError.invalidParams({ reason: 'invalid_credentials' })
+            if (!this.credentials) throw RequestError.invalidRequest({ reason: 'unsupported' })
+            if (!(await this.credentials(params))) throw RequestError.invalidParams({ reason: 'server_mismatch' })
+            return {}
+          },
+        )
     )
   }
 
@@ -962,7 +983,9 @@ export class Runtime {
     for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id, options)
     const stored = this.store.get(id)
     await this.sessions.deleteSession(id)
+    // 能力没应答 released 也要把本机记录删干净：它另外会收到 session/deleted 广播
     await this.capabilities.revoke(id, true, stored ? { id, cwd: stored.cwd, ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) } : undefined)
+      .catch((error: unknown) => this.log(`capability release failed for ${id}: ${String(error)}`))
     this.store.delete(id)
     this.files?.service.forget(id)
     this.library.forgetSession(id)

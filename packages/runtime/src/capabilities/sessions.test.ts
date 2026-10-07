@@ -1,5 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { AgentContext } from '@agentclientprotocol/sdk'
 import { CAPABILITY_SESSION_HEADER, parseCapabilityManifest, type CapabilityManifest, type CapabilitySessionRequest, type ResourcePreferences } from '@monkeyai/protocol'
 import { BROWSER_TOOL_NAMES } from '@monkeyai/protocol/browser'
@@ -105,7 +109,16 @@ test('named capabilities get the session header, profile rules, tool whitelists 
   assert.equal(canvas.headers?.[CAPABILITY_SESSION_HEADER], 'session1')
   assert.deepEqual(canvas.tool_filter?.whitelist, ['canvas_get'])
   assert.ok(!decorated.mcp_config.servers.some(server => server.name === 'monkeyai-canvas-ui'), 'interface-only servers stay out of the engine')
-  assert.deepEqual(decorated.rules, [{ id: 'capability/design/task', path: '/work/.design/c1/TASK.md', version: '1', enabled: true }])
+  assert.deepEqual(decorated.rules, [{ id: 'capability/design/task', path: '/work/.design/c1/TASK.md', version: 'missing', enabled: true }], 'a rule file that does not exist yet gets a fixed version; the engine reports it unavailable')
+  // 规则文件的版本跟着内容走：引擎按 path+version 记规则，版本不变内容变了会被它丢掉
+  const dir = mkdtempSync(join(tmpdir(), 'monkeyai-capability-rule-'))
+  try {
+    mkdirSync(join(dir, '.design', 'c1'), { recursive: true })
+    const versioned = (text: string) => { writeFileSync(join(dir, '.design', 'c1', 'TASK.md'), text); return sessions.decorate(base(), preferences(), { ...scope, cwd: dir, capabilities: { design: { canvasId: 'c1' } } }).rules[0]!.version }
+    const first = versioned('first')
+    assert.equal(first, createHash('sha256').update('first').digest('hex'))
+    assert.notEqual(versioned('second'), first)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
   assert.deepEqual(decorated.builtin_tools.whitelist, ['Read'])
   // 变体要预加载的 canvas_apply 不在这份配置的白名单里，引擎用不了，不预加载
   assert.deepEqual(sessions.preloadTools(decorated, named), ['mcp__monkeyai-canvas__canvas_get'])
@@ -113,6 +126,27 @@ test('named capabilities get the session header, profile rules, tool whitelists 
   wider.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!.tool_filter = { whitelist: ['canvas_get', 'canvas_apply'] }
   assert.deepEqual(sessions.preloadTools(wider, named), ['mcp__monkeyai-canvas__canvas_get', 'mcp__monkeyai-canvas__canvas_apply'], 'variants add preloads by payload field')
   assert.deepEqual(sessions.decorate(base(), preferences(), { ...scope, capabilities: { design: {} } }).rules, [], 'a rule whose path needs a missing value is skipped')
+})
+
+test('naming a profile the manifest lacks installs nothing instead of everything', () => {
+  const registry = new CapabilityRegistry()
+  const logs: string[] = []
+  registry.register(parseCapabilityManifest({
+    schema_version: 1, kind: 'capability', id: 'design', version: '1',
+    provides: { mcp: [{ name: 'monkeyai-canvas', url: 'http://127.0.0.1:6000/mcp', agent: true, tools: ['canvas_get'] }] },
+    session: { profiles: { default: { rules: [{ id: 'task', path: '${cwd}/TASK.md' }] }, 'layer-agent': { mcp: { 'monkeyai-canvas': { whitelist: ['canvas_get'] } } } } },
+  }), { request: async () => ({}) } as unknown as AgentContext, 'owner')
+  const sessions = new CapabilitySessions({ registry, engine: { info: { name: 'fixture' } } as unknown as Engine, alive: () => true, log: line => logs.push(line) })
+  const typo = { ...scope, capabilities: { design: { profile: 'layer_agent' } } }
+  assert.deepEqual(sessions.unknownProfile(typo), { capability: 'design', profile: 'layer_agent' })
+  assert.equal(sessions.unknownProfile({ ...scope, capabilities: { design: { profile: 'layer-agent' } } }), undefined)
+  assert.equal(sessions.unknownProfile({ ...scope, capabilities: { design: {} } }), undefined)
+  const decorated = sessions.decorate(base(), preferences(), typo)
+  assert.equal(decorated.mcp_config.servers.length, 1)
+  assert.deepEqual(decorated.rules, [])
+  assert.deepEqual(sessions.preloadTools(decorated, typo), [])
+  sessions.decorate(base(), preferences(), typo)
+  assert.equal(logs.filter(line => line.includes('layer_agent')).length, 1, 'logged once')
 })
 
 test('a capability that comes back in a new process is told about active sessions again', async () => {

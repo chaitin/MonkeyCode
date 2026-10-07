@@ -388,7 +388,7 @@ skills/<n>/…       专家自带技能，整包拷入
 
 ### MCP
 
-宿主浏览器是独立资源来源：`SessionResources` 经能力编排（`runtime/capabilities/sessions.ts`）在最终引擎配置中追加 `monkeyai_browser`，使用会话偏好的 `mcp/monkeyai_browser` 与 `tool_states.monkeyai_browser` 开关；会话没有表态时默认开启，显式关过的会话保持关闭。其 endpoint / bearer 仅来自 main 注册的能力清单，保留在内存，不保存到用户 MCP 文件，也不进入配置视图。新建和恢复均在 `session/create` 之后通过资源更新加入该 server，触发引擎的工具发现。资源重试戳包含宿主 descriptor revision，旧凭据不会通过失败重试重新下发。关闭资源先撤销宿主执行权限，扩大范围在引擎更新成功后生效。细节见 [浏览器控制](BROWSER-CONTROL.md)。
+宿主浏览器是独立资源来源：`SessionResources` 经能力编排（`runtime/capabilities/sessions.ts`）在最终引擎配置中追加 `monkeyai_browser`，使用会话偏好的 `mcp/monkeyai_browser` 与 `tool_states.monkeyai_browser` 开关；会话没有表态时默认开启，显式关过的会话保持关闭。其 endpoint / bearer 仅来自 main 注册的能力清单，保留在内存，不保存到用户 MCP 文件，也不进入配置视图。新建和恢复均在 `session/create` 之后通过资源更新加入该 server，触发引擎的工具发现。资源重试戳包含能力注册表的 revision，旧凭据不会通过失败重试重新下发。关闭资源先撤销宿主执行权限，扩大范围在引擎更新成功后生效。细节见 [浏览器控制](BROWSER-CONTROL.md)。
 
 `configuration()` 把两个来源合并：
 

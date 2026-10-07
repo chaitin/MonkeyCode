@@ -15,7 +15,8 @@ export function canvasLayerPrompt(input: LayerTarget): string {
 
 export async function runLayerAgent(input: { request: RuntimeRequest; sessions: DesignSessions; context: DesignContext; target: LayerTarget; progress: LayerProgress }): Promise<void> {
   const { request, sessions, context } = input
-  if (context.supportsImages === false) throw new Error('当前会话模型不支持图片识别，请切换到支持视觉的模型后再分层')
+  // 能力进程重启后还没收到生命周期请求时 context 里没有这项：问 runtime，不能拿文本模型白跑一轮
+  if ((context.supportsImages ?? await sessions.supportsImages(context.sessionId)) === false) throw new Error('当前会话模型不支持图片识别，请切换到支持视觉的模型后再分层')
   const model = await sessions.model(context.sessionId)
   if (!model) throw new Error('当前会话没有可用的模型')
   const created = await request<acp.NewSessionResponse>(acp.methods.agent.session.new, {

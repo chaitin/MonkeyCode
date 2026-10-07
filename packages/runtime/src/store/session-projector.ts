@@ -81,10 +81,10 @@ export function finishProjection(state: ProjectionState, seq: number, at: string
   }))
 }
 
-/** 手动命名会覆盖 title；清空时从事件日志找回自动标题：最近一次引擎摘要，没有就用首条输入。 */
 /** 用提问当标题：空白折叠后取前 60 个码点 */
 const promptTitle = (text: string) => truncateCodePoints(collapseWhitespace(text), 60)
 
+/** 手动命名会覆盖 title；清空时从事件日志找回自动标题：最近一次引擎摘要，没有就用首条输入。 */
 export function titleFromEvents(info: Pick<SessionInfo, 'id' | 'cwd'>, newestFirst: Iterable<SessionEvent>): Pick<SessionInfo, 'title' | 'titleSource'> | undefined {
   let prompt = ''
   for (const event of newestFirst) {

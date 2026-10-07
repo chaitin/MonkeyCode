@@ -52,6 +52,6 @@ test('initialize, unknown methods, malformed frames and sessions without an acco
   await wire.call('session/new', { cwd: rt.workspace, mcpServers: [] })
   await wire.call('session/list', {})
   wire.raw('{not json')
-  await wire.until(() => wire.frames.filter((frame) => frame.direction === 'in').length >= 5, 'parse error reply')
+  await wire.until(() => wire.frames.some((frame) => frame.direction === 'in' && frame.message.id === null && 'error' in frame.message), 'parse error reply')
   expectGolden('handshake', transcript(wire, n))
 })

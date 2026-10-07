@@ -10,7 +10,7 @@ import { host } from '@/services/host'
 
 export type CapabilityNotification = (method: string, params: Record<string, unknown>) => void
 
-const clients = new Map<string, { key: string; client: Promise<Client> }>()
+const clients = new Map<string, { key: string; client: Promise<Client>; resolved?: Client }>()
 const listeners = new Map<string, Set<CapabilityNotification>>()
 const RETRY_MIN_MS = 500
 const RETRY_MAX_MS = 30_000
@@ -30,9 +30,10 @@ function retry(server: string): void {
   retries.set(server, setTimeout(() => { retries.delete(server); keep(server) }, delay))
 }
 
-function forget(server: string, client?: Promise<Client>): void {
+/** 丢掉一个服务的客户端；给了 only 就只在当前客户端正是它时丢（期间可能已经换过新的） */
+function forget(server: string, only?: Promise<Client> | Client): void {
   const entry = clients.get(server)
-  if (!entry || (client && entry.client !== client)) return
+  if (!entry || (only && entry.client !== only && entry.resolved !== only)) return
   clients.delete(server)
   void entry.client.then(value => value.close()).catch(() => {})
 }
@@ -59,8 +60,9 @@ async function open(server: string): Promise<Client> {
     await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, server)), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
     return value
   })()
-  clients.set(server, { key, client })
-  client.catch(() => forget(server, client))
+  const entry: { key: string; client: Promise<Client>; resolved?: Client } = { key, client }
+  clients.set(server, entry)
+  client.then(value => { if (clients.get(server) === entry) entry.resolved = value }, () => forget(server, client))
   return client
 }
 
@@ -77,9 +79,17 @@ function staleSession(error: unknown): boolean {
   return code === 404 || /Session not found/i.test(error instanceof Error ? error.message : String(error))
 }
 
+/** 连接已经断了（SDK 以 ConnectionClosed 拒绝所有在途请求）：这个客户端没用了 */
+function connectionLost(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === -32000 || /Connection closed/i.test(error instanceof Error ? error.message : String(error))
+}
+
 /**
  * 调能力的一个工具，返回它的结构化结果；工具报错时以它给的原因抛出。
- * 连不上或会话失效时换新客户端再试一次；工具本身执行过的不重试，免得改动做两遍
+ * 连不上或会话失效时换新客户端再试一次；工具本身执行过的不重试，免得改动做两遍。
+ * 一个服务的客户端由所有调用和订阅共用：只有会话失效或连接断了才换掉它，超时和工具自己的错误不动它，
+ * 否则一次超时会让同一客户端上正在跑的长操作（分层、抠图）一起失败，还会悄悄断掉画布通知
  */
 export async function callCapability<T>(server: string, tool: string, args: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
   const call = async () => {
@@ -89,8 +99,13 @@ export async function callCapability<T>(server: string, tool: string, args: Reco
     try {
       return { result: await client.callTool({ name: tool, arguments: args }, undefined, { timeout: options.timeout ?? 60_000, ...(options.onprogress ? { onprogress: options.onprogress, resetTimeoutOnProgress: true } : {}) }) }
     } catch (error) {
-      forget(server)
-      return { retry: staleSession(error), error }
+      const stale = staleSession(error)
+      if (stale || connectionLost(error)) {
+        forget(server, client)
+        // 有订阅的服务马上接回通知流
+        keep(server)
+      }
+      return { retry: stale, error }
     }
   }
   let attempt = await call()
@@ -104,7 +119,11 @@ export async function callCapability<T>(server: string, tool: string, args: Reco
   return (result.structuredContent as { result: T } | undefined)?.result as T
 }
 
-/** 订阅一个服务的通知；有订阅时保持连接，运行时重连后自动接回 */
+/**
+ * 订阅一个服务的通知；有订阅时保持连接，运行时重连后自动接回。
+ * 最后一个订阅者走了只停掉重试，客户端留着：它上面可能还有没跑完的调用（离开画布页面时分层还在跑），
+ * 它会在运行时断开或换地址时关掉
+ */
 export function onCapabilityNotification(server: string, listener: CapabilityNotification): () => void {
   let set = listeners.get(server)
   if (!set) listeners.set(server, set = new Set())
@@ -117,7 +136,6 @@ export function onCapabilityNotification(server: string, listener: CapabilityNot
       clearTimeout(retries.get(server))
       retries.delete(server)
       retryDelays.delete(server)
-      forget(server)
     }
   }
 }

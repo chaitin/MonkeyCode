@@ -27,6 +27,11 @@ import { uiTools, UI_TOOLS } from './ui.ts'
 const MAX_BODY_BYTES = 20 * 1024 * 1024
 const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
+/** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
+const PREVIOUS_BEARER_GRACE_MS = 30_000
+// 清单里报给引擎的工具名必须就是服务真的提供的：引擎建会话时逐个核对预加载的工具，少一个会话就建不起来
+if (DESIGN_CANVAS_TOOLS.length !== CANVAS_TOOLS.length || DESIGN_CANVAS_TOOLS.some((name, index) => CANVAS_TOOLS[index]!.name !== name)) throw new Error('design canvas tools out of sync with the protocol list')
+if (MEDIA_MCP_TOOLS.length !== MEDIA_TOOLS.length || MEDIA_MCP_TOOLS.some((name, index) => MEDIA_TOOLS[index]!.name !== name)) throw new Error('design media tools out of sync with their MCP list')
 
 export interface DesignCapabilityOptions {
   version: string
@@ -45,6 +50,7 @@ export class DesignCapability implements CapabilityProvider {
   readonly id = DESIGN_CAPABILITY_ID
   private readonly options: DesignCapabilityOptions
   private bearer = randomBytes(32).toString('base64url')
+  private previousBearer: { value: string; until: number } | null = null
   private server: LoopbackMcp | null = null
   readonly sessions: DesignSessions
   readonly canvas: DesignCanvasService
@@ -94,7 +100,7 @@ export class DesignCapability implements CapabilityProvider {
     this.server ??= await startLoopbackMcp({
       name: 'design-provider',
       maxBodyBytes: MAX_BODY_BYTES,
-      authenticate: token => token.length === this.bearer.length && timingSafeEqual(Buffer.from(token), Buffer.from(this.bearer)),
+      authenticate: token => sameToken(token, this.bearer) || (this.previousBearer !== null && Date.now() < this.previousBearer.until && sameToken(token, this.previousBearer.value)),
       routes: {
         '/mcp/canvas': statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: CANVAS_TOOLS, call: this.canvasTools.handle }),
         '/mcp/media': statelessMcp({
@@ -168,8 +174,9 @@ export class DesignCapability implements CapabilityProvider {
     return {}
   }
 
-  /** 引擎重启：旧引擎拿着的凭据作废，宿主随后按新清单重新注册 */
+  /** 引擎重启：旧引擎拿着的凭据作废，宿主随后按新清单重新注册；界面经 /cap 的调用在清单换过来之前还用旧凭据，留一小段宽限 */
   reset(): void {
+    this.previousBearer = { value: this.bearer, until: Date.now() + PREVIOUS_BEARER_GRACE_MS }
     this.bearer = randomBytes(32).toString('base64url')
   }
 
@@ -183,9 +190,15 @@ export class DesignCapability implements CapabilityProvider {
     try { template = await prepareDesignTemplate(request.cwd, selection, this.options.fetch ?? fetch) }
     // 模板下载与校验的错误是给人看的话（模板版本已变化、下载失败），原样作为原因交给界面
     catch (error) { throw RequestError.invalidParams({ reason: error instanceof Error ? error.message : String(error) }) }
-    const state = initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template)
+    let state: ReturnType<typeof initializeDesignTask>
+    try { state = initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template) }
+    catch (error) {
+      // 工作区写不进去（权限、磁盘满）：是这个会话的问题，不是设计能力不在
+      this.options.log(`design session ${request.sessionId} could not initialize its workspace: ${error instanceof Error ? error.message : String(error)}`)
+      throw RequestError.invalidParams({ reason: 'design_workspace_init_failed' })
+    }
     const added = { canvasId: state.canvasId!, localDesignPath: state.localDesignPath, ...(state.styleDecision ? { styleDecision: state.styleDecision } : {}) }
-    this.sessions.created(request.sessionId, request.cwd, { ...payload, ...added })
+    this.sessions.created(request.sessionId, request.cwd, { ...payload, ...added }, request.model.supportsImages)
     this.options.log(`design session ${request.sessionId} created canvas_id=${added.canvasId} design_type=${selection.designType}`)
     return { payload: added }
   }
@@ -220,11 +233,20 @@ export class DesignCapability implements CapabilityProvider {
     }
     try { return await call() }
     catch (error) {
-      // 渲染能力或 runtime 重启过，MCP 会话失效：换个客户端再试一次（截图没有副作用）
+      // 渲染能力或 runtime 重启过，MCP 会话失效：换个客户端再试一次（截图没有副作用）；别的错误照实报，不重复渲染
+      if (!staleRenderClient(error)) throw this.previewFailure(error)
       this.render = null
-      if (error instanceof Error && /canvas_preview|invalid_/.test(error.message)) throw error
-      return call()
+      try { return await call() }
+      catch (again) { throw this.previewFailure(again) }
     }
+  }
+
+  /** 引擎看到的是稳定的原因码；传输层或渲染能力的原话只进日志 */
+  private previewFailure(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/^[a-z][a-z0-9_]*$/.test(message)) return error instanceof Error ? error : new Error(message)
+    this.options.log(`canvas preview failed: ${message.replace(/[\r\n]+/g, ' ')}`)
+    return new Error('canvas_preview_failed')
   }
 
   private renderClient(): Promise<Client> {
@@ -241,6 +263,18 @@ export class DesignCapability implements CapabilityProvider {
     client.catch(() => { if (this.render?.client === client) this.render = null })
     return client
   }
+}
+
+function sameToken(token: string, expected: string): boolean {
+  const presented = Buffer.from(token), wanted = Buffer.from(expected)
+  return presented.length === wanted.length && timingSafeEqual(presented, wanted)
+}
+
+/** MCP 会话没了（runtime 或渲染能力重启）或连不上：请求没被处理，换个客户端重发是安全的 */
+function staleRenderClient(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  const message = error instanceof Error ? error.message : String(error)
+  return code === 404 || /Session not found|Connection closed|fetch failed|ECONNREFUSED|runtime_unavailable/i.test(message)
 }
 
 function sessionHeader(headers: Record<string, unknown>): string {

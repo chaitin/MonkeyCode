@@ -1,6 +1,6 @@
 import { resourcePresentation } from '@monkeyai/protocol/resource-ownership'
 import { resourceFolder, resourceRoot } from '../store/resource-paths.ts'
-import { legacyPackageVersion, packageVersion, publishPackage } from '../store/resource-package.ts'
+import { legacyPackageVersions, packageVersion, publishPackage } from '../store/resource-package.ts'
 import { createHash } from 'node:crypto'
 import { existsSync, rmSync, rmdirSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -67,14 +67,16 @@ export class ResourceLibrary {
   private readonly local: LocalConfig
   private readonly source: ResourceSync | null
   private readonly capabilityExperts: () => CapabilityExpert[]
+  private readonly log?: (line: string) => void
   /** 能力专家包按目录与工具集缓存：包有 16 MB，每次刷新重读不值 */
   private readonly loadedExperts = new Map<string, { fingerprint: string; loaded: LoadedExpert }>()
 
-  constructor(profileDir: string, local: LocalConfig, source: ResourceSync | null, capabilityExperts: () => CapabilityExpert[] = () => []) {
+  constructor(profileDir: string, local: LocalConfig, source: ResourceSync | null, capabilityExperts: () => CapabilityExpert[] = () => [], log?: (line: string) => void) {
     this.profileDir = profileDir
     this.local = local
     this.source = source
     this.capabilityExperts = capabilityExperts
+    this.log = log
     this.root = resourceRoot(profileDir)
     this.ledger = join(this.root, '.resource-versions.json')
     const experts = readJson<Record<string, CachedExpert>>(join(this.root, 'experts', '.compiled.json')) ?? {}
@@ -152,7 +154,10 @@ export class ResourceLibrary {
         let current = skill
         if (version !== skill.version) {
           // 旧版本按 localeCompare 排序算版本号：内容没变就换成新版本号重新发布一份；旧目录没有会话再用时由回收清掉
-          if (legacyPackageVersion(files) !== skill.version) throw new Error('Local skill version was modified')
+          if (!legacyPackageVersions(files).includes(skill.version)) {
+            this.log?.(`本机技能 ${skill.name} 的包内容与记录的版本不符（可能被改动过，或是在另一种系统语言下导入的旧版本）：请重新导入`)
+            throw new Error('Local skill version was modified')
+          }
           current = migrateLocalSkill(skill, files)
           this.known.add(skill.path)
         }

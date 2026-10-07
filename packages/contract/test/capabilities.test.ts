@@ -61,6 +61,8 @@ test('a capability registers, follows a session through its lifecycle, and serve
   await capability.until(() => phases().includes('closed'), 'closed phase')
   await page.call('session/delete', { sessionId })
   await capability.until(() => phases().includes('released'), 'released phase')
+  // 删除的广播先于页面拿到应答写进能力的连接，但要等它真的到了，之后发出的注销才排在它后面
+  await capability.until(() => capability.notifications('_monkeyai/session/deleted').length > 0, 'deleted broadcast')
   await capability.call('_monkeyai/capabilities/unregister', { id: CAPABILITY })
   await page.call('_monkeyai/capabilities/list', {})
 

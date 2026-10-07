@@ -37,6 +37,11 @@ test('a signed link serves workspace files without the runtime token, with range
   assert.equal(part.headers.get('content-range'), 'bytes 2-4/10')
   assert.equal(await part.text(), '234')
   assert.equal((await fetch(url, { headers: { range: 'bytes=20-30' } })).status, 416)
+  // 结束位置超过末尾按到末尾（RFC 7233）
+  const tail = await fetch(url, { headers: { range: 'bytes=8-30' } })
+  assert.equal(tail.status, 206)
+  assert.equal(tail.headers.get('content-range'), 'bytes 8-9/10')
+  assert.equal(await tail.text(), '89')
   assert.equal((await fetch(url, { method: 'POST' })).status, 405)
   // 页面里的相对路径继承同一个授权前缀
   const page = await fetch(f.base + f.files.link('session1', 'deck/index.html'))

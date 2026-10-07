@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { legacyPackageVersion, packageVersion } from '../store/resource-package.ts'
+import { legacyPackageVersions, packageVersion } from '../store/resource-package.ts'
 import { readSkillEntries } from '../store/skill-package.ts'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -307,12 +307,16 @@ test('local skills published under the old localeCompare digest move to the code
   const skill = installSkill(root, '---\nname: digest\ndescription: Digest order\n---\nbody', { 'Z.md': 'upper', 'a.md': 'lower' })
   const entries = readSkillEntries(skill.path)
   assert.equal(skill.version, packageVersion(entries))
-  const legacy = legacyPackageVersion(entries)
-  assert.notEqual(legacy, skill.version)
+  // 导入时的系统语言未必是现在的：用另一种排序规则（丹麦语把 aa 排在 z 后面）算出的旧版本号也要认
+  const legacy = createHash('sha256')
+  for (const file of [...entries].sort((a, b) => new Intl.Collator('da').compare(a.name, b.name))) legacy.update(JSON.stringify([file.name, file.data.length])).update(file.data)
+  const legacyVersion = legacy.digest('hex')
+  assert.ok(legacyPackageVersions(entries).includes(legacyVersion))
+  assert.notEqual(legacyVersion, skill.version)
   const folder = join(skill.path, '..')
-  const legacyPath = join(folder, legacy)
+  const legacyPath = join(folder, legacyVersion)
   renameSync(skill.path, legacyPath)
-  writeFileSync(join(folder, 'resource.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, 'resource.json'), 'utf8')), version: legacy }))
+  writeFileSync(join(folder, 'resource.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, 'resource.json'), 'utf8')), version: legacyVersion }))
 
   const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null)
   resources.refresh()

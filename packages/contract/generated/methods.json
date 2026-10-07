@@ -703,6 +703,27 @@
       }
     },
     {
+      "name": "_monkeyai/auth/credentials",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。server 必须是 runtime 正在用的服务器",
+      "params": {
+        "fields": {
+          "server": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "object",
+            "optional": true
+          },
+          "gatewayKey": {
+            "type": "object",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/config/get",
       "direction": "client→runtime",
       "kind": "request",

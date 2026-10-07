@@ -44,8 +44,27 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
   // 引擎拿到网关密钥去调模型；OAuth token 只留在 runtime 里
   assert.deepEqual(plaintextFiles(rt.root, [ACCESS_TOKEN, REFRESH_TOKEN]), [])
 
+  // 同一账号重新登录：宿主把新 token 交给跑着的 runtime，之后的控制面请求就用它；页面连接不能交
+  const page = await client(rt)
+  const refused = await page.call('_monkeyai/auth/credentials', { server: cp!.url, tokens: { accessToken: 'page-access', refreshToken: 'page-refresh', expiresAt: new Date(Date.now() + 3600_000).toISOString() } })
+  assert.deepEqual('error' in refused ? refused.error.data : null, { reason: 'capability_only' })
+  const host = await client(rt, { capability: true })
+  const mismatch = await host.call('_monkeyai/auth/credentials', { server: 'https://elsewhere.invalid', tokens: { accessToken: 'x', refreshToken: 'y', expiresAt: new Date(Date.now() + 3600_000).toISOString() } })
+  assert.deepEqual('error' in mismatch ? mismatch.error.data : null, { reason: 'server_mismatch' })
+  const malformed = await host.call('_monkeyai/auth/credentials', { server: cp!.url, tokens: { accessToken: 'x' } })
+  assert.deepEqual('error' in malformed ? malformed.error.data : null, { reason: 'invalid_credentials' })
+  const beforeHandoff = cp!.requests.length
+  await host.request('_monkeyai/auth/credentials', { server: cp!.url, tokens: { accessToken: 'relogin-access', refreshToken: 'relogin-refresh', expiresAt: new Date(Date.now() + 7200_000).toISOString() } })
+  await wire.request('_monkeyai/config/sync', {})
+  const afterHandoff = cp!.requests.slice(beforeHandoff).filter((request) => request.path.startsWith('/api/'))
+  assert.ok(afterHandoff.length > 0 && afterHandoff.every((request) => request.authorization === 'Bearer relogin-access'), JSON.stringify(afterHandoff))
+  assert.deepEqual(plaintextFiles(rt.profileDir, ['relogin-access', 'relogin-refresh']), [])
+  await host.close()
+  await page.close()
+
+  const beforeLogout = cp!.requests.length
   await wire.call('_monkeyai/auth/logout', {})
-  const logout = cp!.requests.slice(startup).filter((request) => request.path !== '/.well-known/oauth-authorization-server')
+  const logout = cp!.requests.slice(beforeLogout).filter((request) => request.path !== '/.well-known/oauth-authorization-server')
   assert.equal(existsSync(join(rt.profileDir, 'credentials.enc.json')), false)
   await wire.call('_monkeyai/config/sync', {})
 
@@ -53,7 +72,7 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
     startup: requests(cp!.requests.slice(0, startup), n, true),
     // 撤网关密钥在前（要用 access token），两个 token 的撤销可以并发
     logout: [requests(logout.slice(0, 1), n, false), requests(logout.slice(1), n, true)],
-    afterLogout: requests(cp!.requests.slice(startup).filter((request) => !logout.includes(request)), n, true),
+    afterLogout: requests(cp!.requests.slice(beforeLogout).filter((request) => !logout.includes(request)), n, true),
   })
   await rt.stop()
   for (const secret of SECRETS) assert.equal(rt.logs().includes(secret), false, 'secrets never reach the logs')

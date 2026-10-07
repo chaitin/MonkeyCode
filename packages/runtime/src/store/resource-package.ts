@@ -9,9 +9,17 @@ export function packageVersion(files: ZipEntry[]): string {
   return digestFiles([...files].sort((a, b) => compareCodePoints(a.name, b.name)))
 }
 
-/** 旧版本按 localeCompare 排序算的版本号（随 ICU 与区域设置变）；只用来认出旧的本机技能并换成新版本号 */
-export function legacyPackageVersion(files: ZipEntry[]): string {
-  return digestFiles([...files].sort((a, b) => a.name.localeCompare(b.name)))
+/**
+ * 旧版本按 localeCompare 排序算的版本号；只用来认出旧的本机技能并换成新版本号。
+ * localeCompare 的结果随当时的系统语言变（丹麦语把 aa 排在 z 后面），导入技能时的语言未必是现在的语言，
+ * 所以除了当前区域设置，再按几种常见的排序规则各算一遍，有一个对上就算
+ */
+export function legacyPackageVersions(files: ZipEntry[]): string[] {
+  const orderings: ((a: string, b: string) => number)[] = [(a, b) => a.localeCompare(b)]
+  for (const locale of ['en', 'zh', 'ja', 'de', 'fr', 'es', 'da', 'sv', 'nb', 'fi', 'tr', 'cs', 'pl']) {
+    try { orderings.push(new Intl.Collator(locale).compare) } catch { /* 运行环境没有这个区域设置 */ }
+  }
+  return [...new Set(orderings.map(compare => digestFiles([...files].sort((a, b) => compare(a.name, b.name)))))]
 }
 
 function digestFiles(files: ZipEntry[]): string {

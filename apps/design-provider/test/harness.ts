@@ -53,15 +53,34 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
 
   const logs: string[] = []
   let design!: DesignCapability
-  const host = new CapabilityHost({ name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
-  design = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => host.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}) })
-  await design.start()
-  host.addProvider(design)
-  host.connect(endpoint)
+  let host!: CapabilityHost
+  /** 起一个设计能力"进程"（新凭据、空内存）连到同一个 runtime；重启场景再调一次 */
+  const launch = async () => {
+    const h2 = new CapabilityHost({ name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
+    const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}) })
+    await d.start()
+    h2.addProvider(d)
+    h2.connect(endpoint)
+    design = d
+    host = h2
+  }
+  await launch()
   t.after(async () => { host.disconnect(); await design.close() })
   const watcher = h.client('design-watcher')
   await watcher.init()
+  const revision = async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).revision
   await eventually(async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'design'), 'design capability registration')
+  /** 像 main 重启设计能力进程那样：旧的断开，新的注册上来（新凭据） */
+  const restartDesign = async () => {
+    const before = await revision()
+    host.disconnect()
+    await design.close()
+    await eventually(async () => (await revision()) > before, 'design capability dropped')
+    const dropped = await revision()
+    await launch()
+    await eventually(async () => (await revision()) > dropped, 'design capability re-registered')
+    return design
+  }
 
   // 界面：MCP 客户端经 runtime 的 /cap，收通知与进度
   const notifications: { method: string; params: Record<string, unknown> }[] = []
@@ -77,10 +96,16 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     return (result.structuredContent as { result: T }).result
   }
 
+  type EngineConfig = { rules: { id: string; path: string }[]; builtin_tools?: { whitelist?: string[] }; mcp_config: { servers: { name: string; url?: string; headers?: Record<string, string>; tool_filter?: { whitelist?: string[] } }[] } }
   /** 会话建好时引擎收到的配置 */
   const created = (sessionId: string) => {
     const entry = [...h.engineLog()].reverse().find(item => item.direction === 'in' && item.message.method === 'session/create' && item.message.params?.session_id === sessionId)
-    return entry?.message.params as { expert_id?: string; preload_tools?: string[]; permission_mode?: string; resource_config: { rules: { id: string; path: string }[]; builtin_tools?: { whitelist?: string[] }; mcp_config: { servers: { name: string; url?: string; headers?: Record<string, string>; tool_filter?: { whitelist?: string[] } }[] } } } | undefined
+    return entry?.message.params as { expert_id?: string; preload_tools?: string[]; permission_mode?: string; resource_config: EngineConfig } | undefined
+  }
+  /** 引擎此刻拿着的会话配置：建会话时的，或之后最近一次热更新推下来的 */
+  const currentConfig = (sessionId: string): EngineConfig | undefined => {
+    const entry = [...h.engineLog()].reverse().find(item => item.direction === 'in' && (item.message.method === 'session/create' || item.message.method === 'session/resources/update') && item.message.params?.session_id === sessionId)
+    return (entry?.message.params as { resource_config?: EngineConfig } | undefined)?.resource_config
   }
 
   /**
@@ -88,7 +113,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
    * 引擎要求文本里的 JSON 与 structuredContent 一致，否则整次调用按协议错误失败（OhMyAgent internal/mcp/client.go），这里同样核对
    */
   const agentTool = async <T = any>(sessionId: string, server: 'monkeyai-canvas' | 'monkeyai-media', tool: string, args: Record<string, unknown>): Promise<{ isError?: boolean; result?: T; text?: string }> => {
-    const entry = created(sessionId)?.resource_config.mcp_config.servers.find(item => item.name === server)
+    const entry = currentConfig(sessionId)?.mcp_config.servers.find(item => item.name === server)
     if (!entry?.url) throw new Error(`${server} is not configured for ${sessionId}`)
     const client = new Client({ name: 'engine', version: '1' })
     await client.connect(new StreamableHTTPClientTransport(new URL(entry.url), { requestInit: { headers: entry.headers ?? {} } }))
@@ -106,7 +131,19 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     }
   }
 
-  return { ...h, endpoint, design, renders, notifications, logs, ui: call, created, agentTool }
+  /** 界面重新连一个 MCP 客户端（设计能力重启后旧客户端的会话作废，界面的 callCapability 会这样换） */
+  const freshUi = async () => {
+    const client = new Client({ name: 'design-ui-2', version: '1' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, DESIGN_UI_MCP_NAME)), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
+    t.after(() => client.close())
+    return async <T = any>(tool: string, args: Record<string, unknown>): Promise<T> => {
+      const result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: 120_000 })
+      if (result.isError) throw new Error((result.content as { type: string; text?: string }[]).find(part => part.type === 'text')?.text ?? 'capability_call_failed')
+      return (result.structuredContent as { result: T }).result
+    }
+  }
+
+  return { ...h, endpoint, get design() { return design }, renders, notifications, logs, ui: call, freshUi, created, currentConfig, agentTool, restartDesign }
 }
 
 export async function eventually(check: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {

@@ -41,7 +41,11 @@ const SAMPLES: [string, unknown, boolean, boolean?][] = [
   ['relative expert path', base({ provides: { experts: [{ id: 'e', path: 'experts/e' }] } }), false],
   ['too many servers', base({ provides: { mcp: Array.from({ length: 17 }, (_, i) => server({ name: 's' + i })) } }), false],
   ['profile name invalid', base({ session: { profiles: { 'bad name': {} } } }), false],
-  ['empty restrict match', base({ session: { profiles: { default: { restrict_servers: [{ match: [], whitelist: [] }] } } } }), false],
+  ['empty restrict match', base({ session: { profiles: { default: { restrict_servers: [{ match: [], whitelist: ['a'] }] } } } }), false],
+  ['empty restrict whitelist', base({ session: { profiles: { default: { restrict_servers: [{ match: ['a'], whitelist: [] }] } } } }), false],
+  // 引擎把空白名单当作不限制，所以清单不许写空数组
+  ['empty mcp whitelist', base({ session: { profiles: { default: { mcp: { tools: { whitelist: [] } } } } } }), false],
+  ['empty builtin whitelist', base({ session: { profiles: { default: { builtin_tools: { whitelist: [] } } } } }), false],
   ['variant value is an object', base({ session: { profiles: { default: { variants: [{ when: { kind: {} } }] } } } }), false],
   ['lifecycle not boolean', base({ lifecycle: 1 }), false],
   // 跨字段：schema 表达不了，只有解析器拒绝

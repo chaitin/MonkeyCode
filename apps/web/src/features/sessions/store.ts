@@ -322,8 +322,9 @@ export const useSessions = create<SessionsState>((set, get) => {
   const refreshDesign = (id: string) => {
     const current = connection.epoch()
     void designCall<DesignTaskState>('design_state', { sessionId: id }).then(design => {
-      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, design }))
-    }).catch(() => {})
+      // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新
+      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, designPending: false, design: view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design }))
+    }).catch(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
   }
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
@@ -549,7 +550,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const design = await designCall<DesignTaskState>('design_style_decision', { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
       patchView(id, view => ({ ...view, design }))
     },
-    applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design })) },
+    applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design, designPending: false })) },
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 

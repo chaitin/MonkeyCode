@@ -2,20 +2,19 @@ import { app, utilityProcess, type UtilityProcess } from 'electron'
 import designProviderEntry from '@monkeyai/design-provider?modulePath'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
+import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS, type RestartState } from './restart-policy'
 
 // 设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
-// main 只负责拉起它、把 runtime 的本机 HTTP 面交给它（每次 runtime 就绪都给新的），崩了按退避重启。
-// 它崩了只影响设计画布与媒体工具，对话照常；runtime 会把它的工具从会话里拿掉，回来时再装上。
-// 地址和 token 经 postMessage 交过去，不走环境变量，不进日志。
+// main 只负责拉起它、把 runtime 的本机 HTTP 面交给它（每次 runtime 就绪都给新的），崩了按和 runtime 一样的退避重启，
+// 连续起不来就熔断，冷却后再试。它不在线时普通对话不受影响；设计会话还能对话（专家包 runtime 记着），只是没有画布与媒体工具，
+// 新的设计会话建不了，它回来后工具再装上。地址和 token 经 postMessage 交过去，不走环境变量，不进日志。
 
-const RESTART_MIN_MS = 1_000
-const RESTART_MAX_MS = 30_000
 const STOP_GRACE_MS = 3_000
 
 let child: UtilityProcess | null = null
 let options: { version: string; expertDir: string } | null = null
 let endpoint: RuntimeEndpoint | null = null
-let failures = 0
+let restart: RestartState = initialRestartState()
 let timer: ReturnType<typeof setTimeout> | null = null
 let stopping = false
 
@@ -23,14 +22,14 @@ function start(): void {
   if (!options || child || stopping) return
   const proc = utilityProcess.fork(designProviderEntry, [], { serviceName: 'monkeyai-design', stdio: ['ignore', 'pipe', 'pipe'] })
   child = proc
-  const stdout = runtimeOutputLogger('stdout')
-  const stderr = runtimeOutputLogger('stderr')
+  const stdout = runtimeOutputLogger('stdout', 'design')
+  const stderr = runtimeOutputLogger('stderr', 'design')
   proc.stdout?.on('data', (data: Buffer) => stdout.write(data))
   proc.stderr?.on('data', (data: Buffer) => stderr.write(data))
   proc.postMessage({ type: 'init', version: options.version, expertDir: options.expertDir })
   proc.postMessage({ type: 'runtime', endpoint })
   // 起来一阵没崩就算稳定，之后的崩溃从第一级退避重新算
-  const settled = setTimeout(() => { failures = 0 }, RESTART_MAX_MS)
+  const settled = setTimeout(() => { restart = recordReady() }, RESTART_BACKOFF_MAX_MS)
   proc.on('exit', code => {
     clearTimeout(settled)
     stdout.flush()
@@ -38,7 +37,14 @@ function start(): void {
     if (child !== proc) return
     child = null
     if (stopping) return
-    const delay = Math.min(RESTART_MIN_MS * 2 ** failures++, RESTART_MAX_MS)
+    restart = recordUnexpectedExit(restart, Date.now())
+    const delay = restartDelayMs(restart, Date.now())
+    if (delay === null) {
+      // 启动即崩（原生模块加载失败之类）：不再每隔几十秒拉一次刷日志，冷却后再试一回
+      console.error(`[main] design provider exited ${restart.failures} times in a row (last code ${code}); design is unavailable, retrying in ${RESTART_COOLDOWN_MS}ms`)
+      timer = setTimeout(() => { timer = null; start() }, RESTART_COOLDOWN_MS)
+      return
+    }
     console.warn(`[main] design provider exited with code ${code}; restarting in ${delay}ms`)
     timer = setTimeout(() => { timer = null; start() }, delay)
   })

@@ -3,7 +3,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, utilityProcess, type UtilityProcess, type WebContents } from 'electron'
 import runtimeEntry from '@monkeyai/runtime?modulePath'
-import { credentialHandoff, currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook } from './accounts'
+import { credentialHandoff, currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setCredentialsHook, setLogoutHook, type CredentialHandoff } from './accounts'
 import { handle, none } from './ipc'
 import { runtimeOutputLogger } from './logging'
 import { resourcesDir } from './paths'
@@ -250,17 +250,41 @@ function whenReady(): Promise<void> {
   })
 }
 
-/** 退出登录前让运行时撤销这台设备的网关密钥与 OAuth token、删掉它的凭据文件；最多等 10 秒，失败不阻塞退出（main 随后兜底删文件） */
-async function logoutRuntime(): Promise<void> {
-  if (!capabilities || status !== 'ready') return
+/**
+ * 退出登录前让运行时撤销这台设备的网关密钥与 OAuth token、删掉它的凭据文件；最多等 10 秒。
+ * 返回它是否确认做完；没确认（没起来、还在启动或退避中、超时）时由 main 用数据密钥打开它的凭据文件自己撤销。
+ * 没就绪的运行时先停掉：它起来后还会把内存里的凭据写回文件，不能让它在 main 删完之后又写一份
+ */
+async function logoutRuntime(): Promise<boolean> {
+  if (!capabilities || status !== 'ready') {
+    if (child) {
+      transition = transition.catch(() => {}).then(() => stop())
+      await transition
+    }
+    return false
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), LOGOUT_TIMEOUT_MS) })
   try {
     await Promise.race([capabilities.request(M.authLogout.name, {}), limit])
+    return true
   } catch (error) {
     console.warn(`[main] runtime logout failed: ${(error as Error).message}`)
+    return false
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** 同一账号重新登录：新 token 直接交给就绪的运行时，不重启、不打断正在跑的任务；交不过去返回 false，调用方改走重启交接 */
+async function adoptRuntimeCredentials(accountId: string, credentials: CredentialHandoff['credentials']): Promise<boolean> {
+  if (!capabilities || status !== 'ready' || activeAccountId !== accountId) return false
+  try {
+    await capabilities.request(M.authCredentials.name, credentials)
+    return true
+  } catch (error) {
+    console.warn(`[main] runtime did not take the new credentials: ${(error as Error).message}`)
+    return false
   }
 }
 
@@ -303,6 +327,7 @@ export function setupRuntime(options: { webOrigin: string }): void {
     return transition
   })
   setLogoutHook(logoutRuntime)
+  setCredentialsHook(adoptRuntimeCredentials)
   // 页面要运行时的本机 HTTP 面：token 只交给我们自己窗口的主 frame（handle 已校验来源）
   handle('runtime:endpoint', none, event => readyRuntime(event.sender))
   app.on('before-quit', () => {

@@ -16,6 +16,12 @@ const RUNTIME_ENTRY = fileURLToPath(new URL('../../runtime/src/index.ts', import
 const PARENT_PORT_SHIM = fileURLToPath(new URL('../../runtime/src/test-helpers/parent-port-shim.ts', import.meta.url))
 export const FAKE_ENGINE = fileURLToPath(new URL('../../runtime/src/test-helpers/fake-engine.ts', import.meta.url))
 
+/** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项 */
+const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'USERPROFILE']
+function inheritedEnv(): Record<string, string> {
+  return Object.fromEntries(INHERITED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
+}
+
 /** 页面来源；只有它能带 Origin 连 /acp */
 export const WEB_ORIGIN = 'app://monkeyai'
 export const DATA_KEY = Buffer.alloc(32, 7).toString('base64')
@@ -72,7 +78,7 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   const proc: ChildProcess = fork(RUNTIME_ENTRY, ['--profile-dir', profileDir, '--engine-bin', engine], {
     execArgv: ['--import', PARENT_PORT_SHIM],
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, FAKE_ENGINE_LOG: engineLogFile, ...options.env },
+    env: { ...inheritedEnv(), FAKE_ENGINE_LOG: engineLogFile, ...options.env },
   })
   let output = ''
   proc.stdout!.on('data', (chunk) => (output += chunk))

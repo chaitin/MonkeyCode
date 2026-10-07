@@ -1,6 +1,7 @@
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { CanvasNodeReference } from '@monkeyai/protocol'
+import { codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
@@ -132,7 +133,7 @@ export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, met
       ? {}
       : {
           outputTruncated: meta?.outputTruncated === true,
-          outputLength: typeof meta?.outputLength === 'number' ? meta.outputLength : meta?.outputTruncated === true ? base.outputLength : output.length,
+          outputLength: typeof meta?.outputLength === 'number' ? meta.outputLength : meta?.outputTruncated === true ? base.outputLength : codePointLength(output),
         }
   return {
     ...base,
@@ -427,6 +428,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     agent: info.agent,
     // 设计状态先按会话负载给出；打开会话后向设计能力要的那份（含风格选择）不被历史刷新盖掉
     design: view.design ?? designFromPayload(info.capabilities?.design, info.id),
+    designPending: view.design ? view.designPending : Boolean(info.capabilities?.design),
     error: info.lastError,
     errorInTranscript: info.lastErrorInTranscript,
     loading: null,

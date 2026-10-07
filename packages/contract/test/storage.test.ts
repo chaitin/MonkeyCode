@@ -43,6 +43,10 @@ test('a finished conversation is stored as meta.json, events.jsonl and replay.js
   expectGolden('storage-session', files)
 
   const again = await launchRuntime({ root: rt.root, serverUrl: cp!.url })
-  t.after(() => again.dispose())
-  assert.deepEqual(n.value(await read(await client(again))), before)
+  try {
+    assert.deepEqual(n.value(await read(await client(again))), before)
+  } finally {
+    // 先停它再让第一个 runtime 的清理删目录（after 钩子按登记顺序跑，第一个 runtime 的在前）
+    await again.dispose()
+  }
 })

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { CAPABILITY_SESSION_HEADER, type CapabilityAvailability, type CapabilityCreateResponse, type CapabilityManifest, type CapabilityMcpServer, type CapabilityPhase, type CapabilityProfile, type CapabilityServerAccess, type CapabilitySessionRequest, type ResourcePreferences } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
@@ -74,6 +76,10 @@ export class CapabilitySessions {
   private resetting: Promise<void> | null = null
   /** 各能力当前由哪个连接注册 */
   private owners = new Map<string, unknown>()
+  /** 各能力最近一次在线时带来的专家包：能力下线（崩溃、重启中）期间仍发布，用它的会话还能对话，只是少了工具 */
+  private readonly rememberedExperts = new Map<string, CapabilityExpert[]>()
+  /** 已记过日志的"点名了不存在的 profile" */
+  private readonly unknownProfiles = new Set<string>()
 
   constructor(deps: CapabilitySessionsDeps) {
     this.deps = deps
@@ -138,9 +144,26 @@ export class CapabilitySessions {
       const named = Boolean(payload)
       if (!named && (!manifest.session?.auto || scope.namedOnly)) return []
       const profileName = typeof payload?.profile === 'string' ? payload.profile : 'default'
-      const profile = manifest.session?.profiles?.[profileName] ?? {}
+      const profile = manifest.session?.profiles?.[profileName] ?? (profileName === 'default' ? {} : undefined)
+      // 点名了清单里没有的 profile：什么都不装，不能当成"没写 profile"装上全部服务
+      if (!profile) {
+        if (!this.unknownProfiles.has(manifest.id + '\0' + profileName)) {
+          this.unknownProfiles.add(manifest.id + '\0' + profileName)
+          this.deps.log(`capability ${manifest.id}: profile ${profileName} is not in its manifest; nothing installed for sessions naming it`)
+        }
+        return []
+      }
       return [{ capability, profile, named, ...(payload ? { payload } : {}) }]
     })
+  }
+
+  /** 会话负载点名了清单里没有的 profile；新建会话时据此拒绝 */
+  unknownProfile(scope: CapabilityScope): { capability: string; profile: string } | undefined {
+    for (const [id, payload] of Object.entries(scope.capabilities ?? {})) {
+      const manifest = this.deps.registry.get(id)?.manifest
+      const profile = typeof payload.profile === 'string' ? payload.profile : 'default'
+      if (manifest && profile !== 'default' && !manifest.session?.profiles?.[profile]) return { capability: id, profile }
+    }
   }
 
   private installed(manifest: CapabilityManifest, profile: CapabilityProfile): CapabilityMcpServer[] {
@@ -153,12 +176,25 @@ export class CapabilitySessions {
     return this.applicable(scope).find(applied => applied.named && applied.profile.expert)?.profile.expert
   }
 
-  /** 在线能力带来的专家包 */
+  /**
+   * 能力带来的专家包。能力下线后沿用它最近一次在线时的清单：用它的会话照常能对话，只是这项能力的工具不在；
+   * 能力自己注销（unregistered）才真的撤下。重启 runtime 后要等能力重新注册才有
+   */
   experts(): CapabilityExpert[] {
-    return this.deps.registry.list().filter(capability => this.deps.alive(capability.owner)).flatMap(({ manifest }) => {
+    for (const capability of this.deps.registry.list()) {
+      if (!this.deps.alive(capability.owner)) continue
+      const { manifest } = capability
       const agent = (manifest.provides.mcp ?? []).filter(server => server.agent)
-      return (manifest.provides.experts ?? []).map(expert => ({ id: expert.id, dir: expert.path, capability: manifest.id, tools: agent.flatMap(server => server.tools), servers: agent.map(server => server.name) }))
-    })
+      const experts = (manifest.provides.experts ?? []).map(expert => ({ id: expert.id, dir: expert.path, capability: manifest.id, tools: agent.flatMap(server => server.tools), servers: agent.map(server => server.name) }))
+      if (experts.length) this.rememberedExperts.set(manifest.id, experts)
+      else this.rememberedExperts.delete(manifest.id)
+    }
+    return [...this.rememberedExperts.values()].flat()
+  }
+
+  /** 能力自己注销了：它的专家包跟着撤下 */
+  unregistered(id: string): void {
+    this.rememberedExperts.delete(id)
   }
 
   /** 点名但不在线的能力；新建会话时据此拒绝，免得建出一个缺了能力的会话 */
@@ -174,7 +210,8 @@ export class CapabilitySessions {
     await this.resetting
     if (!scope.capabilities) return undefined
     const merged = structuredClone(scope.capabilities)
-    await Promise.all(this.applicable(scope).filter(applied => applied.named && applied.capability.manifest.lifecycle).map(async applied => {
+    const targets = this.applicable(scope).filter(applied => applied.named && applied.capability.manifest.lifecycle)
+    const results = await Promise.allSettled(targets.map(async applied => {
       const id = applied.capability.manifest.id
       const params: CapabilitySessionRequest = { capability: id, sessionId: scope.id, cwd: scope.cwd, phase: 'creating', mode, model: { supportsImages }, stopped: false, servers: {}, ...(applied.payload ? { payload: applied.payload } : {}) }
       let result: CapabilityCreateResponse | undefined
@@ -188,6 +225,14 @@ export class CapabilitySessions {
       if (!isRecord(result.payload) || JSON.stringify(result.payload).length > 16_384) throw RequestError.invalidParams({ reason: 'invalid_capability_payload', capability: id })
       merged[id] = { ...merged[id], ...result.payload }
     }))
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) {
+      // 别的能力已经为这个会话准备过了：会话建不成，让它们放掉
+      await Promise.all(targets.flatMap((applied, index) => results[index]!.status === 'fulfilled'
+        ? [this.request(applied.capability, M.capabilitySession.name, { capability: applied.capability.manifest.id, sessionId: scope.id, cwd: scope.cwd, phase: 'released', mode, model: { supportsImages }, stopped: true, servers: {}, ...(applied.payload ? { payload: applied.payload } : {}) } satisfies CapabilitySessionRequest).catch(() => {})]
+        : []))
+      throw failed.reason
+    }
     return merged
   }
 
@@ -223,7 +268,7 @@ export class CapabilitySessions {
       }
       for (const rule of profile.rules ?? []) {
         const path = interpolate(rule.path, scope, payload)
-        if (path) rules.push({ id: `capability/${id}/${rule.id}`, path, version: '1', enabled: true })
+        if (path) rules.push({ id: `capability/${id}/${rule.id}`, path, version: ruleVersion(path), enabled: true })
         else this.deps.log(`capability ${id}: rule ${rule.id} skipped, its path needs a value the session does not have`)
       }
       const allowed = profile.builtin_tools?.whitelist
@@ -403,6 +448,14 @@ export class CapabilitySessions {
     const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('capability_timeout')), timeoutMs) })
     return Promise.race([capability.owner.request(method, params), timeout]).finally(() => clearTimeout(timer))
   }
+}
+
+/**
+ * 规则文件的版本：内容的摘要。引擎按 path+version 记住规则并核对内容，版本不变而内容变了会被它当作被篡改而丢掉；
+ * 能力的任务文件（DESIGN_TASK.md）会在会话进行中改写，所以版本要跟着内容走。读不到时给个固定值，由引擎报 resource_unavailable
+ */
+function ruleVersion(path: string): string {
+  try { return createHash('sha256').update(readFileSync(path)).digest('hex') } catch { return 'missing' }
 }
 
 /** ${cwd}、${sessionId}、${capability.<字段>}；缺值返回 undefined */

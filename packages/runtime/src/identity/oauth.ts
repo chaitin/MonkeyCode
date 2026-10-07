@@ -14,6 +14,8 @@ export interface TokenSet {
 export interface OAuthEndpoints {
   token: string
   revoke: string
+  /** 服务器明确答复过（有元数据，或没有这个端点）；网络不通时退回约定路径，但这个结果不该被缓存 */
+  settled: boolean
 }
 
 export class OAuthError extends Error {
@@ -31,15 +33,20 @@ export function isTokenSet(value: unknown): value is TokenSet {
 }
 
 export async function discoverEndpoints(serverUrl: string): Promise<OAuthEndpoints> {
-  const fallback: OAuthEndpoints = { token: `${serverUrl}/oauth/token`, revoke: `${serverUrl}/oauth/revoke` }
+  const fallback: OAuthEndpoints = { token: `${serverUrl}/oauth/token`, revoke: `${serverUrl}/oauth/revoke`, settled: true }
+  let response: Response
   try {
-    const response = await fetch(`${serverUrl}/.well-known/oauth-authorization-server`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })
+    response = await fetch(`${serverUrl}/.well-known/oauth-authorization-server`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })
+  } catch {
+    return { ...fallback, settled: false }
+  }
+  try {
     if (!response.ok) return fallback
     const metadata = (await response.json()) as Record<string, unknown>
     const origin = new URL(serverUrl).origin
     const sameOrigin = (url: unknown): url is string => typeof url === 'string' && URL.canParse(url) && new URL(url).origin === origin
     if (!sameOrigin(metadata.token_endpoint)) return fallback
-    return { token: metadata.token_endpoint, revoke: sameOrigin(metadata.revocation_endpoint) ? metadata.revocation_endpoint : fallback.revoke }
+    return { token: metadata.token_endpoint, revoke: sameOrigin(metadata.revocation_endpoint) ? metadata.revocation_endpoint : fallback.revoke, settled: true }
   } catch {
     return fallback
   }

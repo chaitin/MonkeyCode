@@ -8,11 +8,13 @@ import { startLoopbackMcp, statelessMcp, structuredResult, type CapabilityProvid
 export const RENDER_MCP_NAME = 'monkeyai-render'
 const TOOLS = [{
   name: 'render_html',
-  description: 'Render one HTML page in an isolated hidden window and return a JPEG screenshot as a data URL. Inline every asset first; the page cannot load workspace files or the network.',
+  description: 'Render one HTML page in an isolated hidden window and return a JPEG screenshot as a data URL. Inline every asset first; the page cannot load workspace files, and remote resources that do not arrive within the render deadline are left out.',
   inputSchema: { type: 'object' as const, properties: { session_id: { type: 'string' }, path: { type: 'string' }, html: { type: 'string' }, width: { type: 'integer', minimum: 64, maximum: 16384 }, height: { type: 'integer', minimum: 64, maximum: 16384 } }, required: ['session_id', 'path', 'html', 'width', 'height'], additionalProperties: false },
 }]
 /** 能力调用方的临时文档归属；窗口 ID 都是正数 */
 const RENDER_OWNER = -1
+/** 同时渲染的上限：每次渲染都是一个隐藏窗口（整个渲染进程），评审循环重试时不能无限制堆起来 */
+const MAX_CONCURRENT_RENDERS = 2
 
 export interface RenderOptions {
   version: string
@@ -24,6 +26,14 @@ export interface RenderOptions {
 export function renderCapability(options: RenderOptions): CapabilityProvider & { start(): Promise<void>; close(): Promise<void> } {
   const bearer = randomBytes(32).toString('base64url')
   let server: LoopbackMcp | null = null
+  let active = 0
+  const waiting: (() => void)[] = []
+  const slot = async <T>(run: () => Promise<T>): Promise<T> => {
+    if (active >= MAX_CONCURRENT_RENDERS) await new Promise<void>(resolve => waiting.push(resolve))
+    active++
+    try { return await run() }
+    finally { active--; waiting.shift()?.() }
+  }
   return {
     id: 'render',
     async start() {
@@ -36,7 +46,7 @@ export function renderCapability(options: RenderOptions): CapabilityProvider & {
           const { session_id: sessionId, path, html, width, height } = args as Record<string, unknown>
           if (!accountId || typeof sessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) || typeof path !== 'string' || typeof html !== 'string') throw new Error('invalid_render_request')
           if (![width, height].every(value => Number.isInteger(value) && (value as number) >= 64 && (value as number) <= 16_384)) throw new Error('invalid_preview_bounds')
-          return structuredResult({ data_url: await options.render(RENDER_OWNER, { accountId, sessionId }, path, html, width as number, height as number) })
+          return structuredResult({ data_url: await slot(() => options.render(RENDER_OWNER, { accountId, sessionId }, path, html, width as number, height as number)) })
         } }) },
       })
     },

@@ -49,7 +49,10 @@ function fixture(t) {
   let tokens = tokenSet('login')
   const revoked = []
   const oauth = { loginWithBrowser: async () => ({ user, tokens }), cancelLogin: () => {}, discoverEndpoints: async url => ({ revoke: url + '/oauth/revoke' }), revokeToken: async (_endpoints, token) => { revoked.push(token) } }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth, './ipc': ipc })
+  // runtime 的凭据文件由 main 兜底撤销：记下用的数据密钥，像真的那样删掉文件
+  const revokedStored = []
+  const identity = { revokeStoredCredentials: async ({ profileDir, dataKey }) => { revokedStored.push({ profileDir, dataKey: dataKey.toString('base64') }); rmSync(join(profileDir, 'credentials.enc.json'), { force: true }) } }
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth, './ipc': ipc, '@monkeyai/runtime/identity': identity })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
@@ -64,7 +67,7 @@ function fixture(t) {
   }
   // runtime 保管的凭据文件；main 只在退出登录、移除账号时兜底删它
   const runtimeCredentials = id => join(dir, 'profiles', id, 'credentials.enc.json')
-  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, revoked, runtimeCredentials, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setStorageAvailable: value => { storageAvailable = value } }
+  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, revoked, revokedStored, runtimeCredentials, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setTokens: value => { tokens = value }, setStorageAvailable: value => { storageAvailable = value } }
 }
 
 test('new account IDs are exactly the stable user ID and remain unchanged across server address changes', async t => {
@@ -102,13 +105,13 @@ test('legacy account ID, profile files and data key survive re-login through a n
   assert.deepEqual(f.accounts.credentialHandoff(legacyId).credentials, { server: newServer.url, tokens: tokenSet('login') })
 })
 
-test('same-address re-login preserves gateway credentials and restarts the runtime, different users stay isolated', async t => {
+test('same-address re-login preserves gateway credentials and restarts the runtime only when it cannot take the tokens live, different users stay isolated', async t => {
   const f = fixture(t)
   f.seed(userId)
   const stopped = []
   f.accounts.setBeforeAccountUpdate(async id => { stopped.push(id) })
   await f.login(oldServer)
-  assert.deepEqual(stopped, [userId], 'the running runtime holds the old tokens, so it is stopped and gets the new ones at its next start')
+  assert.deepEqual(stopped, [userId], 'no ready runtime to hand the tokens to: it is stopped and gets the new ones at its next start')
   assert.equal(f.accounts.credentialHandoff(userId).credentials.gatewayKey.api_key, 'old-gateway')
   f.setUser({ id: otherId, name: 'Other' })
   const result = await f.login(oldServer)
@@ -117,6 +120,27 @@ test('same-address re-login preserves gateway credentials and restarts the runti
   assert.equal(f.readIndex().accounts.length, 2)
   assert.equal(f.accounts.credentialHandoff(otherId).credentials.gatewayKey, undefined)
   assert.equal(f.accounts.getDataKey(userId), 'data-key')
+})
+
+test('re-login with a ready runtime hands the tokens over live: no restart, no copy in auth.json, stale copies revoked', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  const stopped = [], handed = []
+  f.accounts.setBeforeAccountUpdate(async id => { stopped.push(id) })
+  f.accounts.setCredentialsHook(async (id, credentials) => { handed.push([id, credentials]); return true })
+  f.setTokens(tokenSet('fresh'))
+  const result = await f.login(oldServer)
+  assert.equal(result.account.id, userId)
+  assert.deepEqual(handed, [[userId, { server: oldServer.url, tokens: tokenSet('fresh') }]])
+  assert.deepEqual(stopped, [], 'the runtime keeps running')
+  assert.equal(f.readAuth(userId).tokens, undefined, 'the runtime owns the tokens now')
+  assert.equal(f.readAuth(userId).loggedIn, true)
+  assert.deepEqual(f.revoked.sort(), ['old-access', 'old-refresh'], 'tokens that were still waiting in auth.json are superseded and revoked')
+  assert.equal(f.accounts.credentialHandoff(userId).credentials.gatewayKey.api_key, 'old-gateway')
+  // 换了地址：不能交给连着旧地址的 runtime，照旧停掉它
+  await f.login(newServer)
+  assert.deepEqual(stopped, [userId])
+  assert.deepEqual(handed.length, 1)
 })
 
 test('credentials are handed to the runtime once: release drops the host copy unless a newer login replaced it', async t => {
@@ -249,17 +273,32 @@ test('logout lets the runtime revoke first, then removes every local copy and re
   f.seed(userId)
   writeFileSync(f.runtimeCredentials(userId), '{"version":1}')
   const order = []
-  f.accounts.setLogoutHook(async () => { order.push(existsSync(f.runtimeCredentials(userId)) ? 'runtime asked while its file exists' : 'too late') })
+  f.accounts.setLogoutHook(async () => { order.push(existsSync(f.runtimeCredentials(userId)) ? 'runtime asked while its file exists' : 'too late'); return true })
   await f.handlers.get('auth:logout')({})
   assert.deepEqual(order, ['runtime asked while its file exists'])
   assert.equal(existsSync(f.runtimeCredentials(userId)), false, 'the runtime may be down: main removes its file anyway')
   assert.equal(f.readAuth(userId).loggedIn, false)
   assert.deepEqual(f.revoked.sort(), ['old-access', 'old-refresh'], 'tokens still waiting in auth.json are revoked by main')
+  assert.deepEqual(f.revokedStored, [], 'the runtime confirmed: nothing left for main to revoke')
   f.seed(userId)
   f.accounts.credentialHandoff(userId).release()
   f.revoked.length = 0
   await f.handlers.get('auth:logout')({})
   assert.deepEqual(f.revoked, [], 'tokens the runtime holds are its own to revoke')
+  // runtime 没能确认（没起来、崩溃退避中、超时）：main 用数据密钥打开它的凭据文件替它撤销
+  f.seed(userId)
+  f.accounts.credentialHandoff(userId).release()
+  writeFileSync(f.runtimeCredentials(userId), '{"version":1}')
+  f.accounts.setLogoutHook(async () => false)
+  await f.handlers.get('auth:logout')({})
+  assert.deepEqual(f.revokedStored, [{ profileDir: join(f.dir, 'profiles', userId), dataKey: Buffer.from('data-key', 'base64').toString('base64') }])
+  assert.equal(existsSync(f.runtimeCredentials(userId)), false)
+  // 移除账号同样撤销
+  f.seed(userId)
+  writeFileSync(f.runtimeCredentials(userId), '{"version":1}')
+  await f.handlers.get('accounts:remove')({}, userId, false)
+  assert.equal(f.revokedStored.length, 2)
+  assert.equal(existsSync(f.runtimeCredentials(userId)), false)
 })
 
 test('multiple legacy profiles for the same user are preserved and the selected profile is reused', () => {
@@ -296,7 +335,7 @@ test('runtime supervisor restarts for an address change while retaining the same
     kill() { this.killed = true; queueMicrotask(() => this.emit('exit', 0)); return true }
   }
   const electron = { app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null }, utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } } }
-  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', credentialHandoff: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {} }
+  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', credentialHandoff: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setCredentialsHook: () => {} }
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })

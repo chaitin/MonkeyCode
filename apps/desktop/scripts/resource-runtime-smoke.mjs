@@ -58,8 +58,7 @@ const server = createServer(async (request, response) => {
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 url = 'http://127.0.0.1:' + server.address().port
-// 与 src/main/runtime.ts 一样把内置设计专家目录交给 runtime；打包后的 worker 没法按自身位置找到 packages/design-expert
-const options = { profile, worker, engine, serverUrl: url, designExpert: join(root, 'packages/design-expert') }
+const options = { profile, worker, engine, serverUrl: url }
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
@@ -85,7 +84,7 @@ const inPage = (win, args) => win.webContents.executeJavaScript('(' + pageClient
 app.whenReady().then(async () => {
   app.dock?.hide();
   protocol.handle('app', () => new Response('<!doctype html><title>MonkeyAI</title>', { headers: { 'content-type': 'text/html' } }));
-  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe', env: { ...process.env, MONKEYAI_DESIGN_EXPERT_DIR: options.designExpert } });
+  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe' });
   let logs = '';
   child.stderr.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
   child.stdout.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });

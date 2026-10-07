@@ -60,10 +60,13 @@ export class Identity {
     if (this.state && this.state.server !== options.serverUrl) options.log('stored credentials belong to another server; ignoring them')
   }
 
-  /** 并入宿主交来的凭据；同一台服务器上已有的网关密钥保留 */
+  /**
+   * 并入宿主交来的凭据；同一台服务器上已有的网关密钥保留。
+   * 两套 token 都在时留到期晚的那套：真正的新登录总是更晚到期，而宿主在 ready 之前崩溃后重交的旧副本不能顶掉这边已经续期过的
+   */
   adopt(handoff: CredentialHandoff): void {
     const previous = this.state?.server === handoff.server ? this.state : null
-    const tokens = handoff.tokens ?? previous?.tokens
+    const tokens = newer(handoff.tokens, previous?.tokens)
     const gatewayKey = handoff.gatewayKey ?? previous?.gatewayKey
     this.save({ server: handoff.server, ...(tokens ? { tokens } : {}), ...(gatewayKey ? { gatewayKey } : {}) })
   }
@@ -92,8 +95,15 @@ export class Identity {
     this.save(null)
     const server = this.o.serverUrl
     if (!tokens || !server) return
-    const endpoints = await discoverEndpoints(server)
-    await Promise.all([revokeToken(endpoints, tokens.refreshToken), revokeToken(endpoints, tokens.accessToken)])
+    await revokeTokens(await this.endpointsOf(server), tokens)
+  }
+
+  /** 端点只缓存服务器明确答复过的；网络不通时退回的约定路径下次再问 */
+  private async endpointsOf(server: string): Promise<OAuthEndpoints> {
+    if (this.endpoints) return this.endpoints
+    const found = await discoverEndpoints(server)
+    if (found.settled) this.endpoints = Promise.resolve(found)
+    return found
   }
 
   private current(): StoredCredentials | null {
@@ -107,9 +117,10 @@ export class Identity {
     const left = Date.parse(tokens.expiresAt) - Date.now()
     if (left > REFRESH_BEFORE_MS) return tokens.accessToken
     let renewed: TokenSet
+    let endpoints: OAuthEndpoints | undefined
     try {
-      this.endpoints ??= discoverEndpoints(server)
-      renewed = await refreshTokens(await this.endpoints, tokens.refreshToken)
+      endpoints = await this.endpointsOf(server)
+      renewed = await refreshTokens(endpoints, tokens.refreshToken)
     } catch (error) {
       const code = error instanceof OAuthError ? error.code : 'network_error'
       this.o.log(`access token refresh failed: ${code}`)
@@ -121,21 +132,19 @@ export class Identity {
       }
       return Date.parse(tokens.expiresAt) - Date.now() > STALE_GRACE_MS ? tokens.accessToken : null
     }
-    // 续期期间退出了登录：不把新 token 写回去
+    // 续期期间退出了登录（或换了新登录）：新 token 不写回去，也不能留在服务端
     const latest = this.current()
-    if (latest?.tokens !== tokens) return latest?.tokens?.accessToken ?? null
+    if (latest?.tokens !== tokens) {
+      void revokeTokens(endpoints, renewed)
+      return latest?.tokens?.accessToken ?? null
+    }
     this.save({ ...latest, tokens: renewed })
     return renewed.accessToken
   }
 
   private read(): StoredCredentials | null {
     try {
-      const stored = readJson<{ version?: number; nonce?: string; ciphertext?: string }>(this.file)
-      if (!stored) return null
-      if (stored.version !== 1 || typeof stored.nonce !== 'string' || typeof stored.ciphertext !== 'string') throw new Error('unsupported format')
-      const value = JSON.parse(open(this.o.dataKey, { nonce: Buffer.from(stored.nonce, 'base64'), ciphertext: Buffer.from(stored.ciphertext, 'base64') })) as StoredCredentials
-      if (typeof value?.server !== 'string') throw new Error('unsupported format')
-      return { server: value.server, ...(isTokenSet(value.tokens) ? { tokens: value.tokens } : {}), ...(value.gatewayKey ? { gatewayKey: value.gatewayKey } : {}) }
+      return readCredentials(this.file, this.o.dataKey)
     } catch (error) {
       // 解不开（数据密钥换过）或损坏：当作没有凭据，下次保存时覆盖
       this.o.log(`credentials unreadable: ${error instanceof Error && error.message === 'unsupported format' ? 'unsupported format' : 'cannot decrypt'}`)
@@ -150,4 +159,47 @@ export class Identity {
     const sealed = seal(this.o.dataKey, JSON.stringify(value))
     writeJson(this.file, { version: 1, nonce: sealed.nonce.toString('base64'), ciphertext: sealed.ciphertext.toString('base64') })
   }
+}
+
+/** 读凭据文件；没有返回 null，格式不对或解不开抛错 */
+function readCredentials(file: string, dataKey: Buffer): StoredCredentials | null {
+  const stored = readJson<{ version?: number; nonce?: string; ciphertext?: string }>(file)
+  if (!stored) return null
+  if (stored.version !== 1 || typeof stored.nonce !== 'string' || typeof stored.ciphertext !== 'string') throw new Error('unsupported format')
+  const value = JSON.parse(open(dataKey, { nonce: Buffer.from(stored.nonce, 'base64'), ciphertext: Buffer.from(stored.ciphertext, 'base64') })) as StoredCredentials
+  if (typeof value?.server !== 'string') throw new Error('unsupported format')
+  return { server: value.server, ...(isTokenSet(value.tokens) ? { tokens: value.tokens } : {}), ...(value.gatewayKey ? { gatewayKey: value.gatewayKey } : {}) }
+}
+
+function newer(a: TokenSet | undefined, b: TokenSet | undefined): TokenSet | undefined {
+  if (!a || !b) return a ?? b
+  return Date.parse(b.expiresAt) > Date.parse(a.expiresAt) ? b : a
+}
+
+async function revokeTokens(endpoints: OAuthEndpoints | undefined, tokens: TokenSet): Promise<void> {
+  if (!endpoints) return
+  await Promise.all([revokeToken(endpoints, tokens.refreshToken), revokeToken(endpoints, tokens.accessToken)])
+}
+
+/**
+ * 宿主在 runtime 没法应答退出登录时（还没起来、崩溃退避中、超时）自己撤销 runtime 保管的凭据：
+ * 先用 access token 删这台设备的网关密钥，再撤销两个 token，最后删文件。顺序和 runtime 自己退出登录时一样。
+ * 文件解不开或没有就只删文件；撤销请求失败不抛，本地退出不能被它挡住
+ */
+export async function revokeStoredCredentials(options: { profileDir: string; dataKey: Buffer; log(line: string): void }): Promise<void> {
+  const file = join(options.profileDir, CREDENTIALS_FILE)
+  let stored: StoredCredentials | null = null
+  try { stored = readCredentials(file, options.dataKey) }
+  catch { options.log('stored credentials unreadable; deleting them without revocation') }
+  rmSync(file, { force: true })
+  if (!stored?.tokens) return
+  const { server, tokens, gatewayKey } = stored
+  if (gatewayKey) {
+    try {
+      await fetch(`${server.replace(/\/+$/, '')}/api/v1/api-keys/${encodeURIComponent(gatewayKey.id)}`, { method: 'DELETE', headers: { authorization: `Bearer ${tokens.accessToken}` }, signal: AbortSignal.timeout(15_000) })
+    } catch {
+      options.log('gateway key revocation failed; it expires on its own')
+    }
+  }
+  await revokeTokens(await discoverEndpoints(server), tokens)
 }

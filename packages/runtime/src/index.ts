@@ -114,6 +114,13 @@ async function setup(init: HostInit, identity: Identity): Promise<void> {
       await configSync?.revokeKey().catch((error: Error) => log(`revoke key failed: ${error.message}`))
       await identity.logout()
     },
+    // 同一账号重新登录：新 token 直接交给正在运行的 runtime，不用重启、不打断正在跑的任务
+    credentials: async (handoff) => {
+      if (handoff.server !== init.serverUrl) return false
+      identity.adopt(handoff)
+      await configSync?.refresh()
+      return true
+    },
   })
   configSync?.start()
 }

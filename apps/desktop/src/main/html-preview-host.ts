@@ -13,6 +13,8 @@ interface Preview extends WorkspaceScope {
 
 /** 每个窗口最多保留的预览视图数；每个视图是一个独立渲染进程，页面忘记 revoke 也不能无限堆 */
 export const MAX_PREVIEWS_PER_OWNER = 4
+/** 截图前最多等页面加载、字体和图片就绪这么久 */
+const RENDER_DEADLINE_MS = 20_000
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
 export class HtmlPreviewHost {
@@ -132,12 +134,22 @@ export class HtmlPreviewHost {
     renderer.webContents.on('will-frame-navigate', event => event.preventDefault())
     renderer.webContents.on('will-redirect', event => event.preventDefault())
     try {
-      await renderer.loadURL(url)
-      await renderer.webContents.executeJavaScript(`Promise.all([
-        document.fonts ? document.fonts.ready : true,
-        ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
-        ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
-      ]).then(() => true)`)
+      // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
+      const settled = (async () => {
+        await renderer.loadURL(url)
+        await renderer.webContents.executeJavaScript(`Promise.all([
+          document.fonts ? document.fonts.ready : true,
+          ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
+          ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
+        ]).then(() => true)`)
+      })()
+      let deadline: ReturnType<typeof setTimeout> | undefined
+      const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })
+      try {
+        if (await Promise.race([settled.then(() => 'settled' as const), expired]) === 'expired') console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
+      } finally { clearTimeout(deadline) }
+      settled.catch(() => {})
+      if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
       if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')

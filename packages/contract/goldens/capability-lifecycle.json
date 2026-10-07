@@ -244,6 +244,7 @@
       "result": {
         "cwd": "<root>/workspace",
         "model": "model",
+        "supportsImages": false,
         "capabilities": {
           "contract": {
             "taskFile": "TASK.md",
@@ -628,7 +629,7 @@
           {
             "id": "capability/contract/task",
             "path": "<root>/workspace/TASK.md",
-            "version": "1",
+            "version": "f113f14fdbe4589e11a3d8770d2ec439204e74d8dfd7cfcca0746cd468e7efa1",
             "enabled": true
           }
         ],

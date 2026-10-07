@@ -122,4 +122,6 @@ export interface SessionView {
   /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
   outline?: SessionOutlineEntry[]
   design?: DesignTaskState
+  /** 重新打开的设计会话：风格选择等状态还在向设计能力要，拿到之前别按负载里的旧状态问用户选风格 */
+  designPending?: boolean
 }

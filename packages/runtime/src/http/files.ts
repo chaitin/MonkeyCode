@@ -135,8 +135,9 @@ function sendFile(request: IncomingMessage, response: ServerResponse, path: stri
   if (range) {
     const match = /^bytes=(\d+)-(\d*)$/.exec(range)
     const start = match ? Number(match[1]) : NaN
-    const end = match && match[2] ? Number(match[2]) : stat.size - 1
-    if (!match || !Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= stat.size || end >= stat.size) {
+    // 结束位置超过文件末尾按到末尾（RFC 7233 2.1），播放器常按已知长度请求最后一段
+    const end = match && match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1
+    if (!match || !Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= stat.size) {
       response.writeHead(416, { ...common, 'content-range': `bytes */${stat.size}` })
       return void response.end()
     }

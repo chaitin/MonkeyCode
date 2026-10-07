@@ -27,7 +27,7 @@ export interface CapabilityProfile {
   /** 会话没有显式选专家时用这个专家 */
   expert?: string
   rules?: CapabilityRule[]
-  /** 要装的服务及各自的工具白名单；省略时装上所有 agent 服务 */
+  /** 要装的服务及各自的工具白名单（省略 whitelist 即该服务的全部工具，不能是空数组）；省略时装上所有 agent 服务 */
   mcp?: Record<string, { whitelist?: string[] }>
   preload_tools?: string[]
   builtin_tools?: { whitelist?: string[] }
@@ -137,10 +137,13 @@ class ManifestError extends Error {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function strings(value: unknown, pattern: RegExp, reason: string, max = 512): string[] {
-  if (!Array.isArray(value) || value.length > max || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw new ManifestError(reason)
+function strings(value: unknown, pattern: RegExp, reason: string, max = 512, min = 0): string[] {
+  if (!Array.isArray(value) || value.length > max || value.length < min || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw new ManifestError(reason)
   return [...value] as string[]
 }
+
+/** 工具白名单不能是空数组：引擎把空白名单当作"不限制"，和字面意思相反 */
+const whitelist = (value: unknown, max = 512) => strings(value, TOOL, 'invalid_capability_profile', max, 1)
 
 function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): CapabilityProfile {
   if (!isRecord(value)) throw new ManifestError('invalid_capability_profile')
@@ -162,23 +165,21 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
     for (const [name, entry] of Object.entries(value.mcp)) {
       const server = servers.get(name)
       if (!server || !server.agent || !isRecord(entry)) throw new ManifestError('invalid_capability_profile')
-      const whitelist = entry.whitelist === undefined ? undefined : strings(entry.whitelist, TOOL, 'invalid_capability_profile')
-      if (whitelist?.some(tool => !server.tools.includes(tool))) throw new ManifestError('invalid_capability_profile')
-      out.mcp[name] = whitelist ? { whitelist } : {}
+      const allowed = entry.whitelist === undefined ? undefined : whitelist(entry.whitelist)
+      if (allowed?.some(tool => !server.tools.includes(tool))) throw new ManifestError('invalid_capability_profile')
+      out.mcp[name] = allowed ? { whitelist: allowed } : {}
     }
   }
   if (value.preload_tools !== undefined) out.preload_tools = strings(value.preload_tools, PRELOAD, 'invalid_capability_profile', 128)
   if (value.builtin_tools !== undefined) {
     if (!isRecord(value.builtin_tools)) throw new ManifestError('invalid_capability_profile')
-    out.builtin_tools = value.builtin_tools.whitelist === undefined ? {} : { whitelist: strings(value.builtin_tools.whitelist, TOOL, 'invalid_capability_profile') }
+    out.builtin_tools = value.builtin_tools.whitelist === undefined ? {} : { whitelist: whitelist(value.builtin_tools.whitelist) }
   }
   if (value.restrict_servers !== undefined) {
     if (!Array.isArray(value.restrict_servers) || value.restrict_servers.length > 8) throw new ManifestError('invalid_capability_profile')
     out.restrict_servers = value.restrict_servers.map(rule => {
       if (!isRecord(rule)) throw new ManifestError('invalid_capability_profile')
-      const match = strings(rule.match, TOOL, 'invalid_capability_profile', 32), whitelist = strings(rule.whitelist, TOOL, 'invalid_capability_profile', 128)
-      if (!match.length) throw new ManifestError('invalid_capability_profile')
-      return { match, whitelist }
+      return { match: strings(rule.match, TOOL, 'invalid_capability_profile', 32, 1), whitelist: whitelist(rule.whitelist, 128) }
     })
   }
   if (value.variants !== undefined) {
@@ -261,6 +262,7 @@ export function isManifestError(error: unknown): error is { reason: string } {
 
 const names = { type: 'string', pattern: NAME.source } as const
 const tools = (maxItems: number) => ({ type: 'array', maxItems, items: { type: 'string', pattern: TOOL.source } }) as const
+const toolWhitelist = (maxItems: number) => ({ ...tools(maxItems), minItems: 1 }) as const
 const preloads = { type: 'array', maxItems: 128, items: { type: 'string', pattern: PRELOAD.source } } as const
 
 /**
@@ -270,7 +272,7 @@ const preloads = { type: 'array', maxItems: 128, items: { type: 'string', patter
 export const CAPABILITY_MANIFEST_SCHEMA = {
   $schema: 'http://json-schema.org/draft-07/schema#',
   title: 'MonkeyAI capability manifest',
-  $comment: '解析器另查：mcp 服务名不重复；url 按 WHATWG URL 解析后必须是 http、主机为 127.0.0.1 / localhost / [::1]、不带用户名密码（schema 只认规范写法）；profiles.*.mcp 的键必须是 agent 为 true 的服务，whitelist 是该服务 tools 的子集',
+  $comment: '解析器另查：mcp 服务名不重复；url 按 WHATWG URL 解析后必须是 http、主机为 127.0.0.1 / localhost / [::1]、端口不超过 65535、不带用户名密码（schema 只认规范写法）；profiles.*.mcp 的键必须是 agent 为 true 的服务，whitelist 是该服务 tools 的子集',
   type: 'object',
   required: ['schema_version', 'kind', 'id', 'version', 'provides'],
   properties: {
@@ -320,9 +322,9 @@ export const CAPABILITY_MANIFEST_SCHEMA = {
           maxItems: 32,
           items: { type: 'object', required: ['id', 'path'], properties: { id: names, path: { type: 'string', minLength: 1, maxLength: 4096 } } },
         },
-        mcp: { type: 'object', additionalProperties: { type: 'object', properties: { whitelist: tools(512) } } },
+        mcp: { type: 'object', additionalProperties: { type: 'object', properties: { whitelist: toolWhitelist(512) } } },
         preload_tools: preloads,
-        builtin_tools: { type: 'object', properties: { whitelist: tools(512) } },
+        builtin_tools: { type: 'object', properties: { whitelist: toolWhitelist(512) } },
         variants: {
           type: 'array',
           maxItems: 16,
@@ -335,7 +337,7 @@ export const CAPABILITY_MANIFEST_SCHEMA = {
         restrict_servers: {
           type: 'array',
           maxItems: 8,
-          items: { type: 'object', required: ['match', 'whitelist'], properties: { match: { ...tools(32), minItems: 1 }, whitelist: tools(128) } },
+          items: { type: 'object', required: ['match', 'whitelist'], properties: { match: { ...tools(32), minItems: 1 }, whitelist: toolWhitelist(128) } },
         },
       },
     },

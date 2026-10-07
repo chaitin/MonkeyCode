@@ -29,7 +29,7 @@ export interface DesignContext {
 
 export type LayerProgress = (progress: { stage: 'identifying' | 'generating'; current?: number; total?: number }) => void
 
-export type SessionLookup = (sessionId: string) => Promise<{ cwd: string; model?: string; capabilities?: Record<string, Record<string, unknown>> }>
+export type SessionLookup = (sessionId: string) => Promise<{ cwd: string; model?: string; supportsImages?: boolean; capabilities?: Record<string, Record<string, unknown>> }>
 
 const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 
@@ -57,8 +57,8 @@ export class DesignSessions {
   }
 
   /** creating 之后负载里多了画布：之后的请求按新负载 */
-  created(sessionId: string, cwd: string, payload: DesignPayload): void {
-    this.known.set(sessionId, { sessionId, cwd, payload })
+  created(sessionId: string, cwd: string, payload: DesignPayload, supportsImages?: boolean): void {
+    this.known.set(sessionId, { sessionId, cwd, payload, ...(supportsImages !== undefined ? { supportsImages } : {}) })
   }
 
   forget(sessionId: string): void {
@@ -75,9 +75,17 @@ export class DesignSessions {
     const found = await this.lookup(sessionId)
     const payload = found.capabilities?.design as DesignPayload | undefined
     if (!payload) throw RequestError.invalidParams({ reason: 'not_a_design_session' })
-    const context: DesignContext = { sessionId, cwd: found.cwd, payload, ...(found.model ? { model: found.model } : {}) }
+    const context: DesignContext = { sessionId, cwd: found.cwd, payload, ...(found.model ? { model: found.model } : {}), ...(found.supportsImages !== undefined ? { supportsImages: found.supportsImages } : {}) }
     this.known.set(sessionId, context)
     return context
+  }
+
+  /** 会话当前的模型能不能看图；本进程还没从生命周期请求里得知时问 runtime（老 runtime 不给这个字段时为 undefined） */
+  async supportsImages(sessionId: string): Promise<boolean | undefined> {
+    const owner = this.owner(sessionId)
+    const known = this.known.get(owner)?.supportsImages
+    if (known !== undefined) return known
+    return (await this.lookup(owner)).supportsImages
   }
 
   /** 会话当前的模型（用户可能中途换过），每次都问 runtime */

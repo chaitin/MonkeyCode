@@ -174,6 +174,65 @@ test('a session naming an offline capability, or one that refuses to prepare, is
   assert.equal(list.sessions.length, 0)
 })
 
+test('a capability expert outlives the capability process; deletion and a failed creation still release the session', { timeout: 20000 }, async t => {
+  const h = await startRuntime(t)
+  const expertDir = expertBundle(h.root)
+  const phases: { sessionId: string; phase: string }[] = []
+  let refuseRelease = false
+  const design = drawing(expertDir, request => {
+    mkdirSync(join(request.cwd, '.drawing', request.sessionId), { recursive: true })
+    writeFileSync(join(request.cwd, '.drawing', request.sessionId, 'TASK.md'), 'TASK')
+    return { payload: { taskDir: `.drawing/${request.sessionId}` } }
+  })
+  const handlers = { session: (request: CapabilitySessionRequest) => {
+    phases.push({ sessionId: request.sessionId, phase: request.phase })
+    if (request.phase === 'released' && refuseRelease) throw new Error('provider busy')
+    return design.handlers.session(request)
+  } }
+  const first = await h.capability(design.manifest, handlers)
+  const c = h.client('drawing-client')
+  await c.init()
+  const experts = async () => ((await c.agent.request<{ experts: { id: string }[] }>(M.configGet.name, {})).experts.map(expert => expert.id))
+  assert.ok((await experts()).includes('drawing'))
+
+  // 能力进程崩溃（连接断开）：专家包仍在，已有会话重启引擎后照常对话，只是没有它的工具；新会话建不了
+  const sid = await c.newSession({ capabilities: { drawing: {} } })
+  first.close()
+  await until(() => !(h.runtime as unknown as { capabilityRegistry: { get(id: string): unknown } }).capabilityRegistry.get('drawing'), 'capability dropped')
+  assert.ok((await experts()).includes('drawing'), 'the expert stays published while the capability is offline')
+  await h.runtime.restartEngine()
+  await c.prompt(sid, 'still here')
+  const restored = h.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/create').at(-1)!.message.params as { expert_id?: string; resource_config: { mcp_config: { servers: { name: string }[] } } }
+  assert.equal(restored.expert_id, 'drawing')
+  assert.ok(!restored.resource_config.mcp_config.servers.some(server => server.name === 'pencil'), 'the offline capability contributes no servers')
+  await assert.rejects(c.newSession({ capabilities: { drawing: {} } }), (error: { data?: { reason?: string } }) => error.data?.reason === 'capability_unavailable')
+
+  // 能力回来：删除会话时它对 released 不应答，本机记录照样删掉
+  const second = await h.capability(design.manifest, handlers)
+  refuseRelease = true
+  await c.agent.request(acp.methods.agent.session.delete, { sessionId: sid })
+  assert.ok(phases.some(entry => entry.sessionId === sid && entry.phase === 'released'))
+  const list = await c.agent.request<acp.ListSessionsResponse>(acp.methods.agent.session.list, {})
+  assert.equal(list.sessions.length, 0)
+  refuseRelease = false
+
+  // creating 成功后别的点名能力拒绝：已经准备过的能力收到 released，默认工作区连它写的文件一起删
+  const refusing: CapabilityManifest = { schema_version: 1, kind: 'capability', id: 'refusing', version: '1', lifecycle: true, provides: {} }
+  await h.capability(refusing, { session: request => { if (request.phase === 'creating') throw new acp.RequestError(-32602, 'Invalid params', { reason: 'refused' }); return {} } })
+  const workspaces = () => existsSync(join(h.root, 'workspaces')) ? readdirSync(join(h.root, 'workspaces')).length : 0
+  const before = workspaces()
+  await assert.rejects(c.agent.request(acp.methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { model: MODEL_ID, capabilities: { drawing: {}, refusing: {} } } }), (error: { data?: { reason?: string } }) => error.data?.reason === 'refused')
+  const prepared = phases.filter(entry => entry.sessionId !== sid && entry.phase === 'creating').at(-1)!.sessionId
+  assert.ok(phases.some(entry => entry.sessionId === prepared && entry.phase === 'released'), 'the capability that prepared the session is told to let it go')
+  assert.equal(workspaces(), before, 'the workspace is removed even though the capability wrote into it')
+
+  // 点名了清单里没有的 profile：拒绝，不会装上全部服务
+  await assert.rejects(c.newSession({ capabilities: { drawing: { profile: 'layer_agent' } } }), (error: { data?: { reason?: string; profile?: string } }) => error.data?.reason === 'unknown_capability_profile' && error.data.profile === 'layer_agent')
+  // 能力自己注销：专家包跟着撤下
+  await second.connection.agent.request(M.capabilitiesUnregister.name, { id: 'drawing' })
+  assert.ok(!(await experts()).includes('drawing'))
+})
+
 test('only capability processes get the image model and its gateway key', async t => {
   const h = await startRuntime(t, { imageModel: true })
   const page = h.client('page')

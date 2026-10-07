@@ -237,7 +237,7 @@ renderer                       design-provider（MCP）              runtime
 
 代码在 `runtime/capabilities/`（`registry.ts` 注册表，`sessions.ts` 编排与生命周期，取代 `server/host-resources.ts`）、`runtime/http/capability-proxy.ts`（`/cap`）、`main/capabilities/`（main 作为能力进程）与 `main/browser/capability.ts`（浏览器清单）。与上文的出入：
 
-- **生命周期多了 `closed` 与 `stopped` 字段。** 阶段是 `preparing | active | stopped | resumed | closed | released`；`closed` 是会话关闭（不删记录），`released` 是删除。请求里带 `stopped`（本轮已取消）与 `servers: { <服务名>: { enabled, tools } }`，模式或模型变化按当前阶段重发。收放规则沿用 `HostResources`：`preparing` 只收窄；从未打开过访问的会话，能力不应答只记日志；打开过的必须得到应答，否则失败关闭。
+- **生命周期多了 `creating`、`closed` 与 `stopped` 字段。** 阶段是 `creating | preparing | active | stopped | resumed | closed | released`（`creating` 见 6.1）；`closed` 是会话关闭（不删记录），`released` 是删除。请求里带 `stopped`（本轮已取消）与 `servers: { <服务名>: { enabled, tools } }`，模式或模型变化按当前阶段重发。收放规则沿用 `HostResources`：`preparing` 只收窄；从未打开过访问的会话，能力不应答只记日志；打开过的必须得到应答，否则失败关闭。
 - **引擎重启走 `_monkeyai/capability/reset`。** runtime 清掉所有会话的访问记录，请求每个 lifecycle 能力；能力换凭据、重新 `register` 后应答，runtime 等到应答才装配会话。没应答的能力标 `capability_unresponsive`，重新注册即恢复。
 - **界面专用的服务单列。** 浏览器能力给界面的工具（`browser_state`、`browser_operation`、`browser_artifact`）与通知 `notifications/monkeyai/browser/changed` 放在 `monkeyai_browser_ui`（`agent: false`，有 MCP 会话、能经 SSE 推通知），不和引擎的 `monkeyai_browser` 混在一起：引擎那条是无会话的，界面那条要会话和通知。
 - **能力进程在 `initialize` 声明 `_meta.role = 'capability'`。** 审批与提问不投给它；它照样收广播（main 订阅 `_monkeyai/session/deleted`）。
@@ -285,13 +285,14 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 代码在 `apps/design-provider`：`capability.ts`（清单、生命周期、三个 MCP 服务）、`sessions.ts`（会话上下文）、`ui.ts`（界面工具）、`layers.ts`（自动分层）、`preview/`（截图）、`canvas/`、`media/`、`catalog/`、`task/`。能力进程共用的连接与 MCP 服务端在 `packages/capability-kit`（main 的浏览器与渲染能力也用它）。main 侧是 `main/design-provider.ts`。与上文的出入：
 
 - **新会话不走 `design_init`，走生命周期的 `creating` 阶段。** 界面只发一次 `session/new { _meta.capabilities.design: <选择> }`。runtime 拿到会话 ID、建好默认工作区之后、引擎建会话之前，请求点名它的 lifecycle 能力 `phase: 'creating'`（最多等 120 秒）；设计能力在这里校验选择、下载并校验模板、建画布、写 `design-context.json` 与 `DESIGN_TASK.md`，应答 `{ payload: { canvasId, localDesignPath } }`，runtime 浅合并进会话负载后再装配引擎配置（任务说明是规则 `${cwd}/${capability.localDesignPath}/DESIGN_TASK.md`）。这样普通对话的默认工作区也能直接建设计会话，`designSessionId` 从一开始就是真会话 ID。能力报错时原因原样带回（如“模板版本已变化”）；点名的能力不在线时 `session/new` 以 `capability_unavailable` 失败，不建出缺能力的会话。
-- **runtime 补的通用支持。** 清单 `provides.experts` 由 `ResourceLibrary` 从能力给的本机目录读出、校验（专家包要求的工具与服务必须是这项能力提供的）并发布，能力下线即消失；profile 的 `expert` 压过会话自己选的专家；新增 profile 字段 `restrict_servers`（会话里别的服务若开放了 `match` 的全部工具就只留 `whitelist`，设计会话据此收窄 OhMyDesign 连接器）；预加载只保留配置里真开放的工具；能力换了进程重新注册时，生命周期从头补发给新进程。
+- **runtime 补的通用支持。** 清单 `provides.experts` 由 `ResourceLibrary` 从能力给的本机目录读出、校验（专家包要求的工具与服务必须是这项能力提供的）并发布；能力下线（崩溃、重启中）期间沿用它最近一次在线时的专家包，用它的会话照常能对话，只是没有这项能力的工具，能力自己注销才撤下（runtime 重启后要等能力重新注册，这个空档里设计会话发消息会报专家不可用）；profile 的 `expert` 压过会话自己选的专家；新增 profile 字段 `restrict_servers`（会话里别的服务若开放了 `match` 的全部工具就只留 `whitelist`，设计会话据此收窄 OhMyDesign 连接器）；点名了清单里没有的 profile 什么都不装，新建会话时以 `unknown_capability_profile` 拒绝；能力规则的版本是文件内容的摘要（引擎按 path+version 记规则并核对内容，`DESIGN_TASK.md` 在选完风格后会改写，版本不跟着变引擎就把它丢了）；预加载只保留配置里真开放的工具；能力换了进程重新注册时，生命周期从头补发给新进程；建会话在 `creating` 之后失败（别的能力拒绝、引擎建不了）时，准备过的能力收到 `released`；本次新建的默认工作区在引擎还没碰过它时连能力写进去的文件一起删，引擎写过文件就保留、只删空目录。
 - **界面服务叫 `monkeyai-design`。** 引擎用的 `monkeyai-canvas`、`monkeyai-media` 无会话，按 `X-MonkeyAI-Session-ID` 区分会话；界面用的单独一个服务，有会话、应答走 SSE。工具与原来的 ACP 方法一一对应、参数同形：`design_catalog`、`design_catalog_detail`、`design_state`、`design_style_decision`、`canvas_get`、`canvas_apply`、`canvas_select`、`canvas_selected_sources`、`canvas_import_image`、`canvas_update_html`、`canvas_html_image_media`、`canvas_media`。通知是 `notifications/monkeyai/canvas/changed`、`…/canvas/jury`、`…/design/state`；分层进度是 `canvas_media` 的 MCP progress（`message` 为阶段名）。界面的能力客户端只在 MCP 会话失效时重发请求，执行过的改动不重试；订阅连不上按退避重试。
 - **设计状态。** runtime 只存创建时的负载；风格选择写在画布目录的 `design-context.json`，界面打开设计会话时要一次 `design_state`，变更经通知推送。没有用 MCP resource：现有界面要的就是一份 `DesignTaskState`。`DesignProvider`（OhMyDesign Host API）与 `_monkeyai/session/design/action` 删除，生产环境本来就没接。
 - **画布选区附件。** 发消息时界面向设计能力要 `canvas_selected_sources`（`{ name, uri, canvasNodeId }`），作为普通附件交给 `_monkeyai/session/queue`；`QueueInputAttachment` 多了 `canvasNodeId`。runtime 对消息里的画布节点引用只校验形状。
 - **截图。** 设计能力读画布文件、内联资源（`hydrateHtmlAssets` 挪到 `@monkeyai/protocol/html-artifact`，界面和它共用；合成预览搬进 `preview/composite.ts`），经 runtime 的 `/cap/monkeyai-render/mcp` 调渲染能力。`host.htmlPreview.render` 与 `_monkeyai/design/canvas/preview/*` 删除。
 - **一次性会话的工具调用。** 分层 Agent 的会话头是一次性会话自己的 ID，设计能力把它映射回主会话：读写主会话的画布，画布改动按主会话通知界面，媒体进度交给发起分层的那次界面调用。
-- **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放；`_monkeyai/session/workspace` 多返回 `model` 与 `capabilities`，能力进程重启后凭它找回会话上下文。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 随进程启动加载，没有做成首次使用时才加载：进程独立，加载成本不落在对话上。设计能力崩溃后 main 按 1 秒起、最长 30 秒的退避重启。
+- **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放；`_monkeyai/session/workspace` 多返回 `model`、`supportsImages` 与 `capabilities`，能力进程重启后凭它找回会话上下文（自动分层据此拒绝不能看图的模型）。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 随进程启动加载，没有做成首次使用时才加载：进程独立，加载成本不落在对话上。设计能力崩溃后 main 按和 runtime 一样的策略重启（1 秒起、最长 30 秒退避，连续 5 次起不来就熔断，一分钟后再试）；它的输出在日志里标为 `design`。引擎重启换凭据后，旧凭据再认 30 秒，界面经 `/cap` 的调用在 runtime 换上新清单前不会被拒。
+- **能力进程重启后的已知限制。** 进程里的东西会丢：画布选区（界面重新选一次就有）、Logo 模板去重记录（退回模型给的 `exclude_ids`）、正在跑的自动分层（一次性会话还在引擎里跑，但它的工具调用在新进程里找不到主会话而失败，界面那次调用已经报错）。引擎侧，正在跑的设计会话里预加载的画布与媒体工具会退成"需要 ToolSearch/ToolLoad 才能用"：引擎断开重连一个 MCP 服务后不再提升预加载工具，runtime 也没有在 `session/resources/update` 里补发预加载列表的字段；新会话不受影响。渲染截图按 `/cap` 调用时刻的当前账号归属预览分区，切换账号的瞬间可能落到另一个账号的分区。
 
 ## 7. 身份
 
@@ -312,9 +313,9 @@ OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公�
 runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再搬。代码在 `runtime/identity/`（`identity.ts` 保管与续期，`oauth.ts` 续期与撤销用到的端点）。
 
 - **交接。** main 登录拿到 token 后照旧用 safeStorage 暂存进 `auth.json`；下次启动 runtime 时经 `init.credentials {server, tokens?, gatewayKey?}` 交过去（`accounts.ts` 的 `credentialHandoff`）。runtime 先写进 `credentials.enc.json` 再报 `ready`，main 收到 `ready` 才删掉 `auth.json` 里的副本；期间又登录过（副本变了）就不删，下次启动再交。旧版本存在 `auth.json` 的网关密钥走同一条路迁过去，stdio 模式的 `gateway.enc.json` 由 runtime 启动时并入。
-- **重新登录。** 已有账号重新登录时 main 先停掉它的 runtime（`beforeAccountUpdate`），新 token 在下次启动时交过去：运行中的 runtime 只认自己文件里的那份。并入时同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器，和 `init.serverUrl` 不一致的一律不用，免得把 token 发给别的主机。
-- **续期。** 每次要用 access token 时，离到期不足 5 分钟就先换新，并发的请求只换一次；换新失败但旧 token 还有 30 秒以上就继续用，refresh token 被拒（`invalid_grant`）则丢掉 token，控制面请求以 401 提示重新登录。日志只记错误码，不记 token 或服务端的错误描述。
-- **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。然后 main 改写 `auth.json`、更新账号索引，并兜底删一次 `credentials.enc.json`（runtime 可能没在运行）；`auth.json` 里还没交出去的 token 由 main 撤销。移除账号与以前一样不撤销，只删本地凭据。
+- **重新登录。** 同一地址重新登录、runtime 正在运行时，main 经能力连接把新 token 交给它（`_monkeyai/auth/credentials`，只给 `_meta.role = capability` 的连接；`server` 必须是 runtime 正在用的服务器），runtime 并进凭据文件并立刻刷新目录，不重启、不打断正在跑的任务；换了地址、runtime 没就绪或交不过去，才停掉它（`beforeAccountUpdate`），新 token 在下次启动时交过去。并入时两套 token 都在就留到期晚的那套（宿主在 ready 之前崩溃后重交的旧副本不会顶掉已续期的），同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器，和 `init.serverUrl` 不一致的一律不用，免得把 token 发给别的主机。
+- **续期。** 每次要用 access token 时，离到期不足 5 分钟就先换新，并发的请求只换一次；换新失败但旧 token 还有 30 秒以上就继续用，refresh token 被拒（`invalid_grant`）则丢掉 token，控制面请求以 401 提示重新登录。续期期间退出了登录，换来的新 token 也撤销。OAuth 端点只缓存服务器明确答复过的发现结果，网络不通时退回的约定路径下次再问。日志只记错误码，不记 token 或服务端的错误描述。
+- **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。runtime 没能确认（没起来、还在启动或退避中、超时）时，main 先停掉它（免得它起来后把凭据又写回去），再用数据密钥打开 `credentials.enc.json` 替它按同样顺序撤销（`@monkeyai/runtime/identity` 的 `revokeStoredCredentials`），然后改写 `auth.json`、更新账号索引；`auth.json` 里还没交出去的 token 由 main 撤销。移除账号同样撤销 runtime 保管的凭据，再删本地数据。
 - **HostLink 只剩启动。** `token/request`、`gateway/save`、`logout`、`session/deleted`、`acp` 都已删除；会话删除由 main 的能力连接收 `_monkeyai/session/deleted` 广播。
 
 ## 8. 存储与数据归属
@@ -347,7 +348,7 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 
 | 阶段 | 内容 | 完成标准 | 工程周 |
 |---|---|---|---|
-| S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`sessionWorkspace()`、`HostResources` 删除；desktop 全功能回归 | 4–5 |
+| S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`HostResources` 删除，`sessionWorkspace()` 改为向 runtime 请求；desktop 全功能回归 | 4–5 |
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
@@ -392,6 +393,10 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 
 S3 期间契约套件抓到并修掉的问题：runtime 入口对 `/files` 的转发在 `serve()` 应答后又写一次响应头，任何 `/files` 请求都会让 runtime 崩溃；`_monkeyai/resources/preferences/set` 缺字段时报内部错误，改为按方法表拒绝（`missing_enabled` 等）。
 
+金样里有意保留、别的实现也必须一致的实现细节：`session/update` 的 `eventSeq` 与由它派生的消息 id（`u-turn-N`、`a-turn-N`）——它们写进 `replay.jsonl` 并被客户端当作消息身份，Go 内核要按同样的事件编号产生；只有队列这类并发场景（`channels()`）不比它们。
+
+S3 之后的整体审查（见提交记录）补了：runtime 保管的凭据在它没法应答退出登录时由 main 撤销、同一账号重新登录改为交接不重启（7.1）；能力下线期间专家包保留、删除会话不被能力拖住、建会话失败时的清理（6.1）；界面的能力客户端只在会话失效或连接断开时换掉、取消订阅不关客户端；渲染截图有 20 秒期限与并发上限；设计能力进程重启的熔断。契约套件对应补了 `_monkeyai/auth/credentials` 的场景与设计能力进程重启的测试。
+
 Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout 状态行），场景与金样不动；`packages/runtime` 删除前把 `fake-engine.ts` 与 `parent-port-shim.ts` 搬进契约包。
 
 ## 12. 与现有代码的对应
@@ -408,7 +413,8 @@ Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout
 | `store/*`（设计与媒体除外） | `internal/store`、`internal/workspace` | Go 内核 |
 | `server/host-resources.ts` | 删除，由清单编排取代 | — |
 | `server/design-*.ts`、`canvas-mcp.ts`、`media/*`、`store/design-canvas.ts`、`store/media.ts`、`builtin/design-expert-resource.ts` | `apps/design-provider` | 保留 TS |
-| `main/runtime.ts` 的通道部分、`workspace-host.ts` 的 `sessionWorkspace()`、`preview-http.ts` | 删除 | — |
+| `main/runtime.ts` 的通道部分、`preview-http.ts` | 删除 | — |
+| `workspace-host.ts` 的 `sessionWorkspace()` | 改为向 runtime 请求 `_monkeyai/session/workspace` | main |
 | `main/accounts.ts`（凭据部分）、`oauth.ts`、`credentials.ts` | 删除；Go 的 `internal/identity` | — |
 | `main/browser/setup.ts`、`html-preview-host.ts` | 改为能力注册与 MCP 工具 | main |
 | `web/services/acp/index.ts` 端口部分、`entities/design-canvas/store.ts` 的 ACP 调用、`renderCanvasPreview` | WebSocket 流、MCP 客户端、删除 | web |

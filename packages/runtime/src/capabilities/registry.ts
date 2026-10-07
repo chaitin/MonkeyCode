@@ -41,6 +41,10 @@ export class CapabilityRegistry {
     this.changed()
   }
 
+  owns(id: string, ownerKey: unknown): boolean {
+    return this.entries.get(id)?.ownerKey === ownerKey
+  }
+
   /** 只有注册它的连接能注销 */
   unregister(id: string, ownerKey: unknown): boolean {
     const entry = this.entries.get(id)

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "MonkeyAI capability manifest",
-  "$comment": "解析器另查：mcp 服务名不重复；url 按 WHATWG URL 解析后必须是 http、主机为 127.0.0.1 / localhost / [::1]、不带用户名密码（schema 只认规范写法）；profiles.*.mcp 的键必须是 agent 为 true 的服务，whitelist 是该服务 tools 的子集",
+  "$comment": "解析器另查：mcp 服务名不重复；url 按 WHATWG URL 解析后必须是 http、主机为 127.0.0.1 / localhost / [::1]、端口不超过 65535、不带用户名密码（schema 只认规范写法）；profiles.*.mcp 的键必须是 agent 为 true 的服务，whitelist 是该服务 tools 的子集",
   "type": "object",
   "required": [
     "schema_version",
@@ -177,7 +177,8 @@
                 "items": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
-                }
+                },
+                "minItems": 1
               }
             }
           }
@@ -199,7 +200,8 @@
               "items": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
-              }
+              },
+              "minItems": 1
             }
           }
         },
@@ -258,7 +260,8 @@
                 "items": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
-                }
+                },
+                "minItems": 1
               }
             }
           }

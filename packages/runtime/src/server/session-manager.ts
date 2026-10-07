@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmdirSync, statSync } from 'node:fs'
+import { mkdirSync, rmdirSync, rmSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -930,7 +930,14 @@ export class SessionManager {
     const scope: CapabilityScope = { ...(prepared ? { id: prepared.sessionId } : {}), cwd, ...(capabilities ? { capabilities } : {}), namedOnly: true }
     const empty: EngineResourceConfig = { revision: 1, rules: [], skills: [], experts: [], builtin_tools: {}, mcp_config: { servers: [] } }
     const resourceConfig = this.resources.decorate(empty, { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, scope)
-    const sessionId = await this.oneShots.create({ ...(prepared ? { sessionId: prepared.sessionId } : {}), cwd, ...configuration, permissionMode: mode, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) }, this.deps.clients.link(cx))
+    let sessionId: string
+    try {
+      sessionId = await this.oneShots.create({ ...(prepared ? { sessionId: prepared.sessionId } : {}), cwd, ...configuration, permissionMode: mode, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) }, this.deps.clients.link(cx))
+    } catch (error) {
+      // 引擎为点名的能力预留的会话目录没人认领：删掉，别留在磁盘上
+      if (prepared) await this.deps.engine.deleteSession(prepared.sessionId).catch(() => false)
+      throw error
+    }
     return { sessionId, modes: this.modeState(mode), _meta: { runOnce: true, cwd, model: meta.model } }
   }
 
@@ -972,6 +979,8 @@ export class SessionManager {
       await this.deps.capabilities?.ready()
       const missing = this.deps.capabilities ? this.deps.capabilities.missing({ cwd, capabilities }) : Object.keys(capabilities)
       if (missing.length) throw RequestError.invalidParams({ reason: 'capability_unavailable', capability: missing[0] })
+      const unknown = this.deps.capabilities?.unknownProfile({ cwd, capabilities })
+      if (unknown) throw RequestError.invalidParams({ reason: 'unknown_capability_profile', ...unknown })
     }
     const prepareStartedAt = Date.now()
     const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges, preparationDeadline)
@@ -980,6 +989,11 @@ export class SessionManager {
     let resourceConfig = prepared.config
     let activatedId: string | undefined
     let preparedId: string | undefined
+    /** 本次新建的默认工作区；没建成会话就收掉：引擎还没碰过它时连能力在 creating 阶段写的文件一起删，引擎写过文件就只删空目录 */
+    let createdWorkspace: string | undefined
+    let engineStarted = false
+    /** 能力的 creating 已经做完：之后失败要给它发 released，让它丢掉为这个会话准备的东西 */
+    let creatingScope: CapabilityScope | undefined
     try {
       const isDefaultWorkspace = !cwd.trim()
       if (isDefaultWorkspace) {
@@ -988,6 +1002,7 @@ export class SessionManager {
         // 目录名用和项目 ID 一样的 UUID：不删的工作区会越积越多，6 位随机尾巴太短，也不该靠 mkdtemp 的重试撞运气
         cwd = join(workspaces, `chat-${randomUUID()}`)
         mkdirSync(cwd, { mode: 0o700 })
+        createdWorkspace = cwd
       }
       // 点名的能力按会话识别请求（X-MonkeyAI-Session-ID），要在建会话前拿到 ID
       const preparedSession = capabilities ? await engine.prepareSession?.() : undefined
@@ -996,25 +1011,15 @@ export class SessionManager {
       // 点名的 lifecycle 能力先准备它自己的文件（设计能力建画布、下载模板），应答里补充的负载并进会话记录
       if (capabilities && preparedId) {
         const creatingAt = Date.now()
-        capabilities = await this.deps.capabilities?.create({ id: preparedId, cwd, capabilities }, mode, Boolean(configuration.modelConfig.supports_images)).catch((error: unknown) => {
-          // 能力没准备成：本次建的默认工作区还空着就收掉
-          if (isDefaultWorkspace) try { rmdirSync(cwd) } catch {}
-          throw error
-        }) ?? capabilities
+        capabilities = await this.deps.capabilities?.create({ id: preparedId, cwd, capabilities }, mode, Boolean(configuration.modelConfig.supports_images)) ?? capabilities
+        creatingScope = { id: preparedId, cwd, capabilities }
         mark('capabilities.create', creatingAt)
       }
       const scope: CapabilityScope = { ...(preparedId ? { id: preparedId } : {}), cwd, ...(capabilities ? { capabilities } : {}) }
       resourceConfig = this.resources.decorate(resourceConfig, resourcePreferences, scope)
       const createStartedAt = Date.now()
-      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) }).catch((error) => {
-        // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
-        if (isDefaultWorkspace) {
-          try {
-            rmdirSync(cwd)
-          } catch {}
-        }
-        throw error
-      })
+      engineStarted = true
+      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) })
       activatedId = r.sessionId
       mark('engine.createSession', createStartedAt)
       if (this.deps.closing()) throw new Error('Runtime is shutting down')
@@ -1055,11 +1060,19 @@ export class SessionManager {
         _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(capabilities ? { capabilities } : {}) },
       }
     } catch (error) {
-      if (activatedId && !this.sessions.has(activatedId)) {
-        await engine.destroySession(activatedId).catch(() => {})
-        this.resources.release(activatedId)
-      } else if (preparedId) {
-        await engine.deleteSession(preparedId).catch(() => false)
+      // 会话已经记下并装进了列表（之后的步骤才失败）：它是用户能看到的会话，什么都不能收
+      const kept = activatedId !== undefined && this.sessions.has(activatedId)
+      if (!kept) {
+        if (activatedId) {
+          await engine.destroySession(activatedId).catch(() => {})
+          this.resources.release(activatedId)
+        } else if (preparedId) {
+          await engine.deleteSession(preparedId).catch(() => false)
+        }
+        if (creatingScope) await this.deps.capabilities?.revoke(creatingScope.id!, true, creatingScope).catch(() => {})
+        // 会话没建成，这个工作区没人知道。引擎没碰过它：里面只有能力在 creating 阶段写的文件，一起删；引擎写过文件就保留，只删空目录
+        if (createdWorkspace && !engineStarted) rmSync(createdWorkspace, { recursive: true, force: true })
+        else if (createdWorkspace) try { rmdirSync(createdWorkspace) } catch {}
       }
       throw error
     } finally {

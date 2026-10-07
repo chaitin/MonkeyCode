@@ -5,7 +5,8 @@
   "description": "MonkeyAI agent runtime: speaks ACP to clients, drives an engine (ohmyagent first) underneath",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./identity": "./src/identity/identity.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
