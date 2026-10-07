@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // 把契约导出的方法表（packages/contract/generated/methods.json）生成 Go 内核的参数校验表：
 // apps/runtime/internal/app/methods_table.go。形状规则自动校验，手写的 checks 留在各处理函数里。
-//   node scripts/gen-go-methods.mjs
+//   node scripts/gen-go-methods.mjs           # 重新生成
+//   node scripts/gen-go-methods.mjs --check   # 只核对：生成结果与现有文件不同、或两份 engine-models.json 不一致时失败
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,5 +24,23 @@ for (const method of table.methods) {
   lines.push(`\t${JSON.stringify(method.name)}: {`, ...fields, '\t},')
 }
 lines.push('}', '')
-writeFileSync(join(root, 'apps/runtime/internal/app/methods_table.go'), lines.join('\n'))
+// 过一遍 gofmt：空表写成 {}，相邻的单行条目对齐
+const formatted = execFileSync('gofmt', [], { input: lines.join('\n'), encoding: 'utf8' })
+const target = join(root, 'apps/runtime/internal/app/methods_table.go')
+const check = process.argv.includes('--check')
+if (check) {
+  let failed = false
+  if (readFileSync(target, 'utf8') !== formatted) {
+    console.error('apps/runtime/internal/app/methods_table.go 过期：运行 node scripts/gen-go-methods.mjs')
+    failed = true
+  }
+  const protocolModels = readFileSync(join(root, 'packages/protocol/src/engine-models.json'), 'utf8')
+  const goModels = readFileSync(join(root, 'apps/runtime/internal/models/engine-models.json'), 'utf8')
+  if (JSON.stringify(JSON.parse(protocolModels)) !== JSON.stringify(JSON.parse(goModels))) {
+    console.error('apps/runtime/internal/models/engine-models.json 与 packages/protocol/src/engine-models.json 不一致')
+    failed = true
+  }
+  process.exit(failed ? 1 : 0)
+}
+writeFileSync(target, formatted)
 console.log(`generated ${table.methods.filter((m) => m.direction === 'client→runtime').length} method shapes`)

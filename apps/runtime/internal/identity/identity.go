@@ -236,11 +236,12 @@ func writeCredentials(file string, dataKey []byte, value *Credentials) error {
 	return os.Rename(temporary, file)
 }
 
-// Endpoints 是续期与撤销用到的 OAuth 端点；Settled 表示服务器明确答复过。
+// Endpoints 是登录、续期与撤销用到的 OAuth 端点；Settled 表示服务器明确答复过。
 type Endpoints struct {
-	Token   string
-	Revoke  string
-	Settled bool
+	Authorize string
+	Token     string
+	Revoke    string
+	Settled   bool
 }
 
 // OAuthError 是 token 端点的失败，只留错误码。
@@ -255,7 +256,7 @@ var httpClient = &http.Client{Timeout: httpTimeout}
 
 // DiscoverEndpoints 从 /.well-known/oauth-authorization-server 发现端点；只接受同源地址，配错时退回约定路径。
 func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
-	fallback := Endpoints{Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}
+	fallback := Endpoints{Authorize: serverURL + "/oauth/authorize", Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/.well-known/oauth-authorization-server", nil)
 	if err != nil {
 		return fallback
@@ -290,9 +291,12 @@ func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
 	if !ok {
 		return fallback
 	}
-	out := Endpoints{Token: token, Revoke: fallback.Revoke, Settled: true}
+	out := Endpoints{Authorize: fallback.Authorize, Token: token, Revoke: fallback.Revoke, Settled: true}
 	if revoke, ok := sameOrigin(metadata["revocation_endpoint"]); ok {
 		out.Revoke = revoke
+	}
+	if authorize, ok := sameOrigin(metadata["authorization_endpoint"]); ok {
+		out.Authorize = authorize
 	}
 	return out
 }
@@ -307,8 +311,12 @@ func originOf(value string) string {
 
 // RefreshTokens 用 refresh token 换一套新 token。
 func RefreshTokens(ctx context.Context, endpoints Endpoints, refreshToken string) (*TokenSet, error) {
-	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoints.Token, strings.NewReader(form.Encode()))
+	return tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}})
+}
+
+// tokenRequest 向 token 端点换一套 token；失败只留错误码，服务端的错误描述不进日志。
+func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*TokenSet, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, &OAuthError{Code: "network_error", Message: err.Error()}
 	}

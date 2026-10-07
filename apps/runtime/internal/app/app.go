@@ -142,6 +142,7 @@ func New(opts Options) (*App, error) {
 		}
 	})
 	a.capabilities = session.NewCapabilities(session.CapabilityDeps{Registry: a.capabilityRegistry, Engine: eng, Alive: func(client session.Client) bool { return a.clients.Alive(client) }, Log: log})
+	a.library.SetCapabilityExperts(a.capabilities.Experts)
 	// 能力上下线：告诉所有客户端，已激活的会话经热更新拿到新的服务列表
 	a.capabilityRegistry.OnChanged(func() {
 		if a.isClosing() {

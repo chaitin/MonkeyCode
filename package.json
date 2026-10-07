@@ -21,7 +21,7 @@
     "test:browser": "pnpm --filter @monkeyai/browser-extension test && go -C apps/browser-native-host test ./...",
     "engine": "node scripts/engine.mjs",
     "runtime:go": "go -C apps/runtime build -trimpath -o bin/monkeyai-runtime ./cmd/monkeyai-runtime",
-    "test:runtime-go": "go -C apps/runtime vet ./... && go -C apps/runtime test ./...",
+    "test:runtime-go": "node scripts/gen-go-methods.mjs --check && go -C apps/runtime vet ./... && go -C apps/runtime test ./...",
     "contract:go": "pnpm runtime:go && CONTRACT_KERNEL=go pnpm --filter @monkeyai/contract test",
     "package": "node scripts/package.mjs",
     "package:linux": "node scripts/package.mjs --linux --x64",

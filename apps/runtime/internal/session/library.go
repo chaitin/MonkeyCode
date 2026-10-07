@@ -705,6 +705,16 @@ type Library struct {
 	source         ResourceSource
 	log            func(string)
 	lastLedger     string
+	// capabilityExperts 给出在线能力带来的专家包；loadedExperts 按目录指纹缓存读过的包
+	capabilityExperts func() []CapabilityExpert
+	loadedExperts     map[string]cachedCapabilityExpert
+}
+
+// SetCapabilityExperts 登记能力专家包的来源（组合根在能力装配器就位后调用）。
+func (l *Library) SetCapabilityExperts(source func() []CapabilityExpert) {
+	l.mu.Lock()
+	l.capabilityExperts = source
+	l.mu.Unlock()
 }
 
 // NewLibrary 建资源库并读回账本。
@@ -894,6 +904,7 @@ func (l *Library) Refresh() {
 	for _, item := range definitions {
 		experts = append(experts, l.compileExpert(item.definition, item.available, item.server, item.ownership, item.rules, packages))
 	}
+	experts = l.compileCapabilityExperts(experts)
 	l.Experts = experts
 	if l.source == nil || l.source.Ready("experts") {
 		for id := range l.expertVersions {

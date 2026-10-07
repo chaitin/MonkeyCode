@@ -405,6 +405,21 @@ S4 开工前把套件补到能当移植的验收：`workspace`、`running`、`re
 
 Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout 状态行），场景与金样不动；`packages/runtime` 删除前把 `fake-engine.ts` 与 `parent-port-shim.ts` 搬进契约包。
 
+### 11.2 S4 的落地
+
+Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只依赖 `coder/websocket` 与 `google/uuid`），包的划分与第 12 节的表一致：`cmd/monkeyai-runtime`、`internal/host`、`internal/httpserver`、`internal/jsonrpc`、`internal/app`（方法登记与设置页视图，方法表由 `scripts/gen-go-methods.mjs` 从 `generated/methods.json` 生成为 `methods_table.go`）、`internal/session`（会话、资源协调、能力装配）、`internal/capability`（注册表与清单）、`internal/sync`（模型目录、账号资源目录、技能包）、`internal/controlplane`、`internal/identity`、`internal/engine`、`internal/store`、`internal/workspace`、`internal/discovery`（模型发现与 MCP 探测）、`internal/billing`。
+
+构建与验收：`pnpm runtime:go` 出二进制到 `apps/runtime/bin/monkeyai-runtime`；`pnpm contract:go` 让契约套件对 Go 内核跑（`CONTRACT_KERNEL=go`，二进制路径可由 `MONKEYAI_RUNTIME_BIN` 覆盖）。目前 25 个场景对 Go 全绿，包括投影对拍（`projector`）与存储格式冻结（`storage`）；`go -C apps/runtime vet ./... && go -C apps/runtime test ./...` 跑 Go 自己的单元测试。
+
+移植里值得记下的决定：
+
+- **代理码元。** JS 流式切片会把 emoji 切成一对落单的代理项；Go 内核用 `internal/wtf8` 把 `\uD800–\uDFFF` 映射到私用区哨兵码点，相邻的高低对再合回真实码点，写盘与发给客户端时还原成 `\uXXXX`，字节与 TS 一致。
+- **键序。** 引擎看到的连接器目录指纹要与 TS 的 `JSON.stringify` 同一串字节，而 Go 的 map 没有键序：解析结果里保留服务端 `tools` 的原文（`internal/sync` 的 `RawToolsKey`），发给客户端前去掉。专家包里的 `expert.json` 同样按 TS 的键序写出，两边算出同一个包版本。
+- **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
+- **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
+
+还没做完的：`login`/`logout` 子命令（`serve` 已就位）；main 改为 `child_process` 拉起 Go 二进制并删掉自己的 OAuth 与凭据代码（第 7 节）；安装包携带 Go 二进制属于 S5。
+
 ## 12. 与现有代码的对应
 
 | 现在 | 之后 | 去向 |
