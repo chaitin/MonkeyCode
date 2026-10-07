@@ -60,7 +60,7 @@ test('the shared reporter displays a detailed operation error and skips a previo
 })
 
 test('friendly errors translate shared error codes, including codes wrapped by Electron IPC', () => {
-  assert.equal(errors.friendlyError(new Error("Error invoking remote method 'acp:connect': Error: runtime_failed"), t), '运行时反复崩溃，稍后会自动重试。')
+  assert.equal(errors.friendlyError(new Error("Error invoking remote method 'runtime:endpoint': Error: runtime_failed"), t), '运行时反复崩溃，稍后会自动重试。')
   assert.equal(errors.friendlyError(new Error('login_timeout'), t), '登录超时，请重试。')
   assert.equal(errors.friendlyError(new Error('attachment_unavailable: report.pdf'), t), '附件不存在或无法读取。')
   assert.equal(errors.friendlyError({ code: 'credentials_locked', message: 'anything' }, t), '无法解锁系统密钥库中的凭据，请解锁钥匙串后重试。')

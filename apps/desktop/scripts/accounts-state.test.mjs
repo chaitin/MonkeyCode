@@ -46,7 +46,7 @@ function fixture(t) {
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
   const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, 'node:fs': fs })
-  const oauth = { loginWithBrowser: async () => ({ user: { id: userId, name: 'User' }, tokens: tokenSet('login') }), cancelLogin: () => {}, discoverEndpoints: async url => ({ token: url + '/oauth/token' }), refreshTokens: async () => tokenSet('refreshed'), revokeToken: async () => {} }
+  const oauth = { loginWithBrowser: async () => ({ user: { id: userId, name: 'User' }, tokens: tokenSet('login') }), cancelLogin: () => {}, discoverEndpoints: async url => ({ token: url + '/oauth/token' }), revokeToken: async () => {} }
   const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth, './ipc': ipc })
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(realFs.readFileSync(authPath(id), 'utf8'))
@@ -76,13 +76,14 @@ test('the hot path never touches the disk after startup', t => {
     assert.equal(f.call('auth:status').loggedIn, true)
     assert.equal(f.call('accounts:list').currentId, userId)
     assert.equal(f.accounts.getDataKey(userId), 'data-key-10')
-    assert.equal(f.accounts.getGatewayKey(userId), null)
   }
+  assert.equal(f.accounts.credentialHandoff(userId).credentials.tokens.accessToken, '10-access')
   assert.equal(f.reads.count, 0, 'account state and login state are served from memory')
-  f.accounts.saveGatewayKey(userId, { id: 'gateway', api_key: 'secret' })
-  assert.equal(f.accounts.getGatewayKey(userId).api_key, 'secret')
+  f.accounts.credentialHandoff(userId).release()
+  assert.equal(f.accounts.credentialHandoff(userId), null)
+  assert.equal(f.accounts.isLoggedIn(userId), true, 'handing the tokens to the runtime keeps the account signed in')
   assert.equal(f.reads.count, 0, 'writes update the memory copy instead of re-reading the file')
-  assert.equal(JSON.parse(readFileSync(join(f.accounts.profileDir(userId), 'auth.json'), 'utf8')).gatewayKey.cipher, 'safeStorage')
+  assert.equal(JSON.parse(readFileSync(join(f.accounts.profileDir(userId), 'auth.json'), 'utf8')).tokens, undefined)
 })
 
 test('legacy credentials migrate at startup for the current account and at login, but not on ordinary reads', t => {

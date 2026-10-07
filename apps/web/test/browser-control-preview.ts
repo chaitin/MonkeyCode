@@ -4,10 +4,11 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { Toaster } from '@monkeyai/ui/components/sonner'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { ACP_PORT_MESSAGE, createBrowserHost } from '@monkeyai/host-bridge'
+import { createBrowserHost } from '@monkeyai/host-bridge'
 import type { BrowserHostStatus, BrowserSessionState } from '@monkeyai/protocol/browser'
 import { BROWSER_TOOL_NAMES } from '@monkeyai/protocol/browser'
 import '../src/app/styles.css'
+import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 
 const hostState: BrowserHostStatus = { available: true, instance: 'preview', stateVersion: 1, registered: true, extensionId: 'preview', connections: [{ id: 'browser', installationId: 'fixture', browser: 'Google Chrome', version: '1.0.0', connectedAt: Date.now(), protocol: 3, tools: BROWSER_TOOL_NAMES }] }
 const sessionState: BrowserSessionState = { sessionId: 'preview-session', instance: 'preview', stateVersion: 1, available: true, enabled: false, mode: 'auto', tabs: [] }
@@ -16,11 +17,22 @@ const scenario = preview.get('scenario')
 hostState.extensionPath = '/Applications/MonkeyAI.app/Contents/Resources/browser-extension'
 if (scenario === 'setup' || scenario === 'install') { hostState.connections = []; hostState.registered = scenario === 'install' }
 if (scenario === 'ready') sessionState.enabled = true
-const listeners = new Set<(state: BrowserHostStatus) => void>(), ports = new Set<MessagePort>()
+const listeners = new Set<(state: BrowserHostStatus) => void>()
+const runtime = installPreviewRuntime(request => {
+  if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
+  if (request.method === '_monkeyai/session/browser/state') return structuredClone(sessionState)
+  if (request.method === '_monkeyai/session/resources/set') {
+    sessionState.enabled = request.params.change.enabled
+    // The agent reaches for a page as soon as it has the tools.
+    sessionState.tabs = sessionState.enabled ? [{ id: 'tab1', connectionId: 'browser', title: '订单查询 · Example', url: 'https://example.com/orders', documentVersion: 'doc1', state: 'ready' as const, revision: 1, expiresAt: Date.now() + 300_000 }] : []
+    changed()
+  } else if (request.method === 'session/set_mode') { sessionState.mode = request.params.modeId; changed() }
+  return {}
+})
 function changed() {
   hostState.stateVersion++; sessionState.stateVersion++
   for (const listener of listeners) listener(structuredClone(hostState))
-  for (const port of ports) port.postMessage({ jsonrpc: '2.0', method: '_monkeyai/session/browser/changed', params: structuredClone(sessionState) })
+  runtime.notify('_monkeyai/session/browser/changed', structuredClone(sessionState))
 }
 window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',
@@ -39,25 +51,7 @@ window.monkeyai = {
     resolveUnknown: async () => { sessionState.tabs[0].state = 'ready'; changed() },
     onState: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
   },
-  connectAcp: async requestId => {
-    const { port1, port2 } = new MessageChannel()
-    ports.add(port1)
-    port1.onmessage = ({ data: request }) => {
-      if (request.id === undefined || request.id === null) return
-      let result: unknown = {}
-      if (request.method === 'initialize') result = { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
-      else if (request.method === '_monkeyai/session/browser/state') result = structuredClone(sessionState)
-      else if (request.method === '_monkeyai/session/resources/set') {
-        sessionState.enabled = request.params.change.enabled
-        // The agent reaches for a page as soon as it has the tools.
-        sessionState.tabs = sessionState.enabled ? [{ id: 'tab1', connectionId: 'browser', title: '订单查询 · Example', url: 'https://example.com/orders', documentVersion: 'doc1', state: 'ready' as const, revision: 1, expiresAt: Date.now() + 300_000 }] : []
-        changed()
-      }
-      else if (request.method === 'session/set_mode') { sessionState.mode = request.params.modeId; changed() }
-      port1.postMessage({ jsonrpc: '2.0', id: request.id, result })
-    }
-    window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port2])
-  },
+  getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
 }
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(preview.get('lang') === 'en' ? 'en-US' : 'zh-CN')

@@ -1,29 +1,28 @@
 import { localMcpFile } from './store/resource-paths.ts'
 // MonkeyAI Agent 运行时入口。两种宿主模式：
 //   --stdio                      ACP over stdio（CLI 调试、以后的容器宿主）
-//   （Electron utilityProcess）   从 parentPort 收一个 MessagePort，ACP 跑在上面
-// Electron 宿主下另起本机 HTTP 面（http/server.ts），页面经 /acp 用 WebSocket 连进来。地址和 token 只经 ready 消息交给宿主，
-// 不落盘：引擎执行的命令以同一用户身份运行，读得到文件就能拿 token 连进来改掉审批模式。
+//   （Electron utilityProcess）   从 parentPort 收 init，起本机 HTTP 面（http/server.ts），页面与 main 都经 /acp 用 WebSocket 连进来
+// 地址和 token 只经 ready 消息交给宿主，不落盘：引擎执行的命令以同一用户身份运行，读得到文件就能拿 token 连进来改掉审批模式。
 // 运行时不 import 任何 Electron 模块（不变量 6）。
 import { parseArgs } from 'node:util'
 import type { Stream } from '@agentclientprotocol/sdk'
-import { messagePortStream, type PortLike } from './acp/message-port.ts'
 import { stdioStream } from './acp/stdio.ts'
 import { OhmyagentEngine } from './engines/ohmyagent/engine.ts'
 import type { PermissionMode } from './engines/types.ts'
 import { HostLink, type HostInit } from './host.ts'
 import { Runtime, RUNTIME_VERSION } from './runtime.ts'
 import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GatewayKey } from '@monkeyai/protocol'
-import { open, seal } from './crypto.ts'
+import { open } from './crypto.ts'
+import { CREDENTIALS_FILE, Identity } from './identity/identity.ts'
 import { AgentApi } from './server/api.ts'
 import { BillingClient } from './server/billing-client.ts'
 import { FeedbackClient } from './server/feedback-client.ts'
 import { startHttpServer, type RuntimeHttpServer } from './http/server.ts'
 import type { WorkspaceFiles } from './http/files.ts'
-import { readJson, writeJson } from './store/files.ts'
+import { readJson } from './store/files.ts'
 import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
 import { ResourceSync } from './sync/resources.ts'
@@ -67,27 +66,21 @@ let hostLink: HostLink | null = null
 let httpServer: RuntimeHttpServer | null = null
 let files: WorkspaceFiles | null = null
 
-function attach(stream: Stream, transport: 'websocket' | 'message-port'): void {
+function attach(stream: Stream, transport: 'websocket'): void {
   log(`acp connection opened (${transport})`)
   const conn = runtime!.app.connect(stream)
   void conn.closed.then(() => log(`acp connection closed (${transport})`))
 }
 
-/** 起本机 HTTP 面。过渡期起不来不算启动失败：宿主拿不到地址，页面退回 MessagePort */
+/** 起本机 HTTP 面；页面和 main 只经它连进来，起不来就是启动失败，由宿主带退避重启 */
 async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer | null> {
-  let server: RuntimeHttpServer
-  try {
-    server = await startHttpServer({
-      origins,
-      acp: (stream) => attach(stream, 'websocket'),
-      log,
-      capability: (name) => runtime?.capabilityTarget(name),
-      files: (request, response, grant, path) => files?.serve(request, response, grant, path) ?? response.writeHead(404).end(),
-    })
-  } catch (error) {
-    log(`http server failed to start: ${(error as Error).message}`)
-    return null
-  }
+  const server = await startHttpServer({
+    origins,
+    acp: (stream) => attach(stream, 'websocket'),
+    log,
+    capability: (name) => runtime?.capabilityTarget(name),
+    files: (request, response, grant, path) => files?.serve(request, response, grant, path) ?? response.writeHead(404).end(),
+  })
   if (exiting) {
     await server.close()
     return null
@@ -99,33 +92,33 @@ async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer 
   return server
 }
 
-async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>): Promise<void> {
-  const dataKey = Buffer.from(init.dataKey, 'base64')
-  if (dataKey.length !== 32) throw new Error('Missing profile data key')
-  let gatewayKey = init.gatewayKey
-  const keys = {
-    get: () => gatewayKey,
-    set: async (key: GatewayKey | null) => {
-      await persistKey(key)
-      gatewayKey = key
-    },
-  }
-  const l = new LocalConfig(profileDir, dataKey, { ephemeralKey: Boolean(init.ephemeralDataKey) })
+async function setup(init: HostInit, identity: Identity): Promise<void> {
+  const l = new LocalConfig(profileDir, dataKeyOf(init), { ephemeralKey: Boolean(init.ephemeralDataKey) })
   local = l
   let billing: BillingClient | undefined
   let feedback: FeedbackClient | undefined
   if (init.serverUrl && init.userId) {
-    const api = new AgentApi(init.serverUrl, token)
+    const api = new AgentApi(init.serverUrl, () => identity.accessToken())
     billing = new BillingClient(api, init.userId)
     feedback = new FeedbackClient(api, { clientVersion: init.clientVersion, platform: init.platform })
     resourceSync = new ResourceSync({ profileDir, api, log, userId: init.userId })
-    configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
+    configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys: identity.keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
     billing, feedback,
-    onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
+    // 网关密钥的撤销要用 access token，先撤它再撤 token
+    logout: async () => {
+      await configSync?.revokeKey().catch((error: Error) => log(`revoke key failed: ${error.message}`))
+      await identity.logout()
+    },
   })
   configSync?.start()
+}
+
+function dataKeyOf(init: HostInit): Buffer {
+  const dataKey = Buffer.from(init.dataKey, 'base64')
+  if (dataKey.length !== 32) throw new Error('Missing profile data key')
+  return dataKey
 }
 
 let exiting = false
@@ -156,31 +149,24 @@ process.on('unhandledRejection', (reason) => crash('unhandled rejection', reason
 
 if (args.stdio) {
   void (async () => {
-    const keyFile = join(profileDir, 'gateway.enc.json')
-    const encrypted = [keyFile, localMcpFile(profileDir)].filter((file) => existsSync(file))
+    const legacyKeyFile = join(profileDir, 'gateway.enc.json')
+    const encrypted = [join(profileDir, CREDENTIALS_FILE), legacyKeyFile, localMcpFile(profileDir)].filter((file) => existsSync(file))
     if (!process.env.MONKEYAI_DATA_KEY && encrypted.length)
       throw new Error(`MONKEYAI_DATA_KEY is not set, but this profile already has encrypted data: ${encrypted.join(', ')}. Set it to the base64 32-byte key those files were created with.`)
     // 没有给数据密钥时用一把只在内存里的临时密钥：什么都解不开也不允许写加密文件，退出即失效
     const ephemeral = !process.env.MONKEYAI_DATA_KEY
     if (ephemeral) log('MONKEYAI_DATA_KEY is not set: local MCP configuration cannot be saved and the gateway credential stays in memory only')
     const dataKey = Buffer.from(process.env.MONKEYAI_DATA_KEY ?? randomBytes(32).toString('base64'), 'base64')
-    const stored = readJson<{ ciphertext: string; nonce: string }>(keyFile)
-    const gatewayKey = stored
-      ? (JSON.parse(open(dataKey, { ciphertext: Buffer.from(stored.ciphertext, 'base64'), nonce: Buffer.from(stored.nonce, 'base64') })) as GatewayKey | null)
-      : null
-    await setup(
-      { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), gatewayKey, ephemeralDataKey: ephemeral, clientVersion: process.env.MONKEYAI_CLIENT_VERSION ?? 'stdio', platform: 'other' },
-      async () => process.env.MONKEYAI_ACCESS_TOKEN ?? null,
-      async (key) => {
-        // stdio 没有系统密钥库宿主；显式提供数据密钥时才持久化调用凭证，否则明确说明没有保存。
-        if (ephemeral) {
-          if (key) log('gateway credential created but not persisted: set MONKEYAI_DATA_KEY to keep it across restarts')
-          return
-        }
-        const value = seal(dataKey, JSON.stringify(key))
-        writeJson(keyFile, { ciphertext: value.ciphertext.toString('base64'), nonce: value.nonce.toString('base64') })
-      },
-    )
+    const init: HostInit = { serverUrl: process.env.MONKEYAI_SERVER_URL ?? null, userId: process.env.MONKEYAI_USER_ID ?? '', deviceName: 'stdio', dataKey: dataKey.toString('base64'), ephemeralDataKey: ephemeral, clientVersion: process.env.MONKEYAI_CLIENT_VERSION ?? 'stdio', platform: 'other' }
+    const identity = new Identity({ profileDir, dataKey, serverUrl: init.serverUrl, log, ephemeral, ...(process.env.MONKEYAI_ACCESS_TOKEN ? { accessToken: process.env.MONKEYAI_ACCESS_TOKEN } : {}) })
+    // 旧版 stdio 把网关密钥单独存在 gateway.enc.json：并进凭据文件
+    const legacy = readJson<{ ciphertext: string; nonce: string }>(legacyKeyFile)
+    if (legacy && init.serverUrl) {
+      const gatewayKey = JSON.parse(open(dataKey, { ciphertext: Buffer.from(legacy.ciphertext, 'base64'), nonce: Buffer.from(legacy.nonce, 'base64') })) as GatewayKey | null
+      if (gatewayKey && !identity.keys.get()) identity.adopt({ server: init.serverUrl, gatewayKey })
+      rmSync(legacyKeyFile, { force: true })
+    }
+    await setup(init, identity)
     const conn = runtime!.app.connect(stdioStream())
     void conn.closed.then(() => void shutdown())
   })().catch((error: Error) => {
@@ -190,26 +176,18 @@ if (args.stdio) {
 } else if (parentPort) {
   const host = hostLink = new HostLink(parentPort)
   host.once('close', () => void shutdown())
-  const pendingPorts: PortLike[] = []
-  host.on('acp', (port: PortLike) => (runtime ? attach(messagePortStream(port), 'message-port') : pendingPorts.push(port)))
-  host.on('logout', () => {
-    void (configSync?.revokeKey() ?? Promise.resolve()).catch((err: Error) => log(`revoke key failed: ${err.message}`)).finally(() => host.logoutDone())
-  })
   host.once('init', (init: HostInit) => {
-    void setup(
-      init,
-      () => host.requestToken(),
-      (key) => host.saveGatewayKey(key),
-    )
-      .then(() => startHttp(init.webOrigin ? [init.webOrigin] : []))
-      .then((http) => {
-        for (const p of pendingPorts.splice(0)) attach(messagePortStream(p), 'message-port')
-        host.ready(RUNTIME_VERSION, http ? { port: http.port, token: http.token } : undefined)
-      })
-      .catch((error: Error) => {
-        log(error.message)
-        process.exit(1)
-      })
+    void (async () => {
+      const identity = new Identity({ profileDir, dataKey: dataKeyOf(init), serverUrl: init.serverUrl, log })
+      // 宿主交来的 token 先落盘再报 ready：宿主收到 ready 就删掉它那边的副本
+      if (init.credentials) identity.adopt(init.credentials)
+      await setup(init, identity)
+      const http = await startHttp(init.webOrigin ? [init.webOrigin] : [])
+      if (http) host.ready(RUNTIME_VERSION, { port: http.port, token: http.token })
+    })().catch((error: Error) => {
+      log(error.message)
+      process.exit(1)
+    })
   })
 } else {
   log('no host: use --stdio or run inside an Electron utilityProcess')

@@ -283,6 +283,7 @@ export const MONKEYAI_METHODS = {
   // ---------- 运行时与设置 ----------
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
+  authLogout: request<Record<string, never>>('_monkeyai/auth/logout', '退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引', shape({})),
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),
   configSync: request<Record<string, never>>('_monkeyai/config/sync', '立即刷新服务端目录', shape({})),
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),

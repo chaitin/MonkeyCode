@@ -21,10 +21,13 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
+const HTTP = { port: 52011, token: 'secret' }
+
 // 用替身 utilityProcess 驱动真实的 runtime.ts：崩溃、ready、SIGTERM 与强杀都由测试触发。
-function fixture(t, { killExits = true } = {}) {
+function fixture(t, { killExits = true, handoff = null } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
-  const children = [], handlers = new Map(), sent = []
+  const children = [], handlers = new Map(), released = [], capability = { requests: [], connects: [], answer: async () => ({}) }
+  let logoutHook = async () => {}
   class Child extends EventEmitter {
     stdout = new EventEmitter()
     stderr = new EventEmitter()
@@ -33,25 +36,35 @@ function fixture(t, { killExits = true } = {}) {
     pid = 4000 + children.length
     postMessage(value) { this.messages.push(value) }
     kill() { this.killed = true; if (killExits) queueMicrotask(() => this.emit('exit', 0)); return true }
-    ready(http) { this.emit('message', { type: 'ready', ...(http === undefined ? {} : { http }) }) }
+    ready(http = HTTP) { this.emit('message', { type: 'ready', ...(http === null ? {} : { http }) }) }
     crash(code = 1) { this.emit('exit', code) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
+  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
   const electron = {
     app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
     utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } },
-    MessageChannelMain: class { port1 = {}; port2 = {} },
   }
-  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, './capabilities/host': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  const accounts = {
+    currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
+    credentialHandoff: () => handoff && { credentials: handoff, release: () => released.push(handoff) },
+    setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn },
+  }
+  // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
+  class CapabilityHost {
+    constructor(options) { capability.options = options }
+    connect(endpoint) { capability.endpoint = endpoint; capability.connects.push(endpoint) }
+    disconnect() { capability.endpoint = null }
+    refresh() {}
+    request(method, params) { capability.requests.push({ method, params }); return capability.answer(method, params) }
+  }
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, './capabilities/host': { CapabilityHost }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
-  const connect = () => handlers.get('acp:connect')({ sender: webContents, senderFrame: webContents.mainFrame }, 'request-1')
   const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
-  return { runtime, children, sent, connect, endpoint, logout: () => { account = null } }
+  return { runtime, children, endpoint, released, capability, logoutHook: () => logoutHook(), logout: () => { account = null } }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async t => {
@@ -59,11 +72,10 @@ test('unexpected exits back off exponentially, ready resets the schedule, and wa
   const f = fixture(t)
   await f.runtime.syncRuntimeToAccount()
   assert.equal(f.children.length, 1)
-  const waiting = f.connect()
+  const waiting = f.endpoint()
   await settle()
   f.children[0].crash()
   await assert.rejects(waiting, error => error.message === 'runtime_exited')
-  assert.deepEqual(f.sent, ['acp:closed'])
   assert.equal(f.runtime.runtimeStatus(), 'exited')
   // 第一次失败：等 1s 再拉起
   const second = f.runtime.syncRuntimeToAccount()
@@ -109,17 +121,16 @@ test('five consecutive failures trip the circuit: connections fail with runtime_
     f.children[i].crash()
   }
   assert.equal(f.runtime.runtimeFailed(), true)
-  await assert.rejects(f.connect(), error => error.message === 'runtime_failed')
-  await assert.rejects(f.connect(), error => error.message === 'runtime_failed')
+  await assert.rejects(f.endpoint(), error => error.message === 'runtime_failed')
+  await assert.rejects(f.endpoint(), error => error.message === 'runtime_failed')
   assert.equal(f.children.length, RESTART_FAILURE_LIMIT, 'the circuit does not spawn anything')
   t.mock.timers.tick(RESTART_COOLDOWN_MS)
   assert.equal(f.runtime.runtimeFailed(), false)
-  const pending = f.connect()
+  const pending = f.endpoint()
   await settle()
   assert.equal(f.children.length, RESTART_FAILURE_LIMIT + 1, 'one attempt is allowed after the cooldown')
   f.children.at(-1).ready()
-  await pending
-  assert.deepEqual(f.children.at(-1).messages.at(-1), { type: 'acp' })
+  assert.deepEqual(await pending, { httpBase: 'http://127.0.0.1:52011', token: 'secret' })
 })
 
 test('a runtime that ignores SIGTERM is killed after the grace period, and stop resolves even without an exit event', async t => {
@@ -155,7 +166,7 @@ test('a runtime that ignores SIGTERM is killed after the grace period, and stop 
 test('a planned stop while a connection waits for ready rejects that connection instead of leaking it', async t => {
   const f = fixture(t)
   await f.runtime.syncRuntimeToAccount()
-  const waiting = f.connect()
+  const waiting = f.endpoint()
   await settle()
   f.logout()
   await f.runtime.syncRuntimeToAccount()
@@ -174,25 +185,92 @@ test('the page gets the HTTP surface of the ready runtime only, never a stale or
   const endpoint = { httpBase: 'http://127.0.0.1:52011', token: 'secret' }
   assert.deepEqual(await waiting, endpoint)
   assert.deepEqual(await f.endpoint(), endpoint)
-  // 崩溃后的替代进程没起 HTTP 面：页面拿到 null 退回 MessagePort，旧地址不会留下来
+  assert.deepEqual(f.capability.endpoint, endpoint, 'main connects to it as a capability client')
+  // 崩溃后的替代进程给出新地址；旧进程迟到的 ready 不算数
   f.children[0].crash()
+  assert.equal(f.capability.endpoint, null)
   const replaced = f.endpoint()
   await settle()
   t.mock.timers.tick(1000)
   await settle()
   f.children[0].emit('message', { type: 'ready', http: { port: 52012, token: 'stale' } })
-  f.children[1].ready()
-  assert.equal(await replaced, null)
+  f.children[1].ready({ port: 52013, token: 'fresh' })
+  assert.deepEqual(await replaced, { httpBase: 'http://127.0.0.1:52013', token: 'fresh' })
   f.logout()
   await f.runtime.syncRuntimeToAccount()
   await assert.rejects(f.endpoint(), error => error.message === 'no_active_account')
+})
 
-  for (const http of [{ port: 0, token: 'x' }, { port: 65536, token: 'x' }, { port: 52011.5, token: 'x' }, { port: '52011', token: 'x' }, { port: 52011, token: '' }, { port: 52011 }, 'http://127.0.0.1:52011']) {
-    const g = fixture(t)
-    await g.runtime.syncRuntimeToAccount()
-    const pending = g.endpoint()
+test('a runtime that reports no usable HTTP surface is killed and treated as a crash', async t => {
+  const killed = []
+  const original = process.kill
+  process.kill = (pid, signal) => { killed.push([pid, signal]); return true }
+  t.after(() => { process.kill = original })
+  t.mock.method(console, 'error', () => {})
+  for (const http of [null, { port: 0, token: 'x' }, { port: 65536, token: 'x' }, { port: 52011.5, token: 'x' }, { port: '52011', token: 'x' }, { port: 52011, token: '' }, { port: 52011 }, 'http://127.0.0.1:52011']) {
+    const f = fixture(t)
+    await f.runtime.syncRuntimeToAccount()
+    const pending = f.endpoint()
     await settle()
-    g.children[0].ready(http)
-    assert.equal(await pending, null, JSON.stringify(http))
+    f.children[0].ready(http)
+    assert.deepEqual(killed.at(-1), [f.children[0].pid, 'SIGKILL'], JSON.stringify(http))
+    assert.notEqual(f.runtime.runtimeStatus(), 'ready')
+    f.children[0].crash(null)
+    await assert.rejects(pending, error => error.message === 'runtime_exited')
+    assert.deepEqual(f.capability.connects, [], 'main never connects to it')
   }
+})
+
+test('credentials handed over at init are released only once the runtime reports ready', async t => {
+  const credentials = { server: 'https://server.invalid', tokens: { accessToken: 'a', refreshToken: 'r', expiresAt: '2099-01-01T00:00:00.000Z' } }
+  const f = fixture(t, { handoff: credentials })
+  await f.runtime.syncRuntimeToAccount()
+  const init = f.children[0].messages[0]
+  assert.equal(init.type, 'init')
+  assert.deepEqual(init.credentials, credentials)
+  assert.equal('gatewayKey' in init, false)
+  assert.deepEqual(f.released, [], 'the host keeps its copy until the runtime has saved its own')
+  f.children[0].crash()
+  assert.deepEqual(f.released, [])
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const restarted = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await restarted
+  assert.deepEqual(f.children[1].messages[0].credentials, credentials, 'a crash before ready hands the same credentials over again')
+  f.children[1].ready()
+  assert.deepEqual(f.released, [credentials])
+})
+
+test('logout asks the ready runtime to revoke its credentials over ACP and never hangs on it', async t => {
+  const f = fixture(t)
+  await f.logoutHook()
+  assert.deepEqual(f.capability.requests, [], 'no runtime, nothing to ask')
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  await f.logoutHook()
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/logout', params: {} }])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(console, 'warn', () => {})
+  f.capability.answer = () => new Promise(() => {})
+  const stuck = f.logoutHook()
+  await settle()
+  t.mock.timers.tick(10_000)
+  await stuck
+  f.capability.answer = async () => { throw new Error('runtime gone') }
+  await f.logoutHook()
+})
+
+test('sessions deleted in the runtime are reported with the account they belong to', async t => {
+  const f = fixture(t)
+  const deleted = []
+  f.runtime.setSessionDeletedListener((accountId, sessionId) => deleted.push([accountId, sessionId]))
+  f.capability.options.onSessionDeleted('before-start')
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  f.capability.options.onSessionDeleted('session-1')
+  f.logout()
+  await f.runtime.syncRuntimeToAccount()
+  f.capability.options.onSessionDeleted('after-stop')
+  assert.deepEqual(deleted, [[userId, 'session-1']])
 })

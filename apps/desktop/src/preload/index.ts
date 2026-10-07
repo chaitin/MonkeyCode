@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE, type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
+import { type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
@@ -63,7 +63,6 @@ const host: HostApi = {
   saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
   captureWindow: () => ipcRenderer.invoke('feedback:capture'),
   getRuntimeEndpoint: () => ipcRenderer.invoke('runtime:endpoint'),
-  connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
   setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
   onHotkey: listener => subscribe('app:hotkey', listener),
   htmlPreview: {
@@ -121,10 +120,3 @@ const host: HostApi = {
 
 contextBridge.exposeInMainWorld('monkeyai', host)
 
-// MessagePort 不能穿过 contextBridge，只能用 window.postMessage 的 transfer 交给页面
-ipcRenderer.on('acp:port', (event, requestId: string) => {
-  window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', event.ports)
-})
-ipcRenderer.on('acp:closed', () => {
-  window.postMessage({ type: ACP_CLOSED_MESSAGE }, '*')
-})

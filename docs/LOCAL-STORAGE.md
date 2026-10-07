@@ -40,7 +40,8 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   accounts.json                         main：账号索引、当前账号、上次服务器
   prefs.json                            main：主题、语言、面板状态、改过的快捷键、更新偏好
   profiles/<accountId>/
-    auth.json                           main：登录凭证、数据密钥、网关调用密钥的密文
+    auth.json                           main：登录态、数据密钥的密文；刚登录的 token 交给 runtime 前暂存其中
+    credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
@@ -81,21 +82,21 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
-移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器和 HTML 预览分区的存储。两种方式都不撤销服务器上的 token，与退出登录不同。
+移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器和 HTML 预览分区的存储。两种方式都不撤销服务器上的 token，与退出登录不同。
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
-地址变更后重新登录时，先停止使用该 profile 的旧 runtime，再保存新凭证；同地址重新登录不打断已有 runtime。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
-旧地址正在进行的 OAuth 刷新结果不能覆盖新登录的凭证。
+已有账号重新登录时，先停止使用该 profile 的 runtime，再保存新凭证，新 token 在下次启动时交给它。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
 
-登录凭证和网关调用密钥由 main 保存到 auth.json，通过 Electron safeStorage 加密。
+OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器，与当前地址不一致时不使用。main 登录拿到的 token 先用 Electron safeStorage 加密暂存进 auth.json，经启动消息交给 runtime，runtime 落盘并报告就绪后 main 删掉这份副本；旧版本存在 auth.json 的网关调用密钥按同样方式迁过去。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7.1 节。
+数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
+退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 兜底删文件，没交出去的 token 由 main 撤销。
 取消登录会中断端点发现、回调等待、token 交换及用户信息请求；账号保存前再次检查取消状态，旧请求不得写回登录信息。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
-main 将网关调用密钥及当前用户 ID 经 parentPort 交给对应 runtime；密钥更新需要 main 确认保存成功。
-刷新 OAuth token 时合并最新凭证文件，避免覆盖同时更新的网关密钥。模型配置视图不会暴露网关密钥。
-数据密钥用于本机 MCP，经 parentPort 传递，不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
+模型配置视图不会暴露网关密钥。
+数据密钥用于凭据文件与本机 MCP，经 parentPort 的启动消息传递，不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
 
 ## 会话日志、恢复与长会话
 

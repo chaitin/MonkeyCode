@@ -224,15 +224,9 @@ export interface HostApi {
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
   /**
    * 当前账号运行时的本机 HTTP 面（地址与 token），页面用它经 WebSocket 连 /acp。宿主按需拉起运行时并等它就绪，
-   * 失败时 reject 的错误码与 connectAcp 相同；运行时没起 HTTP 面时返回 null，页面退回 connectAcp。浏览器版返回 null。
+   * 拉不起来时 reject 错误码（no_active_account、runtime_failed、runtime_not_ready 等）。浏览器版没有本地运行时，返回 null。
    */
   getRuntimeEndpoint(): Promise<RuntimeEndpoint | null>
-  /**
-   * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
-   * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
-   * 浏览器版没有本地运行时，reject。
-   */
-  connectAcp(requestId: string): Promise<void>
   /**
    * 告诉宿主当前生效的全局快捷键（`mod+shift+b` 这种写法）。内嵌浏览器和 HTML 预览是独立的原生视图，
    * 焦点在它们里面时页面收不到键盘事件；宿主按这份清单拦截并经 onHotkey 转发回来。浏览器版无事发生。
@@ -246,11 +240,6 @@ export interface HostApi {
   terminal: TerminalHost
   edit: EditHost
 }
-
-/** 页面收到 ACP 端口时的 window message 类型 */
-export const ACP_PORT_MESSAGE = 'monkeyai:acp-port'
-/** 运行时意外退出、通道已失效时的 window message 类型（MessagePort 自己不会报） */
-export const ACP_CLOSED_MESSAGE = 'monkeyai:acp-closed'
 
 declare global {
   interface Window {
@@ -422,9 +411,6 @@ export function createBrowserHost(): HostApi {
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     getRuntimeEndpoint: async () => null,
-    connectAcp: async () => {
-      throw new Error(ErrorCode.runtimeUnavailable)
-    },
   }
 }
 

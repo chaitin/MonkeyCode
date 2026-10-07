@@ -6,7 +6,7 @@
 
 ## 存储和读取链路
 
-账号数据位于 `userData/profiles/<accountId>/`。正式版和开发版使用不同的 userData；标准桌面版的 runtime 在独立 utility process 内运行，经 MessagePort 与前端通信。
+账号数据位于 `userData/profiles/<accountId>/`。正式版和开发版使用不同的 userData；标准桌面版的 runtime 在独立 utility process 内运行，前端经它本机 HTTP 面上的 WebSocket 通信。
 
 | 数据 | 位置（相对账号目录） | 当前用途 |
 | --- | --- | --- |

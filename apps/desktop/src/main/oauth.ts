@@ -6,7 +6,8 @@ import { app, BrowserWindow, shell } from 'electron'
 import type { AuthUser } from '@monkeyai/host-bridge'
 import { errorPage, successPage } from './oauth-page'
 
-// 桌面端的 OAuth 授权码 + PKCE（RFC 8252 loopback 回调）。
+// 桌面端的 OAuth 授权码 + PKCE（RFC 8252 loopback 回调）。续期与退出时的撤销归 runtime（packages/runtime/src/identity），
+// 这里只管登录，以及 runtime 没来得及接手的 token 的撤销；Go 阶段登录也搬进 runtime。
 //
 //   1. 在 127.0.0.1 随机端口监听 /oauth/callback
 //   2. 系统浏览器打开 {server}/oauth/authorize?...&redirect_uri=http://127.0.0.1:{port}/oauth/callback
@@ -102,10 +103,6 @@ async function tokenRequest(endpoint: string, form: Record<string, string>, sign
     refreshToken: body.refresh_token,
     expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
   }
-}
-
-export function refreshTokens(endpoints: OAuthEndpoints, refreshToken: string): Promise<TokenSet> {
-  return tokenRequest(endpoints.token, { grant_type: 'refresh_token', client_id: CLIENT_ID, refresh_token: refreshToken })
 }
 
 /** 撤销失败不影响本地退出，静默 */

@@ -98,6 +98,8 @@ export interface RuntimeOptions {
   local: LocalConfig
   log?: (line: string) => void
   onSessionDeleted?: (sessionId: string) => void
+  /** 退出登录：撤销网关密钥与 OAuth token、删除凭据文件；本地 profile 没有 */
+  logout?: () => Promise<void>
   /** Host-owned bridge to OhMyDesign. Omitted until MonkeyCode exposes the authenticated API. */
   designProvider?: DesignProvider
   mediaFetch?: typeof globalThis.fetch
@@ -125,6 +127,7 @@ export class Runtime {
   private readonly sessions: SessionManager
   private readonly log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
+  private readonly logout?: () => Promise<void>
   private readonly capabilityRegistry = new CapabilityRegistry()
   private readonly capabilities: CapabilitySessions
   /** /files 的签名地址；本机 HTTP 面起来后才有 */
@@ -187,6 +190,7 @@ export class Runtime {
     }, this.log)
     this.projects = new ProjectStore(opts.profileDir)
     this.onSessionDeleted = opts.onSessionDeleted
+    this.logout = opts.logout
     this.clients = new ClientRegistry((key) => {
       this.capabilityRegistry.dropOwner(key)
       this.sessions.onClientClosed()
@@ -1043,6 +1047,13 @@ export class Runtime {
           ...spec(M.runtimeRestart),
           async () => {
             await this.restartEngine()
+            return {}
+          },
+        )
+        .onRequest(
+          ...spec(M.authLogout),
+          async () => {
+            await this.logout?.()
             return {}
           },
         )

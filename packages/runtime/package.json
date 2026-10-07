@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "stdio": "node src/index.ts --stdio",
     "smoke": "node scripts/acp-smoke.mjs",
-    "test": "node --test src/acp/*.test.ts src/http/*.test.ts src/media/*.test.ts src/server/*.test.ts src/store/*.test.ts src/sync/*.test.ts"
+    "test": "node --test src/acp/*.test.ts src/capabilities/*.test.ts src/http/*.test.ts src/identity/*.test.ts src/media/*.test.ts src/server/*.test.ts src/store/*.test.ts src/sync/*.test.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",

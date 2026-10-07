@@ -232,7 +232,7 @@ export interface SessionTask {
 
 ### 现状
 
-- 单个删除：侧栏行的下拉菜单（`AppSidebar.tsx:317`，运行中禁用）→ 内联 `AlertDialog` → `store.remove(id)` 调 ACP 标准 `session/delete` → 运行时 `closeSession`（暂停队列、取消轮次、destroy）→ 引擎 `session/delete`（失败只记日志）→ 删本地目录 → `onSessionDeleted` 经 HostLink 让 main 释放浏览器视图、终端、预览（`workspace-host.ts:48`）。当前会话被删的跳转逻辑写在组件里。
+- 单个删除：侧栏行的下拉菜单（`AppSidebar.tsx:317`，运行中禁用）→ 内联 `AlertDialog` → `store.remove(id)` 调 ACP 标准 `session/delete` → 运行时 `closeSession`（暂停队列、取消轮次、destroy）→ 引擎 `session/delete`（失败只记日志）→ 删本地目录 → 广播 `_monkeyai/session/deleted`，main 的能力连接收到后释放浏览器视图、终端、预览（`workspace-host.ts:48`）。当前会话被删的跳转逻辑写在组件里。
 - 运行时不拒绝删除运行中会话，只有 UI 禁用。没有批量方法，`session/delete` 是 SDK 方法，参数不可扩展。侧栏没有任何多选雏形；行的 NavLink 刻意把修饰键点击留给原生链接行为（`AppSidebar.tsx:288`）。
 - `remove()` 的既有小问题：不清草稿（`drafts.ts:30` 有按前缀清的能力）；没有连接 epoch 守卫，删除期间重连触发的 `refresh()` 会把已删会话塞回列表。
 - 前端请求默认 30s 超时；每个会话的引擎侧删除最长 5s 加 30s。

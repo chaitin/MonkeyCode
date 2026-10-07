@@ -1,5 +1,6 @@
 import { importSkill, setExperts } from '../../../packages/runtime/src/engines/ohmyagent/config.ts'
 // Real Electron utilityProcess → built runtime → bundled engine. All data is temporary.
+// main 与 runtime 之间只有 init/ready：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
 // 页面一侧：隐藏窗口加载 app://monkeyai，用真实 Chromium 的 WebSocket 连运行时的本机 HTTP 面；外来来源的页面必须被拒。
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -28,6 +29,7 @@ importSkill(profile, skillSource)
 rmSync(skillSource, { recursive: true })
 setExperts(profile, [{ id: 'desktop-check', name: 'Desktop check', description: '', prompt: 'DESKTOP_EXPERT_MARKER', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }])
 const requests = []
+const authorizations = new Set()
 let url
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json')
@@ -42,6 +44,7 @@ const server = createServer(async (request, response) => {
     response.end('data: [DONE]\n\n')
     return
   }
+  authorizations.add(request.headers.authorization)
   // 列表请求带分页参数（?page=1&page_size=100），按路径最后一段分派
   const kind = new URL(request.url, url).pathname.split('/').at(-1)
   if (kind === 'models') {
@@ -60,7 +63,7 @@ const options = { profile, worker, engine, serverUrl: url, designExpert: join(ro
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
-const { app, utilityProcess, MessageChannelMain, BrowserWindow, protocol } = require('electron');
+const { app, utilityProcess, BrowserWindow, protocol } = require('electron');
 const options = ${JSON.stringify(options)};
 app.setName('MonkeyAI Resource Test');
 app.setPath('userData', require('node:path').join(__dirname, 'data'));
@@ -86,22 +89,20 @@ app.whenReady().then(async () => {
   let logs = '';
   child.stderr.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
   child.stdout.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
-  let code = 1, port;
+  let code = 1, socket;
   const timer = setTimeout(() => { child.kill(); app.exit(2); }, 40000);
   child.on('exit', () => { clearTimeout(timer); app.exit(code); });
   child.on('message', async message => {
-    if (message.type === 'token/request') child.postMessage({ type: 'token', id: message.id, accessToken: 'fixture-access' });
     if (message.type !== 'ready') return;
     try {
       const http = message.http;
       assert.ok(http && Number.isInteger(http.port) && typeof http.token === 'string' && http.token.length >= 43, 'the runtime reports its local HTTP surface');
-      const channel = new MessageChannelMain();
-      port = channel.port1;
+      assert.ok(!require('node:fs').readFileSync(require('node:path').join(options.profile, 'credentials.enc.json'), 'utf8').includes('fixture-access'), 'handed-over tokens are sealed before ready');
+      socket = new WebSocket('ws://127.0.0.1:' + http.port + '/acp', ['monkeyai.v1', 'monkeyai.token.' + http.token]);
+      await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('main websocket refused')); });
       const pending = new Map(); let next = 0;
-      port.on('message', ({ data }) => { if (data.id !== undefined && !data.method) { const p = pending.get(data.id); if (p) { pending.delete(data.id); data.error ? p.reject(new Error(data.error.message)) : p.resolve(data.result); } } });
-      port.start();
-      const call = (method, params) => new Promise((resolve, reject) => { const id = ++next; pending.set(id, { resolve, reject }); port.postMessage({ jsonrpc: '2.0', id, method, params }); });
-      child.postMessage({ type: 'acp' }, [channel.port2]);
+      socket.onmessage = event => { const data = JSON.parse(event.data); if (data.id !== undefined && !data.method) { const p = pending.get(data.id); if (p) { pending.delete(data.id); data.error ? p.reject(new Error(data.error.message)) : p.resolve(data.result); } } };
+      const call = (method, params) => new Promise((resolve, reject) => { const id = ++next; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); });
       await call('initialize', { protocolVersion: 1, clientCapabilities: {} });
       await call('_monkeyai/config/sync', {});
       assert.equal(require('node:fs').readFileSync(require('node:path').join(options.profile, 'runtime/ohmyagent/rules/team/11111111-1111-4111-8111-111111111111.md'), 'utf8'), 'DESKTOP_TEAM_RULE_MARKER');
@@ -148,9 +149,11 @@ app.whenReady().then(async () => {
       console.log(JSON.stringify({ ok: true, engine: status.engine.version, revision: history.session.resourceRevision, messages: history.messages.length, websocket }));
       code = 0;
     } catch (error) { console.error(error.stack); }
-    finally { port?.close(); child.kill(); }
+    finally { socket?.close(); child.kill(); }
   });
-  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null }, webOrigin: 'app://monkeyai' });
+  // 刚登录的 token 与旧版本存在 main 那边的网关密钥随 init 交给 runtime
+  const credentials = { server: options.serverUrl, tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: '2099-01-01T00:00:00.000Z' }, gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null } };
+  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), credentials, webOrigin: 'app://monkeyai' });
 });
 `)
 const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
@@ -171,6 +174,7 @@ try {
   assert.doesNotMatch(rules(requestFor('Verify disabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
   assert.ok(requests.every(request => !JSON.stringify(request.messages.filter(message => message.role === 'user')).includes('DESKTOP_TEAM_RULE_MARKER')))
   assert.ok(!stderr.includes('fixture-gateway-secret'))
+  assert.deepEqual([...authorizations], ['Bearer fixture-access'], 'the runtime calls the control plane with the token it was handed')
   console.log('Electron resource integration verified: ' + JSON.stringify(result))
 } finally {
   clearTimeout(timer)

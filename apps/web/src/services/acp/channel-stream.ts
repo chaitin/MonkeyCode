@@ -1,6 +1,6 @@
 import type { Stream } from '@agentclientprotocol/sdk'
 
-// 把一条消息通道（MessagePort、WebSocket）变成 ACP 的 Stream，消息就是 JSON-RPC 对象，不经过 NDJSON。
+// 把一条消息通道（WebSocket）变成 ACP 的 Stream，消息就是 JSON-RPC 对象，不经过 NDJSON。
 // 给 React 和浏览器留出处理机会，避免 SDK 在同一串微任务里耗尽积压消息。
 const MAX_READ_BATCH = 16
 

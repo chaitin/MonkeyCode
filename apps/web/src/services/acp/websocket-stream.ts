@@ -3,8 +3,8 @@ import { RUNTIME_ACP_SUBPROTOCOL } from '@monkeyai/protocol'
 import { channelStream } from './channel-stream.ts'
 
 // ACP over WebSocket：连运行时本机 HTTP 面的 /acp，一帧一条 JSON-RPC 文本消息。
-// 不用 SDK 的 createWebSocketStream（experimental）：这里要分清"连不上"（退回 MessagePort）和"连上后断开"（重连），
-// 读取也要和 MessagePort 一样分批让出浏览器任务。
+// 不用 SDK 的 createWebSocketStream（experimental）：这里要分清"连不上"（再向宿主要一次地址）和"连上后断开"（重连），
+// 读取也要分批让出浏览器任务。
 
 export const WEBSOCKET_OPEN_TIMEOUT_MS = 10_000
 

@@ -1,6 +1,6 @@
 # 运行时架构：内核、能力与宿主
 
-状态：S1 进行中。已落地：本机 HTTP 面的 `/acp`、`/cap`、`/health`，页面经 WebSocket 连 runtime（3.1）；能力注册表、清单编排与会话生命周期，main 以能力进程身份注册浏览器能力（4.8）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
+状态：S1 已完成（TS 阶段）。已落地：本机 HTTP 面的 `/acp`、`/files`、`/cap`、`/health`，页面与 main 都经 WebSocket 连 runtime，MessagePort 已删除（3.1）；能力注册表、清单编排、会话生命周期与一次性会话，main 以能力进程身份注册浏览器与渲染能力（4.8）；token 的保管、续期与撤销归 runtime，HostLink 只剩启动时的 `init`/`ready`（7.1）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
 
 本文定义 runtime 拆分后的目标架构：内核只做通用的事，产品能力（设计画布、媒体、浏览器、渲染）以统一的能力协议接入，宿主（desktop main）退回到纯宿主。拆分完成后内核用 Go 重写，实施顺序在第 11 节。全部工作在本机完成，不改控制面；远程接入是同一架构的延伸，见第 10 节。
 
@@ -71,15 +71,15 @@ GET  /health
 
 替换的代码：`main/runtime.ts` 里的 `MessageChannelMain` 与 `acp:connect`；`runtime/acp/message-port.ts`；`web/services/acp/index.ts` 的 `waitForPort`、`ACP_PORT_MESSAGE`、`ACP_CLOSED_MESSAGE`；`main/preview-http.ts`（由 `/files` 取代）。沿用的模式：`web/services/acp/index.ts` 的 `generation`、`withTimeouts`、`onDisconnect` 保持不变，`portStream` 换成同一套分批读取的 WebSocket 流（见 3.1）。
 
-### 3.1 TS 阶段的落地（S1 第一步）
+### 3.1 TS 阶段的落地
 
-已实现 `/acp`、`/cap` 与 `/health`，`/files` 还没有。代码在 `runtime/http/server.ts`、`runtime/acp/websocket.ts`，连接约定（路径、子协议、`runtimeAcpTarget`）在 `packages/protocol/src/runtime-endpoint.ts`，服务端和页面共用。
+四个端点都已实现。代码在 `runtime/http/server.ts`、`runtime/acp/websocket.ts`，连接约定（路径、子协议、`runtimeAcpTarget`）在 `packages/protocol/src/runtime-endpoint.ts`，服务端和页面共用。
 
-- **地址怎么交出去。** TS 阶段 runtime 仍是 `utilityProcess`：HTTP 面起来后经 HostLink 的 `{type:'ready', version, http:{port, token}}` 交给 main；main 校验后经 `runtime:endpoint` IPC（`host.getRuntimeEndpoint()`）交给页面，handle 只接受我们窗口的主 frame。日志里只有端口。`--stdio` 模式没有页面，不起 HTTP 面。
+- **地址怎么交出去。** TS 阶段 runtime 仍是 `utilityProcess`：HTTP 面起来后经 HostLink 的 `{type:'ready', version, http:{port, token}}` 交给 main；main 校验后经 `runtime:endpoint` IPC（`host.getRuntimeEndpoint()`）交给页面，handle 只接受我们窗口的主 frame，同时自己以能力进程身份连上去。日志里只有端口。`--stdio` 模式没有页面，不起 HTTP 面。
 - **三道检查对所有请求生效，不只是握手。** `Host` 必须是 `127.0.0.1:<port>`；带 `Origin` 的必须是 main 在 `init` 里给的 `webOrigin`（打包后 `app://monkeyai`，开发时 dev server 的来源），不带 `Origin` 的视为本机非浏览器客户端；HTTP 请求的 token 只认 `Authorization: Bearer`，握手的 token 只认子协议，子协议里必须同时有 `monkeyai.v1`。检查不过的请求不暴露路径是否存在。
-- **帧。** 一帧一条 JSON-RPC 文本消息。MessagePort 没有大小上限，这里设 256 MiB 只防失控的客户端，要盖住经 ACP 以 data URL 回传的最大画布预览截图（16384² 的 JPEG），超过时 runtime 以 1009 断开连接；runtime 收到解析不了的帧回 `-32700`，不是对象的回 `-32600`，与 SDK 的 `ndJsonStream` 一致；页面收到这样的帧视为通道损坏、断开重连。
-- **页面一侧不用 SDK 的 `createWebSocketStream`。** 它在 `experimental` 下；页面还要分清"连不上"（退回 MessagePort）与"连上后断开"（重连），读取也要和 MessagePort 一样每批最多 16 条、批间让出浏览器任务。两种通道共用 `web/services/acp/channel-stream.ts`。
-- **过渡期的退路。** HTTP 面起不来不算 runtime 启动失败，`ready` 不带 `http`，页面拿到 `null` 直接走 MessagePort。有地址但握手失败或 10 秒没打开时，先再问一次地址：runtime 刚崩溃时 main 可能还给出旧地址，地址变了就连新的；没变才退回 MessagePort，并在控制台留一条 warning。`ACP_CLOSED_MESSAGE` 只作用于已经拿到端口的连接：WebSocket 自己会报告断开，还在等端口时到的通知属于已经退出的旧进程。S1 结束、WebSocket 跑满一个发布周期后再删 MessagePort 这条路。
+- **帧。** 一帧一条 JSON-RPC 文本消息。上限 256 MiB 只防失控的客户端，要盖住经 ACP 以 data URL 回传的最大画布预览截图（16384² 的 JPEG），超过时 runtime 以 1009 断开连接；runtime 收到解析不了的帧回 `-32700`，不是对象的回 `-32600`，与 SDK 的 `ndJsonStream` 一致；页面收到这样的帧视为通道损坏、断开重连。
+- **页面一侧不用 SDK 的 `createWebSocketStream`。** 它在 `experimental` 下；页面还要分清"连不上"与"连上后断开"（重连），读取每批最多 16 条、批间让出浏览器任务（`web/services/acp/channel-stream.ts`）。main 是 Node 环境，直接用 SDK 的 `createWebSocketStream`。
+- **连不上怎么办。** HTTP 面起不来就是 runtime 启动失败（进程以 1 退出）；`ready` 里没有可用的 `http` 时 main 也按崩溃处理、强杀重启，两者都走 `restart-policy.ts` 的退避与熔断。页面有地址但握手失败或 10 秒没打开时，先再问一次地址：runtime 刚崩溃时 main 可能还给出旧地址，地址变了就连新的；没变就以 `runtime_unavailable` 失败，控制台留一条 warning，由页面按自己的节奏重连。原计划让 MessagePort 再留一个发布周期作退路，S1 收尾时去掉了：main 自己的会话删除、退出登录都已改走 WebSocket，只给页面留一条 MessagePort 并不能让应用在 WebSocket 不通时照常工作，反而要多维护一套 HostLink 消息。
 - **关停。** runtime 收到 SIGTERM 时先停 HTTP 面并直接断开所有 WebSocket（不等关闭握手），再关会话与引擎；Windows 上 `utilityProcess.kill()` 直接结束进程，连接由系统断开。页面随即进入重连，main 起好新进程后经 `runtime:endpoint` 给出新的端口和 token。对端关闭后已经收到的消息照样读完，这期间页面要写的回复直接丢弃。
 - **打包。** `ws` 随 runtime 打进 main 的产物。`electron.vite.config.ts` 必须把 `bufferutil`、`utf-8-validate` 设为 external：否则 Vite 把没装的可选依赖换成空对象，ws 以为加载成功，构建产物收到第一帧 32 字节以上的客户端消息就崩。`smoke:resources` 在真实 Electron 里用 `app://monkeyai` 页面经 WebSocket 读会话历史，覆盖这条路径，也验证外来来源的页面被拒。
 
@@ -243,6 +243,9 @@ renderer                       design-provider（MCP）              runtime
 - **能力进程在 `initialize` 声明 `_meta.role = 'capability'`。** 审批与提问不投给它；它照样收广播（main 订阅 `_monkeyai/session/deleted`）。
 - **会话头只给点名的能力。** `X-MonkeyAI-Session-ID` 只加在 `_meta.capabilities` 点名的能力的服务上；`auto` 能力（浏览器）照旧从工具调用的 `_meta` 取会话，免得每个新会话多一次热更新。点名能力的会话在 `session/new` 时先经 `session/generate_id` 拿到 ID。
 - **设置页与资源快照。** `hostCapabilities.browser` 改为 `capabilities: { [id]: { available, reason?, servers, auto } }`；`_monkeyai/capabilities/list` 与 `changed` 也带 `available`、`reason`。原因码是 `capability_unavailable`、`engine_not_started`、`mcp_name_conflict`、`capability_unresponsive`。
+- **渲染能力。** `main/capabilities/render.ts` 注册 `monkeyai-render`（`agent: false`，没有 `session` 段），工具 `render_html { session_id, path, html, width, height } → { data_url }`，只经 `/cap` 给界面和之后的 design-provider 用。它是无会话的回环 MCP 服务（`startLoopbackMcp`）：每次请求核对随机 bearer，拒绝带 `Origin` 的请求，浏览器页面不能绕过 runtime 直连。
+- **`/files`。** grant 是 `会话 ID.过期时间.签名`，签名密钥每个进程启动时随机生成，runtime 重启后旧地址全部失效；有效期默认 12 小时、最长 24 小时。文件经 realpath 限制在会话工作区内，只认已知的媒体与网页类型；HTML 带禁止联网、提交表单与嵌套的 CSP（它与 runtime 的 API 同源）。`workspace/publish` 发布的页面只放内存，单页 2 MiB、每个进程最多 64 页，会话删除时一并丢掉。
+- **一次性会话。** `_meta.runOnce` 要求 `_meta.model` 和一个真实存在的目录，默认免审批（没有人能应答），只装 `_meta.capabilities` 点名的能力、不装 `auto` 能力与账号资源；增量只发给创建它的连接，连接断开时没跑完的一并取消删除（`server/one-shot.ts`）。
 
 ## 5. 宿主（main）
 
@@ -258,7 +261,7 @@ renderer                       design-provider（MCP）              runtime
 | `setSessionDeletedListener` | main 的 ACP 客户端订阅 `_monkeyai/session/deleted` |
 | 终端、内嵌浏览器视图、HTML 预览视图、附件路径、原生对话框 | 不变，仍是宿主 IPC |
 
-main 的 ACP 客户端用 Node 的 `ws` 加 ACP SDK 的 `createWebSocketStream`，连接建立后 `initialize`，再注册两项能力；runtime 重启后重做。
+main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进程自带 WebSocket），连接建立后 `initialize`，再注册两项能力；runtime 重启后重做。
 
 ## 6. 设计能力（design-provider）
 
@@ -291,14 +294,22 @@ runtime 二进制有三个子命令：`login`、`serve`、`logout`。
 
 OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公开客户端仍是 `monkeyai-desktop`，不需要控制面改动。main 不再持有 token；renderer 仍只拿本机连接 token。
 
-TS 阶段的过渡：runtime 还跑在 `utilityProcess` 里，HostLink 的 `init` 先把数据密钥和现有 token 一起交给 runtime，runtime 从此自己续期、自己保存；登录流程留在 main，Go 阶段再搬。
+### 7.1 TS 阶段的落地
+
+runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再搬。代码在 `runtime/identity/`（`identity.ts` 保管与续期，`oauth.ts` 续期与撤销用到的端点）。
+
+- **交接。** main 登录拿到 token 后照旧用 safeStorage 暂存进 `auth.json`；下次启动 runtime 时经 `init.credentials {server, tokens?, gatewayKey?}` 交过去（`accounts.ts` 的 `credentialHandoff`）。runtime 先写进 `credentials.enc.json` 再报 `ready`，main 收到 `ready` 才删掉 `auth.json` 里的副本；期间又登录过（副本变了）就不删，下次启动再交。旧版本存在 `auth.json` 的网关密钥走同一条路迁过去，stdio 模式的 `gateway.enc.json` 由 runtime 启动时并入。
+- **重新登录。** 已有账号重新登录时 main 先停掉它的 runtime（`beforeAccountUpdate`），新 token 在下次启动时交过去：运行中的 runtime 只认自己文件里的那份。并入时同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器，和 `init.serverUrl` 不一致的一律不用，免得把 token 发给别的主机。
+- **续期。** 每次要用 access token 时，离到期不足 5 分钟就先换新，并发的请求只换一次；换新失败但旧 token 还有 30 秒以上就继续用，refresh token 被拒（`invalid_grant`）则丢掉 token，控制面请求以 401 提示重新登录。日志只记错误码，不记 token 或服务端的错误描述。
+- **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。然后 main 改写 `auth.json`、更新账号索引，并兜底删一次 `credentials.enc.json`（runtime 可能没在运行）；`auth.json` 里还没交出去的 token 由 main 撤销。移除账号与以前一样不撤销，只删本地凭据。
+- **HostLink 只剩启动。** `token/request`、`gateway/save`、`logout`、`session/deleted`、`acp` 都已删除；会话删除由 main 的能力连接收 `_monkeyai/session/deleted` 广播。
 
 ## 8. 存储与数据归属
 
 | 数据 | 主人 | 位置 | 变化 |
 |---|---|---|---|
 | 会话、投影、队列、草稿、偏好、项目 | runtime | `profiles/<账号>/runtime/`，格式不变 | 会话 meta 新增 `capabilities` 字段，去掉 `design` |
-| 凭据 | runtime | `profiles/<账号>/credentials.enc.json` | 新增；main 的 `auth.json` 只剩数据密钥 |
+| 凭据 | runtime | `profiles/<账号>/credentials.enc.json` | 新增（TS 阶段已落地，7.1）；main 的 `auth.json` 只留数据密钥与登录态，刚登录的 token 交给 runtime 前暂存其中 |
 | 单实例锁 | runtime | `profiles/<账号>/runtime/runtime.lock` | 新增；本机服务的地址与 token 不落盘（第 3 节） |
 | 账号索引 | main | `accounts.json` | 不再含凭据 |
 | 画布、资产、媒体产物、设计任务、评审 | design-provider | 工作区 `.monkeyai/design/`、`.monkeyai/media/` | 不变 |
@@ -323,7 +334,7 @@ TS 阶段的过渡：runtime 还跑在 `utilityProcess` 里，HostLink 的 `init
 
 | 阶段 | 内容 | 完成标准 | 工程周 |
 |---|---|---|---|
-| S1 HTTP 面与能力协议（TS） | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`sessionWorkspace()`、`HostResources` 删除；desktop 全功能回归 | 4–5 |
+| S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`sessionWorkspace()`、`HostResources` 删除；desktop 全功能回归 | 4–5 |
 | S2 设计拆出（TS） | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 | 按第 12 节移植；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |

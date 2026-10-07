@@ -13,10 +13,10 @@ import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { AgentApi } from './api.ts'
+import { seal } from '../crypto.ts'
 import { fileAttachment } from '../../../../apps/desktop/src/main/attachments.ts'
 
-test('a fresh stdio runtime uses the real HTTP catalog and saves only local preferences and encrypted credentials', { timeout: 15000 }, async (t) => {
-  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-stdio-test-'))
+function catalogServer() {
   const requests: string[] = []
   const server = createServer(async (req, res) => {
     requests.push(`${req.method} ${req.url}`)
@@ -57,6 +57,12 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
     res.statusCode = 404
     res.end('{}')
   })
+  return { server, requests }
+}
+
+test('a fresh stdio runtime uses the real HTTP catalog and saves only local preferences and encrypted credentials', { timeout: 15000 }, async (t) => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-stdio-test-'))
+  const { server, requests } = catalogServer()
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address() as { port: number }
   const proc = spawn(process.execPath, [fileURLToPath(new URL('../index.ts', import.meta.url)), '--stdio', '--profile-dir', profile], {
@@ -94,7 +100,8 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
   assert.equal(config.models.all[0].ready, true)
   await connection.agent.request('_monkeyai/config/models/default', { id: 'model-id' })
   assert.equal(JSON.parse(readFileSync(join(profile, 'prefs.json'), 'utf8')).default_model_id, 'model-id')
-  assert.equal(readFileSync(join(profile, 'gateway.enc.json'), 'utf8').includes('private-gateway-key'), false)
+  assert.equal(readFileSync(join(profile, 'credentials.enc.json'), 'utf8').includes('private-gateway-key'), false)
+  assert.equal(existsSync(join(profile, 'gateway.enc.json')), false)
   assert.equal(
     readdirSync(profile).some((name) => name.endsWith('.db')),
     false,
@@ -102,6 +109,39 @@ test('a fresh stdio runtime uses the real HTTP catalog and saves only local pref
   assert.equal(requests.includes('GET /api/v1/config'), false)
   assert.equal(requests.includes('GET /api/v1/models?page=1&page_size=100'), true)
   assert.equal(stderr.includes('private-gateway-key'), false)
+})
+
+test('a stdio profile with the old gateway.enc.json keeps its gateway key in the credentials file', { timeout: 15000 }, async (t) => {
+  const profile = mkdtempSync(join(tmpdir(), 'monkeyai-stdio-legacy-'))
+  const dataKey = Buffer.alloc(32, 9)
+  const sealed = seal(dataKey, JSON.stringify({ id: 'old-key', api_key: 'old-gateway-key', key_prefix: 'prefix', scopes: ['model:invoke'], expires_at: null }))
+  writeFileSync(join(profile, 'gateway.enc.json'), JSON.stringify({ ciphertext: sealed.ciphertext.toString('base64'), nonce: sealed.nonce.toString('base64') }))
+  const { server, requests } = catalogServer()
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address() as { port: number }
+  const proc = spawn(process.execPath, [fileURLToPath(new URL('../index.ts', import.meta.url)), '--stdio', '--profile-dir', profile], {
+    env: { ...process.env, MONKEYAI_SERVER_URL: `http://127.0.0.1:${address.port}`, MONKEYAI_USER_ID: 'owner', MONKEYAI_ACCESS_TOKEN: 'test-access', MONKEYAI_DATA_KEY: dataKey.toString('base64'), MONKEYAI_OHMYAGENT_BIN: bundledEngine },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  let stderr = ''
+  proc.stderr.on('data', (chunk) => { stderr += String(chunk) })
+  const exited = new Promise<number | null>((resolve) => proc.once('exit', resolve))
+  const connection = acp.client({ name: 'integration-test' }).connect(acp.ndJsonStream(Writable.toWeb(proc.stdin), Readable.toWeb(proc.stdout)))
+  t.after(async () => {
+    connection.close()
+    proc.stdin.end()
+    proc.kill('SIGTERM')
+    await exited
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    rmSync(profile, { recursive: true, force: true })
+  })
+  await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
+  const config = await connection.agent.request<any>('_monkeyai/config/sync', {})
+  assert.equal(config.models.status.state, 'ok', stderr)
+  assert.equal(requests.some((request) => request.startsWith('POST /api/v1/api-keys')), false, 'the old key is reused, not replaced')
+  assert.equal(existsSync(join(profile, 'gateway.enc.json')), false)
+  assert.equal(readFileSync(join(profile, 'credentials.enc.json'), 'utf8').includes('old-gateway-key'), false)
+  assert.equal(stderr.includes('old-gateway-key'), false)
 })
 
 const platform = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
