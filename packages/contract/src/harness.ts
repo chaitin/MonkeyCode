@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
+import { join, relative } from 'node:path'
 import type { TestContext } from 'node:test'
 import { ACCESS_TOKEN, REFRESH_TOKEN, MODEL_ID, startControlPlane, type ControlPlane, type ServerResources } from './control-plane.ts'
 import { launchRuntime, type LaunchOptions, type RuntimeProcess } from './launch.ts'
@@ -170,4 +172,17 @@ export function http(url: string, options: { method?: string; headers?: Record<s
     request.on('error', reject)
     request.end(options.body)
   })
+}
+
+/** 会话目录里的全部文件（docs/LOCAL-STORAGE.md）：jsonl 按行解析、json 解析、其余原文；键是相对 runtime/sessions 的路径 */
+export function sessionFiles(profileDir: string): Record<string, unknown> {
+  const dir = join(profileDir, 'runtime', 'sessions')
+  const out: Record<string, unknown> = {}
+  for (const name of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()) {
+    const path = join(dir, name)
+    if (!statSync(path).isFile()) continue
+    const text = readFileSync(path, 'utf8')
+    out[relative(dir, path)] = name.endsWith('.jsonl') ? text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as unknown) : name.endsWith('.json') ? JSON.parse(text) as unknown : text
+  }
+  return out
 }

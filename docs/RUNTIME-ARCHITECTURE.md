@@ -374,6 +374,10 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 | `conformance` | 方法表里每个客户端方法对空参数与非对象参数的应答（成功或拒绝原因），能力专用方法 |
 | `storage` | 会话目录的 `meta.json`、`events.jsonl`、`replay.jsonl`；同一 profile 重启后读回一致 |
 | `fixture-profile` | `fixtures/profile-v1` 是 S3 时写下的 profile，冻结不重生成：列表、历史、大纲、项目、草稿必须原样读出，事件日志不被改动 |
+| `workspace` | 工作区列目录、读文件（文本、二进制、缺失、越界）、模糊搜索（会话或首页文件夹）、git 改动与 diff（只认 `changes` 给出的路径） |
+| `running` | 轮次进行中由另一个客户端 `session/load`：回放后接着收实时事件，取消后状态为 `interrupted`；`runtime/restart` 后能力收到 `capability/reset`、重新注册的清单（新的请求头）装进之后的会话 |
+| `resources` | 控制面的规则、技能（包按 sha256 下载校验，坏的只跳过自己）、专家（清单、依赖的技能与必需连接器）、连接器（经网关，密钥只进引擎配置）与本机导入的规则、技能；默认选择与会话内改动；必选规则关不掉；引擎看到的 `resource_config` 与 `resources/resolve` 请求 |
+| `projector` | 把假引擎的事件种类走一遍（文本、放行与拒绝、提问、批次小结、前台与后台子代理、后台命令、出错、取消、改名、置顶、换模式）：三份文件的金样；删掉 `replay.jsonl` 重建的历史与退出前一致，事件日志一行不多；`fixtures/projector-v1` 是这样一份没有 replay 缓存的冻结事件日志，投影必须读出同一份历史 |
 
 金样只比契约，不比实现细节。归一化（`src/normalize.ts`、`src/harness.ts`）：UUID 按首次出现编号成 `<id:N>`；严格的 ISO 时刻换成 `<time>`，毫秒时间戳换成 `<ms>`（别的时间写法原样留下，对不上就是格式变了）；临时目录、端口、token、版本号换成占位符；游标不透明；错误只比 `code` 与 `data.reason`；紧挨着的相同通知算一条；条数随时序变的通知（`config/changed`、`session/resources/changed`、技能包与能力变化）不入金样；OAuth 元数据发现请求、`meta.json` 的字节偏移不入金样。队列这类 runtime 自己发起、与引擎事件交错的场景按流比较（`channels()`）：每条流内的先后要一致，`eventSeq` 与由它派生的消息 id 不比。
 
@@ -396,6 +400,8 @@ S3 期间契约套件抓到并修掉的问题：runtime 入口对 `/files` 的�
 金样里有意保留、别的实现也必须一致的实现细节：`session/update` 的 `eventSeq` 与由它派生的消息 id（`u-turn-N`、`a-turn-N`）——它们写进 `replay.jsonl` 并被客户端当作消息身份，Go 内核要按同样的事件编号产生；只有队列这类并发场景（`channels()`）不比它们。
 
 S3 之后的整体审查（见提交记录）补了：runtime 保管的凭据在它没法应答退出登录时由 main 撤销、同一账号重新登录改为交接不重启（7.1）；能力下线期间专家包保留、删除会话不被能力拖住、建会话失败时的清理（6.1）；界面的能力客户端只在会话失效或连接断开时换掉、取消订阅不关客户端；渲染截图有 20 秒期限与并发上限；设计能力进程重启的熔断。契约套件对应补了 `_monkeyai/auth/credentials` 的场景与设计能力进程重启的测试。
+
+S4 开工前把套件补到能当移植的验收：`workspace`、`running`、`resources`、`projector` 四组场景（见上表）；控制面替身能按场景给资源目录、技能包与专家清单（`src/control-plane.ts` 的 `resources`）；**格式冻结**——`meta.json` 的 `schema_version: 1`、`replay_version: 11` 与 `replay.jsonl` 每行的 `version: 11` 由 `storage` 场景显式断言，S4 期间不改，要改先加新的冻结 fixture。投影对拍就是 `projector` 场景：Go 内核读 `fixtures/projector-v1` 的事件日志必须得到 `goldens/projector-v1.json`，自己写出的三份文件必须对上 `goldens/projector-storage.json`。设计能力进程的测试仍在进程内起 TS runtime（`runtime-harness.ts`），没有改成黑盒：它依赖的能力协议已由 `capabilities` 与 `running` 场景覆盖，Go 内核就位后再决定是否迁。
 
 Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout 状态行），场景与金样不动；`packages/runtime` 删除前把 `fake-engine.ts` 与 `parent-port-shim.ts` 搬进契约包。
 

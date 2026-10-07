@@ -117,7 +117,7 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 - `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式、`session/new` 时点名给各能力的负载 `capabilities`（设计会话的画布身份等；旧版本的 `design` 字段读取时迁成 `capabilities.design`），以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表只读取这些摘要。
 - `queue.json` 保存待发送消息的顺序、正文、已复制的附件引用、暂停标志，以及结果待确认时的提交标记，由 `SessionStore` 原子替换写入。历史分页与会话列表不读取队列正文；队列通过 `_monkeyai/session/queue` 独立读取，变更复用 `session/state` 的队列载荷和视图序号。重启、关闭会话后保留并暂停队列；删除会话时随目录删除。文件损坏会报错，不当作空队列覆盖。
 - `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?, queueMessageId?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封添加本机顺序、时间、收发方向、响应对应的请求方法，以及可选的队列提交关联。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
-- `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。
+- `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。格式版本：`meta.json` 带 `schema_version: 1` 与 `replay_version: 11`，`replay.jsonl` 每行带 `version: 11`；换内核期间这两个号冻结，契约套件（`packages/contract`，`storage` 与 `projector` 场景）核对它们，并要求只有事件日志时重建出同样的历史。要改格式先加新的冻结 fixture，旧的继续要求能读。
 
 聊天界面把连续的思考和工具调用归入默认收起的“执行过程”，遇到正文就结束当前分组。展开后按原顺序列出步骤，每段思考和工具详情仍默认收起；流式更新保留用户的展开选择。授权请求、提问和正文直接展示。分组只作用于 UI，不改变原始事件或 replay 数据。
 
