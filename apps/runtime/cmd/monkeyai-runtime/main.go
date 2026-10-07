@@ -1,14 +1,16 @@
 // monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。三个子命令：
 //
-//	serve  --profile-dir <dir> --engine-bin <path>   stdin 第一行收 init（参数、数据密钥、token），起本机 HTTP 面，stdout 报 ready
-//	login  --server <url> --profile-dir <dir>         OAuth 登录，凭据写进 profile（待实现）
-//	logout --profile-dir <dir>                        撤销凭据（待实现）
+//	serve  --profile-dir <dir> --engine-bin <path>            stdin 第一行收 init（参数、数据密钥、token），起本机 HTTP 面，stdout 报 ready
+//	login  --server <url> --profile-dir <dir> [--no-browser]  stdin 第一行收 {"type":"init","dataKey":…}；stdout 先报 authorize（地址），完成后报 done（用户）
+//	logout --profile-dir <dir> [--server <url>]               stdin 第一行收数据密钥；撤销网关密钥与 token、删凭据文件，stdout 报 done
 //
 // 密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
 package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -22,6 +24,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/app"
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 )
 
@@ -40,15 +43,138 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(serve(os.Args[2:]))
-	case "login", "logout":
-		logf("%s is not implemented yet", os.Args[1])
-		os.Exit(2)
+	case "login":
+		os.Exit(login(os.Args[2:]))
+	case "logout":
+		os.Exit(logout(os.Args[2:]))
 	case "version", "--version":
 		fmt.Println(app.Version)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		os.Exit(2)
 	}
+}
+
+// emit 在 stdout 上打一行事件；只有地址、用户与错误码，没有秘密。
+func emit(event string, fields map[string]any) {
+	line := map[string]any{"event": event}
+	for key, value := range fields {
+		line[key] = value
+	}
+	encoded, err := json.Marshal(line)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(os.Stdout, "%s\n", encoded)
+}
+
+// failReason 把登录失败归成一个错误码；OAuth 的描述文字不进 stdout。
+func failReason(err error) string {
+	var oauthErr *identity.OAuthError
+	if errors.As(err, &oauthErr) && oauthErr.Code != "" {
+		return oauthErr.Code
+	}
+	return "login_failed"
+}
+
+// readDataKey 从 stdin 的 init 行拿数据密钥。
+func readDataKey() ([]byte, error) {
+	boot, err := host.ReadKeyInit(os.Stdin)
+	if err != nil {
+		return nil, err
+	}
+	return boot.DataKeyBytes()
+}
+
+func login(args []string) int {
+	flags := flag.NewFlagSet("login", flag.ContinueOnError)
+	server := flags.String("server", "", "control plane URL")
+	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
+	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
+	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if *server == "" || *profileDir == "" {
+		logf("login needs --server and --profile-dir")
+		return 2
+	}
+	dataKey, err := readDataKey()
+	if err != nil {
+		logf("%v", err)
+		emit("error", map[string]any{"reason": "missing_data_key"})
+		return 2
+	}
+	if err := os.MkdirAll(*profileDir, 0o700); err != nil {
+		logf("profile dir: %v", err)
+		emit("error", map[string]any{"reason": "profile_dir_unavailable"})
+		return 1
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		select {
+		case <-signals:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	// stdin 关闭说明宿主走了，登录随之取消
+	go func() {
+		buffer := make([]byte, 1024)
+		for {
+			if _, err := os.Stdin.Read(buffer); err != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+	user, err := identity.Login(ctx, identity.LoginOptions{
+		ServerURL:   *server,
+		ProfileDir:  *profileDir,
+		DataKey:     dataKey,
+		Authorize:   func(url string) { emit("authorize", map[string]any{"url": url}) },
+		OpenBrowser: !*noBrowser,
+		Lang:        *lang,
+		Log:         func(line string) { logf("%s", line) },
+	})
+	if err != nil {
+		reason := failReason(err)
+		if ctx.Err() != nil && reason == "login_failed" {
+			reason = "cancelled"
+		}
+		logf("login failed: %s", reason)
+		emit("error", map[string]any{"reason": reason})
+		return 1
+	}
+	emit("done", map[string]any{"user": user})
+	return 0
+}
+
+func logout(args []string) int {
+	flags := flag.NewFlagSet("logout", flag.ContinueOnError)
+	server := flags.String("server", "", "control plane URL (informational; the credentials file records its own)")
+	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if *profileDir == "" {
+		logf("logout needs --profile-dir")
+		return 2
+	}
+	dataKey, err := readDataKey()
+	if err != nil {
+		logf("%v", err)
+		emit("error", map[string]any{"reason": "missing_data_key"})
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	identity.LogoutStored(ctx, *profileDir, *server, dataKey, func(line string) { logf("%s", line) })
+	emit("done", nil)
+	return 0
 }
 
 func serve(args []string) int {

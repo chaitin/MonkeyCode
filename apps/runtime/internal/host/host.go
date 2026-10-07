@@ -34,8 +34,8 @@ func (i *Init) DataKeyBytes() ([]byte, error) {
 	return key, nil
 }
 
-// ReadInit 读 stdin 的第一行；不是 init 消息时报错。
-func ReadInit(r io.Reader) (*Init, error) {
+// readInitLine 读 stdin 的第一行 init 消息，不校验字段。
+func readInitLine(r io.Reader) (*Init, error) {
 	reader := bufio.NewReaderSize(r, 1<<20)
 	line, err := reader.ReadBytes('\n')
 	if err != nil && (err != io.EOF || len(line) == 0) {
@@ -52,6 +52,29 @@ func ReadInit(r io.Reader) (*Init, error) {
 		return nil, fmt.Errorf("expected init, got %q", message.Type)
 	}
 	init := message.Init
+	return &init, nil
+}
+
+// ReadKeyInit 是 login / logout 用的精简握手：stdin 第一行 {"type":"init","dataKey":…}，只要数据密钥；
+// 密钥同样不走参数与环境变量。
+func ReadKeyInit(r io.Reader) (*Init, error) {
+	init, err := readInitLine(r)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := init.DataKeyBytes(); err != nil {
+		return nil, err
+	}
+	return init, nil
+}
+
+// ReadInit 读 stdin 的第一行；不是 init 消息时报错。
+func ReadInit(r io.Reader) (*Init, error) {
+	parsed, err := readInitLine(r)
+	if err != nil {
+		return nil, err
+	}
+	init := *parsed
 	if init.DeviceName == "" {
 		init.DeviceName = "desktop"
 	}
