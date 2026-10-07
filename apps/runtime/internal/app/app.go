@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
@@ -62,10 +63,13 @@ type App struct {
 	clients    *session.Registry
 	sessions   *session.Manager
 	files      *attachedFiles
-	mu         sync.Mutex
-	closing    bool
-	engineOnce *engineStart
-	viewRev    int64
+	// capabilityRegistry 登记在线能力；capabilities 把它们装进会话
+	capabilityRegistry *capability.Registry
+	capabilities       *session.Capabilities
+	mu                 sync.Mutex
+	closing            bool
+	engineOnce         *engineStart
+	viewRev            int64
 }
 
 type engineStart struct {
@@ -113,19 +117,31 @@ func New(opts Options) (*App, error) {
 		a.engineOnce = nil
 		a.mu.Unlock()
 	})
+	a.capabilityRegistry = capability.NewRegistry()
 	a.clients = session.NewRegistry(func(client session.Client) {
+		a.capabilityRegistry.DropOwner(client)
 		if a.sessions != nil {
 			a.sessions.OnClientClosed()
 		}
 	})
+	a.capabilities = session.NewCapabilities(session.CapabilityDeps{Registry: a.capabilityRegistry, Engine: eng, Alive: func(client session.Client) bool { return a.clients.Alive(client) }, Log: log})
+	// 能力上下线：告诉所有客户端，已激活的会话经热更新拿到新的服务列表
+	a.capabilityRegistry.OnChanged(func() {
+		if a.isClosing() {
+			return
+		}
+		a.broadcast("_monkeyai/capabilities/changed", a.capabilitiesSnapshot())
+		go a.sessions.Resources().Apply(context.Background())
+	})
 	a.sessions = session.NewManager(session.Deps{
-		Engine:     eng,
-		Store:      a.store,
-		Library:    a.library,
-		Models:     a.models,
-		Local:      a.local,
-		ProfileDir: opts.ProfileDir,
-		Clients:    a.clients,
+		Capabilities: a.capabilities,
+		Engine:       eng,
+		Store:        a.store,
+		Library:      a.library,
+		Models:       a.models,
+		Local:        a.local,
+		ProfileDir:   opts.ProfileDir,
+		Clients:      a.clients,
 		APIKey: func() string {
 			if a.configSync == nil {
 				return ""
@@ -254,6 +270,17 @@ func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool
 	}
 	if err := a.sessions.DeleteSession(ctx, id); err != nil {
 		return err
+	}
+	// 能力没应答 released 也要把本机记录删干净：它另外会收到 session/deleted 广播
+	var scope *session.CapabilityScope
+	if stored != nil {
+		scope = &session.CapabilityScope{ID: id, Cwd: stored.Cwd}
+		if stored.Capabilities != nil {
+			scope.Capabilities = *stored.Capabilities
+		}
+	}
+	if err := a.capabilities.Revoke(ctx, id, true, scope); err != nil {
+		a.log("capability release failed for " + id + ": " + err.Error())
 	}
 	if err := a.store.Delete(id); err != nil {
 		return err

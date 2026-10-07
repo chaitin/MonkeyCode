@@ -3,11 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
@@ -78,7 +82,7 @@ func (a *App) registerACP() {
 				"promptCapabilities":  map[string]any{"image": false, "embeddedContext": true},
 				"sessionCapabilities": map[string]any{"list": map[string]any{}, "delete": map[string]any{}, "close": map[string]any{}},
 				// 在线能力：界面据此决定显示哪些入口
-				"_meta": map[string]any{"capabilities": map[string]any{}},
+				"_meta": map[string]any{"capabilities": a.capabilityMeta()},
 			},
 			"agentInfo": map[string]any{"name": "monkeyai-runtime", "version": Version},
 		}, nil
@@ -733,8 +737,36 @@ func (a *App) registerConfig() {
 		}
 		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model}, nil
 	})
+	a.withParams("_monkeyai/capabilities/register", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		manifest, err := capability.Parse(p["manifest"])
+		if err != nil {
+			var invalid *capability.Error
+			if errors.As(err, &invalid) {
+				return nil, jsonrpc.InvalidParams(invalid.Reason)
+			}
+			return nil, err
+		}
+		if err := a.capabilityRegistry.Register(manifest, conn); err != nil {
+			var conflict *capability.ConflictError
+			if errors.As(err, &conflict) {
+				return nil, jsonrpc.InvalidParams("capability_server_conflict")
+			}
+			return nil, err
+		}
+		a.capabilities.Registered(manifest.ID)
+		return a.capabilitiesSnapshot(), nil
+	})
+	a.withParams("_monkeyai/capabilities/unregister", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id := p["id"].(string)
+		if a.capabilityRegistry.Owns(id, conn) {
+			// 先撤专家包再注销：注销会触发资源刷新，刷新时专家包得已经不在了
+			a.capabilities.Unregistered(id)
+			a.capabilityRegistry.Unregister(id, conn)
+		}
+		return a.capabilitiesSnapshot(), nil
+	})
 	a.withParams("_monkeyai/capabilities/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return map[string]any{"revision": 0, "capabilities": []any{}}, nil
+		return a.capabilitiesSnapshot(), nil
 	})
 	for _, method := range []string{"_monkeyai/billing/account", "_monkeyai/billing/entries"} {
 		a.withParams(method, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -835,7 +867,7 @@ func (a *App) configView() map[string]any {
 		"viewRevision":        revision,
 		"skillPackages":       []any{},
 		"resourceSyncStatus":  map[string]any{},
-		"capabilities":        map[string]any{},
+		"capabilities":        a.capabilities.Summary(),
 		"models":              map[string]any{"default_model_id": a.models.DefaultID(), "all": a.models.List(), "thinking": a.local.ModelThinking(), "status": status},
 		"mcp":                 mcp,
 		"mcpError":            mcpError,
@@ -859,4 +891,46 @@ func (a *App) configView() map[string]any {
 
 func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
 	return models.ValidateThinking(protocol, thinking, model, baseURL)
+}
+
+// capabilitiesSnapshot 是在线能力及各自此刻是否生效。
+func (a *App) capabilitiesSnapshot() map[string]any {
+	snapshot := a.capabilityRegistry.Snapshot()
+	availability := a.capabilities.Summary()
+	list := []map[string]any{}
+	for _, status := range snapshot.Capabilities {
+		entry := map[string]any{"id": status.ID, "version": status.Version, "servers": status.Servers, "state": status.State}
+		if status.Missing != nil {
+			entry["missing"] = status.Missing
+		}
+		current, known := availability[status.ID]
+		entry["available"] = known && current.Available
+		if known && current.Reason != "" {
+			entry["reason"] = current.Reason
+		}
+		list = append(list, entry)
+	}
+	return map[string]any{"revision": snapshot.Revision, "capabilities": list}
+}
+
+// capabilityMeta 是 initialize 应答里按 id 索引的能力状态。
+func (a *App) capabilityMeta() map[string]any {
+	out := map[string]any{}
+	for _, status := range a.capabilityRegistry.Snapshot().Capabilities {
+		entry := map[string]any{"version": status.Version, "servers": status.Servers, "state": status.State}
+		if status.Missing != nil {
+			entry["missing"] = status.Missing
+		}
+		out[status.ID] = entry
+	}
+	return out
+}
+
+// CapabilityTarget 给 /cap/<server>/mcp 找转发目标；没有注册这个服务或注册它的连接已断开时为空。
+func (a *App) CapabilityTarget(server string) http.Handler {
+	entry, found := a.capabilityRegistry.Server(server)
+	if entry == nil || !a.clients.Alive(entry.Owner) {
+		return nil
+	}
+	return httpserver.ProxyCapability(httpserver.CapabilityTarget{URL: found.URL, Headers: found.Headers})
 }

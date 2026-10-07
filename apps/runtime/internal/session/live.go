@@ -102,7 +102,7 @@ type LiveSession struct {
 	stored *store.SessionInfo
 	phase  Phase
 	// capabilitySupportsImages：引擎实例实际采用的模型能否看图
-	capabilitySupportsImages bool
+	capabilitySupportsImages *bool
 	streamed                 string
 	// errorReason 是本轮已经作为 ErrorPart 发进转录的错误；turn/stopped 常用同一个字符串再报一次，据此判重
 	errorReason      string
@@ -146,6 +146,8 @@ type compactionOutcome struct {
 	skipped     bool
 	tokensSaved *int64
 }
+
+func boolPtr(value bool) *bool { return &value }
 
 func newLiveSession(stored *store.SessionInfo, phase Phase) *LiveSession {
 	return &LiveSession{stored: stored, phase: phase}

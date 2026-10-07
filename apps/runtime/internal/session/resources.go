@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,8 +28,9 @@ import (
 const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
-	preferences int64
-	catalog     int64
+	preferences  int64
+	catalog      int64
+	capabilities int64
 }
 
 // Prepared 是新建会话前准备好的资源。
@@ -61,6 +63,9 @@ type resourcesDeps struct {
 	broadcast  func(method string, params any)
 	log        func(line string)
 	apiKey     func() string
+	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
+	capabilities   *Capabilities
+	supportsImages func(s *LiveSession) bool
 	// lock / unlock 是管理器的锁：协调器的入口在锁外调用，内部按需加锁
 	lock   func()
 	unlock func()
@@ -86,41 +91,50 @@ func newResources(deps resourcesDeps) *Resources {
 
 func (r *Resources) library() *Library { return r.deps.library }
 
-// decorate 把在线能力装进配置；没有能力系统时原样返回。
-func (r *Resources) decorate(config *engine.ResourceConfig) *engine.ResourceConfig { return config }
+// decorate 按会话把在线能力装进配置；新建会话在拿到 ID 之前也能调用。
+func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope) *engine.ResourceConfig {
+	if r.deps.capabilities == nil {
+		return config
+	}
+	return r.deps.capabilities.Decorate(config, preferences, scope)
+}
 
-// preloadTools：显式选择的工具与宿主入口在最终策略内预加载。
-func (r *Resources) preloadTools(config *engine.ResourceConfig) []string {
+// preloadTools：显式选择的工具与能力要求的入口工具在最终策略内预加载。
+func (r *Resources) preloadTools(config *engine.ResourceConfig, scope CapabilityScope) []string {
+	var entryPoints []string
+	if r.deps.capabilities != nil {
+		entryPoints = r.deps.capabilities.PreloadTools(config, scope)
+	}
 	selected := map[string]bool{}
 	for _, server := range config.MCPConfig.Servers {
 		if server.Enabled != nil && !*server.Enabled {
 			continue
 		}
 		prefix := "mcp__" + server.Name + "__"
+		var names []string
 		for name, enabled := range server.ToolStates {
-			if !enabled || name == "" {
+			if enabled {
+				names = append(names, name)
+			}
+		}
+		for _, name := range entryPoints {
+			if strings.HasPrefix(name, prefix) {
+				names = append(names, strings.TrimPrefix(name, prefix))
+			}
+		}
+		for _, name := range names {
+			if name == "" {
+				continue
+			}
+			if value, set := server.ToolStates[name]; set && !value {
 				continue
 			}
 			if server.ToolFilter != nil {
-				blocked := false
-				for _, item := range server.ToolFilter.Blacklist {
-					if item == name {
-						blocked = true
-					}
-				}
-				if blocked {
+				if containsString(server.ToolFilter.Blacklist, name) {
 					continue
 				}
-				if len(server.ToolFilter.Whitelist) > 0 {
-					allowed := false
-					for _, item := range server.ToolFilter.Whitelist {
-						if item == name {
-							allowed = true
-						}
-					}
-					if !allowed {
-						continue
-					}
+				if len(server.ToolFilter.Whitelist) > 0 && !containsString(server.ToolFilter.Whitelist, name) {
+					continue
 				}
 			}
 			selected[prefix+name] = true
@@ -439,13 +453,21 @@ func fingerprint(config *engine.ResourceConfig) string {
 
 func (r *Resources) configurationStamp(s *LiveSession) string {
 	stamp := r.pendingStamp(s)
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog}, r.deps.apiKey(), nil})
+	var summary any
+	if r.deps.capabilities != nil {
+		summary = r.deps.capabilities.Summary()
+	}
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
-	return pendingStamp{preferences: preferencesRevision(s), catalog: r.library().Revision}
+	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().Revision}
+	if r.deps.capabilities != nil {
+		stamp.capabilities = r.deps.capabilities.Revision()
+	}
+	return stamp
 }
 
 func (r *Resources) nextRevision(s *LiveSession) int64 {
@@ -503,6 +525,9 @@ func (r *Resources) rememberConnections(s *LiveSession, result *Resolved) {
 
 // prepareNew 在管理器锁外调用：确定专家、初始选择并解析连接，登记一份准备期引用。
 func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool) (*Prepared, error) {
+	if r.deps.capabilities != nil {
+		r.deps.capabilities.Ready(ctx)
+	}
 	prepared, err := r.prepare(expertID, changes, hasChanges)
 	if err != nil {
 		return nil, err
@@ -559,7 +584,8 @@ func (r *Resources) resolvePrepared(prepared *Prepared) (*Prepared, error) {
 }
 
 // adopt：新建成功，登记会话的资源字段并接收引擎返回的首个快照（锁内）。
-func (r *Resources) adopt(s *LiveSession, prepared *Prepared, snapshot *engine.ResourceSnapshot) {
+// adopt 让新建的会话接手准备好的资源；config 是装了能力之后真正下发给引擎的配置。
+func (r *Resources) adopt(s *LiveSession, prepared *Prepared, config *engine.ResourceConfig, snapshot *engine.ResourceSnapshot) {
 	blocking := false
 	for _, issue := range prepared.Resolved.Issues {
 		if b, _ := issue["blocking"].(bool); b {
@@ -575,10 +601,10 @@ func (r *Resources) adopt(s *LiveSession, prepared *Prepared, snapshot *engine.R
 	s.connectors = prepared.Resolved.Connectors
 	s.connectorIssues = prepared.Resolved.Issues
 	s.hasConnectors = true
-	s.resourceSignature = fingerprint(prepared.Config)
+	s.resourceSignature = fingerprint(config)
 	r.instanceSeq++
 	s.resourceInstance = r.instanceSeq
-	r.library().Retain(s.stored.ID, prepared.Config, prepared.Expert)
+	r.library().Retain(s.stored.ID, config, prepared.Expert)
 	if snapshot != nil {
 		r.accept(s, snapshot)
 	}
@@ -671,7 +697,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors))
+	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors), preferences, ScopeOf(s))
 	r.instanceSeq++
 	instance := r.instanceSeq
 	s.resourceInstance = instance
@@ -680,8 +706,16 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	s.resourceAttempt = 0
 	r.clearPending(s, false)
 	r.library().Retain(s.stored.ID, resourceConfig, expert)
-	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: s.stored.ID, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig)}
+	view := viewOf(s)
+	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: s.stored.ID, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
 	r.deps.unlock()
+	if r.deps.capabilities != nil {
+		if err := r.deps.capabilities.Prepare(ctx, view, resourceConfig, supportsImages); err != nil {
+			r.library().Release(s.stored.ID)
+			return nil, err
+		}
+	}
 	created, err := r.deps.engine.CreateSession(ctx, params)
 	if err != nil && engine.IsStrayInstance(err) {
 		// 引擎里有一个运行时不知道的实例。运行时的记录才是权威：销毁它重来
@@ -701,7 +735,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 		return nil, errors.New("Session closed during activation")
 	}
 	setPhase(s, PhaseReady, r.deps.log)
-	s.capabilitySupportsImages = configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+	s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 	s.resourceExpert = expert
 	s.resourceError = ""
 	s.resourceSignature = fingerprint(resourceConfig)
@@ -726,7 +760,14 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 		r.resolvedFor[s] = &resolvedEntry{key: r.resolutionKey(bound, expert, catalog), resolved: resolved}
 		r.mu.Unlock()
 	}
+	view = viewOf(s)
 	r.deps.unlock()
+	if r.deps.capabilities != nil {
+		if err := r.deps.capabilities.Commit(ctx, view, resourceConfig, supportsImages); err != nil {
+			r.library().Release(s.stored.ID)
+			return nil, err
+		}
+	}
 	r.queue(ctx, s)
 	r.deps.lock()
 	defer r.deps.unlock()
@@ -791,6 +832,15 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			return
 		}
 		s.resourceWanted = false
+		if r.deps.capabilities != nil {
+			r.deps.unlock()
+			r.deps.capabilities.Ready(ctx)
+			r.deps.lock()
+			if !current() {
+				r.deps.unlock()
+				return
+			}
+		}
 		// 失败后保留的请求只在选择与目录都没动过时原样重试；用户改了开关就必须作废
 		if s.resourcePending != nil && s.resourcePendingStamp != nil && *s.resourcePendingStamp != r.pendingStamp(s) {
 			r.clearPending(s, true)
@@ -846,13 +896,26 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			}
 			r.rememberConnections(s, resolved)
 			prefs := r.preferences(s)
-			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors))
+			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors), prefs, ScopeOf(s))
 			resolvedConnectors = resolved.Connectors
 		}
 		_ = resolvedConnectors
 		signature := fingerprint(config)
 		if signature == s.resourceSignature && s.resourceError == "" && !retryRules {
+			if r.deps.capabilities == nil {
+				r.deps.unlock()
+				continue
+			}
+			view := viewOf(s)
+			supportsImages := r.deps.supportsImages(s)
 			r.deps.unlock()
+			if err := r.deps.capabilities.Commit(ctx, view, config, supportsImages); err != nil {
+				r.deps.lock()
+				if current() {
+					s.resourceError = err.Error()
+				}
+				r.deps.unlock()
+			}
 			continue
 		}
 		retryRules = false
@@ -863,24 +926,44 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			s.resourceAttempt = config.Revision
 		}
 		r.library().Retain(s.stored.ID, config, s.resourceExpert)
+		view := viewOf(s)
+		supportsImages := r.deps.supportsImages(s)
 		r.deps.unlock()
-		err := r.deps.engine.UpdateResources(ctx, s.stored.ID, config)
+		var err error
+		if r.deps.capabilities != nil {
+			err = r.deps.capabilities.Prepare(ctx, view, config, supportsImages)
+		}
+		if err == nil {
+			err = r.deps.engine.UpdateResources(ctx, s.stored.ID, config)
+		}
 		if err == nil {
 			r.deps.lock()
 			if !current() {
 				r.deps.unlock()
 				return
 			}
-			r.accepted(s, config)
-			s.resourceWanted = true // 复查请求在途期间的改动
-			r.deps.unlock()
-			snapshot, listErr := r.deps.engine.ListResources(ctx, s.stored.ID)
-			r.deps.lock()
-			if listErr == nil {
-				r.accept(s, snapshot)
+			if r.deps.capabilities != nil {
+				r.deps.unlock()
+				err = r.deps.capabilities.Commit(ctx, view, config, supportsImages)
+				r.deps.lock()
+				if !current() {
+					r.deps.unlock()
+					return
+				}
+			}
+			if err == nil {
+				r.accepted(s, config)
+				s.resourceWanted = true // 复查请求在途期间的改动
+				r.deps.unlock()
+				snapshot, listErr := r.deps.engine.ListResources(ctx, s.stored.ID)
+				r.deps.lock()
+				if listErr == nil {
+					r.accept(s, snapshot)
+				}
+				r.deps.unlock()
+				continue
 			}
 			r.deps.unlock()
-			continue
 		}
 		r.deps.lock()
 		if !current() {
@@ -901,6 +984,22 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 		}
 		if listErr == nil {
 			if snapshot.Revision == pending.Revision {
+				if r.deps.capabilities != nil {
+					view := viewOf(s)
+					supportsImages := r.deps.supportsImages(s)
+					r.deps.unlock()
+					commitErr := r.deps.capabilities.Commit(ctx, view, pending, supportsImages)
+					r.deps.lock()
+					if !current() {
+						r.deps.unlock()
+						return
+					}
+					if commitErr != nil {
+						// 保留原样的请求，下一轮幂等重试
+						r.deps.unlock()
+						continue
+					}
+				}
 				r.accepted(s, pending)
 				s.resourceWanted = true
 			} else {

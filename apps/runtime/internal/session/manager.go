@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,8 @@ type Deps struct {
 	Log          func(line string)
 	EnsureEngine func(ctx context.Context) error
 	Closing      func() bool
+	// Capabilities 把在线能力装进会话；为空时没有能力系统
+	Capabilities *Capabilities
 }
 
 // Manager 管理内存里的会话。
@@ -114,12 +117,17 @@ func NewManager(deps Deps) *Manager {
 			}
 			return out
 		},
-		writeState: func(s *LiveSession, patch store.StatePatch) { m.writeState(s, patch, false) },
-		broadcast:  deps.Clients.Broadcast,
-		log:        deps.Log,
-		apiKey:     deps.APIKey,
-		lock:       func() { m.mu.Lock() },
-		unlock:     func() { m.mu.Unlock() },
+		writeState:   func(s *LiveSession, patch store.StatePatch) { m.writeState(s, patch, false) },
+		broadcast:    deps.Clients.Broadcast,
+		log:          deps.Log,
+		apiKey:       deps.APIKey,
+		capabilities: deps.Capabilities,
+		supportsImages: func(s *LiveSession) bool {
+			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+		},
+		lock:   func() { m.mu.Lock() },
+		unlock: func() { m.mu.Unlock() },
 	})
 	m.oneShots = newOneShots(deps.Engine, deps.Log)
 	m.bindEngine()
@@ -281,6 +289,9 @@ func (m *Manager) bindEngine() {
 		}
 	})
 	handlers.Exit = append(handlers.Exit, func(int) {
+		if m.deps.Capabilities != nil {
+			m.deps.Capabilities.Reset()
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		// 本地和解：运行中的会话标为中断，挂起的 prompt 结束；引擎里的后台命令和子代理也都没了
@@ -1113,8 +1124,8 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 			if _, _, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, configuration.Model, configuration.ModelConfig); err != nil {
 				return err
 			}
+			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			m.mu.Lock()
-			s.capabilitySupportsImages = configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
 			s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
 			m.mu.Unlock()
 			return nil
@@ -1123,6 +1134,28 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 			return err
 		}
 	}
+}
+
+// syncCapabilityModel 把模型能否看图同步给能力；同步失败就让能力停下，不谎报访问。
+func (m *Manager) syncCapabilityModel(ctx context.Context, s *LiveSession, supportsImages bool) {
+	m.mu.Lock()
+	s.capabilitySupportsImages = boolPtr(supportsImages)
+	m.mu.Unlock()
+	if m.deps.Capabilities == nil {
+		return
+	}
+	if err := m.deps.Capabilities.Model(ctx, s.stored.ID, supportsImages); err != nil {
+		m.log("capability model synchronization failed: " + err.Error())
+		_ = m.deps.Capabilities.Stop(ctx, s.stored.ID)
+	}
+}
+
+// capabilityOf 判断服务名属于哪项能力。
+func (m *Manager) capabilityOf(server string) string {
+	if m.deps.Capabilities == nil {
+		return ""
+	}
+	return m.deps.Capabilities.CapabilityOf(server)
 }
 
 // ApplyConfigChange：资源在轮次进行中也可更新；模型设置在各会话空闲时应用。
@@ -1195,9 +1228,29 @@ func (m *Manager) SetMode(ctx context.Context, id, modeID string, client Client)
 				return err
 			}
 		}
+		wasStopped := false
+		if m.deps.Capabilities != nil {
+			wasStopped = m.deps.Capabilities.Stopped(s.stored.ID)
+			if err := m.deps.Capabilities.Stop(ctx, s.stored.ID); err != nil {
+				return err
+			}
+		}
 		mode, err := m.deps.Engine.SwitchMode(ctx, s.stored.ID, modeID)
 		if err != nil {
+			if m.deps.Capabilities != nil && !wasStopped {
+				_ = m.deps.Capabilities.Resume(ctx, s.stored.ID)
+			}
 			return err
+		}
+		// 能力同步失败不能谎报已经切换成功的引擎权限模式：让能力保持停止，如实发布
+		if m.deps.Capabilities != nil {
+			if err := m.deps.Capabilities.Mode(ctx, s.stored.ID, mode); err != nil {
+				m.log("capability mode synchronization failed: " + err.Error())
+			} else if !wasStopped {
+				if err := m.deps.Capabilities.Resume(ctx, s.stored.ID); err != nil {
+					m.log("capability mode synchronization failed: " + err.Error())
+				}
+			}
 		}
 		eventSeq, err := m.deps.Store.SetState(s.stored.ID, store.StatePatch{"mode": mode}, false)
 		if err != nil {
@@ -1248,6 +1301,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 			if err != nil {
 				return err
 			}
+			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			contextWindow = window
 		} else {
 			created, err := m.resources.activate(ctx, s, configuration)
@@ -1268,7 +1322,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		}
 		m.writeState(s, patch, false)
 		s.modelConfigStale = m.stale(configuration, &selected)
-		s.capabilitySupportsImages = configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+		s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 		m.mu.Unlock()
 		m.rememberModel(model)
 		var window any
@@ -1464,7 +1518,47 @@ func (m *Manager) ChangeResources(ctx context.Context, id string, change store.P
 	if err != nil {
 		return nil, err
 	}
-	return m.resources.change(ctx, s, change)
+	state, err := m.resources.change(ctx, s, change)
+	if err != nil {
+		return nil, err
+	}
+	// 打开能力提供的服务：能力不可用要明说原因；可用但会话还没在引擎里，就恢复它，让访问立刻生效
+	capabilityID := ""
+	if change.Kind == "resource" && change.Enabled != nil && *change.Enabled && strings.HasPrefix(change.ID, "mcp/") {
+		capabilityID = m.capabilityOf(strings.TrimPrefix(change.ID, "mcp/"))
+	}
+	if capabilityID == "" || m.deps.Capabilities == nil {
+		return state, nil
+	}
+	if err := m.deps.EnsureEngine(ctx); err != nil {
+		return nil, err
+	}
+	availability, known := m.deps.Capabilities.Summary()[capabilityID]
+	if !known || !availability.Available {
+		if known && availability.Reason == "mcp_name_conflict" {
+			return state, nil
+		}
+		reason := "capability_unavailable"
+		if known && availability.Reason != "" {
+			reason = availability.Reason
+		}
+		return nil, errors.New(reason)
+	}
+	m.mu.Lock()
+	active := isActive(s)
+	configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+	m.mu.Unlock()
+	if !active {
+		if configErr != nil {
+			return nil, configErr
+		}
+		if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+			return nil, err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.resources.state(s), nil
 }
 
 // ---------- 生命周期 ----------
@@ -1525,7 +1619,8 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	if !knownMode(mode) {
 		return nil, jsonrpc.InvalidParams("unknown_permission_mode")
 	}
-	if _, err := capabilityPayloads(meta["capabilities"]); err != nil {
+	capabilities, err := capabilityPayloads(meta["capabilities"])
+	if err != nil {
 		return nil, err
 	}
 	thinkingValue, present := meta["thinking"]
@@ -1543,9 +1638,20 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	if err := m.deps.EnsureEngine(ctx); err != nil {
 		return nil, err
 	}
+	if m.deps.Capabilities != nil {
+		m.deps.Capabilities.Ready(ctx)
+	}
+	preparedID := ""
+	if capabilities != nil {
+		preparedID, err = m.deps.Engine.PrepareSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities, NamedOnly: true}
 	empty := &engine.ResourceConfig{Revision: 1, Rules: []engine.ResourceRef{}, Skills: []engine.ResourceRef{}, Experts: []engine.ResourceRef{}, BuiltinTools: engine.ToolFilter{}, MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{}}}
-	resourceConfig := m.resources.decorate(empty)
-	sessionID, err := m.oneShots.create(ctx, engine.CreateSessionParams{Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig)}, client)
+	resourceConfig := m.resources.decorate(empty, store.ResourcePreferences{Enabled: map[string]bool{}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}, scope)
+	sessionID, err := m.oneShots.create(ctx, engine.CreateSessionParams{SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)}, client)
 	if err != nil {
 		return nil, err
 	}
@@ -1567,9 +1673,6 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	capabilities, err := capabilityPayloads(meta["capabilities"])
 	if err != nil {
 		return nil, err
-	}
-	if capabilities != nil {
-		return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_unavailable"})
 	}
 	if projectID != "" {
 		projects, _ := store.Projects(m.deps.ProfileDir)
@@ -1600,6 +1703,12 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 		return nil, jsonrpc.InvalidParams("unknown_permission_mode")
 	}
 	expertID, _ := meta["profile"].(string)
+	// 点名的能力指定了专家时用它的（设计会话总是用设计专家）
+	if capabilities != nil && m.deps.Capabilities != nil {
+		if expert := m.deps.Capabilities.Expert(CapabilityScope{Cwd: cwd, Capabilities: capabilities}); expert != "" {
+			expertID = expert
+		}
+	}
 	modelID, _ := meta["model"].(string)
 	if modelID == "" && expertID != "" {
 		modelID = m.expertModel(expertID)
@@ -1622,6 +1731,21 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	selectedThinking := *configuration.ModelConfig.Thinking
 	if err := m.deps.EnsureEngine(ctx); err != nil {
 		return nil, err
+	}
+	if capabilities != nil {
+		// 点名的能力不在线就不建：建出来的会话会缺它的工具和文件
+		if m.deps.Capabilities == nil {
+			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_unavailable"})
+		}
+		m.deps.Capabilities.Ready(ctx)
+		scope := CapabilityScope{Cwd: cwd, Capabilities: capabilities}
+		if missing := m.deps.Capabilities.Missing(scope); len(missing) > 0 {
+			sort.Strings(missing)
+			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_unavailable", "capability": missing[0]})
+		}
+		if id, profile, unknown := m.deps.Capabilities.UnknownProfile(scope); unknown {
+			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "unknown_capability_profile", "capability": id, "profile": profile})
+		}
 	}
 	var changes []store.PreferenceChange
 	rawChanges, hasChanges := meta["resourceChanges"]
@@ -1661,20 +1785,61 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 		}
 		createdWorkspace = cwd
 	}
-	resourceConfig := m.resources.decorate(prepared.Config)
-	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig)})
-	if err != nil {
-		if createdWorkspace != "" {
+	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+	// 点名的能力按会话识别请求（X-MonkeyAI-Session-ID），要在建会话前拿到 ID
+	preparedID := ""
+	// 能力的 creating 已经做完：之后失败要给它发 released，让它丢掉为这个会话准备的东西
+	var creatingScope *CapabilityScope
+	engineStarted := false
+	// 会话没建成：引擎没碰过工作区时里面只有能力在 creating 阶段写的文件，一起删；引擎写过文件就保留，只删空目录
+	abandon := func(activated string) {
+		if activated != "" {
+			_ = m.deps.Engine.DestroySession(ctx, activated)
+			m.resources.release(activated)
+		} else if preparedID != "" {
+			_, _ = m.deps.Engine.DeleteSession(ctx, preparedID)
+		}
+		if creatingScope != nil && m.deps.Capabilities != nil {
+			_ = m.deps.Capabilities.Revoke(ctx, creatingScope.ID, true, creatingScope)
+		}
+		if createdWorkspace != "" && !engineStarted {
+			_ = os.RemoveAll(createdWorkspace)
+		} else if createdWorkspace != "" {
 			_ = os.Remove(createdWorkspace)
 		}
+	}
+	if capabilities != nil {
+		id, err := m.deps.Engine.PrepareSession(ctx)
+		if err != nil {
+			abandon("")
+			return nil, err
+		}
+		if id == "" {
+			abandon("")
+			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_unavailable"})
+		}
+		preparedID = id
+		// 点名的 lifecycle 能力先准备它自己的文件（设计能力建画布、下载模板），应答里补充的负载并进会话记录
+		merged, err := m.deps.Capabilities.Create(ctx, CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}, mode, supportsImages)
+		if err != nil {
+			abandon("")
+			return nil, err
+		}
+		if merged != nil {
+			capabilities = merged
+		}
+		creatingScope = &CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
+	}
+	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
+	resourceConfig := m.resources.decorate(prepared.Config, prepared.Preferences, scope)
+	engineStarted = true
+	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
+	if err != nil {
+		abandon("")
 		return nil, err
 	}
 	if m.deps.Closing() {
-		_ = m.deps.Engine.DestroySession(ctx, created.SessionID)
-		m.resources.release(created.SessionID)
-		if createdWorkspace != "" {
-			_ = os.Remove(createdWorkspace)
-		}
+		abandon(created.SessionID)
 		return nil, errors.New("Runtime is shutting down")
 	}
 	if !isDefaultWorkspace {
@@ -1694,22 +1859,21 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	if created.ContextWindow > 0 {
 		info.Context = &store.Context{Used: 0, Window: created.ContextWindow}
 	}
+	if capabilities != nil {
+		info.Capabilities = &capabilities
+	}
 	if _, err := m.deps.Store.Create(info); err != nil {
-		_ = m.deps.Engine.DestroySession(ctx, created.SessionID)
-		m.resources.release(created.SessionID)
-		if createdWorkspace != "" {
-			_ = os.Remove(createdWorkspace)
-		}
+		abandon(created.SessionID)
 		return nil, err
 	}
 	stored, _ := m.deps.Store.Live(created.SessionID)
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
-	live.capabilitySupportsImages = configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
+	live.capabilitySupportsImages = boolPtr(supportsImages)
 	live.modelConfigStale = m.stale(configuration, &selectedThinking)
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)
-	m.resources.adopt(live, prepared, created.Resources)
+	m.resources.adopt(live, prepared, resourceConfig, created.Resources)
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)
@@ -1722,6 +1886,9 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	if projectID != "" {
 		response["projectId"] = projectID
+	}
+	if capabilities != nil {
+		response["capabilities"] = capabilities
 	}
 	return map[string]any{"sessionId": stored.ID, "modes": ModeState(mode), "_meta": response}, nil
 }
@@ -1841,7 +2008,13 @@ func (m *Manager) CloseSession(ctx context.Context, id string) error {
 	m.resources.onClosing(s)
 	busy := m.busy(s)
 	isChild := s.stored.Parent != nil
+	scope := ScopeOf(s)
 	m.mu.Unlock()
+	if m.deps.Capabilities != nil {
+		if err := m.deps.Capabilities.Revoke(ctx, id, false, &scope); err != nil {
+			m.log("capability revoke failed: " + err.Error())
+		}
+	}
 	// 等待中的审批以拒绝收尾，引擎那边不会永久挂起。子会话在引擎里不是独立实例，不向引擎取消或销毁
 	m.approvals.Drain(ctx, id)
 	if busy && !isChild {
@@ -2010,6 +2183,12 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	if err := m.prepareInput(ctx, s, text, attachments, sub); err != nil {
 		discard()
 		return nil, err
+	}
+	if m.deps.Capabilities != nil {
+		if err := m.deps.Capabilities.Resume(ctx, s.stored.ID); err != nil {
+			discard()
+			return nil, err
+		}
 	}
 	m.mu.Lock()
 	if err := m.currentSubmission(s, sub); err != nil {
@@ -2206,6 +2385,13 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	}
 	if s.submission != nil {
 		s.submission.abort(errors.New("cancelled"))
+	}
+	if m.deps.Capabilities != nil {
+		m.mu.Unlock()
+		if err := m.deps.Capabilities.Stop(ctx, id); err != nil {
+			m.log("capability stop failed: " + err.Error())
+		}
+		m.mu.Lock()
 	}
 	if s.submission != nil && !s.submission.submitted && s.turn == nil && !m.busy(s) {
 		m.writeState(s, store.StatePatch{"status": "interrupted"}, true)

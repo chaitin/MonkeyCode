@@ -82,7 +82,7 @@ type MCPServer struct {
 	Connector  *MCPConnector     `json:"connector,omitempty"`
 	ToolFilter *ToolFilter       `json:"tool_filter,omitempty"`
 	Enabled    *bool             `json:"enabled,omitempty"`
-	ToolStates map[string]bool   `json:"tool_states,omitempty"`
+	ToolStates map[string]bool   `json:"tool_states"`
 }
 
 type MCPConnector struct {
