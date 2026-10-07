@@ -12,7 +12,7 @@ function canvasTools(service: DesignCanvasService, catalogGet: CatalogGet) {
     tools,
     call: async (sessionId: string, name: string, args: Record<string, unknown>) => {
       const result = await tools.handle(name, args, { headers: { 'x-monkeyai-session-id': sessionId }, signal: new AbortController().signal, progress: async () => {} })
-      return { isError: result.isError, structured: (result.structuredContent as { result?: any } | undefined)?.result }
+      return { isError: result.isError, structured: result.structuredContent as any }
     },
   }
 }

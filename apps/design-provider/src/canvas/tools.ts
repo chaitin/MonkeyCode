@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { structuredResult, type ToolHandler } from '@monkeyai/capability-kit'
+import { agentResult, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
@@ -109,7 +109,7 @@ export class CanvasTools {
   readonly handle: ToolHandler = async (name, args, context) => {
     const sessionId = this.session(context.headers)
     try {
-      return structuredResult(await this.call(sessionId, name, args))
+      return agentResult(await this.call(sessionId, name, args))
     } catch (error) {
       return { content: [{ type: 'text', text: errorReason(error) }], isError: true }
     }

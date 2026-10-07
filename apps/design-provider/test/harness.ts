@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
@@ -82,7 +83,10 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     return entry?.message.params as { expert_id?: string; preload_tools?: string[]; permission_mode?: string; resource_config: { rules: { id: string; path: string }[]; builtin_tools?: { whitelist?: string[] }; mcp_config: { servers: { name: string; url?: string; headers?: Record<string, string>; tool_filter?: { whitelist?: string[] } }[] } } } | undefined
   }
 
-  /** 像引擎那样调设计能力的引擎工具：地址与请求头取自会话配置 */
+  /**
+   * 像引擎那样调设计能力的引擎工具：地址与请求头取自会话配置。
+   * 引擎要求文本里的 JSON 与 structuredContent 一致，否则整次调用按协议错误失败（OhMyAgent internal/mcp/client.go），这里同样核对
+   */
   const agentTool = async <T = any>(sessionId: string, server: 'monkeyai-canvas' | 'monkeyai-media', tool: string, args: Record<string, unknown>): Promise<{ isError?: boolean; result?: T; text?: string }> => {
     const entry = created(sessionId)?.resource_config.mcp_config.servers.find(item => item.name === server)
     if (!entry?.url) throw new Error(`${server} is not configured for ${sessionId}`)
@@ -91,7 +95,12 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     try {
       const result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: 120_000 })
       const text = (result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text
-      return { ...(result.isError ? { isError: true } : {}), result: (result.structuredContent as { result?: T } | undefined)?.result, ...(text ? { text } : {}) }
+      if (result.structuredContent !== undefined && text !== undefined) {
+        let parsed: unknown
+        try { parsed = JSON.parse(text) } catch { parsed = undefined }
+        if (parsed !== undefined) assert.deepStrictEqual(parsed, result.structuredContent, `${tool}: content JSON and structuredContent disagree`)
+      }
+      return { ...(result.isError ? { isError: true } : {}), result: result.structuredContent as T | undefined, ...(text ? { text } : {}) }
     } finally {
       await client.close()
     }

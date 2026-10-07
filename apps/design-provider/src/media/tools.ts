@@ -1,4 +1,4 @@
-import { structuredResult, type ToolHandler } from '@monkeyai/capability-kit'
+import { agentResult, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { LayerProgress } from '../sessions.ts'
 import { MediaService } from './media-service.ts'
@@ -55,9 +55,9 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     log(`media tool start session_id=${sessionId} tool=${tool}`)
     try {
       const result = await handler()
-      const summary = record(result) ? ` source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}` : ''
-      log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt}${summary}`)
-      return structuredResult(result)
+      if (!record(result)) throw new Error('media_result_invalid')
+      log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}`)
+      return agentResult(result)
     } catch (error) {
       const reason = error instanceof Error ? error.message.replace(/[\r\n]+/g, ' ') : 'media_operation_failed'
       log(`media tool failed session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} error=${reason}`)

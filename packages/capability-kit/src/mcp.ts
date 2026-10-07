@@ -27,9 +27,18 @@ export interface McpServiceOptions {
   call: ToolHandler
 }
 
-/** 工具结果：结构化内容给程序读，文本给人看 */
+/** 界面与其它能力调的工具结果：结构化内容包在 result 里（值可以不是对象），文本是同一份 JSON */
 export function structuredResult(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: { result: value } }
+  const structured = { result: value }
+  return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured }
+}
+
+/**
+ * 引擎调的工具结果：结构化内容就是结果对象本身，文本是同一份 JSON，模型看到的也是它。
+ * 引擎核对两者一致（OhMyAgent internal/mcp/client.go），对不上整次调用按协议错误失败
+ */
+export function agentResult(value: Record<string, unknown>): CallToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }
 }
 
 function mcpServer(options: McpServiceOptions, headers: () => IncomingHttpHeaders): Server {
