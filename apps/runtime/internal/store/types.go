@@ -1,0 +1,350 @@
+package store
+
+import (
+	"encoding/json"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
+)
+
+// 与 packages/protocol/src/sessions.ts 对应的存储类型。可省略的键用指针或 omitempty 表达"没有这个键"，
+// 必须存在的键（如 files、thinking）不加 omitempty。
+
+// ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
+const ReplayVersion = 11
+
+// SchemaVersion 是 meta.json 的格式版本。
+const SchemaVersion = 1
+
+type ToolFilter struct {
+	Whitelist []string `json:"whitelist,omitempty"`
+	Blacklist []string `json:"blacklist,omitempty"`
+}
+
+// MarshalJSON 区分"没有这个键"与空数组：TS 里 whitelist?: string[] 给了 [] 就写 []。
+func (f ToolFilter) MarshalJSON() ([]byte, error) {
+	out := map[string]any{}
+	if f.Whitelist != nil {
+		out["whitelist"] = f.Whitelist
+	}
+	if f.Blacklist != nil {
+		out["blacklist"] = f.Blacklist
+	}
+	return json.Marshal(out)
+}
+
+type ResourcePreferences struct {
+	Enabled           map[string]bool            `json:"enabled"`
+	ToolStates        map[string]map[string]bool `json:"tool_states"`
+	BuiltinTools      ToolFilter                 `json:"builtin_tools"`
+	ConnectorBindings map[string]string          `json:"connector_bindings"`
+}
+
+type Thinking struct {
+	Enabled bool   `json:"enabled"`
+	Effort  string `json:"effort,omitempty"`
+}
+
+type Context struct {
+	Used   int64 `json:"used"`
+	Window int64 `json:"window"`
+}
+
+type PlanItem struct {
+	Content  string `json:"content"`
+	Status   string `json:"status"`
+	Priority string `json:"priority"`
+}
+
+type FileChange struct {
+	Path       string `json:"path"`
+	Operation  string `json:"operation"`
+	ToolCallID string `json:"toolCallId"`
+	MessageID  string `json:"messageId"`
+}
+
+type Parent struct {
+	SessionID  string `json:"sessionId"`
+	ToolCallID string `json:"toolCallId"`
+}
+
+type Agent struct {
+	Type        string `json:"type,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type Task struct {
+	ID             string `json:"id"`
+	Type           string `json:"type"`
+	Status         string `json:"status"`
+	Ready          *bool  `json:"ready,omitempty"`
+	Subject        string `json:"subject"`
+	Command        string `json:"command,omitempty"`
+	AgentID        string `json:"agentId,omitempty"`
+	AgentType      string `json:"agentType,omitempty"`
+	SessionID      string `json:"sessionId,omitempty"`
+	Background     bool   `json:"background"`
+	ToolCallID     string `json:"toolCallId"`
+	LastToolCallID string `json:"lastToolCallId,omitempty"`
+	StartedAt      int64  `json:"startedAt"`
+	FinishedAt     *int64 `json:"finishedAt,omitempty"`
+	ExitCode       *int64 `json:"exitCode,omitempty"`
+}
+
+// SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
+type SessionInfo struct {
+	ID                          string                     `json:"id"`
+	ProjectID                   string                     `json:"projectId,omitempty"`
+	Cwd                         string                     `json:"cwd"`
+	IsDefaultWorkspace          *bool                      `json:"isDefaultWorkspace,omitempty"`
+	Title                       *string                    `json:"title,omitempty"`
+	TitleSource                 string                     `json:"titleSource,omitempty"`
+	Pinned                      bool                       `json:"pinned,omitempty"`
+	ArchivedAt                  string                     `json:"archivedAt,omitempty"`
+	Model                       string                     `json:"model,omitempty"`
+	Thinking                    *Thinking                  `json:"thinking"`
+	ExpertID                    string                     `json:"expertId,omitempty"`
+	ResourceRevision            *int64                     `json:"resourceRevision,omitempty"`
+	ResourceIDs                 *[]string                  `json:"resourceIds,omitempty"`
+	ResourcePreferences         *ResourcePreferences       `json:"resourcePreferences,omitempty"`
+	ResourcePreferencesRevision *int64                     `json:"resourcePreferencesRevision,omitempty"`
+	SkillSelectionVersion       *int64                     `json:"skillSelectionVersion,omitempty"`
+	SkillSelectionNeedsReview   *bool                      `json:"skillSelectionNeedsReview,omitempty"`
+	Mode                        string                     `json:"mode"`
+	Status                      string                     `json:"status"`
+	CreatedAt                   string                     `json:"createdAt"`
+	UpdatedAt                   string                     `json:"updatedAt"`
+	Context                     *Context                   `json:"context,omitempty"`
+	LastError                   string                     `json:"lastError,omitempty"`
+	LastErrorInTranscript       *bool                      `json:"lastErrorInTranscript,omitempty"`
+	Plan                        *[]PlanItem                `json:"plan,omitempty"`
+	Files                       []FileChange               `json:"files"`
+	Parent                      *Parent                    `json:"parent,omitempty"`
+	Agent                       *Agent                     `json:"agent,omitempty"`
+	Tasks                       *[]Task                    `json:"tasks,omitempty"`
+	Capabilities                *map[string]map[string]any `json:"capabilities,omitempty"`
+	// Design 是旧版本设计会话的字段，读取时迁成 capabilities.design
+	Design map[string]any `json:"design,omitempty"`
+}
+
+// Clone 深拷贝（JSON 往返），与 infoFrom 的拷贝语义一致。
+func (info *SessionInfo) Clone() *SessionInfo {
+	data, _ := json.Marshal(info)
+	var out SessionInfo
+	_ = json.Unmarshal(data, &out)
+	out.normalize()
+	return &out
+}
+
+// normalize 与 infoFrom 一致：files 总在、thinking 总在、旧字段迁移、不留 false/null 的可选键。
+func (info *SessionInfo) normalize() {
+	if info.Files == nil {
+		info.Files = []FileChange{}
+	}
+	if info.ResourcePreferences != nil {
+		info.ResourcePreferences.BuiltinTools = migrateToolFilter(info.ResourcePreferences.BuiltinTools)
+	}
+	if info.Capabilities == nil && info.Design != nil {
+		capabilities := map[string]map[string]any{"design": info.Design}
+		info.Capabilities = &capabilities
+	}
+	info.Design = nil
+}
+
+var infrastructureTools = map[string]bool{"CapabilitySearch": true, "ToolSearch": true, "ToolLoad": true, "SkillSearch": true, "SkillLoad": true, "Skill": true, "Workflow": true, "StructuredOutput": true}
+
+// migrateToolFilter 与 protocol 的 migrateToolFilter 一致：旧的持久化过滤器里可能含有后来成为基础设施的工具。
+func migrateToolFilter(filter ToolFilter) ToolFilter {
+	touched := false
+	for _, name := range filter.Whitelist {
+		if infrastructureTools[name] {
+			touched = true
+		}
+	}
+	for _, name := range filter.Blacklist {
+		if infrastructureTools[name] {
+			touched = true
+		}
+	}
+	if !touched {
+		return filter
+	}
+	out := filter
+	if filter.Whitelist != nil {
+		kept := make([]string, 0, len(filter.Whitelist))
+		for _, name := range filter.Whitelist {
+			if !infrastructureTools[name] {
+				kept = append(kept, name)
+			}
+		}
+		// 空白名单表示不限制：只剩发现类工具的旧白名单保持限制，直到用户选了可执行的工具
+		if len(kept) > 0 {
+			out.Whitelist = kept
+		}
+	}
+	if filter.Blacklist != nil {
+		kept := make([]string, 0, len(filter.Blacklist))
+		for _, name := range filter.Blacklist {
+			if !infrastructureTools[name] {
+				kept = append(kept, name)
+			}
+		}
+		out.Blacklist = kept
+	}
+	return out
+}
+
+// Part 是消息里的一段：text / thought / tool_call / file / compaction / error / canvas_node。
+type Part struct {
+	Type         string  `json:"type"`
+	Text         *string `json:"text,omitempty"`
+	ToolCallID   string  `json:"toolCallId,omitempty"`
+	Name         string  `json:"name,omitempty"`
+	URI          string  `json:"uri,omitempty"`
+	CanvasNodeID string  `json:"canvasNodeId,omitempty"`
+	Kind         string  `json:"kind,omitempty"`
+	TokensSaved  *int64  `json:"tokensSaved,omitempty"`
+	BeforeTokens *int64  `json:"beforeTokens,omitempty"`
+	AfterTokens  *int64  `json:"afterTokens,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+	ID           string  `json:"id,omitempty"`
+	Title        string  `json:"title,omitempty"`
+	NodeType     string  `json:"nodeType,omitempty"`
+}
+
+func textPart(kind, text string) Part { return Part{Type: kind, Text: &text} }
+
+type NotificationTask struct {
+	Type    string `json:"type"`
+	Subject string `json:"subject"`
+	Status  string `json:"status"`
+}
+
+// Origin 是消息的来源：notification（后台任务唤醒的续跑）或 steer（轮次中插入的输入）。
+type Origin struct {
+	Type      string             `json:"type"`
+	Tasks     []NotificationTask `json:"tasks,omitempty"`
+	State     string             `json:"state,omitempty"`
+	AppliedAt *int64             `json:"appliedAt,omitempty"`
+}
+
+type Message struct {
+	ID             string       `json:"id"`
+	QueueMessageID string       `json:"queueMessageId,omitempty"`
+	Role           string       `json:"role"`
+	At             int64        `json:"at"`
+	Parts          []Part       `json:"parts"`
+	Files          []FileChange `json:"files,omitempty"`
+	Origin         *Origin      `json:"origin,omitempty"`
+}
+
+type ToolCall struct {
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Title           string          `json:"title"`
+	Kind            string          `json:"kind"`
+	Status          string          `json:"status"`
+	Input           json.RawMessage `json:"input,omitempty"`
+	Output          *string         `json:"output,omitempty"`
+	OutputTruncated *bool           `json:"outputTruncated,omitempty"`
+	OutputLength    *int64          `json:"outputLength,omitempty"`
+	IsError         *bool           `json:"isError,omitempty"`
+	StartedAt       int64           `json:"startedAt"`
+	EndedAt         *int64          `json:"endedAt,omitempty"`
+	Summary         string          `json:"summary,omitempty"`
+}
+
+// ReplayRecord 是 replay.jsonl 的一行：一条完整消息及其工具数据，带来源事件区间。
+type ReplayRecord struct {
+	Version   int                  `json:"version"`
+	FromSeq   int64                `json:"from_seq"`
+	ToSeq     int64                `json:"to_seq"`
+	Message   *Message             `json:"message"`
+	ToolCalls map[string]*ToolCall `json:"toolCalls"`
+}
+
+// RPCError 是引擎消息里的错误对象。
+type RPCError struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// EngineMessage 是引擎实际收发的 JSON-RPC 消息的解析视图；原文另存，这里只取投影要看的字段。
+type EngineMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  map[string]any  `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
+}
+
+// Event 是 events.jsonl 的一行：日志信封加引擎原始消息。
+type Event struct {
+	Version        int             `json:"version"`
+	Seq            int64           `json:"seq"`
+	At             string          `json:"at"`
+	Direction      string          `json:"direction"`
+	Message        json.RawMessage `json:"message"`
+	RequestMethod  string          `json:"requestMethod,omitempty"`
+	QueueMessageID string          `json:"queueMessageId,omitempty"`
+}
+
+// parsed 解析消息视图；解析失败时返回空视图。
+func (e *Event) parsed() *EngineMessage {
+	var message EngineMessage
+	if err := json.Unmarshal(wtf8.Sanitize(e.Message), &message); err != nil {
+		return &EngineMessage{}
+	}
+	return &message
+}
+
+// method 是请求或通知的方法名；应答用 requestMethod 关联。
+func (e *Event) method(m *EngineMessage) string {
+	if m.Method != "" {
+		return m.Method
+	}
+	return e.RequestMethod
+}
+
+// HistoryPage 是 _monkeyai/session/messages 的一页。
+type HistoryPage struct {
+	Session     *SessionInfo         `json:"session"`
+	Messages    []*Message           `json:"messages"`
+	ToolCalls   map[string]*ToolCall `json:"toolCalls"`
+	OlderCursor *string              `json:"olderCursor"`
+	NewerCursor *string              `json:"newerCursor"`
+	EventSeq    int64                `json:"eventSeq"`
+}
+
+type OutlineEntry struct {
+	ID          string  `json:"id"`
+	At          int64   `json:"at"`
+	Text        string  `json:"text"`
+	Attachments int     `json:"attachments"`
+	Cursor      *string `json:"cursor"`
+}
+
+type Outline struct {
+	EventSeq int64          `json:"eventSeq"`
+	Entries  []OutlineEntry `json:"entries"`
+}
+
+// Summary 是会话列表里的一条。
+type Summary struct {
+	ID                 string
+	ProjectID          string
+	Cwd                string
+	IsDefaultWorkspace *bool
+	Title              *string
+	TitleSource        string
+	Status             string
+	CreatedAt          string
+	UpdatedAt          string
+	Pinned             bool
+	ArchivedAt         string
+	Parent             *Parent
+	Agent              *Agent
+	Capabilities       *map[string]map[string]any
+}

@@ -1,0 +1,168 @@
+package store
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"unicode/utf8"
+)
+
+// Line 是 JSONL 文件里的一条记录：字节区间 [Start, End) 含换行，Raw 不含换行。
+type Line struct {
+	Start int64
+	End   int64
+	Raw   []byte
+}
+
+// readLines 从指定字节边界顺序读取；只忽略崩溃遗留的最后一条未换行记录。返回每条记录与最后一条完整记录的结束位置。
+func readLines(path string, start int64, visit func(line Line) error) (int64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return start, err
+	}
+	defer file.Close()
+	if _, err := file.Seek(start, io.SeekStart); err != nil {
+		return start, err
+	}
+	position := start
+	lineStart := start
+	var parts []byte
+	chunk := make([]byte, 64*1024)
+	for {
+		n, readErr := file.Read(chunk)
+		if n > 0 {
+			partStart := 0
+			for i := 0; i < n; i++ {
+				if chunk[i] != '\n' {
+					continue
+				}
+				parts = append(parts, chunk[partStart:i]...)
+				end := position + int64(i) + 1
+				if len(parts) == 0 {
+					return lineStart, fmt.Errorf("Empty JSONL record at %d", lineStart)
+				}
+				if !utf8.Valid(parts) {
+					return lineStart, fmt.Errorf("Invalid UTF-8 at %d", lineStart)
+				}
+				raw := make([]byte, len(parts))
+				copy(raw, parts)
+				if err := visit(Line{Start: lineStart, End: end, Raw: raw}); err != nil {
+					return lineStart, err
+				}
+				parts = parts[:0]
+				partStart = i + 1
+				lineStart = end
+			}
+			if partStart < n {
+				parts = append(parts, chunk[partStart:n]...)
+			}
+			position += int64(n)
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return lineStart, nil
+			}
+			return lineStart, readErr
+		}
+	}
+}
+
+var errStop = errors.New("stop")
+
+// reverseOptions 限制倒读的总字节数；第一条可以超限（单条超大消息仍须可读，否则游标永远停在它上面）。
+type reverseOptions struct {
+	maxBytes            int64
+	limited             bool
+	allowOversizedFirst bool
+}
+
+// readLinesReverse 倒读最近记录，内存只占一条记录；before 必须为换行后的字节位置。
+func readLinesReverse(path string, before int64, options reverseOptions, visit func(line Line) error) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if before < 0 || before > info.Size() {
+		return errors.New("Invalid history cursor offset")
+	}
+	chunk := make([]byte, 4096)
+	one := make([]byte, 1)
+	end := before
+	remaining := options.maxBytes
+	count := 0
+	for end > 0 {
+		oversizedAllowed := count == 0 && options.allowOversizedFirst
+		if options.limited && remaining <= 0 && !oversizedAllowed {
+			return nil
+		}
+		if _, err := file.ReadAt(one, end-1); err != nil {
+			return err
+		}
+		if one[0] != '\n' {
+			return errors.New("History cursor is not a record boundary")
+		}
+		position := end - 1
+		var parts [][]byte
+		var start int64
+		for position > 0 {
+			base := position - int64(len(chunk))
+			if base < 0 {
+				base = 0
+			}
+			length := int(position - base)
+			n, err := file.ReadAt(chunk[:length], base)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			newline := bytes.LastIndexByte(chunk[:n], '\n')
+			// 在复制、解码和解析之前停止，避免为一条本页装不下的记录分配完整内容
+			if options.limited && end-(base+int64(newline)+1) > remaining && !oversizedAllowed {
+				return nil
+			}
+			segment := make([]byte, n-(newline+1))
+			copy(segment, chunk[newline+1:n])
+			parts = append(parts, segment)
+			if newline >= 0 {
+				start = base + int64(newline) + 1
+				break
+			}
+			position = base
+		}
+		var raw []byte
+		for i := len(parts) - 1; i >= 0; i-- {
+			raw = append(raw, parts[i]...)
+		}
+		if !utf8.Valid(raw) {
+			return fmt.Errorf("Invalid UTF-8 at %d", start)
+		}
+		if err := visit(Line{Start: start, End: end, Raw: raw}); err != nil {
+			if errors.Is(err, errStop) {
+				return nil
+			}
+			return err
+		}
+		remaining -= end - start
+		count++
+		end = start
+	}
+	return nil
+}
+
+// isRecordBoundary 检查顺读的起点落在记录边界上：前一个字节是换行。
+func isRecordBoundary(path string, offset int64) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	one := make([]byte, 1)
+	n, err := file.ReadAt(one, offset-1)
+	return err == nil && n == 1 && one[0] == '\n'
+}

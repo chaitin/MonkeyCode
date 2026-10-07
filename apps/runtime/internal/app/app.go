@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 // Version 由构建注入；契约金样里它被归一化成 <version>。
@@ -29,6 +30,7 @@ type Options struct {
 type App struct {
 	opts   Options
 	router *jsonrpc.Router
+	store  *store.Store
 	conns  sync.Map // *jsonrpc.Conn → *Client
 }
 
@@ -39,10 +41,16 @@ type Client struct {
 }
 
 // New 建组合根并登记全部方法。
-func New(opts Options) *App {
+func New(opts Options) (*App, error) {
 	a := &App{opts: opts, router: jsonrpc.NewRouter()}
+	sessions, err := store.NewStore(opts.ProfileDir, func(id string, err error) { a.log("session " + id + ": " + err.Error()) })
+	if err != nil {
+		return nil, err
+	}
+	a.store = sessions
 	a.registerACP()
-	return a
+	a.registerSessionReads()
+	return a, nil
 }
 
 func (a *App) log(line string) {
@@ -72,6 +80,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		key.(*jsonrpc.Conn).Close()
 		return true
 	})
+	a.store.FlushAll()
 }
 
 type initializeParams struct {
@@ -110,11 +119,12 @@ func (a *App) registerACP() {
 	a.router.Handle("authenticate", func(ctx context.Context, conn *jsonrpc.Conn, params json.RawMessage) (any, error) {
 		return map[string]any{}, nil
 	})
+	// TODO(S4): 控制面目录同步还没移植；先应答，让场景的准备步骤能过
+	a.router.Handle("_monkeyai/config/sync", func(ctx context.Context, conn *jsonrpc.Conn, params json.RawMessage) (any, error) {
+		return map[string]any{}, nil
+	})
 	a.router.Handle("session/new", func(ctx context.Context, conn *jsonrpc.Conn, params json.RawMessage) (any, error) {
 		// 没有账号就没有模型目录：会话建不起来，原因是契约的一部分
 		return nil, jsonrpc.InvalidParams("model_unavailable")
-	})
-	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, params json.RawMessage) (any, error) {
-		return map[string]any{"sessions": []any{}}, nil
 	})
 }

@@ -1,12 +1,15 @@
 package jsonrpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
 )
 
 // Transport 是一帧一条消息的双向通道；WebSocket 与 stdio 各自实现。
@@ -176,7 +179,7 @@ func (c *Conn) deliver(response *Message) {
 }
 
 func (c *Conn) send(message *Message) {
-	data, err := json.Marshal(message)
+	data, err := marshal(message)
 	if err != nil {
 		return
 	}
@@ -223,4 +226,16 @@ func (c *Conn) Request(ctx context.Context, method string, params any) (json.Raw
 	case <-c.closed:
 		return nil, errors.New("connection_closed")
 	}
+}
+
+// marshal 与 JSON.stringify 一致：不转义 HTML 字符，落单的代理码元写成 \uXXXX。
+func marshal(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	out := buffer.Bytes()
+	return wtf8.Restore(out[:len(out)-1]), nil
 }

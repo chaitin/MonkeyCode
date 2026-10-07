@@ -77,7 +77,11 @@ func serve(args []string) int {
 		return 1
 	}
 
-	a := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, ServerURL: boot.ServerURL, UserID: boot.UserID, Log: func(line string) { logf("%s", line) }})
+	a, err := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, ServerURL: boot.ServerURL, UserID: boot.UserID, Log: func(line string) { logf("%s", line) }})
+	if err != nil {
+		logf("start failed: %v", err)
+		return 1
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var origins []string
