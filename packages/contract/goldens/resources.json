@@ -1,0 +1,1805 @@
+{
+  "page": [
+    {
+      "send": "_monkeyai/resources/skills/tags",
+      "id": 2,
+      "params": {}
+    },
+    {
+      "reply": 2,
+      "result": {
+        "version": "v1",
+        "tags": []
+      }
+    },
+    {
+      "send": "_monkeyai/resources/get",
+      "id": 3,
+      "params": {
+        "kind": "rule",
+        "id": "<rule-mine>"
+      }
+    },
+    {
+      "reply": 3,
+      "result": {
+        "resource": {
+          "id": "<rule-mine>",
+          "name": "我的规则",
+          "content": "# 我的规则\n\n随便改。\n",
+          "revision": 2,
+          "ownership_type": "user",
+          "user": {
+            "id": "owner",
+            "name": "Owner"
+          },
+          "grants": []
+        },
+        "etag": "\"2\""
+      }
+    },
+    {
+      "send": "_monkeyai/resources/get",
+      "id": 4,
+      "params": {
+        "kind": "rule",
+        "id": "<rule-team>"
+      }
+    },
+    {
+      "reply": 4,
+      "error": {
+        "code": -32603
+      }
+    },
+    {
+      "send": "_monkeyai/resources/experts/details",
+      "id": 5,
+      "params": {
+        "id": "<expert>"
+      }
+    },
+    {
+      "reply": 5,
+      "result": {
+        "expert_id": "<expert>",
+        "name": "审查专家",
+        "prompt": "你是审查专家。",
+        "version": "v1",
+        "available": true,
+        "rules": [
+          {
+            "id": "<rule-team>",
+            "name": "团队规则",
+            "content": "# 团队规则\n\n必须遵守。\n",
+            "required": true
+          }
+        ],
+        "skills": [
+          {
+            "id": "<skill>",
+            "name": "review",
+            "description": "Review code"
+          }
+        ],
+        "connectors": [
+          {
+            "id": "<connector>",
+            "name": "搜索",
+            "required": true,
+            "tool_allowlist": [
+              "search"
+            ],
+            "tool_denylist": []
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "send": "_monkeyai/resources/skills/manifest",
+      "id": 6,
+      "params": {
+        "id": "<skill>"
+      }
+    },
+    {
+      "reply": 6,
+      "result": {
+        "name": "review",
+        "description": "Review code",
+        "content": "---\nname: review\ndescription: Review code\n---\n\n# 审查\n\n先看 diff。\n",
+        "revision": 1
+      }
+    },
+    {
+      "send": "_monkeyai/resources/skills/prepare",
+      "id": 7,
+      "params": {
+        "id": "<skill>"
+      }
+    },
+    {
+      "reply": 7,
+      "result": {}
+    },
+    {
+      "send": "_monkeyai/resources/skills/prepare",
+      "id": 8,
+      "params": {
+        "id": "<skill-broken>"
+      }
+    },
+    {
+      "reply": 8,
+      "error": {
+        "code": -32603
+      }
+    },
+    {
+      "send": "_monkeyai/resources/skills/packages",
+      "id": 9,
+      "params": {
+        "ids": [
+          "skill/server/<skill>",
+          "skill/server/<skill-broken>"
+        ]
+      }
+    },
+    {
+      "reply": 9,
+      "result": [
+        {
+          "resourceId": "skill/server/<skill>",
+          "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+          "stateVersion": 6,
+          "status": "ready"
+        }
+      ]
+    },
+    {
+      "send": "_monkeyai/resources/skills/content",
+      "id": 10,
+      "params": {
+        "id": "<skill>"
+      }
+    },
+    {
+      "reply": 10,
+      "result": {
+        "content": "# 审查\n\n先看 diff。"
+      }
+    },
+    {
+      "send": "_monkeyai/resources/preferences/set",
+      "id": 11,
+      "params": {
+        "enabled": {
+          "skill/server/<skill>": true,
+          "rule/server/<rule-mine>": false,
+          "mcp/<connector-name>": true
+        },
+        "tool_states": {},
+        "builtin_tools": {},
+        "connector_bindings": {}
+      }
+    },
+    {
+      "reply": 11,
+      "result": {
+        "viewRevision": 4,
+        "skillPackages": [
+          {
+            "resourceId": "skill/server/<skill>",
+            "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "stateVersion": 6,
+            "status": "ready"
+          }
+        ],
+        "resourceSyncStatus": {
+          "rules": {
+            "state": "ok",
+            "error": null
+          },
+          "skills": {
+            "state": "ok",
+            "error": null
+          },
+          "experts": {
+            "state": "ok",
+            "error": null
+          },
+          "connectors": {
+            "state": "ok",
+            "error": null
+          }
+        },
+        "capabilities": {},
+        "models": {
+          "default_model_id": "model",
+          "all": [
+            {
+              "id": "model",
+              "model": "wire-model",
+              "display_name": "Model",
+              "protocol": "anthropic",
+              "ownership_type": "user",
+              "user": {
+                "id": "owner",
+                "name": "Owner"
+              },
+              "context_window_tokens": 2000,
+              "max_output_tokens": 1000,
+              "supports_vision": false,
+              "credit_multiplier": 1,
+              "scope": "mine",
+              "origin": "server",
+              "source": "mine",
+              "ready": true
+            }
+          ],
+          "thinking": {},
+          "status": {
+            "state": "ok",
+            "version": "v1",
+            "fetchedAt": "<time>",
+            "gatewayBaseUrl": "https://gateway.invalid/v1",
+            "keyPrefix": "mk",
+            "keyExpiresAt": null,
+            "error": null
+          }
+        },
+        "mcp": [],
+        "mcpError": null,
+        "rules": "# 本机规则\n",
+        "resourcePreferences": {
+          "enabled": {
+            "skill/server/<skill>": true,
+            "rule/server/<rule-mine>": false,
+            "mcp/<connector-name>": true
+          },
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": []
+          },
+          "connector_bindings": {}
+        },
+        "resourceSkills": [
+          {
+            "id": "skill/server/<skill>",
+            "scope": "team",
+            "origin": "server",
+            "ownership_type": "system",
+            "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "name": "review",
+            "description": "Review code",
+            "commandName": "review",
+            "invokable": true,
+            "enabled": true
+          },
+          {
+            "id": "skill/local/local-notes",
+            "name": "local-notes",
+            "description": "本机技能",
+            "version": "23b7a6223234e4d201043cb040518262fff82ae6649ed8ec01c28fd52cfbf53b",
+            "origin": "local",
+            "scope": "mine",
+            "invokable": true,
+            "commandName": "local-notes",
+            "enabled": true
+          }
+        ],
+        "resourceRules": [
+          {
+            "id": "rule/server/<rule-team>",
+            "referenceId": "<rule-team>",
+            "name": "团队规则",
+            "content": "# 团队规则\n\n必须遵守。\n",
+            "ownership_type": "system",
+            "revision": 1,
+            "scope": "team",
+            "origin": "server",
+            "source": "team",
+            "required": true
+          },
+          {
+            "id": "rule/server/<rule-mine>",
+            "referenceId": "<rule-mine>",
+            "name": "我的规则",
+            "content": "# 我的规则\n\n随便改。\n",
+            "ownership_type": "user",
+            "user": {
+              "id": "owner",
+              "name": "Owner"
+            },
+            "revision": 2,
+            "scope": "mine",
+            "origin": "server",
+            "source": "personal",
+            "required": false
+          },
+          {
+            "id": "rule/local/my-rules",
+            "referenceId": "local/my-rules",
+            "name": "我的规则",
+            "content": "# 本机规则\n",
+            "source": "personal",
+            "origin": "local",
+            "scope": "mine",
+            "required": false
+          }
+        ],
+        "rulesReady": true,
+        "expertSummaries": [
+          {
+            "id": "<expert>",
+            "name": "审查专家",
+            "description": "带规则、技能和连接器",
+            "skills": [],
+            "scope": "team",
+            "origin": "server",
+            "ownership_type": "system"
+          }
+        ],
+        "server": {
+          "rules": [
+            {
+              "id": "<rule-team>",
+              "name": "团队规则",
+              "type": "rule",
+              "source": "server",
+              "scope": "team",
+              "origin": "server",
+              "ownership_type": "system",
+              "revision": 1,
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "description": "",
+              "required": true,
+              "updated_at": "",
+              "content": "# 团队规则\n\n必须遵守。\n"
+            },
+            {
+              "id": "<rule-mine>",
+              "name": "我的规则",
+              "type": "rule",
+              "source": "server",
+              "scope": "mine",
+              "origin": "server",
+              "ownership_type": "user",
+              "user": {
+                "id": "owner",
+                "name": "Owner"
+              },
+              "revision": 2,
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "description": "",
+              "required": false,
+              "updated_at": "",
+              "content": "# 我的规则\n\n随便改。\n"
+            }
+          ],
+          "skills": [
+            {
+              "id": "<skill>",
+              "name": "review",
+              "type": "skill",
+              "source": "server",
+              "scope": "team",
+              "origin": "server",
+              "ownership_type": "system",
+              "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "description": "Review code",
+              "required": false,
+              "updated_at": "",
+              "command_name": "review",
+              "invokable": true,
+              "tags": [
+                {
+                  "id": "tag-code",
+                  "name": "Code"
+                }
+              ],
+              "resourceId": "skill/server/<skill>",
+              "ready": true
+            }
+          ],
+          "experts": [
+            {
+              "id": "<expert>",
+              "name": "审查专家",
+              "type": "expert",
+              "source": "server",
+              "scope": "team",
+              "origin": "server",
+              "ownership_type": "system",
+              "version": "v1",
+              "description": "带规则、技能和连接器",
+              "required": false,
+              "updated_at": "",
+              "prepared": false,
+              "available": true,
+              "issues": [],
+              "prompt": "",
+              "default_model_id": "",
+              "skills": []
+            }
+          ],
+          "connectors": [
+            {
+              "id": "<connector>",
+              "name": "搜索",
+              "ownership_type": "system",
+              "authorization_mode": "centralized",
+              "authorization_method": "http_header",
+              "authorization_status": "authorized",
+              "capabilities": [
+                "catalog",
+                "invoke"
+              ],
+              "mcp_gateway": {
+                "url": "https://gateway.invalid/mcp/search",
+                "transport": "streamable_http",
+                "authentication": "api_key",
+                "required_scope": "mcp:invoke"
+              },
+              "tools": [
+                {
+                  "name": "search",
+                  "description": "搜一下",
+                  "enabled": true
+                },
+                {
+                  "name": "fetch",
+                  "description": "抓网页",
+                  "enabled": false
+                }
+              ],
+              "tools_version": "1",
+              "scope": "team",
+              "origin": "server",
+              "runtimeName": "<connector-name>"
+            }
+          ]
+        },
+        "workspace": {
+          "additional_directories": [],
+          "last_workspace": ""
+        },
+        "display": {
+          "tool_summaries": true
+        },
+        "experts": [
+          {
+            "id": "<expert>",
+            "name": "审查专家",
+            "description": "带规则、技能和连接器",
+            "prompt": "",
+            "default_model": "",
+            "builtin_tools": {},
+            "skill_ids": [],
+            "rule_ids": [],
+            "connectors": [],
+            "ownership_type": "system",
+            "source": "server"
+          }
+        ],
+        "expertIssues": {
+          "<expert>": "expert_unavailable"
+        },
+        "expertMissingSkills": {},
+        "skills": [
+          {
+            "id": "skill/local/local-notes",
+            "name": "local-notes",
+            "description": "本机技能",
+            "path": "<root>/profile/runtime/ohmyagent/skills/user/local/local-notes/23b7a6223234e4d201043cb040518262fff82ae6649ed8ec01c28fd52cfbf53b",
+            "version": "23b7a6223234e4d201043cb040518262fff82ae6649ed8ec01c28fd52cfbf53b",
+            "origin": "local",
+            "scope": "mine"
+          }
+        ],
+        "skillsDir": "<root>/profile/runtime/ohmyagent/skills/user/local",
+        "engineDir": "<root>/profile/runtime/ohmyagent"
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 12,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "model": "model",
+          "resourceChanges": [
+            {
+              "kind": "builtin_tool",
+              "name": "WebFetch",
+              "enabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reply": 12,
+      "result": {
+        "sessionId": "<id:1>",
+        "modes": {
+          "currentModeId": "auto",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "cwd": "<root>/workspace",
+          "isDefaultWorkspace": false,
+          "model": "model",
+          "thinking": {
+            "enabled": true,
+            "effort": "medium"
+          },
+          "contextWindow": 2000
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/session/resources",
+      "id": 13,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 13,
+      "result": {
+        "sessionId": "<id:1>",
+        "instance": 1,
+        "snapshot": {
+          "revision": 1,
+          "state_version": 1,
+          "items": [
+            {
+              "id": "rule/server/<rule-team>",
+              "kind": "rule",
+              "name": "rule/server/<rule-team>",
+              "source": "client",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "digest": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "kind": "rule",
+              "name": "rule/server/<rule-mine>",
+              "source": "client",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "digest": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "rule/local/my-rules",
+              "kind": "rule",
+              "name": "rule/local/my-rules",
+              "source": "client",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "digest": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "skill/server/<skill>",
+              "kind": "skill",
+              "name": "review",
+              "source": "client",
+              "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "digest": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "<expert>",
+              "kind": "expert",
+              "name": "<expert>",
+              "source": "client",
+              "version": "unavailable",
+              "digest": "unavailable",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "builtin-tool/Read",
+              "kind": "tool",
+              "name": "Read",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Write",
+              "kind": "tool",
+              "name": "Write",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Edit",
+              "kind": "tool",
+              "name": "Edit",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Bash",
+              "kind": "tool",
+              "name": "Bash",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Grep",
+              "kind": "tool",
+              "name": "Grep",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Glob",
+              "kind": "tool",
+              "name": "Glob",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "mcp-server/<connector-name>",
+              "kind": "mcp_server",
+              "name": "<connector-name>",
+              "source": "client",
+              "enabled": true,
+              "available": false,
+              "status": "disconnected"
+            }
+          ]
+        },
+        "updating": false,
+        "error": null,
+        "connectors": [
+          {
+            "id": "<connector>",
+            "name": "搜索",
+            "ownership_type": "system",
+            "authorization_mode": "centralized",
+            "authorization_method": "http_header",
+            "authorization_status": "authorized",
+            "capabilities": [
+              "catalog",
+              "invoke"
+            ],
+            "mcp_gateway": {
+              "url": "https://gateway.invalid/mcp/search",
+              "transport": "streamable_http",
+              "authentication": "api_key",
+              "required_scope": "mcp:invoke"
+            },
+            "tools": [
+              {
+                "name": "search",
+                "description": "搜一下",
+                "enabled": true
+              },
+              {
+                "name": "fetch",
+                "description": "抓网页",
+                "enabled": false
+              }
+            ],
+            "tools_version": "1"
+          }
+        ],
+        "connectorIssues": [],
+        "skillPreparations": [
+          {
+            "resourceId": "skill/server/<skill>",
+            "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "stateVersion": 6,
+            "status": "ready"
+          }
+        ],
+        "preferences": {
+          "enabled": {
+            "skill/server/<skill>": true,
+            "rule/server/<rule-mine>": false,
+            "mcp/<connector-name>": true,
+            "rule/local/my-rules": false
+          },
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": [
+              "WebFetch"
+            ]
+          },
+          "connector_bindings": {}
+        },
+        "preferencesRevision": 1
+      }
+    },
+    {
+      "send": "_monkeyai/session/resources/set",
+      "id": 14,
+      "params": {
+        "sessionId": "<id:1>",
+        "change": {
+          "kind": "resource",
+          "id": "rule/server/<rule-team>",
+          "enabled": false
+        }
+      }
+    },
+    {
+      "reply": 14,
+      "error": {
+        "code": -32603
+      }
+    },
+    {
+      "send": "_monkeyai/session/resources/set",
+      "id": 15,
+      "params": {
+        "sessionId": "<id:1>",
+        "change": {
+          "kind": "resource",
+          "id": "rule/server/<rule-mine>",
+          "enabled": true
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "resourcePreferences": {
+            "enabled": {
+              "skill/server/<skill>": true,
+              "rule/server/<rule-mine>": true,
+              "mcp/<connector-name>": true,
+              "rule/local/my-rules": false
+            },
+            "tool_states": {},
+            "builtin_tools": {
+              "whitelist": [],
+              "blacklist": [
+                "WebFetch"
+              ]
+            },
+            "connector_bindings": {}
+          },
+          "resourcePreferencesRevision": 2,
+          "skillSelectionVersion": 2
+        },
+        "finish": false,
+        "eventSeq": 1
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "state": {
+          "resourceRevision": 2,
+          "resourceIds": [
+            "rule/server/<rule-team>",
+            "rule/server/<rule-mine>",
+            "skill/server/<skill>"
+          ]
+        },
+        "finish": false,
+        "eventSeq": 2
+      }
+    },
+    {
+      "reply": 15,
+      "result": {
+        "sessionId": "<id:1>",
+        "instance": 1,
+        "snapshot": {
+          "revision": 2,
+          "state_version": 2,
+          "items": [
+            {
+              "id": "rule/server/<rule-team>",
+              "kind": "rule",
+              "name": "rule/server/<rule-team>",
+              "source": "client",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "digest": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "kind": "rule",
+              "name": "rule/server/<rule-mine>",
+              "source": "client",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "digest": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/local/my-rules",
+              "kind": "rule",
+              "name": "rule/local/my-rules",
+              "source": "client",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "digest": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "skill/server/<skill>",
+              "kind": "skill",
+              "name": "review",
+              "source": "client",
+              "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "digest": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "<expert>",
+              "kind": "expert",
+              "name": "<expert>",
+              "source": "client",
+              "version": "unavailable",
+              "digest": "unavailable",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "builtin-tool/Read",
+              "kind": "tool",
+              "name": "Read",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Write",
+              "kind": "tool",
+              "name": "Write",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Edit",
+              "kind": "tool",
+              "name": "Edit",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Bash",
+              "kind": "tool",
+              "name": "Bash",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Grep",
+              "kind": "tool",
+              "name": "Grep",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Glob",
+              "kind": "tool",
+              "name": "Glob",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "mcp-server/<connector-name>",
+              "kind": "mcp_server",
+              "name": "<connector-name>",
+              "source": "client",
+              "enabled": true,
+              "available": false,
+              "status": "disconnected"
+            }
+          ]
+        },
+        "updating": false,
+        "error": null,
+        "connectors": [
+          {
+            "id": "<connector>",
+            "name": "搜索",
+            "ownership_type": "system",
+            "authorization_mode": "centralized",
+            "authorization_method": "http_header",
+            "authorization_status": "authorized",
+            "capabilities": [
+              "catalog",
+              "invoke"
+            ],
+            "mcp_gateway": {
+              "url": "https://gateway.invalid/mcp/search",
+              "transport": "streamable_http",
+              "authentication": "api_key",
+              "required_scope": "mcp:invoke"
+            },
+            "tools": [
+              {
+                "name": "search",
+                "description": "搜一下",
+                "enabled": true
+              },
+              {
+                "name": "fetch",
+                "description": "抓网页",
+                "enabled": false
+              }
+            ],
+            "tools_version": "1"
+          }
+        ],
+        "connectorIssues": [],
+        "skillPreparations": [
+          {
+            "resourceId": "skill/server/<skill>",
+            "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "stateVersion": 6,
+            "status": "ready"
+          }
+        ],
+        "preferences": {
+          "enabled": {
+            "skill/server/<skill>": true,
+            "rule/server/<rule-mine>": true,
+            "mcp/<connector-name>": true,
+            "rule/local/my-rules": false
+          },
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": [
+              "WebFetch"
+            ]
+          },
+          "connector_bindings": {}
+        },
+        "preferencesRevision": 2
+      }
+    },
+    {
+      "send": "_monkeyai/session/resources",
+      "id": 16,
+      "params": {
+        "sessionId": "<id:1>"
+      }
+    },
+    {
+      "reply": 16,
+      "result": {
+        "sessionId": "<id:1>",
+        "instance": 1,
+        "snapshot": {
+          "revision": 2,
+          "state_version": 2,
+          "items": [
+            {
+              "id": "rule/server/<rule-team>",
+              "kind": "rule",
+              "name": "rule/server/<rule-team>",
+              "source": "client",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "digest": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "kind": "rule",
+              "name": "rule/server/<rule-mine>",
+              "source": "client",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "digest": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/local/my-rules",
+              "kind": "rule",
+              "name": "rule/local/my-rules",
+              "source": "client",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "digest": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "skill/server/<skill>",
+              "kind": "skill",
+              "name": "review",
+              "source": "client",
+              "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "digest": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "<expert>",
+              "kind": "expert",
+              "name": "<expert>",
+              "source": "client",
+              "version": "unavailable",
+              "digest": "unavailable",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "builtin-tool/Read",
+              "kind": "tool",
+              "name": "Read",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Write",
+              "kind": "tool",
+              "name": "Write",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Edit",
+              "kind": "tool",
+              "name": "Edit",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Bash",
+              "kind": "tool",
+              "name": "Bash",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Grep",
+              "kind": "tool",
+              "name": "Grep",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Glob",
+              "kind": "tool",
+              "name": "Glob",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "mcp-server/<connector-name>",
+              "kind": "mcp_server",
+              "name": "<connector-name>",
+              "source": "client",
+              "enabled": true,
+              "available": false,
+              "status": "disconnected"
+            }
+          ]
+        },
+        "updating": false,
+        "error": null,
+        "connectors": [
+          {
+            "id": "<connector>",
+            "name": "搜索",
+            "ownership_type": "system",
+            "authorization_mode": "centralized",
+            "authorization_method": "http_header",
+            "authorization_status": "authorized",
+            "capabilities": [
+              "catalog",
+              "invoke"
+            ],
+            "mcp_gateway": {
+              "url": "https://gateway.invalid/mcp/search",
+              "transport": "streamable_http",
+              "authentication": "api_key",
+              "required_scope": "mcp:invoke"
+            },
+            "tools": [
+              {
+                "name": "search",
+                "description": "搜一下",
+                "enabled": true
+              },
+              {
+                "name": "fetch",
+                "description": "抓网页",
+                "enabled": false
+              }
+            ],
+            "tools_version": "1"
+          }
+        ],
+        "connectorIssues": [],
+        "skillPreparations": [
+          {
+            "resourceId": "skill/server/<skill>",
+            "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "stateVersion": 6,
+            "status": "ready"
+          }
+        ],
+        "preferences": {
+          "enabled": {
+            "skill/server/<skill>": true,
+            "rule/server/<rule-mine>": true,
+            "mcp/<connector-name>": true,
+            "rule/local/my-rules": false
+          },
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": [
+              "WebFetch"
+            ]
+          },
+          "connector_bindings": {}
+        },
+        "preferencesRevision": 2
+      }
+    },
+    {
+      "send": "session/new",
+      "id": 17,
+      "params": {
+        "cwd": "<root>/workspace",
+        "mcpServers": [],
+        "_meta": {
+          "model": "model",
+          "profile": "<expert>"
+        }
+      }
+    },
+    {
+      "reply": 17,
+      "result": {
+        "sessionId": "<id:2>",
+        "modes": {
+          "currentModeId": "auto",
+          "availableModes": [
+            {
+              "id": "auto",
+              "name": "自动",
+              "description": "普通操作自动放行，越界和危险操作询问"
+            },
+            {
+              "id": "default",
+              "name": "逐项审批",
+              "description": "每个有副作用的操作都询问"
+            },
+            {
+              "id": "plan",
+              "name": "只读",
+              "description": "只读分析，拒绝所有写操作"
+            },
+            {
+              "id": "bypassPermissions",
+              "name": "免审批",
+              "description": "跳过所有检查，谨慎使用"
+            }
+          ]
+        },
+        "_meta": {
+          "cwd": "<root>/workspace",
+          "isDefaultWorkspace": false,
+          "model": "model",
+          "thinking": {
+            "enabled": true,
+            "effort": "medium"
+          },
+          "expertId": "<expert>",
+          "contextWindow": 2000
+        }
+      }
+    },
+    {
+      "send": "_monkeyai/session/resources",
+      "id": 18,
+      "params": {
+        "sessionId": "<id:2>"
+      }
+    },
+    {
+      "reply": 18,
+      "result": {
+        "sessionId": "<id:2>",
+        "instance": 2,
+        "snapshot": {
+          "revision": 1,
+          "state_version": 1,
+          "items": [
+            {
+              "id": "rule/server/<rule-team>",
+              "kind": "rule",
+              "name": "rule/server/<rule-team>",
+              "source": "client",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "digest": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "kind": "rule",
+              "name": "rule/server/<rule-mine>",
+              "source": "client",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "digest": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "rule/local/my-rules",
+              "kind": "rule",
+              "name": "rule/local/my-rules",
+              "source": "client",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "digest": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false,
+              "available": false,
+              "status": "disabled",
+              "reason": "resource_disabled"
+            },
+            {
+              "id": "<expert>",
+              "kind": "expert",
+              "name": "<expert>",
+              "source": "client",
+              "version": "b3177c25da61938414541787b145a2a75b13f38631beba0f71839acb720afb2d",
+              "digest": "b3177c25da61938414541787b145a2a75b13f38631beba0f71839acb720afb2d",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Read",
+              "kind": "tool",
+              "name": "Read",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Write",
+              "kind": "tool",
+              "name": "Write",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Edit",
+              "kind": "tool",
+              "name": "Edit",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Bash",
+              "kind": "tool",
+              "name": "Bash",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Grep",
+              "kind": "tool",
+              "name": "Grep",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "builtin-tool/Glob",
+              "kind": "tool",
+              "name": "Glob",
+              "source": "builtin",
+              "enabled": true,
+              "available": true,
+              "status": "ready"
+            },
+            {
+              "id": "mcp-server/<connector-name>",
+              "kind": "mcp_server",
+              "name": "<connector-name>",
+              "source": "client",
+              "enabled": true,
+              "available": false,
+              "status": "disconnected"
+            }
+          ]
+        },
+        "updating": false,
+        "error": null,
+        "connectors": [
+          {
+            "id": "<connector>",
+            "name": "搜索",
+            "ownership_type": "system",
+            "authorization_mode": "centralized",
+            "authorization_method": "http_header",
+            "authorization_status": "authorized",
+            "capabilities": [
+              "catalog",
+              "invoke"
+            ],
+            "mcp_gateway": {
+              "url": "https://gateway.invalid/mcp/search",
+              "transport": "streamable_http",
+              "authentication": "api_key",
+              "required_scope": "mcp:invoke"
+            },
+            "tools": [
+              {
+                "name": "search",
+                "description": "搜一下",
+                "enabled": true
+              }
+            ],
+            "tools_version": "1"
+          }
+        ],
+        "connectorIssues": [],
+        "expert": {
+          "id": "<expert>",
+          "name": "审查专家",
+          "description": "带规则、技能和连接器",
+          "skills": [
+            {
+              "id": "skill/server/<skill>",
+              "name": "review",
+              "description": "Review code",
+              "invokable": true
+            }
+          ],
+          "ruleIds": [
+            "<rule-team>"
+          ],
+          "connectors": [
+            {
+              "connector_id": "<connector>",
+              "required": true,
+              "tool_allowlist": [
+                "search"
+              ],
+              "tool_denylist": []
+            }
+          ],
+          "scope": "team",
+          "origin": "server",
+          "ownership_type": "system"
+        },
+        "skillPreparations": [
+          {
+            "resourceId": "skill/server/<skill>",
+            "packageVersion": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "stateVersion": 6,
+            "status": "ready"
+          }
+        ],
+        "preferences": {
+          "enabled": {
+            "skill/server/<skill>": true,
+            "rule/server/<rule-mine>": false,
+            "mcp/<connector-name>": true,
+            "rule/local/my-rules": false
+          },
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": []
+          },
+          "connector_bindings": {}
+        },
+        "preferencesRevision": 1
+      }
+    },
+    {
+      "send": "_monkeyai/session/workspace",
+      "id": 19,
+      "params": {
+        "sessionId": "<id:2>"
+      }
+    },
+    {
+      "reply": 19,
+      "result": {
+        "cwd": "<root>/workspace",
+        "model": "model",
+        "supportsImages": false
+      }
+    }
+  ],
+  "engine": {
+    "created": [
+      {
+        "expert_id": null,
+        "resource_config": {
+          "revision": 1,
+          "rules": [
+            {
+              "id": "rule/server/<rule-team>",
+              "path": "<root>/profile/runtime/ohmyagent/rules/team/<rule-team>.md",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "path": "<root>/profile/runtime/ohmyagent/rules/user/<rule-mine>.md",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": false
+            },
+            {
+              "id": "rule/local/my-rules",
+              "path": "<root>/profile/runtime/ohmyagent/rules/user/local/my-rules.md",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false
+            }
+          ],
+          "skills": [
+            {
+              "id": "skill/server/<skill>",
+              "path": "<root>/profile/runtime/ohmyagent/skills/team/<skill>/f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+              "enabled": true
+            }
+          ],
+          "experts": [
+            {
+              "id": "<expert>",
+              "path": "<root>/profile/runtime/ohmyagent/.unavailable/fbfe405ca65f6275b98fdeb81ceb4df23903cb9138435c28458e161b27313455",
+              "version": "unavailable",
+              "enabled": false
+            }
+          ],
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": [
+              "WebFetch"
+            ]
+          },
+          "mcp_config": {
+            "servers": [
+              {
+                "name": "<connector-name>",
+                "transport": "streamable-http",
+                "url": "https://gateway.invalid/mcp/search",
+                "headers": {
+                  "Authorization": "Bearer <gateway-key>",
+                  "X-MonkeyAI-Resource-Version": "6d3412ef7fb12c84043e1710424b14039f9a3c4f845e5600c51ae2cc3efc316b"
+                },
+                "enabled": true,
+                "tool_filter": {
+                  "whitelist": [
+                    "search"
+                  ]
+                },
+                "connector": {
+                  "id": "<connector>",
+                  "provider": "<connector>"
+                },
+                "tool_states": {}
+              }
+            ]
+          }
+        },
+        "mcp_servers": null
+      },
+      {
+        "expert_id": "<expert>",
+        "resource_config": {
+          "revision": 1,
+          "rules": [
+            {
+              "id": "rule/server/<rule-team>",
+              "path": "<root>/profile/runtime/ohmyagent/rules/team/<rule-team>.md",
+              "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+              "enabled": true
+            },
+            {
+              "id": "rule/server/<rule-mine>",
+              "path": "<root>/profile/runtime/ohmyagent/rules/user/<rule-mine>.md",
+              "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+              "enabled": false
+            },
+            {
+              "id": "rule/local/my-rules",
+              "path": "<root>/profile/runtime/ohmyagent/rules/user/local/my-rules.md",
+              "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+              "enabled": false
+            }
+          ],
+          "skills": [],
+          "experts": [
+            {
+              "id": "<expert>",
+              "path": "<root>/profile/runtime/ohmyagent/experts/team/<expert>/b3177c25da61938414541787b145a2a75b13f38631beba0f71839acb720afb2d",
+              "version": "b3177c25da61938414541787b145a2a75b13f38631beba0f71839acb720afb2d",
+              "enabled": true
+            }
+          ],
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": []
+          },
+          "mcp_config": {
+            "servers": [
+              {
+                "name": "<connector-name>",
+                "transport": "streamable-http",
+                "url": "https://gateway.invalid/mcp/search",
+                "headers": {
+                  "Authorization": "Bearer <gateway-key>",
+                  "X-MonkeyAI-Resource-Version": "a4c8e6f4b516ae937621d30d199d7129260d32f8153471d3b95c7da63f958b0a"
+                },
+                "enabled": true,
+                "tool_filter": {
+                  "whitelist": [
+                    "search"
+                  ],
+                  "blacklist": []
+                },
+                "connector": {
+                  "id": "<connector>",
+                  "provider": "<connector>"
+                },
+                "tool_states": {}
+              }
+            ]
+          }
+        },
+        "mcp_servers": null
+      }
+    ],
+    "updated": [
+      {
+        "revision": 2,
+        "rules": [
+          {
+            "id": "rule/server/<rule-team>",
+            "path": "<root>/profile/runtime/ohmyagent/rules/team/<rule-team>.md",
+            "version": "332ba933385c38aed3631ab1fd08099a85988bd95a2bd95c6ad85cd400f59397",
+            "enabled": true
+          },
+          {
+            "id": "rule/server/<rule-mine>",
+            "path": "<root>/profile/runtime/ohmyagent/rules/user/<rule-mine>.md",
+            "version": "146625547db8151accda4a7a384c6901564883c03b4c84b87e15ae44e7951eea",
+            "enabled": true
+          },
+          {
+            "id": "rule/local/my-rules",
+            "path": "<root>/profile/runtime/ohmyagent/rules/user/local/my-rules.md",
+            "version": "2216331fa8ae8838d4d33ca7bd35b2b39104ba389e13b75ab7dd8520f1ca0c7e",
+            "enabled": false
+          }
+        ],
+        "skills": [
+          {
+            "id": "skill/server/<skill>",
+            "path": "<root>/profile/runtime/ohmyagent/skills/team/<skill>/f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "version": "f0e74ac41cb1b59b280f0b67a2c29ecd34f5a3cd1ae48849a5e6d69c6631a10c",
+            "enabled": true
+          }
+        ],
+        "experts": [
+          {
+            "id": "<expert>",
+            "path": "<root>/profile/runtime/ohmyagent/.unavailable/fbfe405ca65f6275b98fdeb81ceb4df23903cb9138435c28458e161b27313455",
+            "version": "unavailable",
+            "enabled": false
+          }
+        ],
+        "builtin_tools": {
+          "whitelist": [],
+          "blacklist": [
+            "WebFetch"
+          ]
+        },
+        "mcp_config": {
+          "servers": [
+            {
+              "name": "<connector-name>",
+              "transport": "streamable-http",
+              "url": "https://gateway.invalid/mcp/search",
+              "headers": {
+                "Authorization": "Bearer <gateway-key>",
+                "X-MonkeyAI-Resource-Version": "6d3412ef7fb12c84043e1710424b14039f9a3c4f845e5600c51ae2cc3efc316b"
+              },
+              "enabled": true,
+              "tool_filter": {
+                "whitelist": [
+                  "search"
+                ]
+              },
+              "connector": {
+                "id": "<connector>",
+                "provider": "<connector>"
+              },
+              "tool_states": {}
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "server": [
+    {
+      "method": "GET",
+      "path": "/api/v1/rules/<rule-mine>"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/rules/<rule-team>"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/experts/<expert>/manifest"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/skills/<skill>/manifest"
+    },
+    {
+      "method": "GET",
+      "path": "/packages/review.zip"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/resources/resolve",
+      "body": {
+        "rule_ids": [
+          "<rule-team>"
+        ],
+        "skill_ids": [
+          "<skill>"
+        ],
+        "connector_ids": [
+          "<connector>"
+        ],
+        "connector_bindings": {}
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/resources/resolve",
+      "body": {
+        "rule_ids": [
+          "<rule-team>",
+          "<rule-mine>"
+        ],
+        "skill_ids": [
+          "<skill>"
+        ],
+        "connector_ids": [
+          "<connector>"
+        ],
+        "connector_bindings": {}
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/experts/<expert>/manifest"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/resources/resolve",
+      "body": {
+        "expert_id": "<expert>",
+        "rule_ids": [
+          "<rule-team>"
+        ],
+        "skill_ids": [
+          "<skill>"
+        ],
+        "connector_ids": [],
+        "connector_bindings": {}
+      }
+    }
+  ]
+}

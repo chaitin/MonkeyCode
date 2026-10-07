@@ -1,6 +1,6 @@
 import { request as httpRequest } from 'node:http'
 import type { TestContext } from 'node:test'
-import { ACCESS_TOKEN, REFRESH_TOKEN, MODEL_ID, startControlPlane, type ControlPlane } from './control-plane.ts'
+import { ACCESS_TOKEN, REFRESH_TOKEN, MODEL_ID, startControlPlane, type ControlPlane, type ServerResources } from './control-plane.ts'
 import { launchRuntime, type LaunchOptions, type RuntimeProcess } from './launch.ts'
 import type { Normalizer } from './normalize.ts'
 import type { Frame, RpcError, Wire, WireOptions } from './wire.ts'
@@ -18,9 +18,9 @@ export interface Scenario {
   n: Normalizer
 }
 
-/** 起一个 runtime；account 为真时带控制面与刚登录的 token（会话要用模型，必须有账号） */
-export async function scenario(t: TestContext, options: LaunchOptions & { account?: boolean; tokenLifetimeMs?: number } = {}): Promise<Scenario> {
-  const cp = options.account === false ? null : await startControlPlane()
+/** 起一个 runtime；account 为真时带控制面与刚登录的 token（会话要用模型，必须有账号）；resources 是控制面上的资源目录 */
+export async function scenario(t: TestContext, options: LaunchOptions & { account?: boolean; tokenLifetimeMs?: number; resources?: Partial<ServerResources> } = {}): Promise<Scenario> {
+  const cp = options.account === false ? null : await startControlPlane({ resources: options.resources })
   if (cp) t.after(() => cp.close())
   const rt = await launchRuntime({
     ...options,
