@@ -49,6 +49,16 @@ test('reopening old sessions preserves choices while removing infrastructure too
   assert.deepEqual(session.resourcePreferences, { ...resourcePreferences, builtin_tools: { blacklist: ['Write'] } })
   assert.equal(session.resourcePreferencesRevision, 4)
 })
+test('capability payloads survive a reopen, and an old design session becomes a session naming the design capability', t => {
+  const f = fixture(t)
+  f.store.create({ ...metadata(), capabilities: { drawing: { kind: 'deck', taskDir: '.drawing/session' } } })
+  f.store.flushAll()
+  assert.deepEqual(new SessionStore(f.root).get('session')?.capabilities, { drawing: { kind: 'deck', taskDir: '.drawing/session' } })
+  const design = { designType: 'prototype', designTypeSource: 'user', templateRef: null, designSystemRef: null, mediaModelId: null, phase: 'BRIEFING', designSessionId: 'session', canvasId: 'canvas-1', localDesignPath: '.monkeyai/design/canvas-1', snapshot: { localVersion: 0, remoteVersion: 0, status: 'local' }, provider: { status: 'unavailable' }, styleDecision: 'skipped' }
+  const { capabilities: _none, ...plain } = metadata()
+  writeFileSync(f.path('meta.json'), JSON.stringify({ ...plain, design }))
+  assert.deepEqual(new SessionStore(f.root).get('session')?.capabilities, { design })
+})
 function event(store: SessionStore, type: string, data: Record<string, unknown>, toolCallId?: string) {
   store.record('session', {
     direction: 'in',

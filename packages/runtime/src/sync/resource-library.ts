@@ -13,13 +13,16 @@ import type { ZipEntry } from '../store/zip.ts'
 import { readJson, writeJson } from '../store/files.ts'
 import { ruleFilePath, syncRuleFiles } from '../store/rule-files.ts'
 import { connectorName, connectorDefaultEnabled, isCallableConnector, type AgentRule, type ResourceSync } from './resources.ts'
-import { BUILTIN_DESIGN_EXPERT_ID, builtinDesignExpert } from '../builtin/design-expert-resource.ts'
+import type { CapabilityExpert } from '../capabilities/sessions.ts'
+import { loadCapabilityExpert, type LoadedExpert } from './capability-experts.ts'
 
 export interface CompiledSkill extends EngineResourceRef, ResourceOwnership { name: string; description: string; commandName?: string; invokable?: boolean; error?: string }
 export interface CompiledExpert extends EngineResourceRef, ResourceOwnership {
   definition: LocalExpertDefinition
   skills: ExpertSummary['skills']
   server: boolean
+  /** 由哪项在线能力带来（清单的 provides.experts）；这类专家不经服务端准备 */
+  capability?: string
   error?: string
 }
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -63,11 +66,15 @@ export class ResourceLibrary {
   private readonly profileDir: string
   private readonly local: LocalConfig
   private readonly source: ResourceSync | null
+  private readonly capabilityExperts: () => CapabilityExpert[]
+  /** 能力专家包按目录与工具集缓存：包有 16 MB，每次刷新重读不值 */
+  private readonly loadedExperts = new Map<string, { fingerprint: string; loaded: LoadedExpert }>()
 
-  constructor(profileDir: string, local: LocalConfig, source: ResourceSync | null) {
+  constructor(profileDir: string, local: LocalConfig, source: ResourceSync | null, capabilityExperts: () => CapabilityExpert[] = () => []) {
     this.profileDir = profileDir
     this.local = local
     this.source = source
+    this.capabilityExperts = capabilityExperts
     this.root = resourceRoot(profileDir)
     this.ledger = join(this.root, '.resource-versions.json')
     const experts = readJson<Record<string, CachedExpert>>(join(this.root, 'experts', '.compiled.json')) ?? {}
@@ -226,18 +233,16 @@ export class ResourceLibrary {
         return { id: d.id, ...ownership, path: join(this.root, '.unavailable', hash(d.id)), version: 'unavailable', definition: d, skills, server, enabled: false, error: (error as Error).message }
       }
     })
-    if (this.experts.some(expert => expert.id === BUILTIN_DESIGN_EXPERT_ID)) throw new Error('Duplicate expert ID: ' + BUILTIN_DESIGN_EXPERT_ID)
-    const builtin = builtinDesignExpert()
-    this.experts.push({
-      id: BUILTIN_DESIGN_EXPERT_ID,
-      ...this.publish('experts', BUILTIN_DESIGN_EXPERT_ID, builtin.files, 'team', 'local'),
-      scope: 'team',
-      origin: 'local',
-      definition: builtin.definition,
-      skills: builtin.skills,
-      server: false,
-      enabled: true,
-    })
+    for (const source of this.capabilityExperts()) {
+      // 能力的专家不能顶掉账号里同 ID 的专家
+      if (this.experts.some(expert => expert.id === source.id)) continue
+      try {
+        const loaded = this.capabilityExpert(source)
+        this.experts.push({ id: source.id, ...this.publish('experts', source.id, loaded.files, 'team', 'local'), scope: 'team', origin: 'local', definition: loaded.definition, skills: loaded.skills, server: false, capability: source.capability, enabled: true })
+      } catch (error) {
+        this.experts.push({ id: source.id, scope: 'team', origin: 'local', path: join(this.root, '.unavailable', hash(source.id)), version: 'unavailable', definition: { id: source.id, name: source.id, description: '', prompt: '', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }, skills: [], server: false, capability: source.capability, enabled: false, error: (error as Error).message })
+      }
+    }
     if (!this.source || this.source.ready('experts')) {
       const currentIds = new Set(definitions.map(item => item.definition.id))
       for (const id of this.expertVersions.keys()) if (!currentIds.has(id)) this.expertVersions.delete(id)
@@ -251,6 +256,22 @@ export class ResourceLibrary {
       this.expertIndex = index
     }
     this.collect()
+  }
+
+  /** 读能力专家包；目录里文件的大小与修改时间都没变就用上次读的 */
+  private capabilityExpert(source: CapabilityExpert): LoadedExpert {
+    const fingerprint = JSON.stringify([skillFingerprint(source.dir), source.tools, source.servers])
+    const key = source.capability + '\0' + source.id + '\0' + source.dir
+    const cached = this.loadedExperts.get(key)
+    if (cached?.fingerprint === fingerprint) return cached.loaded
+    const loaded = loadCapabilityExpert(source)
+    this.loadedExperts.set(key, { fingerprint, loaded })
+    return loaded
+  }
+
+  /** 能力带来的专家 ID（不论此刻是否可用）；它们不走服务端准备 */
+  isCapabilityExpert(id: string): boolean {
+    return this.experts.some(expert => expert.id === id && expert.capability)
   }
 
   /** 专家上次编译时记下的技能名称；依赖从目录消失后仍可用于展示 */

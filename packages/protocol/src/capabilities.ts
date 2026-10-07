@@ -31,6 +31,8 @@ export interface CapabilityProfile {
   builtin_tools?: { whitelist?: string[] }
   /** 按会话负载里的字段追加预加载工具 */
   variants?: { when: Record<string, string | number | boolean>; preload_tools?: string[] }[]
+  /** 会话里别的 MCP 服务若开放了 match 里的全部工具，就只留 whitelist（例如设计会话收窄 OhMyDesign 连接器） */
+  restrict_servers?: { match: string[]; whitelist: string[] }[]
 }
 
 export interface CapabilityManifest {
@@ -53,10 +55,16 @@ export interface CapabilityManifest {
 }
 
 /**
+ * creating：新会话在引擎建会话之前，只发给点名它的能力；能力在这里准备自己的文件，应答可以补充负载（CapabilityCreateResponse）。
  * preparing：引擎采用新配置之前，只收窄不放宽；active：引擎采用之后；stopped / resumed：本轮被取消、下一轮开始；
  * closed：会话关闭；released：会话删除。
  */
-export type CapabilityPhase = 'preparing' | 'active' | 'stopped' | 'resumed' | 'closed' | 'released'
+export type CapabilityPhase = 'creating' | 'preparing' | 'active' | 'stopped' | 'resumed' | 'closed' | 'released'
+
+/** creating 的应答：并进会话负载（浅合并），之后的规则插值、生命周期请求与 session/list 都用合并后的 */
+export interface CapabilityCreateResponse {
+  payload?: Record<string, unknown>
+}
 
 export interface CapabilityServerAccess {
   enabled: boolean
@@ -159,6 +167,15 @@ function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): Cap
     if (!isRecord(value.builtin_tools)) throw new ManifestError('invalid_capability_profile')
     out.builtin_tools = value.builtin_tools.whitelist === undefined ? {} : { whitelist: strings(value.builtin_tools.whitelist, TOOL, 'invalid_capability_profile') }
   }
+  if (value.restrict_servers !== undefined) {
+    if (!Array.isArray(value.restrict_servers) || value.restrict_servers.length > 8) throw new ManifestError('invalid_capability_profile')
+    out.restrict_servers = value.restrict_servers.map(rule => {
+      if (!isRecord(rule)) throw new ManifestError('invalid_capability_profile')
+      const match = strings(rule.match, TOOL, 'invalid_capability_profile', 32), whitelist = strings(rule.whitelist, TOOL, 'invalid_capability_profile', 128)
+      if (!match.length) throw new ManifestError('invalid_capability_profile')
+      return { match, whitelist }
+    })
+  }
   if (value.variants !== undefined) {
     if (!Array.isArray(value.variants) || value.variants.length > 16) throw new ManifestError('invalid_capability_profile')
     out.variants = value.variants.map(variant => {
@@ -196,7 +213,8 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
   }
   const experts = value.provides.experts === undefined ? undefined : Array.isArray(value.provides.experts) && value.provides.experts.length <= 8
     ? value.provides.experts.map(expert => {
-      if (!isRecord(expert) || typeof expert.id !== 'string' || !NAME.test(expert.id) || typeof expert.path !== 'string' || !expert.path) throw new ManifestError('invalid_capability_expert')
+      // 本机目录的绝对路径：runtime 从这里读专家包
+      if (!isRecord(expert) || typeof expert.id !== 'string' || !NAME.test(expert.id) || typeof expert.path !== 'string' || expert.path.length > 4096 || !(expert.path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(expert.path))) throw new ManifestError('invalid_capability_expert')
       return { id: expert.id, path: expert.path }
     })
     : (() => { throw new ManifestError('invalid_capability_expert') })()

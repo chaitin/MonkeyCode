@@ -10,7 +10,7 @@ export default defineConfig({
       rollupOptions: { external: ['bufferutil', 'utf-8-validate'] },
     },
     // workspace 包要打进 main 的产物里，不能 externalize
-    plugins: [externalizeDepsPlugin({ exclude: ['@monkeyai/runtime', '@monkeyai/host-bridge', '@monkeyai/capability-kit'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['@monkeyai/runtime', '@monkeyai/design-provider', '@monkeyai/host-bridge', '@monkeyai/capability-kit'] })],
   },
   preload: {
     plugins: [externalizeDepsPlugin({ exclude: ['@monkeyai/host-bridge'] })],

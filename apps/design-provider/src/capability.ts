@@ -1,0 +1,256 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { RequestError } from '@agentclientprotocol/sdk'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { startLoopbackMcp, statelessMcp, UiMcpEndpoint, type CapabilityProvider, type LoopbackMcp } from '@monkeyai/capability-kit'
+import { CAPABILITY_SESSION_HEADER, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_MCP_NAME, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_JURY_CHANGED, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, runtimeCapabilityUrl, type CapabilityCreateResponse, type CapabilityManifest, type CapabilitySessionRequest, type RuntimeEndpoint } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { DesignCanvasService } from './canvas/service.ts'
+import { CANVAS_TOOLS, CanvasTools } from './canvas/tools.ts'
+import type { McpServerSummary } from './catalog/catalog.ts'
+import type { RuntimeRequest } from './layers.ts'
+import { MediaArtifactStore } from './media/artifacts.ts'
+import { MediaService } from './media/media-service.ts'
+import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
+import { capturePreview } from './preview/render.ts'
+import { DesignSessions, type DesignPayload } from './sessions.ts'
+import { designSelection, initializeDesignTask } from './task/task.ts'
+import { prepareDesignTemplate } from './task/template.ts'
+import { uiTools, UI_TOOLS } from './ui.ts'
+
+// 设计能力（docs/RUNTIME-ARCHITECTURE.md 第 6 节）：画布、媒体与设计目录。一个回环端口上挂三个 MCP 服务：
+//   monkeyai-canvas、monkeyai-media 给引擎（无会话，按 X-MonkeyAI-Session-ID 区分会话），
+//   monkeyai-design 给界面（经 runtime 的 /cap 转发，有会话，推画布改动与设计状态）。
+// 新设计会话在 creating 阶段建画布、下载模板、写 DESIGN_TASK.md；之后画布状态都在工作区的 .monkeyai/design 里。
+
+/** 拖入画布的图片可达 14 MB（data URL） */
+const MAX_BODY_BYTES = 20 * 1024 * 1024
+const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
+export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
+
+export interface DesignCapabilityOptions {
+  version: string
+  /** 内置设计专家包的目录（packages/design-expert，打包后在 Resources/design-expert） */
+  expertDir: string
+  /** 经能力连接向 runtime 发请求 */
+  request: RuntimeRequest
+  /** runtime 的本机 HTTP 面；截图经它的 /cap 调渲染能力 */
+  endpoint(): RuntimeEndpoint | null
+  log(line: string): void
+  /** 测试替身：生图请求 */
+  fetch?: typeof globalThis.fetch
+}
+
+export class DesignCapability implements CapabilityProvider {
+  readonly id = DESIGN_CAPABILITY_ID
+  private readonly options: DesignCapabilityOptions
+  private bearer = randomBytes(32).toString('base64url')
+  private server: LoopbackMcp | null = null
+  readonly sessions: DesignSessions
+  readonly canvas: DesignCanvasService
+  private readonly media: MediaService
+  private readonly canvasTools: CanvasTools
+  private readonly ui: UiMcpEndpoint
+  private render: { key: string; client: Promise<Client> } | null = null
+
+  constructor(options: DesignCapabilityOptions) {
+    this.options = options
+    this.sessions = new DesignSessions(sessionId => options.request(M.sessionWorkspace.name, { sessionId }))
+    this.canvas = new DesignCanvasService(this.sessions)
+    const artifacts = new MediaArtifactStore(this.sessions)
+    this.media = new MediaService({
+      resolveModel: async () => {
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string } | null>(M.gatewayImageModel.name, {})
+        return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model } : null
+      },
+      readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
+      saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),
+      log: options.log,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    })
+    const notify = (method: string, params: Record<string, unknown>) => this.ui.notify(method, params)
+    this.canvasTools = new CanvasTools({
+      service: this.canvas,
+      // 分层 Agent 的一次性会话写的是主会话的画布，界面按主会话收改动
+      session: headers => this.sessions.owner(sessionHeader(headers)),
+      changed: (sessionId, operation, document) => {
+        options.log(`canvas changed session_id=${sessionId} canvas_id=${document.id} operation=${operation.type} nodes=${document.nodes.length}`)
+        notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: document.id, operation, document })
+      },
+      capture: (sessionId, nodeId, includeNodeIds, compositeMode) => capturePreview({ canvas: this.canvas, sessions: this.sessions, render: input => this.renderHtml(input), sessionId, nodeId, ...(includeNodeIds ? { includeNodeIds } : {}), ...(compositeMode ? { compositeMode } : {}) }),
+      juryChanged: (sessionId, result) => notify(DESIGN_JURY_CHANGED, { sessionId, nodeId: result.nodeId, round: result.round, composite: result.composite, mustFixCount: result.mustFixCount, passed: result.passed, reviewPath: result.reviewPath }),
+    })
+    this.ui = new UiMcpEndpoint({
+      name: DESIGN_UI_MCP_NAME,
+      version: options.version,
+      tools: UI_TOOLS,
+      // 应答走 SSE：分层的进度通知随同一个请求送达
+      json: false,
+      call: uiTools({ canvas: this.canvas, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers() }),
+    })
+  }
+
+  async start(): Promise<void> {
+    this.server ??= await startLoopbackMcp({
+      name: 'design-provider',
+      maxBodyBytes: MAX_BODY_BYTES,
+      authenticate: token => token.length === this.bearer.length && timingSafeEqual(Buffer.from(token), Buffer.from(this.bearer)),
+      routes: {
+        '/mcp/canvas': statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: CANVAS_TOOLS, call: this.canvasTools.handle }),
+        '/mcp/media': statelessMcp({
+          name: DESIGN_MEDIA_MCP_NAME,
+          version: this.options.version,
+          tools: MEDIA_TOOLS,
+          call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log }),
+        }),
+        '/mcp/design': this.ui.route,
+      },
+    })
+  }
+
+  async close(): Promise<void> {
+    await this.ui.close()
+    await this.server?.close()
+    this.server = null
+    const render = this.render
+    this.render = null
+    await render?.client.then(client => client.close()).catch(() => {})
+  }
+
+  manifest(): CapabilityManifest | null {
+    if (!this.server) return null
+    const headers = { Authorization: 'Bearer ' + this.bearer }
+    return {
+      schema_version: 1,
+      kind: 'capability',
+      id: DESIGN_CAPABILITY_ID,
+      version: this.options.version,
+      lifecycle: true,
+      provides: {
+        mcp: [
+          { name: DESIGN_CANVAS_MCP_NAME, url: this.server.url('/mcp/canvas'), headers, agent: true, tools: [...DESIGN_CANVAS_TOOLS] },
+          { name: DESIGN_MEDIA_MCP_NAME, url: this.server.url('/mcp/media'), headers, agent: true, tools: [...MEDIA_MCP_TOOLS] },
+          { name: DESIGN_UI_MCP_NAME, url: this.server.url('/mcp/design'), headers, agent: false, tools: [...DESIGN_UI_TOOLS] },
+        ],
+        experts: [{ id: BUILTIN_DESIGN_EXPERT_ID, path: this.options.expertDir }],
+      },
+      requires: { capabilities: ['render'] },
+      session: {
+        profiles: {
+          // 设计会话：设计专家、任务说明、画布与媒体工具全部预加载；PPTX 再预加载内置浏览器的网页检索
+          default: {
+            expert: BUILTIN_DESIGN_EXPERT_ID,
+            rules: [{ id: 'task', path: '${cwd}/${capability.localDesignPath}/DESIGN_TASK.md' }],
+            mcp: { [DESIGN_CANVAS_MCP_NAME]: {}, [DESIGN_MEDIA_MCP_NAME]: {} },
+            preload_tools: PRELOAD,
+            variants: [{ when: { designType: 'slide_deck' }, preload_tools: ['mcp__monkeyai_browser__browser_research'] }],
+            // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
+            restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
+          },
+          // 自动分层的一次性会话：只能看图、分层、写回图层组
+          'layer-agent': {
+            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_extract_layers'] }, [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_create_layer_group'] } },
+            builtin_tools: { whitelist: ['Read'] },
+            preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_extract_layers`, `mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_create_layer_group`],
+          },
+        },
+      },
+    }
+  }
+
+  async session(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
+    if (request.phase === 'creating') return this.create(request)
+    this.sessions.remember(request)
+    if (request.phase === 'released') {
+      this.canvas.forget(request.sessionId)
+      this.canvasTools.forget(request.sessionId)
+    }
+    return {}
+  }
+
+  /** 引擎重启：旧引擎拿着的凭据作废，宿主随后按新清单重新注册 */
+  reset(): void {
+    this.bearer = randomBytes(32).toString('base64url')
+  }
+
+  /** 新设计会话：校验选择、下载模板、建画布并写任务说明；补回负载的画布身份 */
+  private async create(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
+    const payload = (request.payload ?? {}) as DesignPayload
+    if (payload.profile && payload.profile !== 'default') return {}
+    const selection = designSelection(stripRouting(payload))
+    if (!selection) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
+    let template: Awaited<ReturnType<typeof prepareDesignTemplate>>
+    try { template = await prepareDesignTemplate(request.cwd, selection, this.options.fetch ?? fetch) }
+    // 模板下载与校验的错误是给人看的话（模板版本已变化、下载失败），原样作为原因交给界面
+    catch (error) { throw RequestError.invalidParams({ reason: error instanceof Error ? error.message : String(error) }) }
+    const state = initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template)
+    const added = { canvasId: state.canvasId!, localDesignPath: state.localDesignPath, ...(state.styleDecision ? { styleDecision: state.styleDecision } : {}) }
+    this.sessions.created(request.sessionId, request.cwd, { ...payload, ...added })
+    this.options.log(`design session ${request.sessionId} created canvas_id=${added.canvasId} design_type=${selection.designType}`)
+    return { payload: added }
+  }
+
+  /** media_generate_user_prompt：当前轮的用户消息原文，只给 Logo 任务用 */
+  private async userPrompt(sessionId: string): Promise<string> {
+    const owner = this.sessions.owner(sessionId)
+    const context = await this.sessions.context(owner)
+    if (context.payload.initialArtifactType !== 'logo') throw new Error('user_logo_prompt_unavailable')
+    const page = await this.options.request<{ messages: { role: string; parts: { type: string; text?: string }[] }[] }>(M.sessionMessages.name, { sessionId: owner, limit: 20 })
+    const message = page.messages.filter(item => item.role === 'user').at(-1)
+    const part = message?.parts.length === 1 ? message.parts[0] : undefined
+    if (part?.type !== 'text' || !part.text || part.text.length > 20_000) throw new Error('user_logo_prompt_unavailable')
+    return part.text
+  }
+
+  /** 设计目录要知道用户有没有接 OhMyInspire 的 MCP */
+  private async mcpServers(): Promise<McpServerSummary[]> {
+    const view = await this.options.request<{ mcp?: McpServerSummary[] }>(M.configGet.name, {})
+    return view.mcp ?? []
+  }
+
+  /** 截图：经 runtime 的 /cap 调渲染能力 */
+  private async renderHtml(input: { sessionId: string; path: string; html: string; width: number; height: number }): Promise<string> {
+    const call = async () => {
+      const client = await this.renderClient()
+      const result = await client.callTool({ name: 'render_html', arguments: { session_id: input.sessionId, path: input.path, html: input.html, width: input.width, height: input.height } }, undefined, { timeout: 60_000 })
+      if (result.isError) throw new Error((result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text || 'canvas_preview_failed')
+      const dataUrl = (result.structuredContent as { result?: { data_url?: unknown } } | undefined)?.result?.data_url
+      if (typeof dataUrl !== 'string') throw new Error('canvas_preview_failed')
+      return dataUrl
+    }
+    try { return await call() }
+    catch (error) {
+      // 渲染能力或 runtime 重启过，MCP 会话失效：换个客户端再试一次（截图没有副作用）
+      this.render = null
+      if (error instanceof Error && /canvas_preview|invalid_/.test(error.message)) throw error
+      return call()
+    }
+  }
+
+  private renderClient(): Promise<Client> {
+    const endpoint = this.options.endpoint()
+    if (!endpoint) return Promise.reject(new Error('runtime_unavailable'))
+    const key = endpoint.httpBase + '\0' + endpoint.token
+    if (this.render?.key === key) return this.render.client
+    const client = (async () => {
+      const value = new Client({ name: 'design-provider', version: this.options.version })
+      await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, 'monkeyai-render')), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
+      return value
+    })()
+    this.render = { key, client }
+    client.catch(() => { if (this.render?.client === client) this.render = null })
+    return client
+  }
+}
+
+function sessionHeader(headers: Record<string, unknown>): string {
+  const value = headers[CAPABILITY_SESSION_HEADER.toLowerCase()]
+  if (typeof value !== 'string' || !value) throw new Error('design_session_required')
+  return value
+}
+
+/** 负载里路由用的字段不属于设计选择 */
+function stripRouting(payload: DesignPayload): Record<string, unknown> {
+  const { profile: _profile, canvasId: _canvasId, localDesignPath: _path, styleDecision: _decision, ...selection } = payload as Record<string, unknown>
+  return selection
+}

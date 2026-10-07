@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionFilePreview } from '@monkeyai/protocol'
 import { canvasFrameDocument, hydrateHtmlAssets, presentPrototypeMedia } from '../src/entities/design-canvas/html-artifact.ts'
-import { compositePreview } from '../src/entities/design-canvas/composite-preview.ts'
 
 const image = (path: string, value: string): SessionFilePreview => ({ path, kind: 'image', imageUrl: `data:image/png;base64,${value}` })
 
@@ -55,22 +54,3 @@ test('canvas container lets a prototype page run and treats it as having no poin
   assert.match(overlay, /data-canvas-layer-reset/)
 })
 
-test('isolates poster HTML while composing it over image layers', async () => {
-  const entry = '.monkeyai/design/canvas/artifacts/text/index.html'
-  const background = '.monkeyai/design/canvas/assets/images/background.png'
-  const result = await compositePreview({
-    requestId: 'request-1', sessionId: 'session-1', nodeId: 'text', path: entry, width: 1080, height: 1080,
-    layers: [
-      { nodeId: 'background', type: 'image', path: background, x: 0, y: 0, width: 1080, height: 1080, zIndex: 0 },
-      { nodeId: 'text', type: 'html', path: entry, x: 0, y: 0, width: 1080, height: 1080, zIndex: 1 },
-    ],
-  }, async path => path === entry
-    ? { path, kind: 'html', content: '<style>html,body{width:1080px;height:1080px}</style><h1 title="a&b">神仙水</h1>' }
-    : image(path, 'BACKGROUND'))
-
-  // 每层都包在带位置、旋转、透明度的 div 里：图片层是 div > img，主体海报是 div > iframe
-  assert.match(result, /<div data-canvas-preview-layer="background"[^>]*><img /)
-  assert.match(result, /<div data-canvas-preview-primary[^>]*><iframe /)
-  assert.match(result, /srcdoc="[^"]*&lt;h1 title=&quot;a&amp;b&quot;&gt;神仙水&lt;\/h1&gt;[^"]*"/)
-  assert.doesNotMatch(result, /<body><h1/)
-})

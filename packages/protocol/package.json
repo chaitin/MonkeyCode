@@ -16,7 +16,9 @@
     "./sessions": "./src/sessions.ts",
     "./errors": "./src/errors.ts",
     "./browser": "./src/browser.ts",
-    "./capabilities": "./src/capabilities.ts"
+    "./capabilities": "./src/capabilities.ts",
+    "./html-artifact": "./src/html-artifact.ts",
+    "./design": "./src/design.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

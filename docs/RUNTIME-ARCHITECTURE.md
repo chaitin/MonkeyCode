@@ -1,6 +1,6 @@
 # 运行时架构：内核、能力与宿主
 
-状态：S1 已完成（TS 阶段）。已落地：本机 HTTP 面的 `/acp`、`/files`、`/cap`、`/health`，页面与 main 都经 WebSocket 连 runtime，MessagePort 已删除（3.1）；能力注册表、清单编排、会话生命周期与一次性会话，main 以能力进程身份注册浏览器与渲染能力（4.8）；token 的保管、续期与撤销归 runtime，HostLink 只剩启动时的 `init`/`ready`（7.1）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
+状态：S1、S2 已完成（TS 阶段）。已落地：本机 HTTP 面的 `/acp`、`/files`、`/cap`、`/health`，页面与 main 都经 WebSocket 连 runtime，MessagePort 已删除（3.1）；能力注册表、清单编排、会话生命周期与一次性会话，main 以能力进程身份注册浏览器与渲染能力（4.8）；token 的保管、续期与撤销归 runtime，HostLink 只剩启动时的 `init`/`ready`（7.1）；设计拆成独立进程 `apps/design-provider`，runtime 不再有设计代码与原生图像库（6.1）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
 
 本文定义 runtime 拆分后的目标架构：内核只做通用的事，产品能力（设计画布、媒体、浏览器、渲染）以统一的能力协议接入，宿主（desktop main）退回到纯宿主。拆分完成后内核用 Go 重写，实施顺序在第 11 节。全部工作在本机完成，不改控制面；远程接入是同一架构的延伸，见第 10 节。
 
@@ -280,6 +280,19 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 
 进程由 main 用 `utilityProcess` 在应用启动时拉起，`{httpBase, token}` 经 `postMessage` 传入，不走环境变量；sharp 在第一次媒体操作时才加载。runtime 重启后它重新连接并重新注册。将来服务器上的 runtime 若要设计能力，同一份代码随 Node 一起部署，或者改写。
 
+### 6.1 TS 阶段的落地
+
+代码在 `apps/design-provider`：`capability.ts`（清单、生命周期、三个 MCP 服务）、`sessions.ts`（会话上下文）、`ui.ts`（界面工具）、`layers.ts`（自动分层）、`preview/`（截图）、`canvas/`、`media/`、`catalog/`、`task/`。能力进程共用的连接与 MCP 服务端在 `packages/capability-kit`（main 的浏览器与渲染能力也用它）。main 侧是 `main/design-provider.ts`。与上文的出入：
+
+- **新会话不走 `design_init`，走生命周期的 `creating` 阶段。** 界面只发一次 `session/new { _meta.capabilities.design: <选择> }`。runtime 拿到会话 ID、建好默认工作区之后、引擎建会话之前，请求点名它的 lifecycle 能力 `phase: 'creating'`（最多等 120 秒）；设计能力在这里校验选择、下载并校验模板、建画布、写 `design-context.json` 与 `DESIGN_TASK.md`，应答 `{ payload: { canvasId, localDesignPath } }`，runtime 浅合并进会话负载后再装配引擎配置（任务说明是规则 `${cwd}/${capability.localDesignPath}/DESIGN_TASK.md`）。这样普通对话的默认工作区也能直接建设计会话，`designSessionId` 从一开始就是真会话 ID。能力报错时原因原样带回（如“模板版本已变化”）；点名的能力不在线时 `session/new` 以 `capability_unavailable` 失败，不建出缺能力的会话。
+- **runtime 补的通用支持。** 清单 `provides.experts` 由 `ResourceLibrary` 从能力给的本机目录读出、校验（专家包要求的工具与服务必须是这项能力提供的）并发布，能力下线即消失；profile 的 `expert` 压过会话自己选的专家；新增 profile 字段 `restrict_servers`（会话里别的服务若开放了 `match` 的全部工具就只留 `whitelist`，设计会话据此收窄 OhMyDesign 连接器）；预加载只保留配置里真开放的工具；能力换了进程重新注册时，生命周期从头补发给新进程。
+- **界面服务叫 `monkeyai-design`。** 引擎用的 `monkeyai-canvas`、`monkeyai-media` 无会话，按 `X-MonkeyAI-Session-ID` 区分会话；界面用的单独一个服务，有会话、应答走 SSE。工具与原来的 ACP 方法一一对应、参数同形：`design_catalog`、`design_catalog_detail`、`design_state`、`design_style_decision`、`canvas_get`、`canvas_apply`、`canvas_select`、`canvas_selected_sources`、`canvas_import_image`、`canvas_update_html`、`canvas_html_image_media`、`canvas_media`。通知是 `notifications/monkeyai/canvas/changed`、`…/canvas/jury`、`…/design/state`；分层进度是 `canvas_media` 的 MCP progress（`message` 为阶段名）。界面的能力客户端只在 MCP 会话失效时重发请求，执行过的改动不重试；订阅连不上按退避重试。
+- **设计状态。** runtime 只存创建时的负载；风格选择写在画布目录的 `design-context.json`，界面打开设计会话时要一次 `design_state`，变更经通知推送。没有用 MCP resource：现有界面要的就是一份 `DesignTaskState`。`DesignProvider`（OhMyDesign Host API）与 `_monkeyai/session/design/action` 删除，生产环境本来就没接。
+- **画布选区附件。** 发消息时界面向设计能力要 `canvas_selected_sources`（`{ name, uri, canvasNodeId }`），作为普通附件交给 `_monkeyai/session/queue`；`QueueInputAttachment` 多了 `canvasNodeId`。runtime 对消息里的画布节点引用只校验形状。
+- **截图。** 设计能力读画布文件、内联资源（`hydrateHtmlAssets` 挪到 `@monkeyai/protocol/html-artifact`，界面和它共用；合成预览搬进 `preview/composite.ts`），经 runtime 的 `/cap/monkeyai-render/mcp` 调渲染能力。`host.htmlPreview.render` 与 `_monkeyai/design/canvas/preview/*` 删除。
+- **一次性会话的工具调用。** 分层 Agent 的会话头是一次性会话自己的 ID，设计能力把它映射回主会话：读写主会话的画布，画布改动按主会话通知界面，媒体进度交给发起分层的那次界面调用。
+- **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放；`_monkeyai/session/workspace` 多返回 `model` 与 `capabilities`，能力进程重启后凭它找回会话上下文。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 随进程启动加载，没有做成首次使用时才加载：进程独立，加载成本不落在对话上。设计能力崩溃后 main 按 1 秒起、最长 30 秒的退避重启。
+
 ## 7. 身份
 
 runtime 二进制有三个子命令：`login`、`serve`、`logout`。
@@ -335,7 +348,7 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 | 阶段 | 内容 | 完成标准 | 工程周 |
 |---|---|---|---|
 | S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`sessionWorkspace()`、`HostResources` 删除；desktop 全功能回归 | 4–5 |
-| S2 设计拆出（TS） | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
+| S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 | 按第 12 节移植；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
 | S5 灰度 | Go runtime 进安装包；TS runtime 保留两个版本可回退；按平台放量；Windows 子程序签名 | Go 成为默认；`packages/runtime` 删除 | 2 |

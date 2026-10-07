@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { connect } from '@/services/acp'
+import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { host } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { POSTER_FONTS } from '@monkeyai/ui/assets/fonts/poster/catalog'
@@ -363,8 +362,7 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
 
   const persist = async (document: Document): Promise<string> => {
     const next = serialize(document)
-    const agent = await connect()
-    await agent.request(M.designCanvasHtmlUpdate.name, { sessionId, nodeId, content: next })
+    await designCall('canvas_update_html', { sessionId, nodeId, content: next })
     setSourceContent(next)
     return next
   }
@@ -403,8 +401,7 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     if (!draft?.assetPath || processing) return
     setProcessing(action)
     try {
-      const agent = await connect()
-      await agent.request(M.designCanvasHtmlImageMedia.name, { sessionId, nodeId, assetPath: draft.assetPath, action })
+      await designCall('canvas_html_image_media', { sessionId, nodeId, assetPath: draft.assetPath, action }, { timeout: DESIGN_MEDIA_TIMEOUT_MS })
     } catch (error) { notifyError(error, '处理 HTML 图片失败') }
     finally { setProcessing(undefined) }
   }

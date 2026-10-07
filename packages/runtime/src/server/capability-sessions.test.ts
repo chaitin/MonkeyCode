@@ -1,13 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as acp from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_TOOLS, type CapabilityManifest, type CapabilitySessionRequest } from '@monkeyai/protocol'
+import { type CapabilityManifest, type CapabilitySessionRequest } from '@monkeyai/protocol'
 import { BROWSER_TOOL_NAMES } from '@monkeyai/protocol/browser'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { MEDIA_MCP_TOOLS } from '../media/media-mcp.ts'
-import { startRuntime, until } from '../test-helpers/runtime-harness.ts'
+import { MODEL_ID, startRuntime, until } from '../test-helpers/runtime-harness.ts'
 
 // 一项"浏览器式"能力：auto 装进每个会话、声明 lifecycle，引擎重启时换凭据重新注册。
 const browser = (bearer: string): CapabilityManifest => ({
@@ -95,18 +94,94 @@ test('capability clients never receive approvals, and the registry is reported i
   assert.equal(c.received.permissions.length, 1, 'the approval reached the interface, not the capability process')
 })
 
-test('slide deck sessions preload hidden web research alongside canvas tools', async t => {
+// 一项"设计式"能力：只装进点名它的会话，新会话建好前先准备自己的文件，带一个专家包。
+function drawing(expertDir: string, onCreate?: (request: CapabilitySessionRequest) => unknown): { manifest: CapabilityManifest; handlers: { session(request: CapabilitySessionRequest): unknown } } {
+  return {
+    manifest: {
+      schema_version: 1, kind: 'capability', id: 'drawing', version: '1', lifecycle: true,
+      provides: { mcp: [{ name: 'pencil', url: 'http://127.0.0.1:12346/mcp/pencil', headers: { Authorization: 'Bearer pencil-secret' }, agent: true, tools: ['draw', 'erase'] }], experts: [{ id: 'drawing', path: expertDir }] },
+      session: { profiles: { default: {
+        expert: 'drawing',
+        rules: [{ id: 'task', path: '${cwd}/${capability.taskDir}/TASK.md' }],
+        preload_tools: ['mcp__pencil__draw'],
+        variants: [{ when: { kind: 'deck' }, preload_tools: ['mcp__monkeyai_browser__browser_research'] }],
+      } } },
+    },
+    handlers: { session: request => request.phase === 'creating' ? onCreate?.(request) : {} },
+  }
+}
+
+function expertBundle(root: string): string {
+  const dir = join(root, 'drawing-expert')
+  const write = (path: string, text: string) => { mkdirSync(join(dir, path, '..'), { recursive: true }); writeFileSync(join(dir, path), text) }
+  write('bundle.json', JSON.stringify({ schema_version: 1, kind: 'expert', id: 'drawing', version: '1.0.0', entry: 'expert.json', requires: { host_tools: ['draw'], agent_mcp_servers: ['pencil'] } }))
+  write('expert.json', JSON.stringify({ schema_version: 1, id: 'drawing', name: 'Drawing', prompt_file: 'prompt.md' }))
+  write('prompt.md', 'Draw.')
+  return dir
+}
+
+test('a named capability prepares the new session before the engine creates it, and its payload, expert and preloads follow', async t => {
   const h = await startRuntime(t)
-  await h.capability(browser('slide-browser-secret'))
-  const c = h.client('slide-browser')
+  await h.capability(browser('drawing-browser-secret'))
+  const creating: CapabilitySessionRequest[] = []
+  const design = drawing(expertBundle(h.root), request => {
+    creating.push(structuredClone(request))
+    mkdirSync(join(request.cwd, '.drawing', request.sessionId), { recursive: true })
+    writeFileSync(join(request.cwd, '.drawing', request.sessionId, 'TASK.md'), 'TASK')
+    return { payload: { taskDir: `.drawing/${request.sessionId}` } }
+  })
+  await h.capability(design.manifest, design.handlers)
+  const c = h.client('drawing-client')
   await c.init()
-  const sid = await c.newSession({ design: { designType: 'slide_deck', designTypeSource: 'user', templateRef: null, designSystemRef: null, mediaModelId: null } })
-  const created = h.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.session_id === sid)
-  assert.ok((created?.message.params?.preload_tools as string[] | undefined)?.includes('mcp__monkeyai_browser__browser_research'))
-  assert.ok(DESIGN_CANVAS_TOOLS.every(name => (created?.message.params?.preload_tools as string[] | undefined)?.includes(`mcp__monkeyai-canvas__${name}`)))
-  assert.ok(MEDIA_MCP_TOOLS.every(name => (created?.message.params?.preload_tools as string[] | undefined)?.includes(`mcp__monkeyai-media__${name}`)))
+  const sid = await c.newSession({ profile: 'someone-else', capabilities: { drawing: { kind: 'deck' } } })
+  assert.equal(creating.length, 1)
+  assert.equal(creating[0].sessionId, sid, 'the capability already knows the session id it will get')
+  assert.equal(creating[0].cwd, h.workspace)
+  assert.deepEqual(creating[0].payload, { kind: 'deck' })
+  const log = h.engineLog()
+  const createdAt = log.findIndex(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.session_id === sid)
+  assert.ok(createdAt >= 0)
+  const params = log[createdAt].message.params as { expert_id?: string; preload_tools?: string[]; resource_config: { rules: { id: string; path: string }[] } }
+  assert.equal(params.expert_id, 'drawing', 'the capability expert wins over the requested one')
+  assert.ok(params.resource_config.rules.some(rule => rule.id === 'capability/drawing/task' && rule.path === join(h.workspace, '.drawing', sid, 'TASK.md')), 'the rule path uses the payload the capability added')
+  assert.ok(params.preload_tools?.includes('mcp__pencil__draw'))
+  assert.ok(params.preload_tools?.includes('mcp__monkeyai_browser__browser_research'), 'a variant can preload a tool of another online capability')
+  const list = await c.agent.request<acp.ListSessionsResponse>(acp.methods.agent.session.list, {})
+  const listed = list.sessions.find(session => session.sessionId === sid)
+  assert.deepEqual((listed?._meta as { capabilities?: unknown } | undefined)?.capabilities, { drawing: { kind: 'deck', taskDir: `.drawing/${sid}` } })
+  const context = await c.agent.request<{ cwd: string; capabilities?: unknown }>(M.sessionWorkspace.name, { sessionId: sid })
+  assert.deepEqual(context.capabilities, { drawing: { kind: 'deck', taskDir: `.drawing/${sid}` } })
+  // 引擎重启后照常恢复：负载与专家都还在
   await h.runtime.restartEngine()
   await c.prompt(sid, 'continue')
   const restored = h.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/create').at(-1)
-  assert.ok((restored?.message.params?.preload_tools as string[] | undefined)?.includes('mcp__monkeyai_browser__browser_research'), 'restoring a slide deck still preloads web research')
+  assert.equal(restored?.message.params?.expert_id, 'drawing')
+  assert.ok((restored?.message.params?.preload_tools as string[] | undefined)?.includes('mcp__monkeyai_browser__browser_research'))
+})
+
+test('a session naming an offline capability, or one that refuses to prepare, is not created', async t => {
+  const h = await startRuntime(t)
+  const c = h.client('drawing-client')
+  await c.init()
+  await assert.rejects(c.newSession({ capabilities: { drawing: {} } }), (error: { data?: { reason?: string; capability?: string } }) => error.data?.reason === 'capability_unavailable' && error.data.capability === 'drawing')
+  const design = drawing(expertBundle(h.root), () => { throw new acp.RequestError(-32602, 'Invalid params', { reason: 'template_changed' }) })
+  await h.capability(design.manifest, design.handlers)
+  const workspaces = () => existsSync(join(h.root, 'workspaces')) ? readdirSync(join(h.root, 'workspaces')).length : 0
+  const before = workspaces()
+  await assert.rejects(c.agent.request(acp.methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { model: MODEL_ID, capabilities: { drawing: {} } } }), (error: { data?: { reason?: string } }) => error.data?.reason === 'template_changed')
+  assert.equal(workspaces(), before, 'the default workspace made for it is removed again')
+  const list = await c.agent.request<acp.ListSessionsResponse>(acp.methods.agent.session.list, {})
+  assert.equal(list.sessions.length, 0)
+})
+
+test('only capability processes get the image model and its gateway key', async t => {
+  const h = await startRuntime(t, { imageModel: true })
+  const page = h.client('page')
+  await page.init()
+  await assert.rejects(page.agent.request(M.gatewayImageModel.name, {}), (error: { data?: { reason?: string } }) => error.data?.reason === 'capability_only')
+  const cap = await h.capability(browser('image-browser-secret'))
+  const model = await cap.connection.agent.request<{ id: string; baseUrl: string; apiKey: string; model: string } | null>(M.gatewayImageModel.name, {})
+  assert.equal(model?.id, 'image-model')
+  assert.equal(model?.apiKey, 'gateway-secret')
+  assert.equal(model?.model, 'image-router@image-model')
 })

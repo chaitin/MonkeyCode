@@ -10,6 +10,8 @@ function fixture() {
   const opened: { url: string; headers: Record<string, string>; closed: boolean; client: FakeClient }[] = []
   const connection = new Set<(connected: boolean) => void>()
   let failNext = 0
+  let failWith = 'Session not found'
+  const calls: string[] = []
   class FakeClient {
     fallbackNotificationHandler?: (notification: { method: string; params?: Record<string, unknown> }) => Promise<void>
     record!: (typeof opened)[number]
@@ -18,8 +20,9 @@ function fixture() {
       opened.push(this.record)
     }
     async close() { this.record.closed = true }
-    async callTool(request: { name: string; arguments: Record<string, unknown> }) {
-      if (failNext > 0) { failNext--; throw new Error('Session not found') }
+    async callTool(request: { name: string; arguments: Record<string, unknown> }, _schema?: unknown, options?: { timeout?: number }) {
+      calls.push(`${request.name}:${options?.timeout}`)
+      if (failNext > 0) { failNext--; throw new Error(failWith) }
       if (request.name === 'broken') return { isError: true, content: [{ type: 'text', text: 'tool_failed' }] }
       return { structuredContent: { result: { tool: request.name, args: request.arguments } } }
     }
@@ -37,7 +40,7 @@ function fixture() {
     '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint } },
   })
   const service = loader.load(loader.source('services/capabilities/index.ts')) as typeof import('../src/services/capabilities/index.ts')
-  return { service, opened, failNext: (n: number) => { failNext = n }, setEndpoint: (value: typeof endpoint) => { endpoint = value }, connected: (value: boolean) => { for (const listener of connection) listener(value) } }
+  return { service, opened, calls, failNext: (n: number, message = 'Session not found') => { failNext = n; failWith = message }, setEndpoint: (value: typeof endpoint) => { endpoint = value }, connected: (value: boolean) => { for (const listener of connection) listener(value) } }
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
@@ -88,4 +91,13 @@ test('subscribers keep a connection for notifications and get it back after the 
   stop()
   await tick()
   assert.equal(f.opened[1].closed, true, 'the last subscriber leaving closes the stream')
+})
+
+test('a call that fails after reaching the capability is not repeated, and long operations get their own deadline', async () => {
+  const f = fixture()
+  f.failNext(1, 'network error mid-request')
+  await assert.rejects(f.service.callCapability('monkeyai-design', 'canvas_apply', { sessionId: 's1' }), /network error mid-request/)
+  assert.equal(f.calls.filter(call => call.startsWith('canvas_apply')).length, 1, 'a mutation that may have run is not sent twice')
+  await f.service.callCapability('monkeyai-design', 'canvas_media', {}, { timeout: 600_000 })
+  assert.equal(f.calls.at(-1), 'canvas_media:600000')
 })

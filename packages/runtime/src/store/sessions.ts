@@ -105,6 +105,15 @@ function syncFile(path: string): void {
 function encodeLine(value: unknown): string {
   return JSON.stringify(value) + '\n'
 }
+/**
+ * 旧版本的设计会话把设计状态存在 meta.design；设计拆成能力后，它就是点名给设计能力的负载。
+ * 原样交给设计能力，它认得这些字段（canvasId、localDesignPath、designType 等）
+ */
+function legacyCapabilities(raw: SessionInfo & { design?: unknown }): SessionInfo['capabilities'] {
+  const design = raw.design
+  return design && typeof design === 'object' && !Array.isArray(design) ? { design: structuredClone(design) as Record<string, unknown> } : undefined
+}
+
 function infoFrom(raw: SessionInfo): SessionInfo {
   const preferences = raw.resourcePreferences ? structuredClone(raw.resourcePreferences) : undefined
   if (preferences) preferences.builtin_tools = migrateToolFilter(preferences.builtin_tools)
@@ -139,7 +148,7 @@ function infoFrom(raw: SessionInfo): SessionInfo {
     parent: raw.parent ? { ...raw.parent } : undefined,
     agent: raw.agent ? { ...raw.agent } : undefined,
     tasks: raw.tasks?.map(task => ({ ...task })),
-    design: raw.design ? structuredClone(raw.design) : undefined,
+    capabilities: raw.capabilities ? structuredClone(raw.capabilities) : legacyCapabilities(raw),
   }
 }
 

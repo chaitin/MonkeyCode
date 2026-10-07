@@ -2,6 +2,9 @@ import { cloneElement, isValidElement, useEffect, useState, type ReactNode } fro
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import { host } from '@/services/host'
+import { onDesignNotification } from '@/services/design'
+import { useDesignCanvas } from '@/entities/design-canvas/store'
+import { useSessions } from '@/features/sessions/store'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
 import { DesignBrowserSurface } from './DesignBrowserSurface'
@@ -23,6 +26,12 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
   const showsCanvas = Boolean(preview)
+  // 设计能力推来的画布改动（Agent 或别的窗口）、评审结果与设计状态
+  useEffect(() => onDesignNotification({
+    canvasChanged: value => useDesignCanvas.getState().changed(value),
+    juryChanged: value => useDesignCanvas.getState().juryChanged(value),
+    stateChanged: ({ sessionId: id, design }) => useSessions.getState().applyDesign(id, design),
+  }), [])
   useEffect(() => {
     setSurface('canvas')
     return () => releaseEmbeddedBrowser(leaseId)

@@ -1,6 +1,5 @@
 import type { ModelThinking } from './models'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
-import type { DesignTaskSelection, DesignTaskState } from './design'
 
 export interface NewSessionOptions {
   projectId?: string
@@ -10,8 +9,8 @@ export interface NewSessionOptions {
   mode?: SessionPermissionMode
   /** Choices made before the first message, applied to this session's defaults. */
   resourceChanges?: ResourcePreferenceChange[]
-  /** Explicit client selection. Omit this field for an ordinary conversation. */
-  design?: DesignTaskSelection
+  /** 点名装进这个会话的能力及各自的负载（例如设计能力：{ design: { designType, templateRef, … } }）；普通对话省略 */
+  capabilities?: Record<string, Record<string, unknown>>
 }
 
 export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermissions'
@@ -48,7 +47,8 @@ export interface SessionQueueSnapshot extends SessionQueue {
   /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */
   editingIds?: string[]
 }
-export interface QueueInputAttachment { uri: string; name: string }
+/** canvasNodeId：附件来自画布选区的哪个节点（界面经设计能力的 canvas_selected_sources 拿到） */
+export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?: string }
 export type SessionQueueRequest = { sessionId: string } & (
   | { action: 'get' }
   | { action: 'resume' }
@@ -287,7 +287,6 @@ export interface SessionInfo {
   parent?: SessionParent
   agent?: SessionAgent
   tasks?: SessionTask[]
-  design?: DesignTaskState
   /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
   capabilities?: Record<string, Record<string, unknown>>
 }

@@ -1,6 +1,7 @@
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { CanvasNodeReference } from '@monkeyai/protocol'
+import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
@@ -294,7 +295,6 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     // 错误和「是否已在转录里」同生同灭：只更一个会让旧标记挂在新错误上
-    ...(Object.hasOwn(state, 'design') ? { design: state.design } : {}),
     ...(state.lastError !== undefined || state.status === 'running' ? { error: state.lastError, errorInTranscript: state.lastErrorInTranscript } : {}),
   }
 }
@@ -425,7 +425,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     tasks: info.tasks ?? [],
     parent: info.parent,
     agent: info.agent,
-    design: info.design,
+    // 设计状态先按会话负载给出；打开会话后向设计能力要的那份（含风格选择）不被历史刷新盖掉
+    design: view.design ?? designFromPayload(info.capabilities?.design, info.id),
     error: info.lastError,
     errorInTranscript: info.lastErrorInTranscript,
     loading: null,

@@ -19,7 +19,6 @@ import { ruleFilePath } from '../store/rule-files.ts'
 import { isActive, setPhase, type LiveSession } from './live-session.ts'
 import { ApiError } from './api.ts'
 import { scopeOf, type CapabilityScope, type CapabilitySessions } from '../capabilities/sessions.ts'
-import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 // 会话资源协调：把账号资源目录、会话的资源选择和连接器解析组合成引擎的 resource_config，
 // 负责激活时下发、变化时热更新、状态快照合并，以及把实际生效状态广播给客户端。
@@ -349,7 +348,7 @@ export class SessionResources {
           if (!selected.has(skillId)) expertDependencies.set(skillId, local.name)
           selected.add(skillId)
         }
-        else if (expertId !== BUILTIN_DESIGN_EXPERT_ID) { changed = !source.expertPrepared(expertId) || !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
+        else if (!this.library.isCapabilityExpert(expertId)) { changed = !source.expertPrepared(expertId) || !this.library.experts.some(e => e.id === expertId && e.enabled && !e.error); await source.ensureExpert(expertId, signal) }
       }
       await Promise.all([...selected].map(async id => {
         try { await source.ensureSkill(id, signal) }

@@ -1,0 +1,75 @@
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import { hydrateHtmlAssets } from '@monkeyai/protocol/html-artifact'
+import type { DesignCanvasService } from '../canvas/service.ts'
+import type { DesignSessions } from '../sessions.ts'
+import { compositePreview } from './composite.ts'
+
+// 节点截图（canvas_capture_preview）：设计能力自己读画布文件、把资源内联进 HTML，交给渲染能力 monkeyai-render 在隐藏窗口里截图。
+// 以前是 runtime 广播截图请求、哪个界面先答算哪个；现在只有一条路。
+
+const MAX_HTML_BYTES = 5 * 1024 * 1024
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** 截图边长上限；更大的节点按比例缩小再截 */
+const MAX_RENDER_EDGE = 4096
+
+export type RenderHtml = (input: { sessionId: string; path: string; html: string; width: number; height: number }) => Promise<string>
+
+const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' }
+
+function inside(root: string, path: string): boolean {
+  const value = relative(root, path)
+  return value === '' || (value !== '..' && !value.startsWith('..' + sep) && !isAbsolute(value))
+}
+
+/** 读工作区里的一个画布文件：HTML 给正文，图片给 data URL；其他一律不可用 */
+export function readWorkspacePreview(cwd: string, path: string): SessionFilePreview {
+  const unavailable = (reason: SessionFilePreview['reason']): SessionFilePreview => ({ path, kind: 'unavailable', reason })
+  if (!path || path.includes('\0') || isAbsolute(path)) return unavailable('missing')
+  const root = realpathSync(cwd)
+  const requested = resolve(root, path)
+  if (!inside(root, requested)) return unavailable('missing')
+  let real: string
+  try { real = realpathSync(requested) } catch { return unavailable('missing') }
+  if (!inside(root, real)) return unavailable('missing')
+  const stat = lstatSync(real)
+  if (!stat.isFile()) return unavailable('not_file')
+  const extension = extname(real).toLowerCase()
+  if (extension === '.html' || extension === '.htm') {
+    if (stat.size > MAX_HTML_BYTES) return unavailable('too_large')
+    return { path, kind: 'html', content: readFileSync(real, 'utf8') }
+  }
+  const type = IMAGE_TYPES[extension]
+  if (!type) return unavailable('binary')
+  if (stat.size > MAX_IMAGE_BYTES) return unavailable('too_large')
+  return { path, kind: 'image', imageUrl: `data:${type};base64,${readFileSync(real).toString('base64')}` }
+}
+
+export async function capturePreview(input: {
+  canvas: DesignCanvasService
+  sessions: DesignSessions
+  render: RenderHtml
+  sessionId: string
+  nodeId: string
+  includeNodeIds?: string[]
+  compositeMode?: CanvasCompositeMode
+}): Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath: string; outputPath?: string; compositeNode?: ImageCanvasNode }> {
+  const { canvas, sessionId, nodeId, includeNodeIds } = input
+  const target = await canvas.previewTarget(sessionId, nodeId, includeNodeIds, input.compositeMode)
+  const { cwd } = await input.sessions.context(sessionId)
+  const read = async (path: string) => readWorkspacePreview(cwd, path)
+  const scale = Math.min(1, MAX_RENDER_EDGE / target.width, MAX_RENDER_EDGE / target.height)
+  const width = Math.max(64, Math.round(target.width * scale)), height = Math.max(64, Math.round(target.height * scale))
+  const layers = target.layers?.map(layer => ({ ...layer, x: layer.x * scale, y: layer.y * scale, width: layer.width * scale, height: layer.height * scale }))
+  let html: string
+  if (layers?.length) html = await compositePreview({ requestId: '', sessionId, nodeId, path: target.path, width, height, ...(target.compositeMode ? { compositeMode: target.compositeMode } : {}), layers }, read)
+  else {
+    const source = await read(target.path)
+    if (source.kind === 'html' && typeof source.content === 'string') html = await hydrateHtmlAssets(target.path, source.content, read)
+    else if (source.kind === 'image' && source.imageUrl) html = `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source.imageUrl}" alt="">`
+    else throw new Error('canvas_preview_source_unavailable')
+  }
+  const dataUrl = await input.render({ sessionId, path: target.path, html, width, height })
+  return canvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds] } : undefined)
+}

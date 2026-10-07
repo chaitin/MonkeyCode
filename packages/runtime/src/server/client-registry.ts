@@ -59,6 +59,11 @@ export class ClientRegistry {
   }
 
   /** initialize 时声明 _meta.role = 'capability' 的连接 */
+  /** 这个连接在 initialize 里声明自己是能力进程 */
+  isCapabilityClient(cx: AgentContext): boolean {
+    return this.capabilityClients.has(this.keyOf(cx))
+  }
+
   setCapabilityClient(cx: AgentContext, enabled: boolean): void {
     const key = this.keyOf(cx)
     if (enabled) this.capabilityClients.add(key)

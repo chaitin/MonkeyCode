@@ -107,8 +107,47 @@ test('named capabilities get the session header, profile rules, tool whitelists 
   assert.ok(!decorated.mcp_config.servers.some(server => server.name === 'monkeyai-canvas-ui'), 'interface-only servers stay out of the engine')
   assert.deepEqual(decorated.rules, [{ id: 'capability/design/task', path: '/work/.design/c1/TASK.md', version: '1', enabled: true }])
   assert.deepEqual(decorated.builtin_tools.whitelist, ['Read'])
-  assert.deepEqual(sessions.preloadTools(decorated, named), ['mcp__monkeyai-canvas__canvas_get', 'mcp__monkeyai-canvas__canvas_apply'])
+  // 变体要预加载的 canvas_apply 不在这份配置的白名单里，引擎用不了，不预加载
+  assert.deepEqual(sessions.preloadTools(decorated, named), ['mcp__monkeyai-canvas__canvas_get'])
+  const wider = sessions.decorate(config, preferences(), named)
+  wider.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!.tool_filter = { whitelist: ['canvas_get', 'canvas_apply'] }
+  assert.deepEqual(sessions.preloadTools(wider, named), ['mcp__monkeyai-canvas__canvas_get', 'mcp__monkeyai-canvas__canvas_apply'], 'variants add preloads by payload field')
   assert.deepEqual(sessions.decorate(base(), preferences(), { ...scope, capabilities: { design: {} } }).rules, [], 'a rule whose path needs a missing value is skipped')
+})
+
+test('a capability that comes back in a new process is told about active sessions again', async () => {
+  const f = fixture()
+  const config = f.sessions.decorate(base(), preferences(), scope)
+  await f.sessions.commit(session, config, true)
+  assert.equal(f.registrations().length, 1)
+  await f.sessions.commit(session, config, true)
+  assert.equal(f.registrations().length, 1, 'an unchanged registration is not resent to the same process')
+  f.registry.dropOwner('owner')
+  f.registry.register(browser('restarted-token'), f.owner, 'restarted-owner')
+  await f.sessions.commit(session, f.sessions.decorate(base(), preferences(), scope), true)
+  assert.equal(f.registrations().length, 2)
+  assert.equal(f.registrations()[1].phase, 'active')
+})
+
+test('a named capability can narrow other servers it recognizes, but never its own', () => {
+  const registry = new CapabilityRegistry()
+  const owner = { request: async () => ({}) } as unknown as AgentContext
+  registry.register(parseCapabilityManifest({
+    schema_version: 1, kind: 'capability', id: 'design', version: '1',
+    provides: { mcp: [{ name: 'monkeyai-canvas', url: 'http://127.0.0.1:6000/mcp', agent: true, tools: ['get_design_brief_schema', 'create_design_session', 'canvas_get'] }] },
+    session: { profiles: { default: { restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: ['get_design_brief_schema'] }] } } },
+  }), owner, 'owner')
+  const engine = { info: { name: 'fixture' } } as unknown as Engine
+  const sessions = new CapabilitySessions({ registry, engine, alive: () => true, log: () => {} })
+  const config = { ...base(), mcp_config: { servers: [
+    { name: 'ohmydesign', transport: 'streamable-http' as const, url: 'https://design.example/mcp', tool_filter: { whitelist: ['get_design_brief_schema', 'create_design_session', 'list'] } },
+    { name: 'unrelated', transport: 'streamable-http' as const, url: 'https://other.example/mcp', tool_filter: { whitelist: ['get_design_brief_schema'] } },
+  ] } }
+  const decorated = sessions.decorate(config, preferences(), { ...scope, capabilities: { design: {} } })
+  assert.deepEqual(decorated.mcp_config.servers.find(server => server.name === 'ohmydesign')?.tool_filter?.whitelist, ['get_design_brief_schema'])
+  assert.deepEqual(decorated.mcp_config.servers.find(server => server.name === 'unrelated')?.tool_filter?.whitelist, ['get_design_brief_schema'])
+  assert.deepEqual(decorated.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')?.tool_filter?.whitelist, ['get_design_brief_schema', 'create_design_session', 'canvas_get'], 'its own server keeps its tools')
+  assert.deepEqual(sessions.decorate(config, preferences(), scope).mcp_config.servers.find(server => server.name === 'ohmydesign')?.tool_filter?.whitelist, ['get_design_brief_schema', 'create_design_session', 'list'], 'sessions that do not name it are untouched')
 })
 
 test('a missing optional capability does not block ordinary sessions, but an unacknowledged enable must fail closed', async () => {

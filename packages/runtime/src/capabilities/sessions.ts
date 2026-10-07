@@ -1,4 +1,5 @@
-import { CAPABILITY_SESSION_HEADER, type CapabilityAvailability, type CapabilityManifest, type CapabilityMcpServer, type CapabilityPhase, type CapabilityProfile, type CapabilityServerAccess, type CapabilitySessionRequest, type ResourcePreferences } from '@monkeyai/protocol'
+import { RequestError } from '@agentclientprotocol/sdk'
+import { CAPABILITY_SESSION_HEADER, type CapabilityAvailability, type CapabilityCreateResponse, type CapabilityManifest, type CapabilityMcpServer, type CapabilityPhase, type CapabilityProfile, type CapabilityServerAccess, type CapabilitySessionRequest, type ResourcePreferences } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
 import type { LiveSession } from '../server/live-session.ts'
@@ -41,9 +42,23 @@ export interface CapabilitySessionsDeps {
   alive(owner: RegisteredCapability['owner']): boolean
   log(line: string): void
   timeoutMs?: number
+  createTimeoutMs?: number
 }
 
 const anyEnabled = (registration?: Registration): boolean => Object.values(registration?.servers ?? {}).some(server => server.enabled)
+/** creating 可能要下载模板等大文件，比别的生命周期请求等得久 */
+const CREATE_TIMEOUT_MS = 120_000
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** 能力随清单带来的专家包：runtime 从 dir 读，按 id 装进专家目录 */
+export interface CapabilityExpert {
+  id: string
+  dir: string
+  capability: string
+  /** 这项能力给引擎的全部工具，校验专家包声明的依赖 */
+  tools: string[]
+  servers: string[]
+}
 
 export function scopeOf(s: LiveSession): CapabilityScope {
   return { id: s.stored.id, cwd: s.stored.cwd, ...(s.stored.capabilities ? { capabilities: s.stored.capabilities } : {}) }
@@ -57,9 +72,24 @@ export class CapabilitySessions {
   private readonly conflicts = new Set<string>()
   private readonly resetFailed = new Set<string>()
   private resetting: Promise<void> | null = null
+  /** 各能力当前由哪个连接注册 */
+  private owners = new Map<string, unknown>()
 
   constructor(deps: CapabilitySessionsDeps) {
     this.deps = deps
+    this.owners = new Map(deps.registry.list().map(capability => [capability.manifest.id, capability.ownerKey]))
+    deps.registry.onChanged(() => this.ownersChanged())
+  }
+
+  /** 能力换了进程（或下线）：新进程不知道旧进程收到过哪些会话，下次装配要把生命周期从头发给它 */
+  private ownersChanged(): void {
+    const current = new Map(this.deps.registry.list().map(capability => [capability.manifest.id, capability.ownerKey]))
+    for (const [id, owner] of this.owners) {
+      if (current.get(id) === owner) continue
+      for (const map of [this.registrations, this.contexts]) for (const key of [...map.keys()]) if (key.startsWith(id + '\0')) map.delete(key)
+      for (const key of [...this.uncertain]) if (key.startsWith(id + '\0')) this.uncertain.delete(key)
+    }
+    this.owners = current
   }
 
   get revision(): number {
@@ -118,6 +148,49 @@ export class CapabilitySessions {
     return profile.mcp ? agent.filter(server => Object.hasOwn(profile.mcp!, server.name)) : agent
   }
 
+  /** 点名的能力里第一个指定了专家的；它压过会话自己选的专家（设计会话总是用设计专家） */
+  expert(scope: CapabilityScope): string | undefined {
+    return this.applicable(scope).find(applied => applied.named && applied.profile.expert)?.profile.expert
+  }
+
+  /** 在线能力带来的专家包 */
+  experts(): CapabilityExpert[] {
+    return this.deps.registry.list().filter(capability => this.deps.alive(capability.owner)).flatMap(({ manifest }) => {
+      const agent = (manifest.provides.mcp ?? []).filter(server => server.agent)
+      return (manifest.provides.experts ?? []).map(expert => ({ id: expert.id, dir: expert.path, capability: manifest.id, tools: agent.flatMap(server => server.tools), servers: agent.map(server => server.name) }))
+    })
+  }
+
+  /** 点名但不在线的能力；新建会话时据此拒绝，免得建出一个缺了能力的会话 */
+  missing(scope: CapabilityScope): string[] {
+    return Object.keys(scope.capabilities ?? {}).filter(id => !this.deps.registry.get(id) || !this.available(id))
+  }
+
+  /**
+   * 新会话在引擎建会话之前：请求点名它的 lifecycle 能力（creating），能力准备自己的文件并可以补充负载。
+   * 返回合并后的负载；能力报错时原样带上它给的原因
+   */
+  async create(scope: CapabilityScope & { id: string }, mode: string, supportsImages: boolean): Promise<Record<string, Record<string, unknown>> | undefined> {
+    await this.resetting
+    if (!scope.capabilities) return undefined
+    const merged = structuredClone(scope.capabilities)
+    await Promise.all(this.applicable(scope).filter(applied => applied.named && applied.capability.manifest.lifecycle).map(async applied => {
+      const id = applied.capability.manifest.id
+      const params: CapabilitySessionRequest = { capability: id, sessionId: scope.id, cwd: scope.cwd, phase: 'creating', mode, model: { supportsImages }, stopped: false, servers: {}, ...(applied.payload ? { payload: applied.payload } : {}) }
+      let result: CapabilityCreateResponse | undefined
+      try { result = await this.request(applied.capability, M.capabilitySession.name, params, this.deps.createTimeoutMs ?? CREATE_TIMEOUT_MS) as CapabilityCreateResponse | undefined }
+      catch (error) {
+        const reason = (error as { data?: { reason?: unknown } }).data?.reason
+        this.deps.log(`capability ${id} could not prepare session ${scope.id}: ${typeof reason === 'string' ? reason : String(error)}`)
+        throw RequestError.invalidParams({ reason: typeof reason === 'string' ? reason : 'capability_unavailable', capability: id })
+      }
+      if (result?.payload === undefined) return
+      if (!isRecord(result.payload) || JSON.stringify(result.payload).length > 16_384) throw RequestError.invalidParams({ reason: 'invalid_capability_payload', capability: id })
+      merged[id] = { ...merged[id], ...result.payload }
+    }))
+    return merged
+  }
+
   /** 把会话该装的能力添进引擎配置；不改动传入的配置 */
   decorate(config: EngineResourceConfig, preferences: ResourcePreferences, scope: CapabilityScope): EngineResourceConfig {
     const taken = new Set(config.mcp_config.servers.map(server => server.name))
@@ -155,6 +228,14 @@ export class CapabilitySessions {
       }
       const allowed = profile.builtin_tools?.whitelist
       if (allowed) builtin = { ...builtin, whitelist: builtin.whitelist?.length ? builtin.whitelist.filter(tool => allowed.includes(tool)) : [...allowed] }
+      // 收窄会话里别的服务（不是这项能力自己的）
+      for (const rule of profile.restrict_servers ?? []) {
+        for (const [index, server] of servers.entries()) {
+          if (installs.some(own => own.name === server.name)) continue
+          const names = server.tool_filter?.whitelist ?? []
+          if (rule.match.every(tool => names.includes(tool))) servers[index] = { ...server, tool_filter: { ...server.tool_filter, whitelist: [...rule.whitelist] } }
+        }
+      }
     }
     return { ...config, rules, builtin_tools: builtin, mcp_config: { ...config.mcp_config, servers } }
   }
@@ -170,7 +251,10 @@ export class CapabilitySessions {
     return [...new Set(wanted)].filter(name => {
       const entry = config.mcp_config.servers.find(server => name.startsWith('mcp__' + server.name + '__'))
       const registered = entry && this.deps.registry.server(entry.name)
-      return Boolean(entry?.enabled && registered && entry.url === registered.server.url && this.available(registered.capability.manifest.id))
+      if (!entry?.enabled || !registered || entry.url !== registered.server.url || !this.available(registered.capability.manifest.id)) return false
+      // 用户在这个会话里关掉的工具不预加载
+      const tool = name.slice(('mcp__' + entry.name + '__').length)
+      return entry.tool_states?.[tool] !== false && (!entry.tool_filter?.whitelist?.length || entry.tool_filter.whitelist.includes(tool))
     })
   }
 
@@ -313,10 +397,10 @@ export class CapabilitySessions {
     ))).then(() => { this.uncertain.clear() }).finally(() => { this.resetting = null })
   }
 
-  private request(capability: RegisteredCapability, method: string, params: unknown): Promise<unknown> {
+  private request(capability: RegisteredCapability, method: string, params: unknown, timeoutMs = this.deps.timeoutMs ?? 5_000): Promise<unknown> {
     if (!this.deps.alive(capability.owner)) return Promise.reject(new Error('capability_unavailable'))
     let timer: NodeJS.Timeout | undefined
-    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('capability_timeout')), this.deps.timeoutMs ?? 5_000) })
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('capability_timeout')), timeoutMs) })
     return Promise.race([capability.owner.request(method, params), timeout]).finally(() => clearTimeout(timer))
   }
 }

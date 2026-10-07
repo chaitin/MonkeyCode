@@ -6,11 +6,29 @@ import { host } from '@/services/host'
 
 // 界面调用能力：经 runtime 的 /cap/<server>/mcp 转发到能力进程的 MCP 服务（docs/RUNTIME-ARCHITECTURE.md 4.6）。
 // 每个服务一个 MCP 客户端，跟着 ACP 连接走：运行时断开就关掉，重连后给还有订阅的服务重新打开，以免漏掉通知。
+// 有订阅的服务连不上（能力还没注册、能力进程重启过）时按退避重试，直到订阅取消。
 
 export type CapabilityNotification = (method: string, params: Record<string, unknown>) => void
 
 const clients = new Map<string, { key: string; client: Promise<Client> }>()
 const listeners = new Map<string, Set<CapabilityNotification>>()
+const RETRY_MIN_MS = 500
+const RETRY_MAX_MS = 30_000
+/** 等着重试的定时器与下一次的间隔 */
+const retries = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** 有订阅就保持一个打开的客户端；打不开按退避再试 */
+function keep(server: string): void {
+  if (!listeners.get(server)?.size || retries.has(server)) return
+  void open(server).then(() => { retryDelays.delete(server) }, () => retry(server))
+}
+const retryDelays = new Map<string, number>()
+function retry(server: string): void {
+  if (!listeners.get(server)?.size || retries.has(server)) return
+  const delay = Math.min((retryDelays.get(server) ?? RETRY_MIN_MS / 2) * 2, RETRY_MAX_MS)
+  retryDelays.set(server, delay)
+  retries.set(server, setTimeout(() => { retries.delete(server); keep(server) }, delay))
+}
 
 function forget(server: string, client?: Promise<Client>): void {
   const entry = clients.get(server)
@@ -20,6 +38,7 @@ function forget(server: string, client?: Promise<Client>): void {
 }
 
 async function open(server: string): Promise<Client> {
+  watchConnection()
   const endpoint = await host.getRuntimeEndpoint()
   if (!endpoint) throw new Error(ErrorCode.runtimeUnavailable)
   const key = endpoint.httpBase + '\0' + endpoint.token
@@ -31,6 +50,12 @@ async function open(server: string): Promise<Client> {
     value.fallbackNotificationHandler = async notification => {
       for (const listener of listeners.get(server) ?? []) listener(notification.method, (notification.params ?? {}) as Record<string, unknown>)
     }
+    // 通知流断了（能力进程重启，旧会话作废）：换个客户端重新订阅
+    value.onerror = () => {
+      if (clients.get(server)?.client !== client) return
+      forget(server, client)
+      retry(server)
+    }
     await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, server)), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
     return value
   })()
@@ -39,18 +64,39 @@ async function open(server: string): Promise<Client> {
   return client
 }
 
-/** 调能力的一个工具，返回它的结构化结果。会话失效（能力或运行时重启过）时换新客户端再试一次 */
-export async function callCapability<T>(server: string, tool: string, args: Record<string, unknown>): Promise<T> {
+export interface CallOptions {
+  /** 等应答的上限，默认 60 秒；媒体处理这类长操作要给长一些 */
+  timeout?: number
+  /** 能力报来的进度；有进度时超时从最近一次进度重新算 */
+  onprogress?: (progress: { progress: number; total?: number; message?: string }) => void
+}
+
+/** MCP 会话失效（runtime 或能力重启过）：这时请求没被处理，换个客户端重发是安全的 */
+function staleSession(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 404 || /Session not found/i.test(error instanceof Error ? error.message : String(error))
+}
+
+/**
+ * 调能力的一个工具，返回它的结构化结果；工具报错时以它给的原因抛出。
+ * 连不上或会话失效时换新客户端再试一次；工具本身执行过的不重试，免得改动做两遍
+ */
+export async function callCapability<T>(server: string, tool: string, args: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
   const call = async () => {
-    const client = await open(server)
+    let client: Client
+    try { client = await open(server) }
+    catch (error) { return { retry: true as const, error } }
     try {
-      return await client.callTool({ name: tool, arguments: args })
+      return { result: await client.callTool({ name: tool, arguments: args }, undefined, { timeout: options.timeout ?? 60_000, ...(options.onprogress ? { onprogress: options.onprogress, resetTimeoutOnProgress: true } : {}) }) }
     } catch (error) {
       forget(server)
-      throw error
+      return { retry: staleSession(error), error }
     }
   }
-  const result = await call().catch(() => call())
+  let attempt = await call()
+  if ('error' in attempt && attempt.retry) attempt = await call()
+  if ('error' in attempt) throw attempt.error
+  const { result } = attempt
   if (result.isError) {
     const text = (result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text
     throw new Error(text || 'capability_call_failed')
@@ -63,20 +109,34 @@ export function onCapabilityNotification(server: string, listener: CapabilityNot
   let set = listeners.get(server)
   if (!set) listeners.set(server, set = new Set())
   set.add(listener)
-  void open(server).catch(() => {})
+  keep(server)
   return () => {
     set!.delete(listener)
     if (!set!.size) {
       listeners.delete(server)
+      clearTimeout(retries.get(server))
+      retries.delete(server)
+      retryDelays.delete(server)
       forget(server)
     }
   }
 }
 
-onConnection(connected => {
-  if (!connected) {
-    for (const server of [...clients.keys()]) forget(server)
-    return
-  }
-  for (const server of listeners.keys()) void open(server).catch(() => {})
-})
+/** 第一次用到能力时才跟上 ACP 连接：只引入这个模块不该有副作用 */
+let watching = false
+function watchConnection(): void {
+  if (watching) return
+  watching = true
+  onConnection(connected => {
+    if (!connected) {
+      for (const server of [...clients.keys()]) forget(server)
+      return
+    }
+    for (const server of listeners.keys()) {
+      clearTimeout(retries.get(server))
+      retries.delete(server)
+      retryDelays.delete(server)
+      keep(server)
+    }
+  })
+}

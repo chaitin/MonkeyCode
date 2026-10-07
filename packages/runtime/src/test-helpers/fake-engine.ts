@@ -29,6 +29,7 @@
 //                                     拖延期间同一 id 再来 resume 报 "Session already active"，destroy 报 "Session not found"（同 stdio.go 的 creating 集合）
 //   FAKE_ENGINE_PERMISSION_TIMEOUT_MS 审批等待上限，超时发 permission/cancelled(timeout) 并按拒绝处理
 //   FAKE_ENGINE_LOG                   每条收发消息追加成 JSON 行，供测试断言
+//   FAKE_ENGINE_ECHO_DELAY_MS         回显（"其它"那一类消息）之前先等这么久，给测试时间在这一轮里插入工具调用
 //   OHMYAGENT_CONFIG_DIR              引擎数据目录（适配器会传）；已知会话记在这里，重启后可 resume
 
 import { randomUUID } from 'node:crypto'
@@ -476,6 +477,10 @@ async function runTurn(s: Session, message: string): Promise<void> {
       text = script.arg
       break
     default:
+      if (process.env.FAKE_ENGINE_ECHO_DELAY_MS) {
+        await sleep(Number(process.env.FAKE_ENGINE_ECHO_DELAY_MS))
+        if (!live()) return
+      }
       text = 'fake: ' + script.arg
   }
   event(s, 'model_start', null)

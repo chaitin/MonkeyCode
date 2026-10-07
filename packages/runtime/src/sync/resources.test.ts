@@ -12,7 +12,6 @@ import { getMySkills } from '../engines/ohmyagent/config.ts'
 import { ResourceLibrary } from './resource-library.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { createSkillPackage } from '../store/skill-package.ts'
-import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 function prepare(root: string, source: ResourceSync) {
   const execution = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), source)
@@ -410,7 +409,7 @@ test('expert-only packages prepare on demand, retry after 304, and are removed w
   removed = true
   await sync.refresh()
   execution.refresh()
-  assert.deepEqual(execution.experts.map(expert => expert.id), [BUILTIN_DESIGN_EXPERT_ID])
+  assert.deepEqual(execution.experts.map(expert => expert.id), [])
   assert.equal(existsSync(expertPath), false)
   assert.equal(existsSync(privateSkillPath), false)
 })

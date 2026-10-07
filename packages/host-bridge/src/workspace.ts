@@ -8,8 +8,6 @@ export interface HtmlPreviewHost {
   show(url: string, bounds: BrowserBounds): Promise<void>
   hide(url: string): Promise<void>
   capture(url: string): Promise<string>
-  /** 在隔离且不可见的原生视图中按指定尺寸渲染并截图。 */
-  render(scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string>
   revoke(url: string): Promise<void>
   /** 预览视图获得焦点时，左右方向键由宿主转回页面翻页。 */
   onPageTurn?(listener: (delta: 1 | -1) => void): () => void

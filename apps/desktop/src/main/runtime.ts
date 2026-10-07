@@ -19,6 +19,9 @@ import { CapabilityHost, type CapabilityProvider } from '@monkeyai/capability-ki
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
+/** runtime 的本机 HTTP 面变了（就绪给地址、退出或停止给 null）：设计能力进程据此重连 */
+let onEndpoint: (endpoint: RuntimeEndpoint | null) => void = () => {}
+export function setRuntimeEndpointListener(listener: typeof onEndpoint): void { onEndpoint = listener }
 
 // 运行时监督：按当前账号的 profile 目录拉起 packages/runtime（utilityProcess），账号切换时重启。
 // 与运行时之间只有启动时的 init/ready 一来一回（HostLink）；之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，
@@ -59,10 +62,6 @@ export function runtimeStatus(): RuntimeStatus {
 /** 连续启动失败后的熔断：期间不再拉起运行时，连接请求直接失败 */
 export function runtimeFailed(): boolean {
   return isCircuitOpen(restart, Date.now())
-}
-
-function designExpertDir(): string {
-  return app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert')
 }
 
 function engineBin(): string | undefined {
@@ -107,7 +106,7 @@ async function start(account: Account): Promise<void> {
     serviceName: 'monkeyai-runtime',
     ...(execArgv.length ? { execArgv } : {}),
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONKEYAI_PROFILE_DIR: profile, MONKEYAI_DESIGN_EXPERT_DIR: designExpertDir() },
+    env: { ...process.env, MONKEYAI_PROFILE_DIR: profile },
   })
   child = proc
   if (execArgv.length) console.log('[main] runtime inspector enabled; connect through chrome://inspect')
@@ -135,6 +134,7 @@ async function start(account: Account): Promise<void> {
     // 端口可以进日志，token 不行
     console.log(`[main] runtime ready at ${endpoint.httpBase}`)
     capabilities?.connect(endpoint)
+    onEndpoint(endpoint)
     settleReadyWaiters()
   })
   // 启动参数经消息给，不走环境变量：数据密钥不能泄漏给引擎和它拉起的子进程
@@ -145,6 +145,7 @@ async function start(account: Account): Promise<void> {
     console.log(`[main] runtime exited with code ${code}`)
     if (child !== proc) return
     capabilities?.disconnect()
+    onEndpoint(null)
     closeBrowserRuntime()
     child = null
     status = 'exited'
@@ -183,6 +184,7 @@ function waitBackoff(ms: number): Promise<boolean> {
 
 function stop(): Promise<void> {
   capabilities?.disconnect()
+  if (endpoint) onEndpoint(null)
   closeBrowserRuntime()
   cancelBackoff()
   const proc = child

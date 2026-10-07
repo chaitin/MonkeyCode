@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
-import type { CanvasJuryResult, CanvasPreviewRequestNotification, CapabilityManifest, CapabilitySessionRequest, SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
+import type { CapabilityManifest, CapabilitySessionRequest, SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Runtime } from '../runtime.ts'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
@@ -12,7 +12,6 @@ import type { Engine, EngineAnswer, EngineQuestion } from '../engines/types.ts'
 import { LocalConfig } from '../store/local-config.ts'
 import { ConfigSync } from '../sync/config-sync.ts'
 import { AgentApi } from '../server/api.ts'
-import type { DesignProvider } from '../server/design-task.ts'
 
 // 一行起一个带假引擎的运行时并连上 ACP 客户端。服务端目录用替身 fetch 提供一个模型；
 // 没有资源同步，所以规则、技能、专家为空，resource_config 只带本机 MCP（也为空）。
@@ -74,8 +73,8 @@ export interface HarnessOptions extends FakeEngineOptions {
   engine?: Engine
   /** 宿主释放原生资源的回调；批量删除测试用它核对每个会话都通知了宿主 */
   onSessionDeleted?: (sessionId: string) => void
-  designProvider?: DesignProvider
-  mediaFetch?: typeof globalThis.fetch
+  /** 目录里带一个图片模型（_monkeyai/gateway/image-model 有值） */
+  imageModel?: boolean
   supportsVision?: boolean
 }
 
@@ -109,7 +108,12 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   const logFile = options.logFile ?? join(root, 'fake-engine.log')
   if (!mocked.has(t)) {
     mocked.add(t)
-    t.mock.method(globalThis, 'fetch', async () => Response.json({ ...CATALOG, models: [...CATALOG.models.map(model => ({ ...model, supports_vision: options.supportsVision ?? model.supports_vision })), ...(options.mediaFetch ? [IMAGE_MODEL] : [])] }))
+    // 控制面的目录请求一律给固定目录；本机回环地址（runtime 的 HTTP 面、能力的 MCP 服务）照常发出去
+    const loopback = globalThis.fetch
+    t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (new URL(input instanceof Request ? input.url : String(input)).hostname === '127.0.0.1') return loopback(input, init)
+      return Response.json({ ...CATALOG, models: [...CATALOG.models.map(model => ({ ...model, supports_vision: options.supportsVision ?? model.supports_vision })), ...(options.imageModel ? [IMAGE_MODEL] : [])] })
+    })
   }
   const config = new ConfigSync({
     api: new AgentApi('https://server.invalid', async () => 'access-secret'),
@@ -120,7 +124,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   await config.refresh()
   const engine = options.engine ?? fakeEngine(root, { env: options.env, readyTimeoutMs: options.readyTimeoutMs, logFile })
   const logs: string[] = []
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, designProvider: options.designProvider, mediaFetch: options.mediaFetch })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted })
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) return
@@ -135,7 +139,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as EngineLogEntry) : []
 
   const client = (name: string, handlers: ClientHandlers = {}) => {
-    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], previews: [] as CanvasPreviewRequestNotification[], juries: [] as CanvasJuryResult[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[], toolProgress: [] as SessionToolProgressNotification[], toolSummaries: [] as SessionToolSummaryNotification[] }
+    const received = { updates: [] as acp.SessionNotification[], states: [] as SessionStateNotification[], permissions: [] as PermissionRequest[], questions: [] as QuestionRequest[], closed: [] as RequestClosed[], deleted: [] as string[], toolProgress: [] as SessionToolProgressNotification[], toolSummaries: [] as SessionToolSummaryNotification[] }
     const connection = acp
       .client({ name })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
@@ -168,16 +172,6 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
         ({ params }) => {
           received.deleted.push(params.sessionId)
         },
-      )
-      .onNotification(
-        M.designCanvasPreviewRequested.name,
-        (p) => p as CanvasPreviewRequestNotification,
-        ({ params }) => { received.previews.push(params) },
-      )
-      .onNotification(
-        M.designCanvasJuryChanged.name,
-        (p) => p as CanvasJuryResult,
-        ({ params }) => { received.juries.push(params) },
       )
       .onNotification(
         M.sessionRequestCancelled.name,

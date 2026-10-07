@@ -1,0 +1,67 @@
+import { CapabilityHost } from '@monkeyai/capability-kit'
+import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import { DesignCapability } from './capability.ts'
+
+// 设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来：
+//   {type:'init', version, expertDir}            启动参数
+//   {type:'runtime', endpoint: {httpBase, token} | null}   runtime 的本机 HTTP 面；每次 runtime 重启都给新的，null 表示停了
+// 进程自己连 runtime 的 /acp 注册设计能力，runtime 换了就重连、重新注册。token 只在内存里，不进日志。
+// 不 import Electron：sharp 等原生模块随它加载，崩了只影响设计，不影响对话。
+
+interface ParentPort {
+  on(event: 'message', listener: (event: { data: unknown }) => void): unknown
+  postMessage(message: unknown): void
+}
+
+const log = (line: string) => process.stderr.write(`[design] ${line}\n`)
+const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort
+if (!parentPort) {
+  log('no host: the design provider runs inside the desktop app')
+  process.exit(2)
+}
+
+let endpoint: RuntimeEndpoint | null = null
+let capability: DesignCapability | null = null
+let host: CapabilityHost | null = null
+
+function validEndpoint(value: unknown): RuntimeEndpoint | null {
+  const candidate = value as Partial<RuntimeEndpoint> | null
+  if (typeof candidate?.httpBase !== 'string' || typeof candidate.token !== 'string' || !candidate.token) return null
+  try { if (new URL(candidate.httpBase).hostname !== '127.0.0.1') return null } catch { return null }
+  return { httpBase: candidate.httpBase, token: candidate.token }
+}
+
+async function init(version: string, expertDir: string): Promise<void> {
+  const runtime = host = new CapabilityHost({
+    name: 'monkeyai-design',
+    providers: [],
+    onSessionDeleted: sessionId => capability?.sessions.forget(sessionId),
+    log,
+  })
+  capability = new DesignCapability({ version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log })
+  await capability.start()
+  runtime.addProvider(capability)
+  if (endpoint) runtime.connect(endpoint)
+  log(`ready version=${version}`)
+}
+
+parentPort.on('message', ({ data }) => {
+  const message = (data ?? {}) as { type?: string; version?: unknown; expertDir?: unknown; endpoint?: unknown }
+  if (message.type === 'init' && !capability && typeof message.version === 'string' && typeof message.expertDir === 'string') {
+    void init(message.version, message.expertDir).catch(error => { log(`start failed: ${(error as Error).message}`); process.exit(1) })
+  } else if (message.type === 'runtime') {
+    endpoint = validEndpoint(message.endpoint)
+    if (endpoint) host?.connect(endpoint)
+    else host?.disconnect()
+  }
+})
+
+async function shutdown(): Promise<void> {
+  host?.disconnect()
+  await capability?.close().catch(() => {})
+  process.exit(0)
+}
+process.on('SIGTERM', () => void shutdown())
+process.on('SIGINT', () => void shutdown())
+process.on('uncaughtException', error => { log(`uncaught exception: ${error.stack ?? error.message}`); process.exit(1) })
+process.on('unhandledRejection', reason => { log(`unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`); process.exit(1) })

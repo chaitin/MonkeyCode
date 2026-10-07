@@ -34,7 +34,12 @@ const NODE_BUILTINS = /^(node:|fs$|path$|os$|child_process$|crypto$|http$|https$
 const ENV_RULES = {
   'apps/browser-extension': [{ test: (s) => s === 'electron' || s.startsWith('electron/') || NODE_BUILTINS.test(s), why: '浏览器扩展不能依赖 Electron 或 Node' }],
   'apps/web': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '前端不知道 Electron 的存在，宿主只经 HostApi' }, { test: (s) => NODE_BUILTINS.test(s), why: '前端在浏览器里运行，不能依赖 Node 内置模块' }],
-  'packages/runtime': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '运行时不 import 任何 Electron 模块（不变量 6）' }],
+  'packages/runtime': [
+    { test: (s) => s === 'electron' || s.startsWith('electron/'), why: '运行时不 import 任何 Electron 模块（不变量 6）' },
+    { test: (s) => s === 'sharp' || s.startsWith('@neplex/'), why: '图像处理归设计能力（apps/design-provider），运行时不带原生图像库' },
+  ],
+  'apps/design-provider': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '设计能力是普通 Node 进程，不依赖 Electron' }],
+  'packages/capability-kit': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '能力工具包与宿主无关' }],
   'apps/design-provider': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '设计能力是普通 Node 进程，不依赖 Electron' }],
   'packages/capability-kit': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: '能力工具包与宿主无关' }],
   'packages/ui': [{ test: (s) => s === 'electron' || s.startsWith('electron/'), why: 'UI 包与宿主无关' }, { test: (s) => NODE_BUILTINS.test(s), why: 'UI 包在浏览器里运行' }],

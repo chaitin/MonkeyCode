@@ -14,7 +14,7 @@
     "typecheck": "turbo run typecheck",
     "check:layers": "node scripts/check-layers.mjs",
     "lint": "eslint .",
-    "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm --filter @monkeyai/runtime test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test && pnpm test:browser",
+    "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm --filter @monkeyai/runtime test && pnpm --filter @monkeyai/design-provider test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test && pnpm test:browser",
     "browser:prepare": "node scripts/browser-native-host.mjs && pnpm --filter @monkeyai/browser-extension build",
     "browser:prepare:dev": "node scripts/browser-native-host.mjs --development && pnpm --filter @monkeyai/browser-extension exec node build.mjs --development",
     "browser:smoke": "pnpm browser:prepare && node scripts/browser-smoke.mjs",

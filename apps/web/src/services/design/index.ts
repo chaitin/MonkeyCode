@@ -1,0 +1,27 @@
+import { DESIGN_CANVAS_CHANGED, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, type CanvasChangedNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
+import { callCapability, onCapabilityNotification, type CallOptions } from '@/services/capabilities'
+
+// 设计能力的界面接口（docs/RUNTIME-ARCHITECTURE.md 4.6）：画布、媒体、设计目录与设计状态经 runtime 的 /cap
+// 调设计能力（apps/design-provider）的 MCP 服务 monkeyai-design，参数与原来的 _monkeyai/design/* 方法同形。
+
+/** 媒体处理（抠图、分层、超分）由生图模型决定要多久；分层有进度时从最近一次进度重新计时 */
+export const DESIGN_MEDIA_TIMEOUT_MS = 10 * 60_000
+
+export function designCall<T>(tool: string, args: Record<string, unknown>, options?: CallOptions): Promise<T> {
+  return callCapability<T>(DESIGN_UI_MCP_NAME, tool, args, options)
+}
+
+export interface DesignListeners {
+  canvasChanged?(value: CanvasChangedNotification): void
+  juryChanged?(value: CanvasJuryResult): void
+  stateChanged?(value: { sessionId: string; design: DesignTaskState }): void
+}
+
+/** 订阅设计能力推来的画布改动、评审结果与设计状态；返回取消函数 */
+export function onDesignNotification(listeners: DesignListeners): () => void {
+  return onCapabilityNotification(DESIGN_UI_MCP_NAME, (method, params) => {
+    if (method === DESIGN_CANVAS_CHANGED) listeners.canvasChanged?.(params as unknown as CanvasChangedNotification)
+    else if (method === DESIGN_JURY_CHANGED) listeners.juryChanged?.(params as unknown as CanvasJuryResult)
+    else if (method === DESIGN_STATE_CHANGED) listeners.stateChanged?.(params as unknown as { sessionId: string; design: DesignTaskState })
+  })
+}

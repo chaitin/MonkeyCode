@@ -1,6 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { CanvasChangedNotification, CanvasJuryResult, CanvasMediaProgressNotification, CanvasPreviewRequestNotification, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { openWebSocket, webSocketStream } from './websocket-stream'
 
@@ -58,10 +57,6 @@ let handlers: {
   onSessionDeleted?: (sessionId: string) => void
   onResourcesChanged?: (state: SessionResourceState) => void
   onSkillPackagesChanged?: (state: SkillPackagesChanged) => void
-  onCanvasChanged?: (state: CanvasChangedNotification) => void
-  onCanvasMediaProgress?: (state: CanvasMediaProgressNotification) => void
-  onCanvasPreviewRequested?: (state: CanvasPreviewRequestNotification) => void
-  onCanvasJuryChanged?: (state: CanvasJuryResult) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
   onRequestCancelled: RequestCancelledHandler
@@ -105,8 +100,6 @@ export const LONG_REQUEST_TIMEOUT_MS = 180_000
 export function requestTimeout(method: string): number | null {
   // 一轮对话的时长由模型和工具决定，结束靠 session/cancel，不能限时
   if (method === acp.methods.agent.session.prompt) return null
-  // 分层包含多次模型生成，由媒体提供方控制超时；本端提前超时不会取消后台任务。
-  if (method === '_monkeyai/design/canvas/media') return null
   // 会拉起引擎会话、下载或准备资源、连接 MCP 的调用：引擎冷启动和技能包下载都可能超过 30 秒
   if (
     method === acp.methods.agent.session.new ||
@@ -255,26 +248,6 @@ export function connect(): Promise<acp.ClientContext> {
           '_monkeyai/session/resources/changed',
           (p) => p as SessionResourceState,
           ({ params }) => { if (active()) handlers.onResourcesChanged?.(params) },
-        )
-        .onNotification(
-          M.designCanvasChanged.name,
-          (p) => p as CanvasChangedNotification,
-          ({ params }) => { if (active()) handlers.onCanvasChanged?.(params) },
-        )
-        .onNotification(
-          M.designCanvasMediaProgress.name,
-          (p) => p as CanvasMediaProgressNotification,
-          ({ params }) => { if (active()) handlers.onCanvasMediaProgress?.(params) },
-        )
-        .onNotification(
-          M.designCanvasPreviewRequested.name,
-          (p) => p as CanvasPreviewRequestNotification,
-          ({ params }) => { if (active()) handlers.onCanvasPreviewRequested?.(params) },
-        )
-        .onNotification(
-          M.designCanvasJuryChanged.name,
-          (p) => p as CanvasJuryResult,
-          ({ params }) => { if (active()) handlers.onCanvasJuryChanged?.(params) },
         )
         .onNotification(
           '_monkeyai/config/changed',

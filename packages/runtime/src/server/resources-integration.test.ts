@@ -11,7 +11,6 @@ import type { EngineResourceConfig, EngineTurnStopped } from '../engines/types.t
 import { LocalConfig } from '../store/local-config.ts'
 import { setExperts } from '../engines/ohmyagent/config.ts'
 import { ResourceLibrary } from '../sync/resource-library.ts'
-import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 const platform = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform]
 const binary = fileURLToPath(new URL(`../../../../apps/desktop/resources/bin/${platform}-${process.arch}/ohmyagent${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
@@ -157,14 +156,17 @@ test('latest engine discovers MCP on the first turn, loads it explicitly, and up
   assert.ok(!JSON.stringify(f.messages).includes('fixture-secret'), 'credential-bearing configuration never enters conversation events')
 })
 
-test('bundled design expert is accepted by the real engine with its poster workflow and Craft skills', { timeout: 20000 }, async t => {
+test('an expert package brought by a capability (the bundled design expert) is accepted by the real engine', { timeout: 20000 }, async t => {
   if (!existsSync(binary)) { if (process.env.MONKEYAI_REQUIRE_ENGINE) assert.fail('Bundled engine is required'); t.skip('Bundled engine is unavailable'); return }
   const f = await fixture(t)
-  const resources = new ResourceLibrary(f.profile, new LocalConfig(f.profile, Buffer.alloc(32)), null)
+  // 设计能力在清单里给出的专家目录；runtime 只认目录与它声明的工具，不认识设计
+  const designTools = ['canvas_get_document', 'canvas_get_selection', 'canvas_create_html', 'canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_prepare_pptx', 'canvas_capture_preview', 'design_jury_submit', 'canvas_create_image', 'canvas_create_layer_group', 'canvas_update_node', 'canvas_delete_node', 'design_catalog_search', 'design_catalog_detail', 'design_catalog_logo_batch']
+  const source = { id: 'monkeyai-design', dir: fileURLToPath(new URL('../../../design-expert/', import.meta.url)), capability: 'design', tools: designTools, servers: ['monkeyai-canvas', 'monkeyai-media'] }
+  const resources = new ResourceLibrary(f.profile, new LocalConfig(f.profile, Buffer.alloc(32)), null, () => [source])
   resources.refresh()
-  const expert = resources.expert(BUILTIN_DESIGN_EXPERT_ID)!
+  const expert = resources.expert('monkeyai-design')!
   const created = await f.engine.createSession({ cwd: f.profile, model: 'design-test', modelConfig: f.model('design-test'), resourceConfig: resources.configuration(1, undefined, expert), expertId: expert.id })
-  assert.equal(created.expertId, BUILTIN_DESIGN_EXPERT_ID)
+  assert.equal(created.expertId, 'monkeyai-design')
   const skills = created.resources?.items.filter(item => item.kind === 'skill') ?? []
   assert.ok(skills.some(item => item.name === 'canvas-workflow' && item.available))
   assert.ok(skills.some(item => item.name === 'poster-design' && item.available))

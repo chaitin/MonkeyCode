@@ -7,7 +7,6 @@ import {
   methods,
   type AgentApp,
 } from '@agentclientprotocol/sdk'
-import type { DesignCatalogDetailRequest, DesignCatalogRequest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
 import type { CapabilitiesSnapshot, SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
 import { CapabilityConflictError, CapabilityRegistry } from './capabilities/registry.ts'
@@ -32,15 +31,6 @@ import { previewSessionFile } from './store/file-preview.ts'
 import { listWorkspace, readWorkspaceFile, workspaceChanges, workspaceDiff } from './store/workspace-files.ts'
 import { searchWorkspace } from './store/workspace-search.ts'
 import { inspectSkillImports } from './store/skill-import.ts'
-import type { DesignProvider } from './server/design-task.ts'
-import { loadDesignCatalog, loadDesignCatalogDetail } from './server/design-catalog.ts'
-import { DesignCanvasService } from './server/design-canvas.ts'
-import { MediaMcpServer } from './media/media-mcp.ts'
-import { MediaService } from './media/media-service.ts'
-import { CanvasMcpServer } from './server/canvas-mcp.ts'
-import { DesignPreviewCoordinator } from './server/design-preview.ts'
-import { MediaArtifactStore } from './store/media.ts'
-import { BUILTIN_DESIGN_EXPERT_ID } from './builtin/design-expert-resource.ts'
 import { probeMcpServer } from './server/mcp-probe.ts'
 
 // MonkeyAI 运行时：对客户端讲 ACP，对内驱动 Engine。
@@ -100,9 +90,6 @@ export interface RuntimeOptions {
   onSessionDeleted?: (sessionId: string) => void
   /** 退出登录：撤销网关密钥与 OAuth token、删除凭据文件；本地 profile 没有 */
   logout?: () => Promise<void>
-  /** Host-owned bridge to OhMyDesign. Omitted until MonkeyCode exposes the authenticated API. */
-  designProvider?: DesignProvider
-  mediaFetch?: typeof globalThis.fetch
 }
 
 export class Runtime {
@@ -117,11 +104,6 @@ export class Runtime {
   private readonly models: ModelRegistry
   private readonly library: ResourceLibrary
   private readonly store: SessionStore
-  private readonly designCanvas: DesignCanvasService
-  private readonly canvasMcp: CanvasMcpServer
-  private readonly mediaService: MediaService
-  private readonly mediaMcp: MediaMcpServer
-  private readonly designPreview: DesignPreviewCoordinator
   private readonly projects: ProjectStore
   private readonly clients: ClientRegistry
   private readonly sessions: SessionManager
@@ -149,45 +131,9 @@ export class Runtime {
     this.local = opts.local
     this.log = opts.log ?? (() => {})
     this.models = new ModelRegistry(opts.local, this.configSync)
-    this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources)
+    // 能力带来的专家（设计能力的设计专家）随能力上下线
+    this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources, () => this.capabilities?.experts() ?? [])
     this.store = new SessionStore(opts.profileDir, { onError: (id, error) => this.log(`session ${id} is unreadable and was skipped: ${error.message}`) })
-    this.designCanvas = new DesignCanvasService(this.store)
-    const mediaArtifacts = new MediaArtifactStore(this.store)
-    this.mediaService = new MediaService({
-      resolveModel: async () => {
-        const resolve = () => {
-          const model = this.configSync?.imageModel()
-          const gateway = this.configSync?.gateway()
-          const key = this.configSync?.key()
-          if (!model || !gateway || !key) return null
-          return {
-            id: model.id,
-            protocol: 'monkeyai_image' as const,
-            baseUrl: gateway.base_url,
-            apiKey: key.api_key,
-            model: model.model,
-          }
-        }
-        const current = resolve()
-        if (current || !this.configSync) return current
-        this.log(`media model unavailable; refreshing catalog image_models=${this.configSync.models().filter(model => model.kind === 'image').length} has_gateway=${Boolean(this.configSync.gateway())} has_api_key=${Boolean(this.configSync.key())}`)
-        await this.configSync.refresh()
-        const refreshed = resolve()
-        if (!refreshed) this.log(`media model unavailable after refresh image_models=${this.configSync.models().filter(model => model.kind === 'image').length} has_gateway=${Boolean(this.configSync.gateway())} has_api_key=${Boolean(this.configSync.key())}`)
-        return refreshed
-      },
-      readSource: (sessionId, sourcePath) => mediaArtifacts.read(sessionId, sourcePath),
-      saveArtifact: (sessionId, input) => mediaArtifacts.save(sessionId, input),
-      log: this.log,
-      ...(opts.mediaFetch ? { fetch: opts.mediaFetch } : {}),
-    })
-    this.mediaMcp = new MediaMcpServer(this.mediaService, sessionId => {
-      const session = this.store.get(sessionId)
-      const message = this.store.userMessage(sessionId)
-      const part = message?.parts.length === 1 ? message.parts[0] : undefined
-      if (session?.design?.initialArtifactType !== 'logo' || part?.type !== 'text' || !part.text || part.text.length > 20_000) throw new Error('user_logo_prompt_unavailable')
-      return part.text
-    }, this.log)
     this.projects = new ProjectStore(opts.profileDir)
     this.onSessionDeleted = opts.onSessionDeleted
     this.logout = opts.logout
@@ -201,28 +147,6 @@ export class Runtime {
       if (this.closing) return
       this.broadcast(M.capabilitiesChanged.name, this.capabilitiesSnapshot())
       void this.sessions.resources.apply().catch(error => this.log(String(error)))
-    })
-    this.designPreview = new DesignPreviewCoordinator((method, params) => this.broadcast(method, params))
-    this.canvasMcp = new CanvasMcpServer(this.designCanvas, (sessionId, operation, document) => {
-      this.log(`canvas changed session_id=${sessionId} canvas_id=${document.id} operation=${operation.type} nodes=${document.nodes.length}`)
-      this.broadcast(M.designCanvasChanged.name, { sessionId, canvasId: document.id, operation, document })
-    }, async (sessionId, nodeId, includeNodeIds, compositeMode) => {
-      const target = await this.designCanvas.previewTarget(sessionId, nodeId, includeNodeIds, compositeMode)
-      const renderScale = Math.min(1, 4096 / target.width, 4096 / target.height)
-      const width = Math.max(64, Math.round(target.width * renderScale)), height = Math.max(64, Math.round(target.height * renderScale))
-      const layers = target.layers?.map(layer => ({ ...layer, x: layer.x * renderScale, y: layer.y * renderScale, width: layer.width * renderScale, height: layer.height * renderScale }))
-      const dataUrl = await this.designPreview.request({ sessionId, nodeId, path: target.path, width, height, ...(target.compositeMode ? { compositeMode: target.compositeMode } : {}), ...(layers ? { layers } : {}) })
-      return this.designCanvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds] } : undefined)
-    }, (sessionId, result) => {
-      this.broadcast(M.designCanvasJuryChanged.name, {
-        sessionId,
-        nodeId: result.nodeId,
-        round: result.round,
-        composite: result.composite,
-        mustFixCount: result.mustFixCount,
-        passed: result.passed,
-        reviewPath: result.reviewPath,
-      })
     })
     this.sessions = new SessionManager({
       capabilities: this.capabilities,
@@ -239,10 +163,6 @@ export class Runtime {
       log: this.log,
       ensureEngine: () => this.ensureEngine(),
       closing: () => this.closing,
-      designProvider: opts.designProvider,
-      canvasMcp: this.canvasMcp,
-      designCanvas: this.designCanvas,
-      mediaMcp: this.mediaMcp,
     })
     this.configSync?.on('changed', () => void this.sessions.applyConfigChange().catch((error) => this.log((error as Error).message)))
     this.configSync?.on('status', () => this.broadcast(M.configChanged.name, {}))
@@ -277,12 +197,22 @@ export class Runtime {
     }
   }
 
-  private async designCatalog(params: DesignCatalogRequest) {
-    return loadDesignCatalog(this.local.mcpConfig(), params)
-  }
-
-  private async designCatalogDetail(params: DesignCatalogDetailRequest) {
-    return loadDesignCatalogDetail(params.id)
+  /** 当前的图片模型；目录里还没有时先刷新一次再看 */
+  private async imageModel(): Promise<{ id: string; baseUrl: string; apiKey: string; model: string } | null> {
+    const resolve = () => {
+      const model = this.configSync?.imageModel()
+      const gateway = this.configSync?.gateway()
+      const key = this.configSync?.key()
+      return model && gateway && key ? { id: model.id, baseUrl: gateway.base_url, apiKey: key.api_key, model: model.model } : null
+    }
+    const current = resolve()
+    if (current || !this.configSync) return current
+    const counts = () => `image_models=${this.configSync!.models().filter(model => model.kind === 'image').length} has_gateway=${Boolean(this.configSync!.gateway())} has_api_key=${Boolean(this.configSync!.key())}`
+    this.log(`image model unavailable; refreshing catalog ${counts()}`)
+    await this.configSync.refresh()
+    const refreshed = resolve()
+    if (!refreshed) this.log(`image model unavailable after refresh ${counts()}`)
+    return refreshed
   }
 
   private bindEngine(): void {
@@ -315,9 +245,6 @@ export class Runtime {
     await bounded(this.sessions.closeAll(), CLOSE_SESSIONS_TIMEOUT_MS)
     this.store.flushAll()
     await this.engine.stop()
-    this.designPreview.close()
-    await this.canvasMcp.close()
-    await this.mediaMcp.close()
   }
 
   /** 本机 HTTP 面起来了：开始签发 /files 地址 */
@@ -512,7 +439,13 @@ export class Runtime {
           const stored = this.store.get(params.sessionId)
           if (!stored) throw RequestError.resourceNotFound(params.sessionId)
           if (!isAbsolute(stored.cwd) || !folderAvailable(stored.cwd)) throw RequestError.invalidParams({ reason: 'invalid_workspace' })
-          return { cwd: stored.cwd }
+          // 能力找回会话上下文：工作目录、模型、session/new 时点名给各能力的负载
+          return { cwd: stored.cwd, ...(stored.model ? { model: stored.model } : {}), ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) }
+        })
+        // 设计能力生图用的模型与网关凭据：调用密钥只给能力进程
+        .onRequest(...spec(M.gatewayImageModel), async ({ client }) => {
+          if (!this.clients.isCapabilityClient(client)) throw RequestError.invalidRequest({ reason: 'capability_only' })
+          return this.imageModel()
         })
         // 输入框 @ 引用文件的候选；首页还没有会话，只能给选好的文件夹，校验与 session/new 的 cwd 一致
         .onRequest(
@@ -575,123 +508,6 @@ export class Runtime {
         .onRequest(
           ...spec(M.sessionResourcesSet),
           ({ params }) => this.sessions.changeResources(params.sessionId, params.change),
-        )
-        .onRequest(
-          ...spec(M.sessionDesignAction),
-          ({ params }) => this.sessions.designAction(params.sessionId, params.action),
-        )
-        .onRequest(
-          ...spec(M.sessionDesignStyleDecision),
-          ({ params }) => this.sessions.designStyleDecision(params.sessionId, params.decision, params.styleRef),
-        )
-        .onRequest(
-          ...spec(M.designCatalog),
-          ({ params }) => this.designCatalog(params),
-        )
-        .onRequest(
-          ...spec(M.designCatalogDetail),
-          ({ params }) => this.designCatalogDetail(params),
-        )
-        .onRequest(
-          ...spec(M.designCanvasImportImage),
-          async ({ params }) => {
-            const result = await this.designCanvas.importImage(params.sessionId, params)
-            this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-            return { document: result.document, nodeIds: [result.node.id] }
-          },
-        )
-        .onRequest(
-          ...spec(M.designCanvasGet),
-          ({ params }) => this.designCanvas.get(params.sessionId),
-        )
-        .onRequest(
-          ...spec(M.designCanvasApply),
-          async ({ params }) => {
-            const result = await this.designCanvas.apply(params.sessionId, params.operation)
-            this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-            return { document: result.document }
-          },
-        )
-        .onRequest(
-          ...spec(M.designCanvasHtmlUpdate),
-          async ({ params }) => {
-            const result = await this.designCanvas.updateHtml(params.sessionId, params.nodeId, params.content)
-            this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-            return { document: result.document }
-          },
-        )
-        .onRequest(
-          ...spec(M.designCanvasHtmlImageMedia),
-          async ({ params }) => {
-            const sourcePath = await this.designCanvas.htmlImageTarget(params.sessionId, params.nodeId, params.assetPath)
-            const generated = params.action === 'remove_background'
-              ? await this.mediaService.removeBackground(params.sessionId, { source_path: sourcePath })
-              : params.action === 'repair'
-                ? await this.mediaService.repair(params.sessionId, { source_path: sourcePath })
-                : await this.mediaService.upscale(params.sessionId, { source_path: sourcePath, scale: 2 })
-            const result = await this.designCanvas.replaceHtmlImage(params.sessionId, params.nodeId, params.assetPath, generated.source_path)
-            this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-            return { document: result.document }
-          },
-        )
-        .onRequest(
-          ...spec(M.designCanvasMedia),
-          async ({ params }) => {
-            if (params.action === 'crop') {
-              const result = await this.designCanvas.cropImage(params.sessionId, params.nodeId, { crop: params.crop, mask: params.mask })
-              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-              return { document: result.document, nodeIds: [result.node.id] }
-            }
-            if (params.action === 'grid_slice') {
-              const result = await this.designCanvas.sliceImage(params.sessionId, params.nodeId, params.columns, params.rows)
-              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
-              return { document: result.document, nodeIds: result.nodes.map(node => node.id) }
-            }
-            if (params.action === 'erase') {
-              const target = await this.designCanvas.imageTarget(params.sessionId, params.nodeId, true)
-              const generated = await this.mediaService.eraseRegion(params.sessionId, { source_path: target.sourcePath, points: params.points ?? [], radius: params.radius ?? 0 })
-              const created = await this.designCanvas.createImage(params.sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? params.nodeId, title: `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
-              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: created.document.id, operation: created.operation, document: created.document })
-              return { document: created.document, nodeIds: [created.node.id] }
-            }
-            if (params.replaceNodeId && params.replaceNodeId !== params.nodeId) throw RequestError.invalidParams({ reason: 'invalid_canvas_layer_target' })
-            const target = await this.designCanvas.imageTarget(params.sessionId, params.nodeId, true)
-            if (params.action === 'extract_layers') {
-              if (params.replaceNodeId && params.replaceNodeId !== params.nodeId) throw RequestError.invalidParams({ reason: 'invalid_canvas_layer_target' })
-              const progress = (value: { stage: 'identifying' | 'generating'; current?: number; total?: number }) => this.broadcast(M.designCanvasMediaProgress.name, { sessionId: params.sessionId, nodeId: params.nodeId, ...value })
-              if (!params.layers) {
-                await this.sessions.runCanvasLayerAgent(params.sessionId, { sourcePath: target.sourcePath, replaceNodeId: params.nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height }, progress)
-                const completed = await this.designCanvas.get(params.sessionId)
-                const layerNodes = completed.document.nodes.filter(node => node.type === 'image' && node.layerGroupId === params.nodeId)
-                if (!layerNodes.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
-                return { document: completed.document, nodeIds: layerNodes.map(node => node.id) }
-              }
-              const extracted = await this.mediaService.extractLayers(params.sessionId, { source_path: target.sourcePath, layers: params.layers }, progress)
-              const layers = extracted.layers.flatMap(layer => 'source_path' in layer && typeof layer.source_path === 'string' ? [{ sourcePath: layer.source_path, title: layer.name, kind: layer.kind }] : [])
-              if (!layers.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
-              this.broadcast(M.designCanvasMediaProgress.name, { sessionId: params.sessionId, nodeId: params.nodeId, stage: 'compositing' })
-              const created = await this.designCanvas.createLayerGroup(params.sessionId, { layers, replaceNodeId: params.replaceNodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
-              this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: created.document.id, operation: created.operation, document: created.document })
-              return { document: created.document, nodeIds: created.nodes.map(node => node.id) }
-            }
-            const generated = params.action === 'remove_background'
-              ? await this.mediaService.removeBackground(params.sessionId, { source_path: target.sourcePath, ...(params.prompt ? { prompt: params.prompt } : {}) })
-              : params.action === 'repair'
-                ? await this.mediaService.repair(params.sessionId, { source_path: target.sourcePath, ...(params.prompt ? { prompt: params.prompt } : {}) })
-                : await this.mediaService.upscale(params.sessionId, { source_path: target.sourcePath, scale: 2, ...(params.prompt ? { prompt: params.prompt } : {}) })
-            const actionTitle = params.action === 'remove_background' ? '抠图' : params.action === 'repair' ? '修复' : '高清'
-            const created = await this.designCanvas.createImage(params.sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
-            this.broadcast(M.designCanvasChanged.name, { sessionId: params.sessionId, canvasId: created.document.id, operation: created.operation, document: created.document })
-            return { document: created.document, nodeIds: [created.node.id] }
-          },
-        )
-        .onRequest(
-          ...spec(M.designCanvasSelectionSet),
-          async ({ params }) => ({ selection: await this.designCanvas.setSelection(params.sessionId, { nodeIds: params.nodeIds, ...(params.focusedNodeId ? { focusedNodeId: params.focusedNodeId } : {}) }) }),
-        )
-        .onRequest(
-          ...spec(M.designCanvasPreviewResolve),
-          ({ params }) => this.designPreview.resolve(params),
         )
         .onRequest(
           ...spec(M.resourcesPreferencesSet),
@@ -1021,7 +837,7 @@ export class Runtime {
             config.setExperts(
               this.profileDir,
               (params.experts ?? []) as Omit<config.Expert, 'source'>[],
-              new Set([BUILTIN_DESIGN_EXPERT_ID, ...(this.resources?.serverExperts() ?? []).map(e => e.id)]),
+              new Set([...this.library.experts.filter(e => e.capability).map(e => e.id), ...(this.resources?.serverExperts() ?? []).map(e => e.id)]),
             )
             await this.sessions.resources.apply()
             return this.configView()
@@ -1130,8 +946,8 @@ export class Runtime {
           const compiled = this.library.experts.find(c => c.id === e.id)
           return [{ ...(compiled?.definition ?? { id: e.id, name: e.name, description: e.description, prompt: '', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }), ownership_type: e.ownership_type, user: e.user, shared_users: e.shared_users, source: 'server' as const }]
         }),
-        ...this.library.experts.filter(e => e.id === BUILTIN_DESIGN_EXPERT_ID && e.enabled && !e.error).map(e => ({ ...e.definition, ownership_type: 'system' as const, source: 'builtin' as const, scope: 'team' as const, origin: 'local' as const })),
-        ...config.getExperts(this.profileDir).filter(e => !serverExpertIds.has(e.id) && e.id !== BUILTIN_DESIGN_EXPERT_ID),
+        ...this.library.experts.filter(e => e.capability && e.enabled && !e.error).map(e => ({ ...e.definition, ownership_type: 'system' as const, source: 'builtin' as const, scope: 'team' as const, origin: 'local' as const })),
+        ...config.getExperts(this.profileDir).filter(e => !serverExpertIds.has(e.id) && !this.library.isCapabilityExpert(e.id)),
       ],
       expertIssues: Object.fromEntries(this.library.experts.filter(e => e.error).map(e => [e.id, e.error])),
       // 本机专家引用的技能已被确认删除（目录同步成功且不再列出）；目录没同步成功时不下结论

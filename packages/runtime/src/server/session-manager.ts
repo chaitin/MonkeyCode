@@ -16,7 +16,7 @@ import {
   type SessionUpdate,
   type StopReason,
 } from '@agentclientprotocol/sdk'
-import { TOOL_OUTPUT_PREVIEW_CHARS, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, type CanvasNodeReference, type DesignHostAction, type DesignHostActionResponse, type DesignResourceRef, type DesignTaskState, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
+import { TOOL_OUTPUT_PREVIEW_CHARS, type CanvasNodeReference, type HistoryDirection, type ModelThinking, type ResourcePreferenceChange, type SessionAgent, type SessionCompactResult, type SessionHistoryPage, type SessionInfo, type SessionResourceState, type SessionTaskRequest, type SessionTaskResponse, type StoredToolCall, type ToolOutputResponse, type QueuedAttachment, type QueueInputAttachment, type SessionQueue, type SessionQueueRequest, type SessionQueueResponse, type SessionQueueSnapshot } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { Engine, EngineExchange, EngineEvent, EnginePermissionRequest, EngineQuestionRequest, EngineTurnStopped, PermissionMode, EngineModelConfig, EngineResourceConfig } from '../engines/types.ts'
 import { EngineRpcError } from '../engines/ohmyagent/rpc.ts'
@@ -33,11 +33,6 @@ import { folderAvailable, type ProjectStore } from '../store/projects.ts'
 import { forgetWorkspaceIndex } from '../store/workspace-search.ts'
 import type { SessionStore, StoredSession } from '../store/sessions.ts'
 import { stopAllTasks, taskOfNotification } from '../store/session-tasks.ts'
-import { MEDIA_MCP_TOOLS, type MediaMcpServer } from '../media/media-mcp.ts'
-import type { CanvasMcpServer } from './canvas-mcp.ts'
-import type { DesignCanvasService } from './design-canvas.ts'
-import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
-import { prepareDesignTemplate } from './design-template.ts'
 
 const isDirectory = (path: string): boolean => {
   try {
@@ -46,11 +41,6 @@ const isDirectory = (path: string): boolean => {
     return false
   }
 }
-const DESIGN_PRELOAD_TOOLS = [
-  ...DESIGN_CANVAS_TOOLS.map(name => `mcp__monkeyai-canvas__${name}`),
-  ...MEDIA_MCP_TOOLS.map(name => `mcp__monkeyai-media__${name}`),
-]
-import { withSlideResearchPreload } from '../engines/ohmyagent/preload.ts'
 import { attachmentMessage, discardQueuedAttachments, stageAttachments } from '../store/attachments.ts'
 
 /** ACP 的 invalid_params 把原因码放在 data.reason，message 只是 "Invalid params" 信封。
@@ -66,7 +56,6 @@ import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, 
 import { NEW_SESSION_PREPARATION_MS, SessionResources } from './session-resources.ts'
 import { OneShotSessions } from './one-shot.ts'
 import { scopeOf, type CapabilityScope, type CapabilitySessions } from '../capabilities/sessions.ts'
-import { designSelection, initializeDesignTask, persistDesignStyleDecision, resourceRef, validateProviderResult, type DesignProvider } from './design-task.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
 // 资源协调交给 SessionResources，审批投递交给 ApprovalQueue，连接登记交给 ClientRegistry。
@@ -84,10 +73,6 @@ const PERMISSION_OPTIONS: PermissionOption[] = [
   { optionId: 'reject', kind: 'reject_once', name: '拒绝' },
 ]
 
-function canvasLayerPrompt(input: { sourcePath: string; replaceNodeId: string; x: number; y: number; width: number; height: number }): string {
-  return `你正在执行一次隔离的画布图层分离任务，不要询问用户，也不要输出解释。不要调用 Skill、SkillSearch、Workflow 或其他工具。媒体分层和画布写回工具已经预加载，可以直接调用。\n\n必须严格完成以下步骤：\n1. 使用 Read 查看图片 ${JSON.stringify(input.sourcePath)}。\n2. 识别 1 到 10 个可独立操作的视觉元素，按从底到顶排序。每层必须包含中文 name、可执行的 description、kind（background/object/text/effect）和 0~1 归一化 bounds。优先少而可靠的完整元素，不要把同一物体拆成碎片；普通可编辑文字不要单独做栅格图层。\n3. 调用 mcp__monkeyai-media__media_extract_layers，source_path 必须是 ${JSON.stringify(input.sourcePath)}，并传入完整 layers。不得省略 layers。\n4. 从工具结果中仅保留带 source_path 的成功图层，调用 mcp__monkeyai-canvas__canvas_create_layer_group；将 name 映射为 title，并传入 replace_node_id=${JSON.stringify(input.replaceNodeId)}、x=${input.x}、y=${input.y}、width=${input.width}、height=${input.height}。\n5. 只有 canvas_create_layer_group 成功后任务才算完成；不得只输出文字后结束。任何工具失败都直接结束，不要尝试其他工具。`
-}
-
 /** session/new 的 _meta.capabilities：能力 ID → 负载；runtime 只校验形状并原样保存 */
 function capabilityPayloads(value: unknown): Record<string, Record<string, unknown>> | undefined {
   if (value === undefined || value === null) return undefined
@@ -98,6 +83,21 @@ function capabilityPayloads(value: unknown): Record<string, Record<string, unkno
   if (entries.length > 8 || JSON.stringify(value).length > 16_384) throw invalid()
   for (const [id, payload] of entries) if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw invalid()
   return structuredClone(value as Record<string, Record<string, unknown>>)
+}
+
+/**
+ * 消息附带的画布节点引用：界面按自己的画布选区给出，标题是发送时的快照。
+ * runtime 不认识画布，只校验形状；节点是否存在由设计能力负责（它给出的附件才是真的文件）
+ */
+function canvasNodeReferences(nodes: unknown): CanvasNodeReference[] {
+  if (nodes === undefined) return []
+  if (!Array.isArray(nodes) || nodes.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+  const unique = new Set<string>()
+  return nodes.map((node: Partial<CanvasNodeReference> | null) => {
+    if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || typeof node.title !== 'string' || !node.title.trim() || node.title.length > 256 || (node.nodeType !== 'image' && node.nodeType !== 'html') || unique.has(node.id)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+    unique.add(node.id)
+    return { id: node.id, title: node.title.trim(), nodeType: node.nodeType }
+  })
 }
 
 /** 会话的模型配置：runtimeConfig 的非空结果，thinking 已归一化 */
@@ -118,10 +118,6 @@ export interface SessionManagerDeps {
   log(line: string): void
   ensureEngine(): Promise<void>
   closing(): boolean
-  designProvider?: DesignProvider
-  canvasMcp: CanvasMcpServer
-  designCanvas: DesignCanvasService
-  mediaMcp: MediaMcpServer
 }
 
 export class SessionManager {
@@ -133,7 +129,6 @@ export class SessionManager {
   private restartPending = false
   /** 工具小结展示开关。prefs.json 每次读都是一次同步 IO，缓存起来；改设置时由 refreshDisplayPreferences 作废 */
   private toolSummaries?: boolean
-  private readonly designTasks = new Map<string, { action: DesignHostAction; promise: Promise<DesignHostActionResponse> }>()
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -164,8 +159,6 @@ export class SessionManager {
       writeState: (s, state) => this.writeState(s, state),
       broadcast: (method, params) => clients.broadcast(method, params),
       log: line => deps.log(line),
-      decorateConfig: (s, resourceConfig) => this.decorateDesignConfig(s.stored.id, s.stored.cwd, s.stored.design, resourceConfig),
-      preloadTools: (s, config) => s.stored.design ? (s.stored.design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, config) : DESIGN_PRELOAD_TOOLS) : undefined,
     })
     this.oneShots = new OneShotSessions(engine, line => deps.log(line))
     this.bindEngine()
@@ -188,68 +181,6 @@ export class SessionManager {
 
   hasRunning(): number {
     return [...this.sessions.values()].filter((s) => s.turn || s.submission || s.stored.status === 'running').length
-  }
-
-  /** 在独立引擎会话中执行一次画布分层；不写主会话 transcript，完成后立即删除临时会话。 */
-  async runCanvasLayerAgent(id: string, input: { sourcePath: string; replaceNodeId: string; x: number; y: number; width: number; height: number }, onProgress: (progress: { stage: 'identifying' | 'generating'; current?: number; total?: number }) => void): Promise<void> {
-    const parent = this.must(id)
-    const configuration = this.sessionConfig(parent.stored.model, parent.stored.thinking ?? null)
-    if (!configuration.modelConfig.supports_images) throw new Error('当前会话模型不支持图片识别，请切换到支持视觉的模型后再分层')
-    await this.deps.ensureEngine()
-    const media = await this.deps.mediaMcp.operationConfiguration(id, progress => onProgress(progress))
-    let temporaryId: string | undefined
-    try {
-      const resourceConfig: EngineResourceConfig = {
-        revision: 1,
-        rules: [],
-        skills: [],
-        experts: [],
-        builtin_tools: { whitelist: ['Read'] },
-        mcp_config: { servers: [media.config, await this.deps.canvasMcp.configuration(id, ['canvas_create_layer_group'])] },
-      }
-      const created = await this.deps.engine.createSession({
-        cwd: parent.stored.cwd,
-        ...configuration,
-        permissionMode: 'bypassPermissions',
-        resourceConfig,
-        preloadTools: [
-          'mcp__monkeyai-media__media_extract_layers',
-          'mcp__monkeyai-canvas__canvas_create_layer_group',
-        ],
-      })
-      temporaryId = created.sessionId
-      onProgress({ stage: 'identifying' })
-      let cancelCompletion = () => {}
-      const completion = new Promise<EngineTurnStopped>((resolve, reject) => {
-        const stopped = (info: EngineTurnStopped) => {
-          if (info.sessionId !== temporaryId) return
-          cleanup()
-          resolve(info)
-        }
-        const exited = () => { cleanup(); reject(new Error('图层识别 Agent 已意外退出')) }
-        const timer = setTimeout(() => { cleanup(); reject(new Error('图层识别 Agent 执行超时')) }, 10 * 60_000)
-        const cleanup = () => {
-          clearTimeout(timer)
-          this.deps.engine.off('turnStopped', stopped)
-          this.deps.engine.off('exit', exited)
-        }
-        cancelCompletion = cleanup
-        this.deps.engine.on('turnStopped', stopped)
-        this.deps.engine.on('exit', exited)
-      })
-      try {
-        const [, result] = await Promise.all([this.deps.engine.sendMessage(temporaryId, canvasLayerPrompt(input)), completion])
-        if (result.stopReason !== 'complete') throw new Error(result.error || `图层识别 Agent 未正常完成（${result.stopReason}）`)
-      } finally {
-        cancelCompletion()
-      }
-    } finally {
-      media.release()
-      if (temporaryId) {
-        const deleted = await this.deps.engine.deleteSession(temporaryId).catch(() => false)
-        if (!deleted) await this.deps.engine.destroySession(temporaryId).catch(() => {})
-      }
-    }
   }
 
   modeState(mode: string): SessionModeState {
@@ -980,73 +911,6 @@ export class SessionManager {
     return state
   }
 
-  designStyleDecision(id: string, decision: 'selected' | 'skipped', ref?: DesignResourceRef): { design: DesignTaskState } {
-    const stored = this.deps.store.get(id)
-    if (!stored) throw RequestError.resourceNotFound(id)
-    if (stored.design?.designType !== 'prototype' && stored.design?.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
-    const styleRef = decision === 'selected' ? resourceRef(ref, 'style') : null
-    if (decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
-    const design: DesignTaskState = { ...stored.design, styleDecision: decision, styleRef }
-    persistDesignStyleDecision(stored.cwd, design, decision, styleRef)
-    const eventSeq = this.deps.store.setState(id, { design })
-    this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design }, finish: false, eventSeq })
-    return { design }
-  }
-
-  designAction(id: string, action: DesignHostAction): Promise<DesignHostActionResponse> {
-    const existing = this.designTasks.get(id)
-    if (existing) {
-      if (existing.action === action) return existing.promise
-      throw RequestError.invalidParams({ reason: 'design_action_in_progress' })
-    }
-    const task = this.runDesignAction(id, action).finally(() => this.designTasks.delete(id))
-    this.designTasks.set(id, { action, promise: task })
-    return task
-  }
-
-  private async runDesignAction(id: string, action: DesignHostAction): Promise<DesignHostActionResponse> {
-    const stored = this.deps.store.get(id)
-    if (!stored) throw RequestError.resourceNotFound(id)
-    const current = stored.design
-    if (!current) throw RequestError.invalidParams({ reason: 'not_a_design_session' })
-    if (current.phase === 'APPLICATION') throw RequestError.invalidParams({ reason: 'design_session_is_application' })
-    if (action === 'generate_application' && current.phase !== 'READY_TO_GENERATE') throw RequestError.invalidParams({ reason: 'design_not_ready_to_generate' })
-    const provider = this.deps.designProvider
-    if (!provider) throw RequestError.invalidParams({ reason: 'design_provider_unavailable' })
-    const active = action === 'generate_application' ? { ...current, phase: 'GENERATING_APPLICATION' as const } : current
-    if (active !== current) {
-      const eventSeq = this.deps.store.setState(id, { design: structuredClone(active) })
-      this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: active }, finish: false, eventSeq })
-    }
-    let next
-    try {
-      next = await provider.run({ action, session: { ...structuredClone(stored), design: structuredClone(active) }, designPath: join(stored.cwd, current.localDesignPath) })
-      validateProviderResult(active, next, action)
-    } catch (error) {
-      if (active !== current) {
-        const eventSeq = this.deps.store.setState(id, { design: structuredClone(current) })
-        this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: current }, finish: false, eventSeq })
-      }
-      throw error
-    }
-    const eventSeq = this.deps.store.setState(id, { design: structuredClone(next) })
-    this.deps.clients.broadcast(M.sessionState.name, { sessionId: id, state: { design: next }, finish: false, eventSeq })
-    return { design: next }
-  }
-
-  private async decorateDesignConfig(sessionId: string, cwd: string, design: DesignTaskState | undefined, resourceConfig: EngineResourceConfig): Promise<EngineResourceConfig> {
-    if (!design) return resourceConfig
-    resourceConfig.revision += 1
-    const ruleId = `design-task/${sessionId}`
-    if (!resourceConfig.rules.some(rule => rule.id === ruleId)) resourceConfig.rules.push({ id: ruleId, path: join(cwd, design.localDesignPath, 'DESIGN_TASK.md'), version: '1', enabled: true })
-    resourceConfig.mcp_config.servers = resourceConfig.mcp_config.servers.filter(server => server.name !== 'monkeyai-canvas' && server.name !== 'monkeyai-media')
-    if (design.canvasId) {
-      resourceConfig.mcp_config.servers.push(await this.deps.canvasMcp.configuration(sessionId))
-      resourceConfig.mcp_config.servers.push(await this.deps.mediaMcp.configuration(sessionId))
-    }
-    return resourceConfig
-  }
-
   // ---------- 生命周期 ----------
 
   /**
@@ -1075,8 +939,7 @@ export class SessionManager {
     if (this.deps.closing()) throw new Error('Runtime is shutting down')
     if (meta?.runOnce === true) return this.newOneShot(cwd, meta, cx)
     const projectId = typeof meta?.projectId === 'string' && meta.projectId ? meta.projectId : undefined
-    const selectedDesign = designSelection(meta?.design)
-    const capabilities = capabilityPayloads(meta?.capabilities)
+    let capabilities = capabilityPayloads(meta?.capabilities)
     if (projectId) {
       const project = projects.get(projectId)
       if (!project) throw RequestError.resourceNotFound(projectId)
@@ -1090,7 +953,8 @@ export class SessionManager {
     const mode = (typeof meta?.mode === 'string' ? meta.mode : 'auto') as PermissionMode
     if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
     const requestedExpertId = typeof meta?.profile === 'string' && meta.profile ? meta.profile : undefined
-    const expertId = selectedDesign ? BUILTIN_DESIGN_EXPERT_ID : requestedExpertId
+    // 点名的能力指定了专家时用它的（设计会话总是用设计专家）
+    const expertId = (capabilities ? this.deps.capabilities?.expert({ cwd, capabilities }) : undefined) ?? requestedExpertId
     const preparationDeadline = Date.now() + NEW_SESSION_PREPARATION_MS
     if (expertId && this.deps.resources?.serverExperts().some(e => e.id === expertId)) await this.resources.prepareExpert(expertId, preparationDeadline)
     // 模型优先级：显式指定 > 专家的默认模型 > 最近成功使用的模型（不可用时由目录兜底）。
@@ -1103,6 +967,12 @@ export class SessionManager {
     const engineStartedAt = Date.now()
     await this.deps.ensureEngine()
     mark('ensureEngine', engineStartedAt)
+    if (capabilities) {
+      // 点名的能力不在线就不建：建出来的会话会缺它的工具和文件
+      await this.deps.capabilities?.ready()
+      const missing = this.deps.capabilities ? this.deps.capabilities.missing({ cwd, capabilities }) : Object.keys(capabilities)
+      if (missing.length) throw RequestError.invalidParams({ reason: 'capability_unavailable', capability: missing[0] })
+    }
     const prepareStartedAt = Date.now()
     const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges, preparationDeadline)
     mark('prepareNew', prepareStartedAt)
@@ -1119,22 +989,24 @@ export class SessionManager {
         cwd = join(workspaces, `chat-${randomUUID()}`)
         mkdirSync(cwd, { mode: 0o700 })
       }
-      const template = await prepareDesignTemplate(cwd, selectedDesign)
       // 点名的能力按会话识别请求（X-MonkeyAI-Session-ID），要在建会话前拿到 ID
-      const preparedSession = selectedDesign || capabilities ? await engine.prepareSession?.() : undefined
+      const preparedSession = capabilities ? await engine.prepareSession?.() : undefined
       preparedId = preparedSession?.sessionId
+      if (capabilities && !preparedId) throw RequestError.invalidParams({ reason: 'capability_unavailable' })
+      // 点名的 lifecycle 能力先准备它自己的文件（设计能力建画布、下载模板），应答里补充的负载并进会话记录
+      if (capabilities && preparedId) {
+        const creatingAt = Date.now()
+        capabilities = await this.deps.capabilities?.create({ id: preparedId, cwd, capabilities }, mode, Boolean(configuration.modelConfig.supports_images)).catch((error: unknown) => {
+          // 能力没准备成：本次建的默认工作区还空着就收掉
+          if (isDefaultWorkspace) try { rmdirSync(cwd) } catch {}
+          throw error
+        }) ?? capabilities
+        mark('capabilities.create', creatingAt)
+      }
       const scope: CapabilityScope = { ...(preparedId ? { id: preparedId } : {}), cwd, ...(capabilities ? { capabilities } : {}) }
       resourceConfig = this.resources.decorate(resourceConfig, resourcePreferences, scope)
-      let design = selectedDesign && preparedId ? initializeDesignTask(cwd, preparedId, selectedDesign, Boolean(this.deps.designProvider), undefined, template) : undefined
-      if (design) {
-        await this.decorateDesignConfig(preparedId!, cwd, design, resourceConfig)
-        for (const server of resourceConfig.mcp_config.servers) {
-          const names = server.tool_filter?.whitelist ?? []
-          if (names.includes('get_design_brief_schema') && names.includes('create_design_session')) server.tool_filter = { whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }
-        }
-      }
       const createStartedAt = Date.now()
-      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? (design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, resourceConfig) : DESIGN_PRELOAD_TOOLS) : this.resources.preloadTools(resourceConfig, scope) }).catch((error) => {
+      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) }).catch((error) => {
         // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
         if (isDefaultWorkspace) {
           try {
@@ -1148,15 +1020,6 @@ export class SessionManager {
       if (this.deps.closing()) throw new Error('Runtime is shutting down')
       if (!isDefaultWorkspace) local.setLastWorkspace(cwd)
       const now = new Date().toISOString()
-      if (!design && selectedDesign) {
-        design = initializeDesignTask(cwd, r.sessionId, selectedDesign, Boolean(this.deps.designProvider), undefined, template)
-        await this.decorateDesignConfig(r.sessionId, cwd, design, resourceConfig)
-        for (const server of resourceConfig.mcp_config.servers) {
-          const names = server.tool_filter?.whitelist ?? []
-          if (names.includes('get_design_brief_schema') && names.includes('create_design_session')) server.tool_filter = { whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }
-        }
-        await engine.updateResources(r.sessionId, resourceConfig)
-      }
       const stored = store.create({
         id: r.sessionId,
         projectId,
@@ -1175,7 +1038,6 @@ export class SessionManager {
         createdAt: now,
         updatedAt: now,
         context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
-        design,
         ...(capabilities ? { capabilities } : {}),
       })
       const live = newLiveSession(stored, 'ready')
@@ -1190,7 +1052,7 @@ export class SessionManager {
       return {
         sessionId: stored.id,
         modes: this.modeState(mode),
-        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(design ? { design } : {}), ...(capabilities ? { capabilities } : {}) },
+        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(capabilities ? { capabilities } : {}) },
       }
     } catch (error) {
       if (activatedId && !this.sessions.has(activatedId)) {
@@ -1248,8 +1110,6 @@ export class SessionManager {
 
   async closeSession(id: string): Promise<void> {
     if (this.oneShots.has(id)) return this.oneShots.release(id)
-    this.deps.canvasMcp.release(id)
-    this.deps.mediaMcp.release(id)
     const s = this.sessions.get(id)
     if (!s) return
     const { engine, store, clients } = this.deps
@@ -1473,7 +1333,6 @@ export class SessionManager {
       let saved = false
       try {
         const sources = this.attachmentSources(request.attachments ?? [])
-        if (request.action === 'add' && s.stored.design) sources.push(...await this.deps.designCanvas.selectedAttachmentSources(s.stored.id))
         staged = await stageAttachments(s.stored.cwd, sources)
         if ((s.phase as string) === 'closing' || this.deps.closing() || this.sessions.get(s.stored.id) !== s) throw new Error('Session closed')
         const current = read()
@@ -1481,7 +1340,7 @@ export class SessionManager {
         if (request.action === 'update' && !previous) throw new Error('这条消息已发送或删除')
         const kept = (previous?.attachments ?? []).filter(file => request.action === 'add' || request.keepAttachments === undefined || request.keepAttachments.includes(file.path))
         if (request.action === 'update' && request.keepAttachments?.some(path => !previous!.attachments.some(file => file.path === path))) throw RequestError.invalidParams({ reason: 'invalid_attachment' })
-        const canvasNodes = request.action === 'add' ? await this.canvasNodeReferences(s, request.canvasNodes) : previous?.canvasNodes
+        const canvasNodes = request.action === 'add' ? canvasNodeReferences(request.canvasNodes) : previous?.canvasNodes
         const next = { id, text: request.text.trim(), attachments: [...kept, ...staged.references], ...(canvasNodes?.length ? { canvasNodes } : {}) }
         if (!next.text && !next.attachments.length) throw RequestError.invalidParams({ reason: 'empty_prompt' })
         const updated = { ...current, messages: previous ? current.messages.map(item => item.id === id ? next : item) : [...current.messages, next] }
@@ -1507,28 +1366,13 @@ export class SessionManager {
     return this.notifyQueue(s)
   }
 
-  private attachmentSources(files: QueueInputAttachment[]): { name: string; path: string }[] {
+  private attachmentSources(files: QueueInputAttachment[]): { name: string; path: string; canvasNodeId?: string }[] {
     return files.map(file => {
       if (!file.uri.startsWith('file:')) throw new RequestError(-32000, 'attachment_not_local: ' + file.name)
-      try { return { name: file.name, path: fileURLToPath(file.uri) } }
+      // 画布选区里的图片：界面从设计能力拿到文件，带上节点 ID 让消息里的节点卡片对上附件
+      if (file.canvasNodeId !== undefined && (typeof file.canvasNodeId !== 'string' || !file.canvasNodeId || file.canvasNodeId.length > 256)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
+      try { return { name: file.name, path: fileURLToPath(file.uri), ...(file.canvasNodeId ? { canvasNodeId: file.canvasNodeId } : {}) } }
       catch { throw new RequestError(-32000, 'attachment_not_local: ' + file.name) }
-    })
-  }
-
-  private async canvasNodeReferences(s: LiveSession, nodes: CanvasNodeReference[] | undefined): Promise<CanvasNodeReference[]> {
-    if (!nodes) return []
-    if (!s.stored.design || !Array.isArray(nodes) || nodes.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
-    const unique = new Set<string>()
-    for (const node of nodes) {
-      if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || typeof node.title !== 'string' || !node.title.trim() || node.title.length > 256 || (node.nodeType !== 'image' && node.nodeType !== 'html') || unique.has(node.id)) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
-      unique.add(node.id)
-    }
-    const selected = await this.deps.designCanvas.getSelection(s.stored.id)
-    const actual = new Map(selected.nodes.map(node => [node.id, node]))
-    return nodes.map(reference => {
-      const node = actual.get(reference.id)
-      if (!node || node.type !== reference.nodeType) throw RequestError.invalidParams({ reason: 'invalid_canvas_nodes' })
-      return { id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }
     })
   }
 

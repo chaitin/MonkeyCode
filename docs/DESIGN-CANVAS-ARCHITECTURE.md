@@ -1,6 +1,6 @@
 # MonkeyAI 本地无限设计画布架构
 
-> 状态：方案草案
+> 状态：方案草案。画布与媒体已拆成独立的设计能力进程（apps/design-provider），接入方式以 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 4、6 节为准；本文中经 runtime 的 `_monkeyai/design/*` 方法已改为设计能力的 MCP 工具。
 >
 > 本文定义 MonkeyAI 本地无限设计画布的目标架构与首期实现边界。设计能力本身保留完整闭环；首期只限制画布节点类型为图片和 HTML。系统暂不实现 OhMyDesign 的产物同步与版本管理；模板、设计风格和 Design System 通过客户端既有 OhMyDesign 资源 API 按需获取，但基础设计能力不依赖这些远端资源。
 

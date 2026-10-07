@@ -1,12 +1,10 @@
 import { create } from 'zustand'
-import type { CanvasChangedNotification, CanvasDocument, CanvasJuryResult, CanvasMediaProgressNotification, CanvasMediaRequest, CanvasMediaResponse, CanvasNode, CanvasOperation, CanvasPreviewRequestNotification, CanvasSelection, SessionFilePreview } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { connect } from '@/services/acp'
+import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection } from '@monkeyai/protocol'
+import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
-import { host } from '@/services/host'
-import { useAuth } from '@/entities/account/store'
-import { hydrateHtmlAssets } from './html-artifact'
-import { compositePreview } from './composite-preview'
+
+// 画布视图：文档、选区、撤销重做与媒体处理的进行状态。读写都经设计能力（services/design）；
+// 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）。
 
 interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
 type ProcessingNodes = Record<string, true>
@@ -15,8 +13,7 @@ const selectionSyncs = new Map<string, Promise<void>>()
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
   const task = (selectionSyncs.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-    const agent = await connect()
-    await agent.request(M.designCanvasSelectionSet.name, { sessionId, ...selection })
+    await designCall('canvas_select', { sessionId, ...selection })
   })
   selectionSyncs.set(sessionId, task)
   void task.finally(() => { if (selectionSyncs.get(sessionId) === task) selectionSyncs.delete(sessionId) }).catch(() => {})
@@ -48,32 +45,6 @@ interface CanvasViewState {
   dismissSplitFailure(sessionId: string, nodeId: string): void
   juryChanged(value: CanvasJuryResult): void
   reset(): void
-}
-
-async function canvasPreviewSource(path: string, read: (path: string) => Promise<SessionFilePreview>): Promise<{ type: 'image' | 'html'; content: string }> {
-  const preview = await read(path)
-  if (preview.kind === 'html' && typeof preview.content === 'string') return { type: 'html', content: await hydrateHtmlAssets(path, preview.content, read) }
-  if (preview.kind === 'image' && typeof preview.imageUrl === 'string') return { type: 'image', content: preview.imageUrl }
-  throw new Error('canvas_preview_source_unavailable')
-}
-
-export async function renderCanvasPreview(value: CanvasPreviewRequestNotification): Promise<void> {
-  const agent = await connect()
-  try {
-    const accountId = useAuth.getState().account?.id
-    if (!accountId) throw new Error('account_unavailable')
-    const read = (path: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: value.sessionId, path })
-    const source = value.layers?.length ? null : await canvasPreviewSource(value.path, read)
-    const content = value.layers?.length
-      ? await compositePreview(value, read)
-      : source!.type === 'html'
-        ? source!.content
-        : `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source!.content}" alt="">`
-    const dataUrl = await host.htmlPreview.render({ accountId, sessionId: value.sessionId }, value.path, content, value.width, value.height)
-    await agent.request(M.designCanvasPreviewResolve.name, { requestId: value.requestId, dataUrl })
-  } catch (error) {
-    await agent.request(M.designCanvasPreviewResolve.name, { requestId: value.requestId, error: errorMessage(error) }).catch(() => {})
-  }
 }
 
 const cap = (items: HistoryEntry[]) => items.slice(-80)
@@ -116,8 +87,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   load: async (sessionId) => {
     set(state => ({ loading: { ...state.loading, [sessionId]: true }, errors: { ...state.errors, [sessionId]: undefined } }))
     try {
-      const agent = await connect()
-      const result = await agent.request<{ document: CanvasDocument }>(M.designCanvasGet.name, { sessionId })
+      const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
       set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, loading: { ...state.loading, [sessionId]: false } }))
     } catch (error) {
       set(state => ({ loading: { ...state.loading, [sessionId]: false }, errors: { ...state.errors, [sessionId]: errorMessage(error) } }))
@@ -126,16 +96,14 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   apply: async (sessionId, operation) => {
     const before = get().documents[sessionId]
     const undo = before ? inverse(before, operation) : undefined
-    const agent = await connect()
-    const result = await agent.request<{ document: CanvasDocument }>(M.designCanvasApply.name, { sessionId, operation })
+    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
     set(state => ({
       documents: { ...state.documents, [sessionId]: result.document }, errors: { ...state.errors, [sessionId]: undefined },
       ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: operation }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
     }))
   },
   importImage: async (sessionId, input) => {
-    const agent = await connect()
-    const result = await agent.request<CanvasMediaResponse>(M.designCanvasImportImage.name, { sessionId, ...input })
+    const result = await designCall<CanvasMediaResponse>('canvas_import_image', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
     const entry: HistoryEntry = {
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
@@ -206,8 +174,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const processingNodeId = request.replaceNodeId ?? request.nodeId
     set(state => ({ processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [processingNodeId], true) }, errors: { ...state.errors, [sessionId]: undefined } }))
     try {
-      const agent = await connect()
-      const result = await agent.request<CanvasMediaResponse>(M.designCanvasMedia.name, { sessionId, ...request })
+      // 分层的阶段经 MCP 进度报来：message 是阶段名，progress/total 是第几层/共几层
+      const onprogress = request.action === 'extract_layers' ? ({ progress, total, message }: { progress: number; total?: number; message?: string }) => {
+        const stage = DESIGN_MEDIA_STAGES.find(item => item === message)
+        if (stage) get().mediaProgress({ sessionId, nodeId: request.nodeId, stage, ...(progress ? { current: progress } : {}), ...(total ? { total } : {}) })
+      } : undefined
+      const result = await designCall<CanvasMediaResponse>('canvas_media', { sessionId, ...request }, { timeout: DESIGN_MEDIA_TIMEOUT_MS, ...(onprogress ? { onprogress } : {}) })
       const created = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
       const undo: CanvasOperation = { type: 'node.batch', operations: [...created.map(node => ({ type: 'node.delete' as const, nodeId: node.id })), ...(replaced ? [{ type: 'node.create' as const, node: replaced }] : [])] }
       const redo: CanvasOperation = { type: 'node.batch', operations: [...(replaced ? [{ type: 'node.delete' as const, nodeId: replaced.id }] : []), ...created.map(node => ({ type: 'node.create' as const, node }))] }
@@ -228,16 +200,14 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (Object.keys(get().processing[sessionId] ?? {}).length) return
     const entry = get().past[sessionId]?.at(-1)
     if (!entry) return
-    const agent = await connect()
-    const result = await agent.request<{ document: CanvasDocument }>(M.designCanvasApply.name, { sessionId, operation: entry.undo })
+    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.undo })
     set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: (state.past[sessionId] ?? []).slice(0, -1) }, future: { ...state.future, [sessionId]: [...(state.future[sessionId] ?? []), entry] } }))
   },
   redo: async (sessionId) => {
     if (Object.keys(get().processing[sessionId] ?? {}).length) return
     const entry = get().future[sessionId]?.at(-1)
     if (!entry) return
-    const agent = await connect()
-    const result = await agent.request<{ document: CanvasDocument }>(M.designCanvasApply.name, { sessionId, operation: entry.redo })
+    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.redo })
     set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, future: { ...state.future, [sessionId]: (state.future[sessionId] ?? []).slice(0, -1) }, past: { ...state.past, [sessionId]: [...(state.past[sessionId] ?? []), entry] } }))
   },
   select: (sessionId, nodeIds = [], focusedNodeId) => {

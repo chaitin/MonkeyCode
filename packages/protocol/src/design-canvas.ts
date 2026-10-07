@@ -17,6 +17,33 @@ export const DESIGN_CANVAS_TOOLS = [
   'design_catalog_logo_batch',
 ] as const
 
+/** 设计能力（apps/design-provider）的能力 ID 与引擎用的两个服务 */
+export const DESIGN_CAPABILITY_ID = 'design'
+export const DESIGN_CANVAS_MCP_NAME = 'monkeyai-canvas'
+export const DESIGN_MEDIA_MCP_NAME = 'monkeyai-media'
+/** 给界面的服务（agent: false），经 runtime 的 /cap 调用；参数与原来的 ACP 方法同形，会话用 sessionId */
+export const DESIGN_UI_MCP_NAME = 'monkeyai-design'
+export const DESIGN_UI_TOOLS = [
+  'design_catalog',
+  'design_catalog_detail',
+  'design_state',
+  'design_style_decision',
+  'canvas_get',
+  'canvas_apply',
+  'canvas_select',
+  'canvas_selected_sources',
+  'canvas_import_image',
+  'canvas_update_html',
+  'canvas_html_image_media',
+  'canvas_media',
+] as const
+/** 界面服务推的通知：画布改动（CanvasChangedNotification）、评审结果（CanvasJuryResult）、设计状态（{ sessionId, design }） */
+export const DESIGN_CANVAS_CHANGED = 'notifications/monkeyai/canvas/changed'
+export const DESIGN_JURY_CHANGED = 'notifications/monkeyai/canvas/jury'
+export const DESIGN_STATE_CHANGED = 'notifications/monkeyai/design/state'
+/** canvas_media 的进度走 MCP progress：message 是阶段（identifying、generating、compositing），progress/total 是第几层/共几层 */
+export const DESIGN_MEDIA_STAGES = ['identifying', 'generating', 'compositing'] as const
+
 export interface CanvasDocument {
   schemaVersion: typeof DESIGN_CANVAS_SCHEMA_VERSION
   id: string
@@ -176,14 +203,6 @@ export interface CanvasPreviewRequestNotification {
   compositeMode?: CanvasCompositeMode
   layers?: CanvasPreviewLayer[]
 }
-
-export interface CanvasPreviewResolveRequest {
-  requestId: string
-  dataUrl?: string
-  error?: string
-}
-
-export interface CanvasPreviewResolveResponse { accepted: true }
 
 export interface CanvasJuryResult {
   sessionId: string
