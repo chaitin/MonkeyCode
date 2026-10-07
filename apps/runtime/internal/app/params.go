@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 )
 
@@ -61,4 +62,100 @@ func (p params) optionalNumber(key string) (*float64, error) {
 		return nil, jsonrpc.InvalidParams("invalid_" + key)
 	}
 	return &n, nil
+}
+
+func (p params) optionalBool(key string) (*bool, error) {
+	value, present := p[key]
+	if !present || value == nil {
+		return nil, nil
+	}
+	b, ok := value.(bool)
+	if !ok {
+		return nil, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	return &b, nil
+}
+
+func (p params) requireObject(key string) (map[string]any, error) {
+	value, present := p[key]
+	if !present || value == nil {
+		return nil, jsonrpc.InvalidParams("missing_" + key)
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	return object, nil
+}
+
+func (p params) requireStrings(key string) ([]string, error) {
+	value, present := p[key]
+	if !present || value == nil {
+		return nil, jsonrpc.InvalidParams("missing_" + key)
+	}
+	list, ok := value.([]any)
+	if !ok {
+		return nil, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		s, ok := item.(string)
+		if !ok {
+			return nil, jsonrpc.InvalidParams("invalid_" + key)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (p params) requireEnum(key string, values ...string) (string, error) {
+	value, present := p[key]
+	if present {
+		if s, ok := value.(string); ok {
+			for _, candidate := range values {
+				if candidate == s {
+					return s, nil
+				}
+			}
+		}
+	}
+	return "", jsonrpc.InvalidParams("invalid_" + key)
+}
+
+// thinkingOf 解析 { enabled: boolean, effort?: string }；nullable 时 null 表示用模型默认。
+func (p params) optionalThinking(key string, nullable bool) (*engine.Thinking, bool, error) {
+	value, present := p[key]
+	if !present {
+		return nil, false, nil
+	}
+	if value == nil {
+		if nullable {
+			return nil, true, nil
+		}
+		return nil, true, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, true, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	enabled, ok := object["enabled"].(bool)
+	if !ok {
+		return nil, true, jsonrpc.InvalidParams("invalid_" + key)
+	}
+	thinking := &engine.Thinking{Enabled: enabled}
+	if effort, present := object["effort"]; present && effort != nil {
+		s, ok := effort.(string)
+		if !ok {
+			return nil, true, jsonrpc.InvalidParams("invalid_" + key)
+		}
+		thinking.Effort = s
+	}
+	return thinking, true, nil
+}
+
+func (p params) requireThinking(key string, nullable bool) (*engine.Thinking, bool, error) {
+	if _, present := p[key]; !present {
+		return nil, false, jsonrpc.InvalidParams("missing_" + key)
+	}
+	return p.optionalThinking(key, nullable)
 }

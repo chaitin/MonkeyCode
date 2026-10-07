@@ -89,6 +89,7 @@ type state struct {
 	dirty         bool
 	outline       *outlineIndex
 	flushTimer    *time.Timer
+	queue         *SessionQueue
 }
 
 // EventInput 是要记录的一条引擎消息。
@@ -193,6 +194,17 @@ func (s *Store) Get(id string) (*SessionInfo, error) {
 		return nil, err
 	}
 	return st.info.Clone(), nil
+}
+
+// Live 返回会话信息在存储里的那一份（与 TS 的 store.get 一样共享引用）：调用方只在存储之外读它，改动经 SetState。
+func (s *Store) Live(id string) (*SessionInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.state(id)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return st.info, nil
 }
 
 // Prepare 打开会话前确保投影已加载（必要时重建）。
@@ -512,8 +524,14 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 	return &RecordedEvent{EventSeq: st.viewSeq, MessageID: st.lastMessageID, Finished: len(records) > 0 && st.pending == nil, MessageOrigins: origins}, nil
 }
 
-// SetState 修改 meta/投影，不伪造引擎事件；finish 为真时把进行中的轮次收尾进 replay。
-func (s *Store) SetState(id string, patch func(info *SessionInfo), finish bool) (int64, error) {
+// Delete 是 SetState 补丁里"去掉这个键"的哨兵。
+var Delete = &struct{ deleted bool }{true}
+
+// StatePatch 是对会话 meta 的一次修改：键是 SessionInfo 的 JSON 字段名，值为 Delete 时去掉该键。
+type StatePatch map[string]any
+
+// SetState 修改 meta/投影，不伪造引擎事件；finish 为真时把进行中的轮次收尾进 replay。返回新的视图修订号。
+func (s *Store) SetState(id string, patch StatePatch, finish bool) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(id)
@@ -523,10 +541,11 @@ func (s *Store) SetState(id string, patch func(info *SessionInfo), finish bool) 
 	if st == nil {
 		return 0, errors.New("Session not found")
 	}
-	before := st.info.Status
-	patch(st.info)
+	if err := applyPatch(st.info, patch); err != nil {
+		return 0, err
+	}
 	st.dirty = true
-	if st.info.Status == "running" && before != st.info.Status {
+	if status, ok := patch["status"]; ok && status == "running" {
 		st.info.LastError = ""
 		st.info.LastErrorInTranscript = nil
 	}
@@ -539,6 +558,39 @@ func (s *Store) SetState(id string, patch func(info *SessionInfo), finish bool) 
 	st.viewSeq++
 	s.flushLocked(id)
 	return st.viewSeq, nil
+}
+
+// applyPatch 与 Object.assign(info, patch) 一致：经 JSON 合并，Delete 去键，其余覆盖。
+func applyPatch(info *SessionInfo, patch StatePatch) error {
+	if len(patch) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		return err
+	}
+	var merged map[string]any
+	if err := json.Unmarshal(data, &merged); err != nil {
+		return err
+	}
+	for key, value := range patch {
+		if value == Delete || value == nil {
+			delete(merged, key)
+			continue
+		}
+		merged[key] = value
+	}
+	encoded, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	var next SessionInfo
+	if err := json.Unmarshal(encoded, &next); err != nil {
+		return err
+	}
+	next.normalize()
+	*info = next
+	return nil
 }
 
 func (s *Store) persist(st *state) error {

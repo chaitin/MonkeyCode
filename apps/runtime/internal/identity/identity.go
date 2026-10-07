@@ -1,0 +1,640 @@
+// Package identity 保管身份（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：OAuth token 与网关调用密钥由 runtime 保管、续期、撤销。
+// 凭据文件 <profile>/credentials.enc.json 用数据密钥封装（AES-256-GCM，与 mcp.enc.json 同一个信封）；
+// 凭据记着属于哪台服务器，和当前服务器不一致的一律不用，免得把 token 发给别的主机。
+package identity
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// CredentialsFile 是 profile 下的凭据文件名。
+const CredentialsFile = "credentials.enc.json"
+
+// ClientID 是 OAuth 公开客户端。
+const ClientID = "monkeyai-desktop"
+
+const (
+	refreshBeforeMs = 5 * 60_000
+	staleGraceMs    = 30_000
+	httpTimeout     = 15 * time.Second
+)
+
+// TokenSet 是 OAuth 的一套 token；ExpiresAt 是 access token 到期时刻（ISO）。
+type TokenSet struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+	ExpiresAt    string `json:"expiresAt"`
+}
+
+// GatewayKey 是网关调用密钥；只在 main ↔ runtime 传递，不进 renderer。
+type GatewayKey struct {
+	ID        string   `json:"id"`
+	APIKey    string   `json:"api_key"`
+	KeyPrefix string   `json:"key_prefix"`
+	Scopes    []string `json:"scopes"`
+	ExpiresAt *string  `json:"expires_at"`
+}
+
+// Credentials 是凭据文件的内容；也是宿主交来的凭据的形状。
+type Credentials struct {
+	Server     string      `json:"server"`
+	Tokens     *TokenSet   `json:"tokens,omitempty"`
+	GatewayKey *GatewayKey `json:"gatewayKey,omitempty"`
+}
+
+// ParseHandoff 校验宿主交来的凭据；不合法返回 nil。
+func ParseHandoff(raw json.RawMessage) *Credentials {
+	if len(raw) == 0 {
+		return nil
+	}
+	var value struct {
+		Server     any             `json:"server"`
+		Tokens     json.RawMessage `json:"tokens"`
+		GatewayKey json.RawMessage `json:"gatewayKey"`
+	}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil
+	}
+	server, ok := value.Server.(string)
+	if !ok || server == "" {
+		return nil
+	}
+	out := &Credentials{Server: server}
+	if len(value.Tokens) > 0 && string(value.Tokens) != "null" {
+		tokens := parseTokenSet(value.Tokens)
+		if tokens == nil {
+			return nil
+		}
+		out.Tokens = tokens
+	}
+	if len(value.GatewayKey) > 0 && string(value.GatewayKey) != "null" {
+		var key GatewayKey
+		var probe struct {
+			ID     any `json:"id"`
+			APIKey any `json:"api_key"`
+		}
+		if json.Unmarshal(value.GatewayKey, &probe) != nil || json.Unmarshal(value.GatewayKey, &key) != nil {
+			return nil
+		}
+		if _, ok := probe.ID.(string); !ok {
+			return nil
+		}
+		if _, ok := probe.APIKey.(string); !ok {
+			return nil
+		}
+		out.GatewayKey = &key
+	}
+	return out
+}
+
+func parseTokenSet(raw json.RawMessage) *TokenSet {
+	var probe struct {
+		AccessToken  any `json:"accessToken"`
+		RefreshToken any `json:"refreshToken"`
+		ExpiresAt    any `json:"expiresAt"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil
+	}
+	access, ok1 := probe.AccessToken.(string)
+	refresh, ok2 := probe.RefreshToken.(string)
+	expires, ok3 := probe.ExpiresAt.(string)
+	if !ok1 || !ok2 || !ok3 || parseTime(expires).IsZero() {
+		return nil
+	}
+	return &TokenSet{AccessToken: access, RefreshToken: refresh, ExpiresAt: expires}
+}
+
+func parseTime(value string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// Seal 用数据密钥封装明文：AES-256-GCM，密文 = GCM 输出 + 16 字节 tag，nonce 单独存。
+func Seal(key []byte, plaintext []byte) (ciphertext, nonce []byte, err error) {
+	if len(key) != 32 {
+		return nil, nil, errors.New("data key must be 32 bytes")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, err
+	}
+	nonce = make([]byte, 12)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, err
+	}
+	return gcm.Seal(nil, nonce, plaintext, nil), nonce, nil
+}
+
+// Open 解开 Seal 的信封。
+func Open(key, ciphertext, nonce []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return gcm.Open(nil, nonce, ciphertext, nil)
+}
+
+type envelope struct {
+	Version    int    `json:"version"`
+	Nonce      string `json:"nonce"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// ReadCredentials 读凭据文件；没有返回 nil，格式不对或解不开报错。
+func ReadCredentials(file string, dataKey []byte) (*Credentials, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var stored envelope
+	if err := json.Unmarshal(data, &stored); err != nil || stored.Version != 1 || stored.Nonce == "" || stored.Ciphertext == "" {
+		return nil, errors.New("unsupported format")
+	}
+	nonce, err := base64.StdEncoding.DecodeString(stored.Nonce)
+	if err != nil {
+		return nil, errors.New("unsupported format")
+	}
+	ciphertext, err := base64.StdEncoding.DecodeString(stored.Ciphertext)
+	if err != nil {
+		return nil, errors.New("unsupported format")
+	}
+	plaintext, err := Open(dataKey, ciphertext, nonce)
+	if err != nil {
+		return nil, errors.New("cannot decrypt")
+	}
+	var value struct {
+		Server     any             `json:"server"`
+		Tokens     json.RawMessage `json:"tokens"`
+		GatewayKey *GatewayKey     `json:"gatewayKey"`
+	}
+	if err := json.Unmarshal(plaintext, &value); err != nil {
+		return nil, errors.New("unsupported format")
+	}
+	server, ok := value.Server.(string)
+	if !ok {
+		return nil, errors.New("unsupported format")
+	}
+	out := &Credentials{Server: server, GatewayKey: value.GatewayKey}
+	if len(value.Tokens) > 0 {
+		out.Tokens = parseTokenSet(value.Tokens)
+	}
+	return out, nil
+}
+
+func writeCredentials(file string, dataKey []byte, value *Credentials) error {
+	plaintext, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	ciphertext, nonce, err := Seal(dataKey, plaintext)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(envelope{Version: 1, Nonce: base64.StdEncoding.EncodeToString(nonce), Ciphertext: base64.StdEncoding.EncodeToString(ciphertext)}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	temporary := fmt.Sprintf("%s.%s.tmp", file, uuid.NewString())
+	defer os.Remove(temporary)
+	if err := os.WriteFile(temporary, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, file)
+}
+
+// Endpoints 是续期与撤销用到的 OAuth 端点；Settled 表示服务器明确答复过。
+type Endpoints struct {
+	Token   string
+	Revoke  string
+	Settled bool
+}
+
+// OAuthError 是 token 端点的失败，只留错误码。
+type OAuthError struct {
+	Code    string
+	Message string
+}
+
+func (e *OAuthError) Error() string { return e.Message }
+
+var httpClient = &http.Client{Timeout: httpTimeout}
+
+// DiscoverEndpoints 从 /.well-known/oauth-authorization-server 发现端点；只接受同源地址，配错时退回约定路径。
+func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
+	fallback := Endpoints{Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/.well-known/oauth-authorization-server", nil)
+	if err != nil {
+		return fallback
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := httpClient.Do(request)
+	if err != nil {
+		fallback.Settled = false
+		return fallback
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fallback
+	}
+	var metadata map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&metadata); err != nil {
+		return fallback
+	}
+	origin := originOf(serverURL)
+	sameOrigin := func(value any) (string, bool) {
+		s, ok := value.(string)
+		if !ok {
+			return "", false
+		}
+		parsed, err := url.Parse(s)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" || originOf(s) != origin {
+			return "", false
+		}
+		return s, true
+	}
+	token, ok := sameOrigin(metadata["token_endpoint"])
+	if !ok {
+		return fallback
+	}
+	out := Endpoints{Token: token, Revoke: fallback.Revoke, Settled: true}
+	if revoke, ok := sameOrigin(metadata["revocation_endpoint"]); ok {
+		out.Revoke = revoke
+	}
+	return out
+}
+
+func originOf(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Scheme + "://" + parsed.Host)
+}
+
+// RefreshTokens 用 refresh token 换一套新 token。
+func RefreshTokens(ctx context.Context, endpoints Endpoints, refreshToken string) (*TokenSet, error) {
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoints.Token, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, &OAuthError{Code: "network_error", Message: err.Error()}
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept", "application/json")
+	response, err := httpClient.Do(request)
+	if err != nil {
+		return nil, &OAuthError{Code: "network_error", Message: "token endpoint unreachable"}
+	}
+	defer response.Body.Close()
+	var body map[string]any
+	_ = json.NewDecoder(response.Body).Decode(&body)
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		code, _ := body["error"].(string)
+		if code == "" {
+			code = fmt.Sprintf("http_%d", response.StatusCode)
+		}
+		return nil, &OAuthError{Code: code, Message: fmt.Sprintf("token endpoint returned %d", response.StatusCode)}
+	}
+	access, ok1 := body["access_token"].(string)
+	refresh, ok2 := body["refresh_token"].(string)
+	if !ok1 || !ok2 {
+		return nil, &OAuthError{Code: "invalid_token_response", Message: "token response is missing access_token or refresh_token"}
+	}
+	expiresIn := 1800.0
+	if value, ok := body["expires_in"].(float64); ok && value > 0 {
+		expiresIn = value
+	}
+	return &TokenSet{AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Duration(expiresIn * float64(time.Second))).UTC().Format("2006-01-02T15:04:05.000Z")}, nil
+}
+
+// RevokeToken 撤销一个 token；失败不影响本地退出。
+func RevokeToken(ctx context.Context, endpoints Endpoints, token string) {
+	form := url.Values{"token": {token}, "client_id": {ClientID}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoints.Revoke, strings.NewReader(form.Encode()))
+	if err != nil {
+		return
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := httpClient.Do(request)
+	if err != nil {
+		return
+	}
+	response.Body.Close()
+}
+
+func revokeTokens(ctx context.Context, endpoints Endpoints, tokens *TokenSet) {
+	RevokeToken(ctx, endpoints, tokens.RefreshToken)
+	RevokeToken(ctx, endpoints, tokens.AccessToken)
+}
+
+// Options 配置身份保管。
+type Options struct {
+	ProfileDir string
+	DataKey    []byte
+	ServerURL  string
+	Log        func(line string)
+	// Ephemeral：密钥只在内存里，不读也不写凭据文件
+	Ephemeral bool
+	// AccessToken：固定的 access token（stdio 模式），不续期
+	AccessToken string
+}
+
+// Identity 保管并续期一台服务器的凭据。
+type Identity struct {
+	o         Options
+	file      string
+	mu        sync.Mutex
+	state     *Credentials
+	endpoints *Endpoints
+	refresh   *refreshing
+}
+
+type refreshing struct {
+	done  chan struct{}
+	token string
+}
+
+// New 读取已有凭据。
+func New(options Options) *Identity {
+	identity := &Identity{o: options, file: filepath.Join(options.ProfileDir, CredentialsFile)}
+	if !options.Ephemeral {
+		stored, err := ReadCredentials(identity.file, options.DataKey)
+		if err != nil {
+			reason := "cannot decrypt"
+			if err.Error() == "unsupported format" {
+				reason = "unsupported format"
+			}
+			options.Log("credentials unreadable: " + reason)
+		}
+		identity.state = stored
+		if stored != nil && stored.Server != options.ServerURL {
+			options.Log("stored credentials belong to another server; ignoring them")
+		}
+	}
+	return identity
+}
+
+func newer(a, b *TokenSet) *TokenSet {
+	if a == nil || b == nil {
+		if a != nil {
+			return a
+		}
+		return b
+	}
+	if parseTime(b.ExpiresAt).After(parseTime(a.ExpiresAt)) {
+		return b
+	}
+	return a
+}
+
+// Adopt 并入宿主交来的凭据；同一台服务器上已有的网关密钥保留，两套 token 都在时留到期晚的那套。
+func (i *Identity) Adopt(handoff *Credentials) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	var previous *Credentials
+	if i.state != nil && i.state.Server == handoff.Server {
+		previous = i.state
+	}
+	next := &Credentials{Server: handoff.Server}
+	var previousTokens *TokenSet
+	var previousKey *GatewayKey
+	if previous != nil {
+		previousTokens = previous.Tokens
+		previousKey = previous.GatewayKey
+	}
+	next.Tokens = newer(handoff.Tokens, previousTokens)
+	next.GatewayKey = handoff.GatewayKey
+	if next.GatewayKey == nil {
+		next.GatewayKey = previousKey
+	}
+	i.saveLocked(next)
+}
+
+func (i *Identity) current() *Credentials {
+	if i.state != nil && i.state.Server == i.o.ServerURL {
+		return i.state
+	}
+	return nil
+}
+
+// Key 是当前的网关密钥。
+func (i *Identity) Key() *GatewayKey {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if current := i.current(); current != nil {
+		return current.GatewayKey
+	}
+	return nil
+}
+
+// SetKey 保存或清除网关密钥。
+func (i *Identity) SetKey(key *GatewayKey) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.o.ServerURL == "" {
+		return
+	}
+	next := &Credentials{Server: i.o.ServerURL}
+	if current := i.current(); current != nil {
+		next.Tokens = current.Tokens
+	}
+	next.GatewayKey = key
+	i.saveLocked(next)
+	if key != nil && i.o.Ephemeral {
+		i.o.Log("gateway credential created but not persisted: set MONKEYAI_DATA_KEY to keep it across restarts")
+	}
+}
+
+// HasTokens 判断当前服务器是否有 token。
+func (i *Identity) HasTokens() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	current := i.current()
+	return current != nil && current.Tokens != nil
+}
+
+// AccessToken 是当前可用的 access token：快到期就先换新；拿不到返回空，调用方提示重新登录。
+func (i *Identity) AccessToken(ctx context.Context) (string, error) {
+	if i.o.AccessToken != "" {
+		return i.o.AccessToken, nil
+	}
+	i.mu.Lock()
+	if i.refresh != nil {
+		pending := i.refresh
+		i.mu.Unlock()
+		select {
+		case <-pending.done:
+			return pending.token, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	pending := &refreshing{done: make(chan struct{})}
+	i.refresh = pending
+	i.mu.Unlock()
+	token := i.fresh(ctx)
+	i.mu.Lock()
+	pending.token = token
+	i.refresh = nil
+	i.mu.Unlock()
+	close(pending.done)
+	return token, nil
+}
+
+func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
+	i.mu.Lock()
+	cached := i.endpoints
+	i.mu.Unlock()
+	if cached != nil {
+		return *cached
+	}
+	found := DiscoverEndpoints(ctx, server)
+	if found.Settled {
+		i.mu.Lock()
+		i.endpoints = &found
+		i.mu.Unlock()
+	}
+	return found
+}
+
+func (i *Identity) fresh(ctx context.Context) string {
+	i.mu.Lock()
+	server := i.o.ServerURL
+	current := i.current()
+	var tokens *TokenSet
+	if current != nil {
+		tokens = current.Tokens
+	}
+	i.mu.Unlock()
+	if server == "" || tokens == nil {
+		return ""
+	}
+	left := time.Until(parseTime(tokens.ExpiresAt)).Milliseconds()
+	if left > refreshBeforeMs {
+		return tokens.AccessToken
+	}
+	endpoints := i.endpointsOf(ctx, server)
+	renewed, err := RefreshTokens(ctx, endpoints, tokens.RefreshToken)
+	if err != nil {
+		code := "network_error"
+		var oauthErr *OAuthError
+		if errors.As(err, &oauthErr) {
+			code = oauthErr.Code
+		}
+		i.o.Log("access token refresh failed: " + code)
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录
+		if code == "invalid_grant" && i.current() != nil && i.current().Tokens == tokens {
+			rest := &Credentials{Server: i.current().Server, GatewayKey: i.current().GatewayKey}
+			i.saveLocked(rest)
+			return ""
+		}
+		if time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() > staleGraceMs {
+			return tokens.AccessToken
+		}
+		return ""
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	latest := i.current()
+	// 续期期间退出了登录（或换了新登录）：新 token 不写回去，也不能留在服务端
+	if latest == nil || latest.Tokens != tokens {
+		go revokeTokens(context.Background(), endpoints, renewed)
+		if latest != nil && latest.Tokens != nil {
+			return latest.Tokens.AccessToken
+		}
+		return ""
+	}
+	i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
+	return renewed.AccessToken
+}
+
+// Logout 删掉本地凭据，再去服务端撤销 token；网关密钥要在这之前由 ConfigSync 撤销。
+func (i *Identity) Logout(ctx context.Context) {
+	i.mu.Lock()
+	current := i.current()
+	var tokens *TokenSet
+	if current != nil {
+		tokens = current.Tokens
+	}
+	i.saveLocked(nil)
+	server := i.o.ServerURL
+	i.mu.Unlock()
+	if tokens == nil || server == "" {
+		return
+	}
+	revokeTokens(ctx, i.endpointsOf(ctx, server), tokens)
+}
+
+func (i *Identity) saveLocked(value *Credentials) {
+	i.state = value
+	if i.o.Ephemeral {
+		return
+	}
+	if value == nil {
+		_ = os.Remove(i.file)
+		return
+	}
+	if err := writeCredentials(i.file, i.o.DataKey, value); err != nil {
+		i.o.Log("credentials write failed: " + err.Error())
+	}
+}
+
+// RevokeStoredCredentials 由宿主或 logout 子命令调用：先用 access token 删这台设备的网关密钥，再撤销两个 token，最后删文件。
+func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []byte, log func(string)) {
+	file := filepath.Join(profileDir, CredentialsFile)
+	stored, err := ReadCredentials(file, dataKey)
+	if err != nil {
+		log("stored credentials unreadable; deleting them without revocation")
+	}
+	_ = os.Remove(file)
+	if stored == nil || stored.Tokens == nil {
+		return
+	}
+	if stored.GatewayKey != nil {
+		request, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(stored.Server, "/")+"/api/v1/api-keys/"+url.PathEscape(stored.GatewayKey.ID), nil)
+		if err == nil {
+			request.Header.Set("Authorization", "Bearer "+stored.Tokens.AccessToken)
+			if response, err := httpClient.Do(request); err != nil {
+				log("gateway key revocation failed; it expires on its own")
+			} else {
+				response.Body.Close()
+			}
+		}
+	}
+	revokeTokens(ctx, DiscoverEndpoints(ctx, stored.Server), stored.Tokens)
+}

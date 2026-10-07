@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
 )
 
@@ -15,22 +16,8 @@ const ReplayVersion = 11
 // SchemaVersion 是 meta.json 的格式版本。
 const SchemaVersion = 1
 
-type ToolFilter struct {
-	Whitelist []string `json:"whitelist,omitempty"`
-	Blacklist []string `json:"blacklist,omitempty"`
-}
-
-// MarshalJSON 区分"没有这个键"与空数组：TS 里 whitelist?: string[] 给了 [] 就写 []。
-func (f ToolFilter) MarshalJSON() ([]byte, error) {
-	out := map[string]any{}
-	if f.Whitelist != nil {
-		out["whitelist"] = f.Whitelist
-	}
-	if f.Blacklist != nil {
-		out["blacklist"] = f.Blacklist
-	}
-	return json.Marshal(out)
-}
+// ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
+type ToolFilter = engine.ToolFilter
 
 type ResourcePreferences struct {
 	Enabled           map[string]bool            `json:"enabled"`
@@ -39,10 +26,8 @@ type ResourcePreferences struct {
 	ConnectorBindings map[string]string          `json:"connector_bindings"`
 }
 
-type Thinking struct {
-	Enabled bool   `json:"enabled"`
-	Effort  string `json:"effort,omitempty"`
-}
+// Thinking 是模型的思考设置，与引擎的同形。
+type Thinking = engine.Thinking
 
 type Context struct {
 	Used   int64 `json:"used"`

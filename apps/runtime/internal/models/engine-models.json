@@ -1,0 +1,253 @@
+{
+  "revision": "5012cc187a6bd98343761caf02460e247524c333",
+  "models": {
+    "gpt-4o": {
+      "context_window": 128000,
+      "max_output": 16384,
+      "supports_images": true
+    },
+    "gpt-4o-mini": {
+      "context_window": 128000,
+      "max_output": 16384,
+      "supports_images": true
+    },
+    "gpt-4.1": {
+      "context_window": 1047576,
+      "max_output": 32768,
+      "supports_images": true
+    },
+    "gpt-4.1-mini": {
+      "context_window": 1047576,
+      "max_output": 32768,
+      "supports_images": true
+    },
+    "gpt-4.1-nano": {
+      "context_window": 1047576,
+      "max_output": 32768,
+      "supports_images": true
+    },
+    "o3": {
+      "context_window": 200000,
+      "max_output": 100000,
+      "supports_images": true
+    },
+    "o3-mini": {
+      "context_window": 200000,
+      "max_output": 100000,
+      "supports_images": false
+    },
+    "o4-mini": {
+      "context_window": 200000,
+      "max_output": 100000,
+      "supports_images": true
+    },
+    "claude-sonnet-4-20250514": {
+      "context_window": 200000,
+      "max_output": 16384,
+      "supports_images": true
+    },
+    "claude-opus-4-20250514": {
+      "context_window": 200000,
+      "max_output": 16384,
+      "supports_images": true
+    },
+    "claude-haiku-3-5-20241022": {
+      "context_window": 200000,
+      "max_output": 8192,
+      "supports_images": true
+    },
+    "deepseek-chat": {
+      "context_window": 65536,
+      "max_output": 8192,
+      "supports_images": false,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "deepseek-coder": {
+      "context_window": 65536,
+      "max_output": 8192,
+      "supports_images": false,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "deepseek-reasoner": {
+      "context_window": 65536,
+      "max_output": 8192,
+      "supports_images": false,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "model:*deepseek*": {
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "host:api.deepseek.com": {
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "model:*kimi-k3*": {
+      "thinking_control": "effort",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "model:*kimi-k2.7-code*": {
+      "thinking_control": "always"
+    },
+    "model:*kimi-k2.6*": {
+      "thinking_control": "binary",
+      "protocols": {
+        "anthropic": {
+          "thinking_control": "effort",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
+    },
+    "model:*kimi-k2.5*": {
+      "thinking_control": "binary"
+    },
+    "model:*mimo-v2.5-pro*": {
+      "context_window": 1048576,
+      "max_output": 131072,
+      "supports_images": false,
+      "thinking_control": "binary"
+    },
+    "model:*mimo-v2.5*": {
+      "context_window": 1048576,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_control": "binary"
+    },
+    "model:*minimax-m3*": {
+      "thinking_control": "binary"
+    },
+    "model:*minimax-m2.7*": {
+      "thinking_control": "always"
+    },
+    "model:*minimax-m2.5*": {
+      "thinking_control": "always"
+    },
+    "model:*qwen3.8-max*": {
+      "context_window": 1000000,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "xhigh"
+      ]
+    },
+    "model:*qwen3.8-27b*": {
+      "context_window": 1000000,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "xhigh"
+      ]
+    },
+    "model:*qwen3.5*": {
+      "thinking_control": "binary"
+    },
+    "model:*glm-5*": {
+      "thinking_control": "binary"
+    },
+    "model:*hy3*": {
+      "thinking_control": "binary"
+    },
+    "MiniMax-Text-01": {
+      "context_window": 1000000,
+      "max_output": 16384,
+      "supports_images": false
+    },
+    "MiniMax-M1": {
+      "context_window": 1000000,
+      "max_output": 16384,
+      "supports_images": false
+    },
+    "moonshot-v1-8k": {
+      "context_window": 8192,
+      "max_output": 4096,
+      "supports_images": false
+    },
+    "moonshot-v1-32k": {
+      "context_window": 32768,
+      "max_output": 4096,
+      "supports_images": false
+    },
+    "moonshot-v1-128k": {
+      "context_window": 131072,
+      "max_output": 4096,
+      "supports_images": false
+    },
+    "glm-4-plus": {
+      "context_window": 128000,
+      "max_output": 4096,
+      "supports_images": true
+    },
+    "glm-4-flash": {
+      "context_window": 128000,
+      "max_output": 4096,
+      "supports_images": true
+    },
+    "qwen-max": {
+      "context_window": 32768,
+      "max_output": 8192,
+      "supports_images": false
+    },
+    "qwen-plus": {
+      "context_window": 131072,
+      "max_output": 8192,
+      "supports_images": false
+    },
+    "qwen-turbo": {
+      "context_window": 131072,
+      "max_output": 8192,
+      "supports_images": false
+    },
+    "yi-large": {
+      "context_window": 32768,
+      "max_output": 4096,
+      "supports_images": false
+    }
+  }
+}

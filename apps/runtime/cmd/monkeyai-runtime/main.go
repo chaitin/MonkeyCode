@@ -55,7 +55,7 @@ func serve(args []string) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
 	engineBin := flags.String("engine-bin", os.Getenv("MONKEYAI_OHMYAGENT_BIN"), "engine executable")
-	flags.String("permission-mode", "auto", "default permission mode")
+	permissionMode := flags.String("permission-mode", "auto", "default permission mode")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -77,7 +77,8 @@ func serve(args []string) int {
 		return 1
 	}
 
-	a, err := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, ServerURL: boot.ServerURL, UserID: boot.UserID, Log: func(line string) { logf("%s", line) }})
+	dataKey, _ := boot.DataKeyBytes()
+	a, err := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName, ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials, Log: func(line string) { logf("%s", line) }})
 	if err != nil {
 		logf("start failed: %v", err)
 		return 1

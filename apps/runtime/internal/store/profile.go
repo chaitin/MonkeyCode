@@ -57,13 +57,14 @@ type DraftBook struct {
 const maxDraftText = 200_000
 const maxDraftFiles = 100
 
-type rawDraft struct {
+// RawDraft 是客户端给的草稿（未校验）。
+type RawDraft struct {
 	Text  any   `json:"text"`
 	Files []any `json:"files"`
 }
 
 // validateDraft 与 validateDraft 一致：空草稿等于没有草稿；超限或坏文件视为无效。
-func validateDraft(raw rawDraft) (Draft, bool) {
+func validateDraft(raw RawDraft) (Draft, bool) {
 	text, _ := raw.Text.(string)
 	if len(text) > maxDraftText*2 {
 		return Draft{}, false
@@ -94,13 +95,13 @@ func validateDraft(raw rawDraft) (Draft, bool) {
 // Drafts 读草稿本；单条坏了就当它不存在。
 func Drafts(profileDir string) (*DraftBook, error) {
 	var value struct {
-		Sessions    map[string]rawDraft `json:"sessions"`
-		NewSessions map[string]rawDraft `json:"newSessions"`
+		Sessions    map[string]RawDraft `json:"sessions"`
+		NewSessions map[string]RawDraft `json:"newSessions"`
 	}
 	if _, err := readJSON(filepath.Join(profileDir, "drafts.json"), &value); err != nil {
 		return nil, err
 	}
-	book := func(input map[string]rawDraft) map[string]Draft {
+	book := func(input map[string]RawDraft) map[string]Draft {
 		out := map[string]Draft{}
 		for key, raw := range input {
 			if draft, ok := validateDraft(raw); ok {
