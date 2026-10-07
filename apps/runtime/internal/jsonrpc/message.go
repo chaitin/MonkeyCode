@@ -52,6 +52,11 @@ func InvalidParamsData(data map[string]any) *Error {
 	return &Error{Code: CodeInvalidParams, Message: "Invalid params", Data: data}
 }
 
+// InvalidRequest 以原因码拒绝整个请求（如 capability_only、files_unavailable）。
+func InvalidRequest(reason string) *Error {
+	return &Error{Code: CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": reason}}
+}
+
 func Internal(message string) *Error {
 	return &Error{Code: CodeInternalError, Message: message}
 }

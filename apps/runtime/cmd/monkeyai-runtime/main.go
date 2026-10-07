@@ -11,9 +11,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -89,6 +89,7 @@ func serve(args []string) int {
 	if boot.WebOrigin != "" {
 		origins = append(origins, boot.WebOrigin)
 	}
+	files := httpserver.NewWorkspaceFiles(a.WorkspaceCwd)
 	var server *httpserver.Server
 	server, err = httpserver.Start(httpserver.Options{
 		Origins: origins,
@@ -103,13 +104,13 @@ func serve(args []string) int {
 				logf("acp connection closed (websocket)")
 			}()
 		},
-		// /files 的签名地址还没移植：任何授权都当作无效
-		Files: func(w http.ResponseWriter, _ *http.Request, _, _ string) { w.WriteHeader(http.StatusForbidden) },
+		Files: files.Serve,
 	})
 	if err != nil {
 		logf("http listen failed: %v", err)
 		return 1
 	}
+	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
 	// token 只在 init 里，不进日志
 	logf("http listening on 127.0.0.1:%d", server.Port)
 	if err := host.WriteReady(os.Stdout, app.Version, server.Port); err != nil {

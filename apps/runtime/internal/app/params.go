@@ -159,3 +159,101 @@ func (p params) requireThinking(key string, nullable bool) (*engine.Thinking, bo
 	}
 	return p.optionalThinking(key, nullable)
 }
+
+// fieldRule 是方法表里一个参数字段的规则。
+type fieldRule struct {
+	Key      string
+	Type     string
+	Enum     []string
+	Optional bool
+	Nullable bool
+}
+
+func matchesKind(kind string, value any) bool {
+	switch kind {
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "number":
+		_, ok := value.(float64)
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	case "array":
+		_, ok := value.([]any)
+		return ok
+	case "string[]":
+		list, ok := value.([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range list {
+			if _, ok := item.(string); !ok {
+				return false
+			}
+		}
+		return true
+	case "thinking":
+		object, ok := value.(map[string]any)
+		if !ok {
+			return false
+		}
+		if _, ok := object["enabled"].(bool); !ok {
+			return false
+		}
+		if effort, present := object["effort"]; present && effort != nil {
+			if _, ok := effort.(string); !ok {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// validateShape 按方法表逐字段校验：枚举缺失或不在枚举里 invalid_<字段>；必填缺失 missing_<字段>；类型不对 invalid_<字段>。
+func validateShape(method string, p params) error {
+	rules, ok := methodFields[method]
+	if !ok {
+		return nil
+	}
+	for _, rule := range rules {
+		value, present := p[rule.Key]
+		if rule.Enum != nil {
+			s, isString := value.(string)
+			if !present || !isString {
+				return jsonrpc.InvalidParams("invalid_" + rule.Key)
+			}
+			found := false
+			for _, candidate := range rule.Enum {
+				if candidate == s {
+					found = true
+				}
+			}
+			if !found {
+				return jsonrpc.InvalidParams("invalid_" + rule.Key)
+			}
+			continue
+		}
+		if !present {
+			if rule.Optional {
+				continue
+			}
+			return jsonrpc.InvalidParams("missing_" + rule.Key)
+		}
+		if value == nil {
+			if rule.Nullable {
+				continue
+			}
+			return jsonrpc.InvalidParams("invalid_" + rule.Key)
+		}
+		if !matchesKind(rule.Type, value) {
+			return jsonrpc.InvalidParams("invalid_" + rule.Key)
+		}
+	}
+	return nil
+}

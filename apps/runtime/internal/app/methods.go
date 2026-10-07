@@ -25,6 +25,9 @@ func (a *App) withParams(method string, run func(ctx context.Context, conn *json
 		if err != nil {
 			return nil, err
 		}
+		if err := validateShape(method, p); err != nil {
+			return nil, err
+		}
 		return run(ctx, conn, p)
 	})
 }
@@ -44,6 +47,7 @@ func (a *App) registerMethods() {
 	a.registerACP()
 	a.registerSessionReads()
 	a.registerSessionWrites()
+	a.registerWorkspace()
 	a.registerConfig()
 }
 

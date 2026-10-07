@@ -17,6 +17,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
 )
 
@@ -2280,6 +2281,7 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 	if s.phase == PhaseRunning {
 		setPhase(s, PhaseReady, m.log)
 	}
+	workspace.ForgetIndex(s.stored.Cwd)
 	m.unconfirmSteers(s)
 	if info.StopReason != "complete" {
 		m.pauseQueue(s, false)

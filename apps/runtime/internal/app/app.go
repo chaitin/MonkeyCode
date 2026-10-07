@@ -61,6 +61,7 @@ type App struct {
 	engine     *engine.OhMyAgent
 	clients    *session.Registry
 	sessions   *session.Manager
+	files      *attachedFiles
 	mu         sync.Mutex
 	closing    bool
 	engineOnce *engineStart
@@ -259,6 +260,9 @@ func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool
 	}
 	a.library.ForgetSession(id)
 	_ = a.local.ForgetSessionDraft(id)
+	if files, err := a.requireFiles(); err == nil {
+		files.service.Forget(id)
+	}
 	if stored != nil {
 		a.removeDefaultWorkspace(stored, deleteWorkspace)
 	}
