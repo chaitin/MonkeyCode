@@ -123,15 +123,15 @@ test('image slide browser preview publishes relative assets without inlining the
   const requested: string[] = []
   const published: string[] = []
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
+    '@/services/acp': { connect: async () => ({ request: async (method: string, { path, content }: { path: string; content?: string }) => {
+      if (method === '_monkeyai/workspace/publish') {
+        published.push(content!)
+        return { url: 'http://127.0.0.1:1234/files/grant/preview' }
+      }
       requested.push(path)
       if (path.endsWith('index.html')) return { kind: 'html', content: '<img src="assets/slide.png">' }
       return { kind: 'image', imageUrl: `data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}` }
     } }) },
-    '@/services/host': { host: { htmlPreview: { publish: async (_scope: unknown, _path: string, content: string) => {
-      published.push(content)
-      return 'http://127.0.0.1:1234/preview'
-    } } } },
   })
   const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
   function Preview() {

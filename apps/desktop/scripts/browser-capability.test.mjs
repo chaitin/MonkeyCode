@@ -84,3 +84,35 @@ test('main registers the browser capability over WebSocket and the page reads it
   await until(async () => (await state('session1')).reason === 'session_not_registered', 'state read with the new credentials')
   assert.notEqual(service.hostDescriptor.bearer, firstBearer)
 })
+
+test('the render capability renders through /cap and refuses bad requests', { timeout: 30_000 }, async t => {
+  const { renderCapability } = await import('../src/main/capabilities/render.ts')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-render-capability-'))
+  const engine = Object.assign(new EventEmitter(), { info: { name: 'test', version: '1', protocolVersion: '1', capabilities: [] }, start: async () => engine.info, stop: async () => {}, listExperts: async () => [] })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), log: () => {} })
+  const http = await startHttpServer({ origins: [], acp: stream => runtime.app.connect(stream), capability: name => runtime.capabilityTarget(name) })
+  const endpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
+  const renders = []
+  let account = 'account1'
+  const render = renderCapability({ version: 'test', accountId: () => account, render: async (ownerId, scope, path, html, width, height) => { renders.push({ ownerId, scope, path, html, width, height }); return 'data:image/jpeg;base64,AAAA' } })
+  await render.start()
+  const host = new CapabilityHost({ providers: [], onSessionDeleted() {}, log() {} })
+  t.after(async () => { host.disconnect(); await render.close(); await http.close(); await runtime.shutdown(); rmSync(root, { recursive: true, force: true }) })
+  host.connect(endpoint)
+  host.addProvider(render)
+  const mcp = new Client({ name: 'design', version: '1' })
+  await until(async () => {
+    try { await mcp.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, 'monkeyai-render')), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } })); return true } catch { return false }
+  }, 'render registration')
+  t.after(() => mcp.close())
+  const result = await mcp.callTool({ name: 'render_html', arguments: { session_id: 'session1', path: 'deck/1.html', html: '<p>hi</p>', width: 640, height: 360 } })
+  assert.deepEqual(result.structuredContent.result, { data_url: 'data:image/jpeg;base64,AAAA' })
+  assert.deepEqual(renders, [{ ownerId: -1, scope: { accountId: 'account1', sessionId: 'session1' }, path: 'deck/1.html', html: '<p>hi</p>', width: 640, height: 360 }])
+  await assert.rejects(mcp.callTool({ name: 'render_html', arguments: { session_id: '../x', path: 'a', html: '', width: 640, height: 360 } }), /invalid_render_request/)
+  await assert.rejects(mcp.callTool({ name: 'render_html', arguments: { session_id: 's', path: 'a', html: '', width: 20000, height: 360 } }), /invalid_preview_bounds/)
+  account = null
+  await assert.rejects(mcp.callTool({ name: 'render_html', arguments: { session_id: 's', path: 'a', html: '', width: 640, height: 360 } }), /invalid_render_request/)
+  // 直连能力不经 runtime：没有能力自己的凭据就进不去
+  const direct = await fetch(render.manifest?.() ? render.manifest().provides.mcp[0].url : 'http://127.0.0.1:1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => ({ status: 0 }))
+  assert.ok([401, 0].includes(direct.status))
+})

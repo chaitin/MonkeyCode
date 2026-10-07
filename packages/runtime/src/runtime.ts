@@ -12,6 +12,7 @@ import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai
 import type { CapabilitiesSnapshot, SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
 import { CapabilityConflictError, CapabilityRegistry } from './capabilities/registry.ts'
 import { CapabilitySessions } from './capabilities/sessions.ts'
+import { WorkspaceFiles } from './http/files.ts'
 import type { BillingClient } from './server/billing-client.ts'
 import type { FeedbackClient } from './server/feedback-client.ts'
 import type { Engine } from './engines/types.ts'
@@ -126,6 +127,8 @@ export class Runtime {
   private readonly onSessionDeleted?: (sessionId: string) => void
   private readonly capabilityRegistry = new CapabilityRegistry()
   private readonly capabilities: CapabilitySessions
+  /** /files 的签名地址；本机 HTTP 面起来后才有 */
+  private files: { base: string; service: WorkspaceFiles } | null = null
   private closing = false
   private engineStarted: Promise<void> | null = null
   /** 进行中的本机 MCP 连接测试；关停时一并取消，不让子进程留下来 */
@@ -313,6 +316,18 @@ export class Runtime {
     await this.mediaMcp.close()
   }
 
+  /** 本机 HTTP 面起来了：开始签发 /files 地址 */
+  attachHttp(httpBase: string): WorkspaceFiles {
+    const service = new WorkspaceFiles(sessionId => this.store.get(sessionId)?.cwd)
+    this.files = { base: httpBase, service }
+    return service
+  }
+
+  private requireFiles(): { base: string; service: WorkspaceFiles } {
+    if (!this.files) throw RequestError.invalidRequest({ reason: 'files_unavailable' })
+    return this.files
+  }
+
   /** 在线能力及各自此刻是否生效 */
   private capabilitiesSnapshot(): CapabilitiesSnapshot {
     const snapshot = this.capabilityRegistry.snapshot()
@@ -477,6 +492,24 @@ export class Runtime {
           ...spec(M.workspaceDiff),
           ({ params }) => workspaceDiff(this.store, params.sessionId, params.path),
         )
+        .onRequest(...spec(M.workspaceLink), ({ params }) => {
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          const files = this.requireFiles()
+          try { return { url: files.base + files.service.link(params.sessionId, params.path, params.ttl) } }
+          catch (error) { throw RequestError.invalidParams({ reason: (error as Error).message }) }
+        })
+        .onRequest(...spec(M.workspacePublish), ({ params }) => {
+          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
+          const files = this.requireFiles()
+          try { return { url: files.base + files.service.publish(params.sessionId, params.path, params.content) } }
+          catch (error) { throw RequestError.invalidParams({ reason: (error as Error).message }) }
+        })
+        .onRequest(...spec(M.sessionWorkspace), ({ params }) => {
+          const stored = this.store.get(params.sessionId)
+          if (!stored) throw RequestError.resourceNotFound(params.sessionId)
+          if (!isAbsolute(stored.cwd) || !folderAvailable(stored.cwd)) throw RequestError.invalidParams({ reason: 'invalid_workspace' })
+          return { cwd: stored.cwd }
+        })
         // 输入框 @ 引用文件的候选；首页还没有会话，只能给选好的文件夹，校验与 session/new 的 cwd 一致
         .onRequest(
           ...spec(M.workspaceSearch),
@@ -1106,6 +1139,7 @@ export class Runtime {
     await this.sessions.deleteSession(id)
     await this.capabilities.revoke(id, true, stored ? { id, cwd: stored.cwd, ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) } : undefined)
     this.store.delete(id)
+    this.files?.service.forget(id)
     this.library.forgetSession(id)
     this.local.forgetSessionDraft(id)
     if (stored) await this.removeDefaultWorkspace(stored, options.deleteWorkspace === true)

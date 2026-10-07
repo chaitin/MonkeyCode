@@ -64,6 +64,7 @@ import type { ClientRegistry } from './client-registry.ts'
 import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { NEW_SESSION_PREPARATION_MS, SessionResources } from './session-resources.ts'
+import { OneShotSessions } from './one-shot.ts'
 import { scopeOf, type CapabilityScope, type CapabilitySessions } from '../capabilities/sessions.ts'
 import { designSelection, initializeDesignTask, persistDesignStyleDecision, resourceRef, validateProviderResult, type DesignProvider } from './design-task.ts'
 
@@ -125,6 +126,7 @@ export interface SessionManagerDeps {
 
 export class SessionManager {
   readonly resources: SessionResources
+  private readonly oneShots: OneShotSessions
   private readonly deps: SessionManagerDeps
   private readonly approvals: ApprovalQueue
   private readonly sessions = new Map<string, LiveSession>()
@@ -165,6 +167,7 @@ export class SessionManager {
       decorateConfig: (s, resourceConfig) => this.decorateDesignConfig(s.stored.id, s.stored.cwd, s.stored.design, resourceConfig),
       preloadTools: (s, config) => s.stored.design ? (s.stored.design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, config) : DESIGN_PRELOAD_TOOLS) : undefined,
     })
+    this.oneShots = new OneShotSessions(engine, line => deps.log(line))
     this.bindEngine()
   }
 
@@ -260,6 +263,7 @@ export class SessionManager {
 
   /** 连接断开时由注册表回调：它手里的审批改投他处 */
   onClientClosed(): void {
+    this.oneShots.releaseOrphans(cx => this.deps.clients.alive(cx))
     this.approvals.retarget()
     for (const s of this.sessions.values()) {
       const abandoned = [...(s.queueEdits ?? [])].filter(([, edit]) => edit.owner && !this.deps.clients.alive(edit.owner))
@@ -1045,9 +1049,31 @@ export class SessionManager {
 
   // ---------- 生命周期 ----------
 
+  /**
+   * 一次性会话（_meta.runOnce）：只装点名的能力，不带账号资源，不写记录也不进列表；跑完一轮即删除。
+   * 没人能应答审批，默认免审批模式；必须给出已存在的工作目录与模型
+   */
+  private async newOneShot(cwd: string, meta: Record<string, unknown>, cx: AgentContext): Promise<NewSessionResponse> {
+    if (!cwd.trim() || !isAbsolute(cwd) || !folderAvailable(cwd)) throw RequestError.invalidParams({ reason: 'invalid_cwd' })
+    if (typeof meta.model !== 'string' || !meta.model) throw RequestError.invalidParams({ reason: 'missing_model' })
+    const mode = (typeof meta.mode === 'string' ? meta.mode : 'bypassPermissions') as PermissionMode
+    if (!MODES.some((item) => item.id === mode)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
+    const capabilities = capabilityPayloads(meta.capabilities)
+    const configuration = this.sessionConfig(meta.model, (Object.hasOwn(meta, 'thinking') ? meta.thinking : this.deps.local.modelThinking()[meta.model] ?? null) as ModelThinking | null)
+    await this.deps.ensureEngine()
+    await this.deps.capabilities?.ready()
+    const prepared = capabilities ? await this.deps.engine.prepareSession?.() : undefined
+    const scope: CapabilityScope = { ...(prepared ? { id: prepared.sessionId } : {}), cwd, ...(capabilities ? { capabilities } : {}), namedOnly: true }
+    const empty: EngineResourceConfig = { revision: 1, rules: [], skills: [], experts: [], builtin_tools: {}, mcp_config: { servers: [] } }
+    const resourceConfig = this.resources.decorate(empty, { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, scope)
+    const sessionId = await this.oneShots.create({ ...(prepared ? { sessionId: prepared.sessionId } : {}), cwd, ...configuration, permissionMode: mode, resourceConfig, preloadTools: this.resources.preloadTools(resourceConfig, scope) }, this.deps.clients.link(cx))
+    return { sessionId, modes: this.modeState(mode), _meta: { runOnce: true, cwd, model: meta.model } }
+  }
+
   async newSession(cwd: string, meta: Record<string, unknown> | null, cx: AgentContext): Promise<NewSessionResponse> {
     const { engine, store, projects, local, models, profileDir } = this.deps
     if (this.deps.closing()) throw new Error('Runtime is shutting down')
+    if (meta?.runOnce === true) return this.newOneShot(cwd, meta, cx)
     const projectId = typeof meta?.projectId === 'string' && meta.projectId ? meta.projectId : undefined
     const selectedDesign = designSelection(meta?.design)
     const capabilities = capabilityPayloads(meta?.capabilities)
@@ -1221,6 +1247,7 @@ export class SessionManager {
   }
 
   async closeSession(id: string): Promise<void> {
+    if (this.oneShots.has(id)) return this.oneShots.release(id)
     this.deps.canvasMcp.release(id)
     this.deps.mediaMcp.release(id)
     const s = this.sessions.get(id)
@@ -1668,6 +1695,7 @@ export class SessionManager {
   }
 
   async prompt(id: string, blocks: ContentBlock[], cx: AgentContext): Promise<PromptResponse> {
+    if (this.oneShots.has(id)) return this.oneShots.prompt(id, blocks.map(block => block.type === 'text' ? block.text : '').filter(Boolean).join('\n'), this.deps.clients.link(cx))
     const s = this.must(id)
     const queue = this.deps.store.queue(id)
     if (s.submission || this.busy(s) || !queue.paused && queue.messages.length) throw RequestError.invalidRequest('session is busy')
@@ -1705,6 +1733,7 @@ export class SessionManager {
   }
 
   async cancel(id: string): Promise<void> {
+    if (this.oneShots.has(id)) { await this.oneShots.cancel(id); return }
     const s = this.must(id)
     if (s.stored.parent) return this.cancelChild(s)
     this.pauseQueue(s, true)

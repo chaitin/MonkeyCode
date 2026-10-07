@@ -107,9 +107,10 @@ export class HtmlPreviewHost {
     return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
   }
 
-  async render(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
+  /** 隐藏窗口里渲染一页 HTML 并截图；ownerId 只用来归属临时文档（窗口 ID，或能力调用方的固定 ID） */
+  async render(ownerId: number, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
     if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
-    const url = this.documents.create(owner.id, scope, path, content)
+    const url = this.documents.create(ownerId, scope, path, content)
     const renderer = new BrowserWindow({
       show: false,
       frame: false,
@@ -141,7 +142,7 @@ export class HtmlPreviewHost {
       if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
     } finally {
-      this.documents.revoke(owner.id, url)
+      this.documents.revoke(ownerId, url)
       if (!renderer.isDestroyed()) renderer.destroy()
     }
   }

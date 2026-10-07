@@ -14,7 +14,7 @@ import type { GatewayKey, RuntimeEndpoint } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
 import { activateBrowserRuntime, browserService, closeBrowserRuntime, setBrowserCapabilityListener } from './browser/setup'
 import { browserCapability } from './browser/capability'
-import { CapabilityHost } from './capabilities/host'
+import { CapabilityHost, type CapabilityProvider } from './capabilities/host'
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
@@ -270,6 +270,17 @@ function revokeDeviceKey(): Promise<void> {
     proc.on('message', onMessage)
     proc.postMessage({ type: 'logout' })
   })
+}
+
+/** 后来才准备好的能力提供方（渲染能力由工作区宿主建好后加入） */
+export function addCapabilityProvider(provider: CapabilityProvider): void {
+  capabilities?.addProvider(provider)
+}
+
+/** main 自己向当前账号的运行时发请求（经能力连接） */
+export async function runtimeRequest<T>(method: string, params: unknown): Promise<T> {
+  if (!capabilities || !endpoint) throw new Error(ErrorCode.runtimeUnavailable)
+  return capabilities.request<T>(method, params)
 }
 
 /** 页面要连运行时：按需拉起并等它就绪；拿不到时抛出页面认得的错误码 */

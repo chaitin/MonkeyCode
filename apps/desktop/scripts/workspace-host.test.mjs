@@ -30,15 +30,15 @@ function fixture() {
   class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount') }
   let removal = async () => {}
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
-    electron: { app: { on() {} }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
+    electron: { app: { on() {}, getVersion: () => '0.0.0-test' }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
     '@monkeyai/host-bridge': bridge,
     './accounts': { addAccountChangeListener() {}, currentAccount: () => null, isLoggedIn: () => false, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
     './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
-    './preview-http': { PreviewHttp: class { publish = async () => ''; close = async () => {} } },
     './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
-    './runtime': { setSessionDeletedListener() {} },
+    './runtime': { setSessionDeletedListener() {}, runtimeRequest: async () => ({ cwd: '' }), addCapabilityProvider() {} },
+    './capabilities/render': { renderCapability: () => ({ id: 'render', manifest: () => null, start: async () => {}, close: async () => {} }) },
     './browser/setup': { removeBrowserAccount: record('removeBrowserAccount') },
     './browser/research': { bindEmbeddedBrowser() {} },
   })

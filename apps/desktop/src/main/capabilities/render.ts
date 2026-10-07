@@ -1,0 +1,55 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import type { CapabilityManifest } from '@monkeyai/protocol'
+import type { CapabilityProvider } from './host'
+import { startLoopbackMcp, structuredResult } from './mcp-endpoint.ts'
+
+// 渲染能力 monkeyai-render（docs/RUNTIME-ARCHITECTURE.md 第 4.1、6 节）：在隐藏窗口里渲染一页 HTML 并截图。
+// 给设计能力做视觉检查用，不进引擎配置（agent: false），经 runtime 的 /cap 转发调用。
+
+export const RENDER_MCP_NAME = 'monkeyai-render'
+const TOOLS = [{
+  name: 'render_html',
+  description: 'Render one HTML page in an isolated hidden window and return a JPEG screenshot as a data URL. Inline every asset first; the page cannot load workspace files or the network.',
+  inputSchema: { type: 'object' as const, properties: { session_id: { type: 'string' }, path: { type: 'string' }, html: { type: 'string' }, width: { type: 'integer', minimum: 64, maximum: 16384 }, height: { type: 'integer', minimum: 64, maximum: 16384 } }, required: ['session_id', 'path', 'html', 'width', 'height'], additionalProperties: false },
+}]
+/** 能力调用方的临时文档归属；窗口 ID 都是正数 */
+const RENDER_OWNER = -1
+
+export interface RenderOptions {
+  version: string
+  /** 当前账号；渲染用它的预览分区 */
+  accountId(): string | null
+  render(ownerId: number, scope: { accountId: string; sessionId: string }, path: string, html: string, width: number, height: number): Promise<string>
+}
+
+export function renderCapability(options: RenderOptions): CapabilityProvider & { start(): Promise<void>; close(): Promise<void> } {
+  const bearer = randomBytes(32).toString('base64url')
+  let server: Awaited<ReturnType<typeof startLoopbackMcp>> | null = null
+  return {
+    id: 'render',
+    async start() {
+      server ??= await startLoopbackMcp({
+        name: RENDER_MCP_NAME,
+        path: '/mcp/render',
+        tools: TOOLS,
+        authenticate: token => token.length === bearer.length && timingSafeEqual(Buffer.from(token), Buffer.from(bearer)),
+        call: async (name, args) => {
+          if (name !== 'render_html') throw new Error('unsupported_tool')
+          const accountId = options.accountId()
+          const { session_id: sessionId, path, html, width, height } = args as Record<string, unknown>
+          if (!accountId || typeof sessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) || typeof path !== 'string' || typeof html !== 'string') throw new Error('invalid_render_request')
+          if (![width, height].every(value => Number.isInteger(value) && (value as number) >= 64 && (value as number) <= 16_384)) throw new Error('invalid_preview_bounds')
+          return structuredResult({ data_url: await options.render(RENDER_OWNER, { accountId, sessionId }, path, html, width as number, height as number) })
+        },
+      })
+    },
+    manifest(): CapabilityManifest | null {
+      if (!server || !options.accountId()) return null
+      return { schema_version: 1, kind: 'capability', id: 'render', version: options.version, provides: { mcp: [{ name: RENDER_MCP_NAME, url: server.url, headers: { Authorization: 'Bearer ' + bearer }, agent: false, tools: TOOLS.map(tool => tool.name) }] } }
+    },
+    async close() {
+      await server?.close()
+      server = null
+    },
+  }
+}

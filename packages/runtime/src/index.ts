@@ -22,6 +22,7 @@ import { AgentApi } from './server/api.ts'
 import { BillingClient } from './server/billing-client.ts'
 import { FeedbackClient } from './server/feedback-client.ts'
 import { startHttpServer, type RuntimeHttpServer } from './http/server.ts'
+import type { WorkspaceFiles } from './http/files.ts'
 import { readJson, writeJson } from './store/files.ts'
 import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
@@ -64,6 +65,7 @@ log(`engine dir: ${engine.engineDir}`)
 let runtime: Runtime | null = null
 let hostLink: HostLink | null = null
 let httpServer: RuntimeHttpServer | null = null
+let files: WorkspaceFiles | null = null
 
 function attach(stream: Stream, transport: 'websocket' | 'message-port'): void {
   log(`acp connection opened (${transport})`)
@@ -75,7 +77,13 @@ function attach(stream: Stream, transport: 'websocket' | 'message-port'): void {
 async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer | null> {
   let server: RuntimeHttpServer
   try {
-    server = await startHttpServer({ origins, acp: (stream) => attach(stream, 'websocket'), log, capability: (name) => runtime?.capabilityTarget(name) })
+    server = await startHttpServer({
+      origins,
+      acp: (stream) => attach(stream, 'websocket'),
+      log,
+      capability: (name) => runtime?.capabilityTarget(name),
+      files: (request, response, grant, path) => files?.serve(request, response, grant, path) ?? response.writeHead(404).end(),
+    })
   } catch (error) {
     log(`http server failed to start: ${(error as Error).message}`)
     return null
@@ -85,6 +93,7 @@ async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer 
     return null
   }
   httpServer = server
+  files = runtime!.attachHttp(`http://127.0.0.1:${server.port}`)
   // token 只进 ready 消息，不进日志
   log(`http listening on 127.0.0.1:${server.port}`)
   return server

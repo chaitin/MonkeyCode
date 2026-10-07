@@ -41,6 +41,12 @@ export class CapabilityHost {
     this.options = options
   }
 
+  /** 后来才准备好的能力（例如渲染能力等工作区宿主建好）：加入并在连接上注册 */
+  addProvider(provider: CapabilityProvider): void {
+    if (!this.options.providers.some(item => item.id === provider.id)) this.options.providers.push(provider)
+    this.refresh(provider.id)
+  }
+
   /** runtime 就绪：连到它给出的地址 */
   connect(endpoint: RuntimeEndpoint): void {
     if (this.endpoint && this.endpoint.httpBase === endpoint.httpBase && this.endpoint.token === endpoint.token && this.connection) return
@@ -61,6 +67,18 @@ export class CapabilityHost {
     this.connection = null
     this.ready = null
     connection?.close()
+  }
+
+  /** 以能力进程的连接向 runtime 发一个请求（例如查会话的工作目录）；还没连上时等一会儿 */
+  async request<T>(method: string, params: unknown, timeoutMs = 10_000): Promise<T> {
+    const deadline = Date.now() + timeoutMs
+    while (!this.ready || !this.connection) {
+      if (!this.endpoint || Date.now() > deadline) throw new Error('runtime_unavailable')
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const connection = this.connection
+    await this.ready
+    return connection.agent.request<T>(method, params)
   }
 
   /** 能力的清单变了（凭据轮换、可用性变化）：按新清单重新注册，或者注销 */

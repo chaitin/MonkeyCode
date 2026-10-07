@@ -8,12 +8,13 @@ import { WebSocketServer } from 'ws'
 import { webSocketStream } from '../acp/websocket.ts'
 import { proxyCapability, type CapabilityTarget } from './capability-proxy.ts'
 
-// runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：/acp、/cap/<server>/mcp、/health，/files 以后加在这里。
+// runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：/acp、/cap/<server>/mcp、/files/<grant>/<path>、/health。
 // 只监听 127.0.0.1，端口由系统分配，每次启动换一个 32 字节的 token。每个请求先过三道检查：
 //   Host 必须是 127.0.0.1:<port>，挡住 DNS rebinding；
 //   带 Origin 的必须在白名单里，挡住网页发起的跨站请求；没有 Origin 的是本机的非浏览器客户端；
 //   token：HTTP 请求放 Authorization: Bearer，WebSocket 握手放子协议，因为浏览器的 WebSocket 不能带自定义头。
 // 页面的 fetch 是跨源请求：白名单来源拿到 CORS 头；预检请求不带 token，只过前两道检查。
+// /files 的地址要放进 <img> 与预览窗口，授权是路径里的签名（http/files.ts），不要主 token。
 
 /** 单帧上限。MessagePort 没有上限，这里只防失控的客户端：要盖住经 ACP 以 data URL 回传的最大画布预览截图（16384² 的 JPEG） */
 const MAX_FRAME_BYTES = 256 * 1024 * 1024
@@ -28,9 +29,12 @@ export interface RuntimeHttpOptions {
   maxFrameBytes?: number
   /** /cap/<server>/mcp 的转发目标；没有注册这个服务时返回 undefined */
   capability?(server: string): CapabilityTarget | undefined
+  /** /files/<grant>/<path>：签名在 grant 里，由 http/files.ts 校验 */
+  files?(request: IncomingMessage, response: ServerResponse, grant: string, path: string): void
 }
 
 const CAP_PATH = /^\/cap\/([^/]+)\/mcp$/
+const FILES_PATH = /^\/files\/([^/]+)\/(.+)$/
 const CORS_ALLOW_HEADERS = 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id'
 const CORS_EXPOSE_HEADERS = 'mcp-session-id, mcp-protocol-version, www-authenticate'
 
@@ -73,8 +77,10 @@ export async function startHttpServer(options: RuntimeHttpOptions): Promise<Runt
       response.writeHead(204, { 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-allow-headers': CORS_ALLOW_HEADERS, 'access-control-max-age': '600' })
       return response.end()
     }
-    if (!matches(bearer(request.headers.authorization), token)) return reply(response, 401)
     const path = new URL(request.url ?? '/', 'http://runtime.invalid').pathname
+    const file = FILES_PATH.exec(path)
+    if (file && options.files) return options.files(request, response, file[1], file[2])
+    if (!matches(bearer(request.headers.authorization), token)) return reply(response, 401)
     if (request.method === 'GET' && path === '/health') return reply(response, 200, { status: 'ok' })
     const cap = CAP_PATH.exec(path)
     if (cap) {

@@ -11,8 +11,6 @@ export interface HtmlPreviewHost {
   /** 在隔离且不可见的原生视图中按指定尺寸渲染并截图。 */
   render(scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string>
   revoke(url: string): Promise<void>
-  /** 发布到本机回环地址，供内置浏览器打开并交互。 */
-  publish(scope: WorkspaceScope, path: string, content: string): Promise<string>
   /** 预览视图获得焦点时，左右方向键由宿主转回页面翻页。 */
   onPageTurn?(listener: (delta: 1 | -1) => void): () => void
 }

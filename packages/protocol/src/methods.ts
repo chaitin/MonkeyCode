@@ -275,6 +275,9 @@ export const MONKEYAI_METHODS = {
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
   workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
+  workspaceLink: request<{ sessionId: string; path: string; ttl?: number }>('_monkeyai/workspace/link', '会话工作区内一个文件的限时地址，放进 <img> 或预览窗口；ttl 毫秒，默认 12 小时、最长 24 小时', shape({ ...session, path: 'string', ttl: 'number?' })),
+  workspacePublish: request<{ sessionId: string; path: string; content: string }>('_monkeyai/workspace/publish', '把一页 HTML 挂到会话下的这个路径上，返回限时地址供内置浏览器打开；同目录的资源从工作区读', shape({ ...session, path: 'string', content: 'string' })),
+  sessionWorkspace: request<{ sessionId: string }>('_monkeyai/session/workspace', '会话的工作目录，宿主据此开终端、预览与内置浏览器', shape(session)),
   workspaceSearch: request<WorkspaceSearchRequest>('_monkeyai/workspace/search', '按模糊查询搜索工作区里的文件和目录；给会话 id，或首页选好的文件夹', workspaceSearchParams),
 
   // ---------- 运行时与设置 ----------

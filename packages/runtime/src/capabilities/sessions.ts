@@ -15,6 +15,8 @@ export interface CapabilityScope {
   id?: string
   cwd: string
   capabilities?: Record<string, Record<string, unknown>>
+  /** 一次性会话只装点名的能力，不装 auto 的 */
+  namedOnly?: boolean
 }
 
 interface Registration {
@@ -104,7 +106,7 @@ export class CapabilitySessions {
       const { manifest } = capability
       const payload = scope.capabilities?.[manifest.id]
       const named = Boolean(payload)
-      if (!named && !manifest.session?.auto) return []
+      if (!named && (!manifest.session?.auto || scope.namedOnly)) return []
       const profileName = typeof payload?.profile === 'string' ? payload.profile : 'default'
       const profile = manifest.session?.profiles?.[profileName] ?? {}
       return [{ capability, profile, named, ...(payload ? { payload } : {}) }]
