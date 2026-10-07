@@ -16,6 +16,8 @@ export class ClientRegistry {
   private readonly clients = new Map<unknown, AgentContext>()
   private readonly sessions = new Map<string, SessionLinks>()
   private readonly snapshotClients = new Set<unknown>()
+  /** 能力进程的连接：注册能力、收生命周期请求，不是给人看的界面，审批与提问不投给它 */
+  private readonly capabilityClients = new Set<unknown>()
 
   private readonly onClosed: (key: unknown) => void
 
@@ -38,6 +40,7 @@ export class ClientRegistry {
   private remove(key: unknown): void {
     this.clients.delete(key)
     this.snapshotClients.delete(key)
+    this.capabilityClients.delete(key)
     for (const links of this.sessions.values()) {
       links.watchers.delete(key)
       if (links.last && this.keyOf(links.last) === key) links.last = null
@@ -55,6 +58,13 @@ export class ClientRegistry {
     return this.snapshotClients.has(this.keyOf(cx))
   }
 
+  /** initialize 时声明 _meta.role = 'capability' 的连接 */
+  setCapabilityClient(cx: AgentContext, enabled: boolean): void {
+    const key = this.keyOf(cx)
+    if (enabled) this.capabilityClients.add(key)
+    else this.capabilityClients.delete(key)
+  }
+
   /** 请求级上下文换成连接级上下文，后者在连接关闭前一直可用 */
   link(cx: AgentContext): AgentContext {
     return this.clients.get(this.keyOf(cx)) ?? cx
@@ -64,9 +74,9 @@ export class ClientRegistry {
     return Boolean(cx) && this.clients.has(this.keyOf(cx!))
   }
 
-  /** 最近连上的客户端；没有任何连接时为空 */
+  /** 最近连上的界面客户端；没有时为空。能力进程的连接不算 */
   latest(): AgentContext | null {
-    return [...this.clients.values()].at(-1) ?? null
+    return [...this.clients.entries()].filter(([key]) => !this.capabilityClients.has(key)).at(-1)?.[1] ?? null
   }
 
   /** 给所有在线连接发一条通知 */

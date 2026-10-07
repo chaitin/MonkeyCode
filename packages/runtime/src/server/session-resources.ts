@@ -18,7 +18,7 @@ import { localMcpFile } from '../store/resource-paths.ts'
 import { ruleFilePath } from '../store/rule-files.ts'
 import { isActive, setPhase, type LiveSession } from './live-session.ts'
 import { ApiError } from './api.ts'
-import type { HostResources } from './host-resources.ts'
+import { scopeOf, type CapabilityScope, type CapabilitySessions } from '../capabilities/sessions.ts'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../builtin/design-expert-resource.ts'
 
 // 会话资源协调：把账号资源目录、会话的资源选择和连接器解析组合成引擎的 resource_config，
@@ -62,7 +62,7 @@ class SkillPreparationError extends Error {
 }
 
 export interface SessionResourcesDeps {
-  hostResources?: HostResources
+  capabilities?: CapabilitySessions
   engine: Engine
   library: ResourceLibrary
   local: LocalConfig
@@ -102,8 +102,13 @@ export class SessionResources {
     return this.deps.library
   }
 
-  preloadTools(config: EngineResourceConfig): string[] {
-    return selectedPreloadTools(config, this.deps.hostResources?.preloadTools(config))
+  preloadTools(config: EngineResourceConfig, scope: CapabilityScope): string[] {
+    return selectedPreloadTools(config, this.deps.capabilities?.preloadTools(config, scope))
+  }
+
+  /** 按会话把在线能力装进配置；新建会话在拿到 ID 之前也能调用 */
+  decorate(config: EngineResourceConfig, preferences: ResourcePreferences, scope: CapabilityScope): EngineResourceConfig {
+    return this.deps.capabilities?.decorate(config, preferences, scope) ?? config
   }
 
   /** 解析被 404 拒绝后立即同步一次服务端目录（正常只有启动时和每 5 分钟一次），再把内存视图和账号目录刷到最新 */
@@ -510,9 +515,9 @@ export class SessionResources {
     if (connectionError) throw new Error(connectionError)
     const bound = { ...preferences, connector_bindings: resolved.bindings }
     const resolution = this.resolutionKey(bound, expert, catalog)
-    await this.deps.hostResources?.ready()
-    const base = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
-    const config = this.deps.hostResources?.decorate(base, bound) ?? base
+    await this.deps.capabilities?.ready()
+    // 能力在会话拿到 ID 和工作目录之后再装（newSession），这里只是账号资源
+    const config = this.library.configuration(1, this.apiKey(), expert, bound, resolved.connectors)
     this.library.retain(preparationId, config, expert)
     return { ...prepared, preferences: bound, resolved, config, resolution }
   }
@@ -589,9 +594,9 @@ export class SessionResources {
     if (this.deps.closing() || !this.deps.current(s)) { this.library.release(s.stored.id); throw new Error('Session closed during activation') }
     this.rememberConnections(s, resolved)
     if (s.connectorError) { this.library.release(s.stored.id); throw new Error(s.connectorError) }
-    await this.deps.hostResources?.ready()
+    await this.deps.capabilities?.ready()
     const baseConfig = this.library.configuration((s.stored.resourceRevision ?? 0) + 1, this.apiKey(), expert, preferences, resolved.connectors)
-    let resourceConfig = this.deps.hostResources?.decorate(baseConfig, preferences) ?? baseConfig
+    let resourceConfig = this.decorate(baseConfig, preferences, scopeOf(s))
     if (this.deps.decorateConfig) resourceConfig = await this.deps.decorateConfig(s, resourceConfig)
     const instance = s.resourceInstance = ++this.instanceSeq
     s.resourceSnapshot = undefined
@@ -600,8 +605,8 @@ export class SessionResources {
     this.clearPending(s)
     this.library.retain(s.stored.id, resourceConfig, expert)
     try {
-      await this.deps.hostResources?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
-      const create = () => engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s, resourceConfig) ?? this.preloadTools(resourceConfig) })
+      await this.deps.capabilities?.prepare(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
+      const create = () => engine.createSession({ cwd: s.stored.cwd, resume: s.stored.id, permissionMode: s.stored.mode as PermissionMode, ...configuration, expertId: s.stored.expertId, resourceConfig, preloadTools: this.deps.preloadTools?.(s, resourceConfig) ?? this.preloadTools(resourceConfig, scopeOf(s)) })
       let r: EngineSession
       try { r = await create() }
       catch (error) {
@@ -617,13 +622,13 @@ export class SessionResources {
         throw new Error('Session closed during activation')
       }
       setPhase(s, 'ready')
-      s.browserSupportsImages = Boolean(configuration.modelConfig.supports_images)
+      s.capabilitySupportsImages = Boolean(configuration.modelConfig.supports_images)
       s.resourceExpert = expert
       s.resourceError = undefined
       s.resourceSignature = this.fingerprint(resourceConfig)
       this.deps.writeState(s, { expertId: r.expertId, resourceRevision: resourceConfig.revision, resourceIds: this.ids(resourceConfig) })
       if (r.resources) this.accept(s, r.resources)
-      await this.deps.hostResources?.commit(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
+      await this.deps.capabilities?.commit(s, resourceConfig, Boolean(configuration.modelConfig.supports_images))
       if (!resolved.issues.some(issue => issue.blocking)) this.resolvedFor.set(s, { key: this.resolutionKey({ ...preferences, connector_bindings: resolved.bindings }, expert, catalog), resolved })
       await this.queue(s)
       if (this.deps.closing() || !this.deps.current(s) || s.resourceInstance !== instance) throw new Error('Session closed during activation')
@@ -651,13 +656,13 @@ export class SessionResources {
       while (s.resourceWanted && current()) {
         s.resourceWanted = false
         try {
-          await this.deps.hostResources?.ready()
+          await this.deps.capabilities?.ready()
           if (!current()) return
           // 失败后保留的请求只在选择与目录都没动过时原样重试。用户改了开关就必须作废：
           // 否则重试会一直发那份出错的配置，而"关掉出错的资源"这个自救操作永远发不出去。
           const stamp = this.pendingStamp(s)
           const previous = s.resourcePendingStamp
-          if (s.resourcePending && (previous?.preferences !== stamp.preferences || previous?.catalog !== stamp.catalog || previous?.host !== stamp.host)) this.clearPending(s, true)
+          if (s.resourcePending && (previous?.preferences !== stamp.preferences || previous?.catalog !== stamp.catalog || previous?.capabilities !== stamp.capabilities)) this.clearPending(s, true)
           let config = s.resourcePending
           if (!config) {
             const preferences = structuredClone(this.preferences(s)), version = s.stored.resourcePreferencesRevision, catalogVersion = this.library.revision
@@ -676,12 +681,12 @@ export class SessionResources {
             if (version !== s.stored.resourcePreferencesRevision || catalogVersion !== this.library.revision) { s.resourceWanted = true; continue }
             this.rememberConnections(s, resolved)
             const base = this.library.configuration(this.nextRevision(s), this.apiKey(), s.resourceExpert, this.preferences(s), resolved.connectors)
-            config = this.deps.hostResources?.decorate(base, this.preferences(s)) ?? base
+            config = this.decorate(base, this.preferences(s), scopeOf(s))
           }
           if (this.deps.decorateConfig) config = await this.deps.decorateConfig(s, config)
           const signature = this.fingerprint(config)
           if (signature === s.resourceSignature && !s.resourceError && !retryRules) {
-            await this.deps.hostResources?.commit(s, config, Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images))
+            await this.deps.capabilities?.commit(s, config, Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images))
             continue
           }
           retryRules = false
@@ -690,10 +695,10 @@ export class SessionResources {
           s.resourceAttempt = Math.max(s.resourceAttempt ?? 0, config.revision)
           this.library.retain(s.stored.id, config, s.resourceExpert)
           const supportsImages = Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images)
-          await this.deps.hostResources?.prepare(s, config, supportsImages)
+          await this.deps.capabilities?.prepare(s, config, supportsImages)
           await engine.updateResources(s.stored.id, config)
           if (!current()) return
-          await this.deps.hostResources?.commit(s, config, supportsImages)
+          await this.deps.capabilities?.commit(s, config, supportsImages)
           this.accepted(s, config)
           s.resourceWanted = true // Recheck edits made while this request was in flight.
           this.accept(s, await engine.listResources(s.stored.id))
@@ -706,7 +711,7 @@ export class SessionResources {
               const snapshot = await engine.listResources(s.stored.id)
               if (!current()) return
               if (snapshot.revision === pending.revision) {
-                await this.deps.hostResources?.commit(s, pending, Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images))
+                await this.deps.capabilities?.commit(s, pending, Boolean(s.stored.model && this.deps.models.runtimeConfig(s.stored.model, s.stored.thinking ?? null)?.supports_images))
                 this.accepted(s, pending)
                 s.resourceWanted = true
               } else if ((error as { code?: number }).code === -32602) {
@@ -775,12 +780,12 @@ export class SessionResources {
   }
 
   private configurationStamp(s: LiveSession): string {
-    return createHash('sha256').update(JSON.stringify([this.pendingStamp(s), this.apiKey(), this.deps.hostResources?.available])).digest('hex')
+    return createHash('sha256').update(JSON.stringify([this.pendingStamp(s), this.apiKey(), this.deps.capabilities?.summary()])).digest('hex')
   }
 
   /** 保留的请求是按哪一版选择与目录算出来的 */
-  private pendingStamp(s: LiveSession): { preferences: number; catalog: number; host?: number } {
-    return { preferences: s.stored.resourcePreferencesRevision ?? 1, catalog: this.library.revision, ...(this.deps.hostResources ? { host: this.deps.hostResources.revision } : {}) }
+  private pendingStamp(s: LiveSession): { preferences: number; catalog: number; capabilities?: number } {
+    return { preferences: s.stored.resourcePreferencesRevision ?? 1, catalog: this.library.revision, ...(this.deps.capabilities ? { capabilities: this.deps.capabilities.revision } : {}) }
   }
 
   /**

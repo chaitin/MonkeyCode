@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as acp from '@agentclientprotocol/sdk'
-import type { CanvasJuryResult, CanvasPreviewRequestNotification, SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
-import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
+import type { CanvasJuryResult, CanvasPreviewRequestNotification, CapabilityManifest, CapabilitySessionRequest, SessionStateNotification, SessionToolProgressNotification, SessionToolSummaryNotification } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { Runtime } from '../runtime.ts'
 import { OhmyagentEngine } from '../engines/ohmyagent/engine.ts'
@@ -63,8 +62,13 @@ export interface FakeEngineOptions {
   logFile?: string
 }
 
+/** 测试用的能力进程：按清单注册，记下收到的生命周期请求；reset 返回新清单时重新注册 */
+export interface CapabilityHandlers {
+  session?: (request: CapabilitySessionRequest) => unknown | Promise<unknown>
+  reset?: () => CapabilityManifest | undefined | Promise<CapabilityManifest | undefined>
+}
+
 export interface HarnessOptions extends FakeEngineOptions {
-  browserHost?: BrowserRuntimeHost
   /** 复用已有 profile 目录：用来验证运行时重启后恢复会话 */
   root?: string
   engine?: Engine
@@ -116,7 +120,7 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
   await config.refresh()
   const engine = options.engine ?? fakeEngine(root, { env: options.env, readyTimeoutMs: options.readyTimeoutMs, logFile })
   const logs: string[] = []
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, browserHost: options.browserHost, designProvider: options.designProvider, mediaFetch: options.mediaFetch })
+  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), configSync: config, log: (line) => logs.push(line), onSessionDeleted: options.onSessionDeleted, designProvider: options.designProvider, mediaFetch: options.mediaFetch })
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) return
@@ -224,5 +228,33 @@ export async function startRuntime(t: TestContext, options: HarnessOptions = {})
       close: () => connection.close(),
     }
   }
-  return { root, workspace, runtime, engine, logs, logFile, engineLog, client, close }
+  /** 以能力进程身份连上运行时并注册清单 */
+  const capability = async (manifest: CapabilityManifest, handlers: CapabilityHandlers = {}) => {
+    const sessions: CapabilitySessionRequest[] = []
+    let resets = 0
+    const connection = acp
+      .client({ name: 'capability-' + manifest.id })
+      .onRequest(M.capabilitySession.name, (p) => p as CapabilitySessionRequest, async ({ params }) => {
+        sessions.push(structuredClone(params))
+        return (await handlers.session?.(params)) ?? {}
+      })
+      .onRequest(M.capabilityReset.name, (p) => p as { capability: string }, async () => {
+        resets++
+        const next = await handlers.reset?.()
+        if (next) await connection.agent.request(M.capabilitiesRegister.name, { manifest: next })
+        return {}
+      })
+      .connect(runtime.app)
+    t.after(() => connection.close())
+    await connection.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: { _meta: { role: 'capability' } } })
+    await connection.agent.request(M.capabilitiesRegister.name, { manifest })
+    return {
+      connection,
+      sessions,
+      resets: () => resets,
+      register: (next: CapabilityManifest) => connection.agent.request(M.capabilitiesRegister.name, { manifest: next }),
+      close: () => connection.close(),
+    }
+  }
+  return { root, workspace, runtime, engine, logs, logFile, engineLog, client, capability, close }
 }

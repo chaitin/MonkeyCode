@@ -1,0 +1,331 @@
+import { CAPABILITY_SESSION_HEADER, type CapabilityAvailability, type CapabilityManifest, type CapabilityMcpServer, type CapabilityPhase, type CapabilityProfile, type CapabilityServerAccess, type CapabilitySessionRequest, type ResourcePreferences } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { Engine, EngineMcpServer, EngineResourceConfig, EngineResourceRef } from '../engines/types.ts'
+import type { LiveSession } from '../server/live-session.ts'
+import type { CapabilityRegistry, RegisteredCapability } from './registry.ts'
+
+// 按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制，
+// 并在会话状态变化时请求声明了 lifecycle 的能力。能力的凭据只进本次下发给引擎的配置，不进公开状态与会话记录。
+//
+// 访问的收放与引擎同步：preparing 在引擎采用新配置之前，只收窄不放宽；active 在采用之后给出实际访问。
+// 能力没应答时：从未启用过它的会话记日志放过，不挡普通对话；启用过的会话必须得到应答，否则失败关闭。
+
+/** 会话在装配时可见的身份；新建会话在拿到 ID 之前没有 id */
+export interface CapabilityScope {
+  id?: string
+  cwd: string
+  capabilities?: Record<string, Record<string, unknown>>
+}
+
+interface Registration {
+  servers: Record<string, CapabilityServerAccess>
+  mode: string
+  supportsImages: boolean
+  stopped: boolean
+}
+
+interface Applied {
+  capability: RegisteredCapability
+  profile: CapabilityProfile
+  /** 会话负载点名了这项能力（不只是 auto） */
+  named: boolean
+  payload?: Record<string, unknown>
+}
+
+export interface CapabilitySessionsDeps {
+  registry: CapabilityRegistry
+  engine: Engine
+  /** 注册能力的连接是否还在 */
+  alive(owner: RegisteredCapability['owner']): boolean
+  log(line: string): void
+  timeoutMs?: number
+}
+
+const anyEnabled = (registration?: Registration): boolean => Object.values(registration?.servers ?? {}).some(server => server.enabled)
+
+export function scopeOf(s: LiveSession): CapabilityScope {
+  return { id: s.stored.id, cwd: s.stored.cwd, ...(s.stored.capabilities ? { capabilities: s.stored.capabilities } : {}) }
+}
+
+export class CapabilitySessions {
+  private readonly deps: CapabilitySessionsDeps
+  private readonly registrations = new Map<string, Registration>()
+  private readonly contexts = new Map<string, { cwd: string; payload?: Record<string, unknown> }>()
+  private readonly uncertain = new Set<string>()
+  private readonly conflicts = new Set<string>()
+  private readonly resetFailed = new Set<string>()
+  private resetting: Promise<void> | null = null
+
+  constructor(deps: CapabilitySessionsDeps) {
+    this.deps = deps
+  }
+
+  get revision(): number {
+    return this.deps.registry.revision
+  }
+
+  async ready(): Promise<void> {
+    await this.resetting
+  }
+
+  /** 能力重新注册：之前的重置失败作废 */
+  registered(id: string): void {
+    this.resetFailed.delete(id)
+  }
+
+  /** 引擎可见的服务名属于哪项能力 */
+  capabilityOf(server: string): string | undefined {
+    const found = this.deps.registry.server(server)
+    return found?.server.agent ? found.capability.manifest.id : undefined
+  }
+
+  available(id: string): boolean {
+    return !this.reason(id)
+  }
+
+  private reason(id: string): string | undefined {
+    const entry = this.deps.registry.get(id)
+    if (!entry || !this.deps.alive(entry.owner)) return 'capability_unavailable'
+    if (this.conflicts.has(id)) return 'mcp_name_conflict'
+    if (this.resetFailed.has(id)) return 'capability_unresponsive'
+    if (!this.deps.engine.info) return 'engine_not_started'
+  }
+
+  /** 设置页与会话资源快照用：只说是否生效与原因，不含地址与凭据 */
+  summary(): Record<string, CapabilityAvailability> {
+    return Object.fromEntries(this.deps.registry.list().map(({ manifest }) => {
+      const reason = this.reason(manifest.id)
+      return [manifest.id, { available: !reason, ...(reason ? { reason } : {}), servers: (manifest.provides.mcp ?? []).filter(server => server.agent).map(server => server.name), auto: Boolean(manifest.session?.auto) }]
+    }))
+  }
+
+  private applicable(scope: CapabilityScope): Applied[] {
+    return this.deps.registry.list().flatMap(capability => {
+      const { manifest } = capability
+      const payload = scope.capabilities?.[manifest.id]
+      const named = Boolean(payload)
+      if (!named && !manifest.session?.auto) return []
+      const profileName = typeof payload?.profile === 'string' ? payload.profile : 'default'
+      const profile = manifest.session?.profiles?.[profileName] ?? {}
+      return [{ capability, profile, named, ...(payload ? { payload } : {}) }]
+    })
+  }
+
+  private installed(manifest: CapabilityManifest, profile: CapabilityProfile): CapabilityMcpServer[] {
+    const agent = (manifest.provides.mcp ?? []).filter(server => server.agent)
+    return profile.mcp ? agent.filter(server => Object.hasOwn(profile.mcp!, server.name)) : agent
+  }
+
+  /** 把会话该装的能力添进引擎配置；不改动传入的配置 */
+  decorate(config: EngineResourceConfig, preferences: ResourcePreferences, scope: CapabilityScope): EngineResourceConfig {
+    const taken = new Set(config.mcp_config.servers.map(server => server.name))
+    const servers: EngineMcpServer[] = [...config.mcp_config.servers]
+    const rules: EngineResourceRef[] = [...config.rules]
+    let builtin = config.builtin_tools
+    for (const { capability, profile, named, payload } of this.applicable(scope)) {
+      const id = capability.manifest.id
+      const installs = this.installed(capability.manifest, profile)
+      // 本机工具占了保留的服务名：不能把它当成能力，也不能用能力把它顶掉
+      if (installs.some(server => taken.has(server.name))) {
+        this.conflicts.add(id)
+        continue
+      }
+      this.conflicts.delete(id)
+      if (!this.available(id)) continue
+      for (const server of installs) {
+        const states = preferences.tool_states[server.name]
+        const whitelist = (profile.mcp?.[server.name]?.whitelist ?? server.tools).filter(tool => states?.[tool] !== false)
+        servers.push({
+          name: server.name,
+          transport: 'streamable-http',
+          url: server.url,
+          headers: { ...server.headers, ...(named && scope.id ? { [CAPABILITY_SESSION_HEADER]: scope.id } : {}) },
+          // 能力在线就交给会话，除非用户在这个会话里手动关掉
+          enabled: preferences.enabled['mcp/' + server.name] ?? true,
+          tool_filter: { whitelist },
+          tool_states: { ...states },
+        })
+      }
+      for (const rule of profile.rules ?? []) {
+        const path = interpolate(rule.path, scope, payload)
+        if (path) rules.push({ id: `capability/${id}/${rule.id}`, path, version: '1', enabled: true })
+        else this.deps.log(`capability ${id}: rule ${rule.id} skipped, its path needs a value the session does not have`)
+      }
+      const allowed = profile.builtin_tools?.whitelist
+      if (allowed) builtin = { ...builtin, whitelist: builtin.whitelist?.length ? builtin.whitelist.filter(tool => allowed.includes(tool)) : [...allowed] }
+    }
+    return { ...config, rules, builtin_tools: builtin, mcp_config: { ...config.mcp_config, servers } }
+  }
+
+  /** 能力要求预加载的工具；只保留真的装进了这份配置、且启用着的服务上的 */
+  preloadTools(config: EngineResourceConfig, scope: CapabilityScope): string[] {
+    const wanted: string[] = []
+    for (const { capability, profile, payload } of this.applicable(scope)) {
+      if (!this.available(capability.manifest.id)) continue
+      wanted.push(...profile.preload_tools ?? [])
+      for (const variant of profile.variants ?? []) if (Object.entries(variant.when).every(([key, value]) => payload?.[key] === value)) wanted.push(...variant.preload_tools ?? [])
+    }
+    return [...new Set(wanted)].filter(name => {
+      const entry = config.mcp_config.servers.find(server => name.startsWith('mcp__' + server.name + '__'))
+      const registered = entry && this.deps.registry.server(entry.name)
+      return Boolean(entry?.enabled && registered && entry.url === registered.server.url && this.available(registered.capability.manifest.id))
+    })
+  }
+
+  // ---------- 生命周期 ----------
+
+  private key(capability: string, sessionId: string): string {
+    return capability + '\0' + sessionId
+  }
+
+  private desired(applied: Applied, s: LiveSession, config: EngineResourceConfig, supportsImages: boolean): Registration {
+    const id = applied.capability.manifest.id
+    const old = this.registrations.get(this.key(id, s.stored.id))
+    const servers: Record<string, CapabilityServerAccess> = {}
+    for (const server of this.installed(applied.capability.manifest, applied.profile)) {
+      const entry = config.mcp_config.servers.find(item => item.name === server.name)
+      const tools = server.tools.filter(tool => entry?.tool_states?.[tool] !== false && (!entry?.tool_filter?.whitelist?.length || entry.tool_filter.whitelist.includes(tool)) && !entry?.tool_filter?.blacklist?.includes(tool))
+      servers[server.name] = { enabled: Boolean(entry?.enabled && entry.url === server.url && this.available(id)), tools: entry ? tools : [] }
+    }
+    return { servers, mode: s.stored.mode, supportsImages: s.capabilitySupportsImages ?? old?.supportsImages ?? supportsImages, stopped: old?.stopped ?? false }
+  }
+
+  private lifecycle(s: LiveSession): Applied[] {
+    return s.stored.parent ? [] : this.applicable(scopeOf(s)).filter(applied => applied.capability.manifest.lifecycle)
+  }
+
+  /** 引擎采用新配置之前：只收窄，新开放的访问等 commit */
+  async prepare(s: LiveSession, config: EngineResourceConfig, supportsImages: boolean): Promise<void> {
+    await this.resetting
+    await Promise.all(this.lifecycle(s).map(applied => {
+      const next = this.desired(applied, s, config, supportsImages)
+      const old = this.registrations.get(this.key(applied.capability.manifest.id, s.stored.id))
+      const servers = Object.fromEntries(Object.entries(next.servers).map(([name, access]) => [name, {
+        enabled: Boolean(old?.servers[name]?.enabled && access.enabled),
+        tools: access.tools.filter(tool => old?.servers[name]?.tools.includes(tool)),
+      }]))
+      return this.send(applied.capability, s.stored.id, { cwd: s.stored.cwd, payload: applied.payload }, { ...next, servers }, 'preparing')
+    }))
+  }
+
+  /** 引擎已采用：给出实际访问 */
+  async commit(s: LiveSession, config: EngineResourceConfig, supportsImages: boolean): Promise<void> {
+    await this.resetting
+    await Promise.all(this.lifecycle(s).map(applied => this.send(applied.capability, s.stored.id, { cwd: s.stored.cwd, payload: applied.payload }, this.desired(applied, s, config, supportsImages), 'active')))
+  }
+
+  private async send(capability: RegisteredCapability, sessionId: string, context: { cwd: string; payload?: Record<string, unknown> }, registration: Registration, phase: CapabilityPhase): Promise<void> {
+    const key = this.key(capability.manifest.id, sessionId)
+    if (JSON.stringify(this.registrations.get(key)) === JSON.stringify(registration)) return
+    if (anyEnabled(registration)) this.uncertain.add(key)
+    const params: CapabilitySessionRequest = { capability: capability.manifest.id, sessionId, cwd: context.cwd, phase, mode: registration.mode, model: { supportsImages: registration.supportsImages }, stopped: registration.stopped, servers: registration.servers, ...(context.payload ? { payload: context.payload } : {}) }
+    try { await this.request(capability, M.capabilitySession.name, params) }
+    catch (error) {
+      // 能力从没为这个会话打开过访问：可选能力的故障不能挡住普通对话。
+      // 打开访问的请求一旦可能到过对方，收回就必须得到应答。
+      if (!anyEnabled(registration) && !anyEnabled(this.registrations.get(key)) && !this.uncertain.has(key)) {
+        this.deps.log(`capability ${capability.manifest.id} unavailable for inactive session ${sessionId}: ${String(error)}`)
+        return
+      }
+      throw error
+    }
+    this.uncertain.delete(key)
+    this.registrations.set(key, registration)
+    this.contexts.set(key, context)
+  }
+
+  private async update(sessionId: string, change: (registration: Registration) => Registration, phase: (registration: Registration) => CapabilityPhase): Promise<void> {
+    const pending: Promise<void>[] = []
+    for (const [key, old] of this.registrations) {
+      const [id, session] = key.split('\0')
+      const capability = this.deps.registry.get(id)
+      if (session !== sessionId || !capability) continue
+      const next = change(old)
+      pending.push(this.send(capability, sessionId, this.contexts.get(key) ?? { cwd: '' }, next, phase(next)))
+    }
+    await Promise.all(pending)
+  }
+
+  /** 会话里是否有能力处在本轮取消后的停止状态 */
+  stopped(sessionId: string): boolean {
+    for (const [key, registration] of this.registrations) if (key.endsWith('\0' + sessionId) && registration.stopped) return true
+    return false
+  }
+
+  stop(sessionId: string): Promise<void> {
+    return this.update(sessionId, old => ({ ...old, stopped: true }), () => 'stopped')
+  }
+
+  resume(sessionId: string): Promise<void> {
+    return this.update(sessionId, old => ({ ...old, stopped: false }), () => 'resumed')
+  }
+
+  mode(sessionId: string, mode: string): Promise<void> {
+    return this.update(sessionId, old => ({ ...old, mode }), next => next.stopped ? 'stopped' : 'active')
+  }
+
+  model(sessionId: string, supportsImages: boolean): Promise<void> {
+    return this.update(sessionId, old => ({ ...old, supportsImages }), next => next.stopped ? 'stopped' : 'active')
+  }
+
+  /** 会话关闭（remove 为假）或删除：每个可能给它开过访问的能力都要收回 */
+  async revoke(sessionId: string, remove = false, scope?: CapabilityScope): Promise<void> {
+    const targets = new Map<string, RegisteredCapability>()
+    for (const key of this.registrations.keys()) {
+      const [id, session] = key.split('\0')
+      const capability = this.deps.registry.get(id)
+      if (session === sessionId && capability) targets.set(id, capability)
+    }
+    for (const applied of this.applicable(scope ?? { cwd: '' })) if (applied.capability.manifest.lifecycle) targets.set(applied.capability.manifest.id, applied.capability)
+    await Promise.all([...targets.values()].map(async capability => {
+      const key = this.key(capability.manifest.id, sessionId)
+      const old = this.registrations.get(key)
+      const context = this.contexts.get(key) ?? { cwd: scope?.cwd ?? '' }
+      const params: CapabilitySessionRequest = { capability: capability.manifest.id, sessionId, cwd: context.cwd, phase: remove ? 'released' : 'closed', mode: old?.mode ?? '', model: { supportsImages: old?.supportsImages ?? false }, stopped: true, servers: {}, ...(context.payload ? { payload: context.payload } : {}) }
+      try { await this.request(capability, M.capabilitySession.name, params) }
+      catch (error) {
+        if (!anyEnabled(old) && !this.uncertain.has(key)) {
+          this.deps.log(`capability ${capability.manifest.id} revoke skipped for ${sessionId}: ${String(error)}`)
+          this.registrations.delete(key)
+          this.contexts.delete(key)
+          return
+        }
+        throw error
+      }
+      this.registrations.delete(key)
+      this.contexts.delete(key)
+      this.uncertain.delete(key)
+    }))
+  }
+
+  /** 引擎重启：旧实例的访问全部作废；能力换新凭据、重新注册后应答，之后的装配用新清单 */
+  reset(): void {
+    this.registrations.clear()
+    this.contexts.clear()
+    if (this.resetting) return
+    const targets = this.deps.registry.list().filter(capability => capability.manifest.lifecycle && this.deps.alive(capability.owner))
+    if (!targets.length) return
+    this.resetting = Promise.all(targets.map(capability => this.request(capability, M.capabilityReset.name, { capability: capability.manifest.id }).then(
+      () => { this.resetFailed.delete(capability.manifest.id) },
+      error => { this.resetFailed.add(capability.manifest.id); this.deps.log(`capability ${capability.manifest.id} reset failed: ${String(error)}`) },
+    ))).then(() => { this.uncertain.clear() }).finally(() => { this.resetting = null })
+  }
+
+  private request(capability: RegisteredCapability, method: string, params: unknown): Promise<unknown> {
+    if (!this.deps.alive(capability.owner)) return Promise.reject(new Error('capability_unavailable'))
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('capability_timeout')), this.deps.timeoutMs ?? 5_000) })
+    return Promise.race([capability.owner.request(method, params), timeout]).finally(() => clearTimeout(timer))
+  }
+}
+
+/** ${cwd}、${sessionId}、${capability.<字段>}；缺值返回 undefined */
+function interpolate(template: string, scope: CapabilityScope, payload?: Record<string, unknown>): string | undefined {
+  let missing = false
+  const path = template.replace(/\$\{([a-zA-Z0-9_.]+)\}/g, (_, name: string) => {
+    const value = name === 'cwd' ? scope.cwd : name === 'sessionId' ? scope.id : name.startsWith('capability.') ? payload?.[name.slice('capability.'.length)] : undefined
+    if (typeof value !== 'string' && typeof value !== 'number' || value === '') { missing = true; return '' }
+    return String(value)
+  })
+  return missing ? undefined : path
+}

@@ -1,6 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk'
 import type { CanvasChangedNotification, CanvasJuryResult, CanvasMediaProgressNotification, CanvasPreviewRequestNotification, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
-import type { BrowserSessionState } from '@monkeyai/protocol/browser'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
@@ -13,8 +12,10 @@ import { openWebSocket, webSocketStream } from './websocket-stream'
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
-const browserListeners = new Set<(state: BrowserSessionState) => void>()
-export function onBrowserState(listener: (state: BrowserSessionState) => void): () => void { browserListeners.add(listener); return () => { browserListeners.delete(listener) } }
+const connectionListeners = new Set<(connected: boolean) => void>()
+/** 到运行时的连接建立（true）或断开（false）；能力的 MCP 客户端跟着它重连 */
+export function onConnection(listener: (connected: boolean) => void): () => void { connectionListeners.add(listener); return () => { connectionListeners.delete(listener) } }
+const announce = (connected: boolean) => { for (const listener of connectionListeners) listener(connected) }
 
 // 运行时的扩展方法：引擎向用户提问（AskUserQuestion），以及审批/提问作废通知
 export interface QuestionOption {
@@ -255,7 +256,6 @@ export function connect(): Promise<acp.ClientContext> {
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
-        .onNotification('_monkeyai/session/browser/changed', p => p as BrowserSessionState, ({ params }) => { if (active()) for (const listener of browserListeners) listener(params) })
         .onNotification(
           '_monkeyai/session/message',
           (p) => p as SessionMessageNotification,
@@ -344,6 +344,7 @@ export function connect(): Promise<acp.ClientContext> {
       })
       connection = conn
       agentContext = withTimeouts(conn.agent)
+      announce(true)
       return agentContext
     } catch (error) {
       abort.abort(error)
@@ -371,6 +372,7 @@ export function disconnect(): void {
   connection = null
   agentContext = null
   conn?.close()
+  if (conn) announce(false)
 }
 
 // 宿主说运行时没了：对端进程死掉时 MessagePort 不会触发关闭，只能靠这条通知。WebSocket 自己会报告断开，不受它影响

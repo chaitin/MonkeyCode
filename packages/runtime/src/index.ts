@@ -17,7 +17,6 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GatewayKey } from '@monkeyai/protocol'
-import type { BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 import { open, seal } from './crypto.ts'
 import { AgentApi } from './server/api.ts'
 import { BillingClient } from './server/billing-client.ts'
@@ -76,7 +75,7 @@ function attach(stream: Stream, transport: 'websocket' | 'message-port'): void {
 async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer | null> {
   let server: RuntimeHttpServer
   try {
-    server = await startHttpServer({ origins, acp: (stream) => attach(stream, 'websocket'), log })
+    server = await startHttpServer({ origins, acp: (stream) => attach(stream, 'websocket'), log, capability: (name) => runtime?.capabilityTarget(name) })
   } catch (error) {
     log(`http server failed to start: ${(error as Error).message}`)
     return null
@@ -91,7 +90,7 @@ async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer 
   return server
 }
 
-async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>, browserHost?: BrowserRuntimeHost): Promise<void> {
+async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>): Promise<void> {
   const dataKey = Buffer.from(init.dataKey, 'base64')
   if (dataKey.length !== 32) throw new Error('Missing profile data key')
   let gatewayKey = init.gatewayKey
@@ -114,7 +113,7 @@ async function setup(init: HostInit, token: () => Promise<string | null>, persis
     configSync = new ConfigSync({ api, userId: init.userId, deviceName: init.deviceName, keys, resources: resourceSync, log })
   }
   runtime = new Runtime({ engine, profileDir, log, local: l, configSync: configSync ?? undefined, resourceSync: resourceSync ?? undefined,
-    browserHost, billing, feedback,
+    billing, feedback,
     onSessionDeleted: sessionId => parentPort?.postMessage({ type: 'session/deleted', sessionId }),
   })
   configSync?.start()
@@ -192,7 +191,6 @@ if (args.stdio) {
       init,
       () => host.requestToken(),
       (key) => host.saveGatewayKey(key),
-      host.browser(),
     )
       .then(() => startHttp(init.webOrigin ? [init.webOrigin] : []))
       .then((http) => {

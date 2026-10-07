@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 
-import type { ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
+import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
   ConnectorAuthorizationStatus,
@@ -82,7 +82,8 @@ export interface ServerConnector extends AgentConnector { runtimeName: string }
 export interface ConfigView {
   skillPackages?: SkillPackageState[]
   resourceSyncStatus?: Record<string, { state: string; error: string | null }>
-  hostCapabilities?: { browser: { available: boolean; reason?: string } }
+  /** 在线能力是否生效；auto 的能力装进每个会话，它的服务出现在工具选择里 */
+  capabilities?: Record<string, CapabilityAvailability>
   viewRevision: number
   resourcePreferences: ResourcePreferences
   resourceSkills: (ResourceOwnership & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]

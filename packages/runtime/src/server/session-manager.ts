@@ -64,7 +64,7 @@ import type { ClientRegistry } from './client-registry.ts'
 import { compactionUpdate, errorUpdate, previewToolCall, toolCallUpdate, toolOutputMeta, translateEngineEvent, type EngineEventOutcome } from './engine-events.ts'
 import { isActive, newLiveSession, setPhase, type ActiveTurn, type LiveSession, type MessageSubmission, type QueueEdit } from './live-session.ts'
 import { NEW_SESSION_PREPARATION_MS, SessionResources } from './session-resources.ts'
-import type { HostResources } from './host-resources.ts'
+import { scopeOf, type CapabilityScope, type CapabilitySessions } from '../capabilities/sessions.ts'
 import { designSelection, initializeDesignTask, persistDesignStyleDecision, resourceRef, validateProviderResult, type DesignProvider } from './design-task.ts'
 
 // 会话生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
@@ -87,11 +87,23 @@ function canvasLayerPrompt(input: { sourcePath: string; replaceNodeId: string; x
   return `你正在执行一次隔离的画布图层分离任务，不要询问用户，也不要输出解释。不要调用 Skill、SkillSearch、Workflow 或其他工具。媒体分层和画布写回工具已经预加载，可以直接调用。\n\n必须严格完成以下步骤：\n1. 使用 Read 查看图片 ${JSON.stringify(input.sourcePath)}。\n2. 识别 1 到 10 个可独立操作的视觉元素，按从底到顶排序。每层必须包含中文 name、可执行的 description、kind（background/object/text/effect）和 0~1 归一化 bounds。优先少而可靠的完整元素，不要把同一物体拆成碎片；普通可编辑文字不要单独做栅格图层。\n3. 调用 mcp__monkeyai-media__media_extract_layers，source_path 必须是 ${JSON.stringify(input.sourcePath)}，并传入完整 layers。不得省略 layers。\n4. 从工具结果中仅保留带 source_path 的成功图层，调用 mcp__monkeyai-canvas__canvas_create_layer_group；将 name 映射为 title，并传入 replace_node_id=${JSON.stringify(input.replaceNodeId)}、x=${input.x}、y=${input.y}、width=${input.width}、height=${input.height}。\n5. 只有 canvas_create_layer_group 成功后任务才算完成；不得只输出文字后结束。任何工具失败都直接结束，不要尝试其他工具。`
 }
 
+/** session/new 的 _meta.capabilities：能力 ID → 负载；runtime 只校验形状并原样保存 */
+function capabilityPayloads(value: unknown): Record<string, Record<string, unknown>> | undefined {
+  if (value === undefined || value === null) return undefined
+  const invalid = () => RequestError.invalidParams({ reason: 'invalid_capabilities' })
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid()
+  const entries = Object.entries(value)
+  if (!entries.length) return undefined
+  if (entries.length > 8 || JSON.stringify(value).length > 16_384) throw invalid()
+  for (const [id, payload] of entries) if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw invalid()
+  return structuredClone(value as Record<string, Record<string, unknown>>)
+}
+
 /** 会话的模型配置：runtimeConfig 的非空结果，thinking 已归一化 */
 type Configuration = { model: string; modelConfig: EngineModelConfig & { thinking: ModelThinking } }
 
 export interface SessionManagerDeps {
-  hostResources?: HostResources
+  capabilities?: CapabilitySessions
   engine: Engine
   store: SessionStore
   projects: ProjectStore
@@ -135,7 +147,7 @@ export class SessionManager {
       log: (line) => deps.log(line),
     })
     this.resources = new SessionResources({
-      hostResources: deps.hostResources,
+      capabilities: deps.capabilities,
       engine,
       library: deps.library,
       local: deps.local,
@@ -241,6 +253,11 @@ export class SessionManager {
     return { currentModeId: mode, availableModes: MODES }
   }
 
+  /** 服务名属于哪项能力 */
+  private capabilityOf(server: string): string | undefined {
+    return this.deps.capabilities?.capabilityOf(server)
+  }
+
   /** 连接断开时由注册表回调：它手里的审批改投他处 */
   onClientClosed(): void {
     this.approvals.retarget()
@@ -316,7 +333,7 @@ export class SessionManager {
       if (s) this.finishTurn(s, info)
     })
     engine.on('exit', () => {
-      this.deps.hostResources?.reset()
+      this.deps.capabilities?.reset()
       // 本地和解：运行中的会话标为中断，挂起的 prompt 结束；引擎里的后台命令和子代理也都没了
       for (const s of this.sessions.values()) {
         if (s.phase === 'closing') continue
@@ -753,19 +770,19 @@ export class SessionManager {
       await this.configureSession(s, async () => {
         const configuration = this.sessionConfig(s.stored.model, s.stored.thinking ?? null)
         await this.deps.engine.switchModel(s.stored.id, configuration.model, configuration.modelConfig)
-        await this.syncBrowserModel(s, Boolean(configuration.modelConfig.supports_images))
+        await this.syncCapabilityModel(s, Boolean(configuration.modelConfig.supports_images))
         s.modelConfigStale = this.stale(s, configuration, s.stored.thinking ?? null)
       })
     }
   }
 
-  private async syncBrowserModel(s: LiveSession, supportsImages: boolean): Promise<void> {
-    s.browserSupportsImages = supportsImages
-    if (!this.deps.hostResources) return
-    try { await this.deps.hostResources.model(s.stored.id, supportsImages) }
+  private async syncCapabilityModel(s: LiveSession, supportsImages: boolean): Promise<void> {
+    s.capabilitySupportsImages = supportsImages
+    if (!this.deps.capabilities) return
+    try { await this.deps.capabilities.model(s.stored.id, supportsImages) }
     catch (error) {
-      this.deps.log('browser model synchronization failed: ' + String(error))
-      await this.deps.hostResources.stop(s.stored.id).catch(() => {})
+      this.deps.log('capability model synchronization failed: ' + String(error))
+      await this.deps.capabilities.stop(s.stored.id).catch(() => {})
     }
   }
 
@@ -798,21 +815,20 @@ export class SessionManager {
       if (!MODES.some((mode) => mode.id === modeId)) throw RequestError.invalidParams({ reason: 'unknown_permission_mode' })
       await this.deps.ensureEngine()
       if (!isActive(s)) await this.resources.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
-      const browserWasStopped = this.deps.hostResources?.stopped(s.stored.id) ?? false
-      await this.deps.hostResources?.stop(s.stored.id)
+      const wasStopped = this.deps.capabilities?.stopped(s.stored.id) ?? false
+      await this.deps.capabilities?.stop(s.stored.id)
       let mode: PermissionMode
       try {
         mode = await this.deps.engine.switchMode(s.stored.id, modeId as PermissionMode)
       } catch (error) {
-        if (!browserWasStopped) await this.deps.hostResources?.resume(s.stored.id).catch(() => {})
+        if (!wasStopped) await this.deps.capabilities?.resume(s.stored.id).catch(() => {})
         throw error
       }
-      // A host synchronization failure must not misreport an already changed
-      // engine permission mode. Leave the browser stopped and publish the truth.
+      // 能力同步失败不能谎报已经切换成功的引擎权限模式：让能力保持停止，如实发布
       try {
-        await this.deps.hostResources?.mode(s.stored.id, mode)
-        if (!browserWasStopped) await this.deps.hostResources?.resume(s.stored.id)
-      } catch (error) { this.deps.log('browser mode synchronization failed: ' + String(error)) }
+        await this.deps.capabilities?.mode(s.stored.id, mode)
+        if (!wasStopped) await this.deps.capabilities?.resume(s.stored.id)
+      } catch (error) { this.deps.log('capability mode synchronization failed: ' + String(error)) }
       const update: SessionUpdate = { sessionUpdate: 'current_mode_update', currentModeId: mode }
       const eventSeq = this.deps.store.setState(s.stored.id, { mode })
       await client.notify(methods.client.session.update, { sessionId: s.stored.id, update, _meta: { eventSeq } })
@@ -834,7 +850,7 @@ export class SessionManager {
       this.watch(s, client)
       this.writeState(s, { model, thinking: selected, ...(r.contextWindow ? { context: { used: s.stored.context?.used ?? 0, window: r.contextWindow } } : {}) })
       s.modelConfigStale = this.stale(s, configuration, selected)
-      await this.syncBrowserModel(s, Boolean(configuration.modelConfig.supports_images))
+      await this.syncCapabilityModel(s, Boolean(configuration.modelConfig.supports_images))
       this.rememberModel(model)
       return { model: s.stored.model, thinking: selected, contextWindow: r.contextWindow ?? null }
     })
@@ -945,12 +961,14 @@ export class SessionManager {
   async changeResources(id: string, change: ResourcePreferenceChange): Promise<SessionResourceState> {
     const s = this.must(id)
     const state = await this.resources.change(s, change)
-    if (change.kind === 'resource' && change.id === 'mcp/monkeyai_browser' && change.enabled && this.deps.hostResources) {
+    // 打开能力提供的服务：能力不可用要明说原因；可用但会话还没在引擎里，就恢复它，让访问立刻生效
+    const capability = change.kind === 'resource' && change.enabled && change.id.startsWith('mcp/') ? this.capabilityOf(change.id.slice('mcp/'.length)) : undefined
+    if (capability && this.deps.capabilities) {
       await this.deps.ensureEngine()
-      if (!this.deps.hostResources.available) {
-        const reason = this.deps.hostResources.summary().browser.reason
-        if (reason === 'browser_mcp_name_conflict') return state
-        throw new Error(reason ?? 'browser_unavailable')
+      const availability = this.deps.capabilities.summary()[capability]
+      if (!availability?.available) {
+        if (availability?.reason === 'mcp_name_conflict') return state
+        throw new Error(availability?.reason ?? 'capability_unavailable')
       }
       if (!isActive(s)) await this.resources.activate(s, this.sessionConfig(s.stored.model, s.stored.thinking ?? null))
       return this.resources.state(s)
@@ -1032,6 +1050,7 @@ export class SessionManager {
     if (this.deps.closing()) throw new Error('Runtime is shutting down')
     const projectId = typeof meta?.projectId === 'string' && meta.projectId ? meta.projectId : undefined
     const selectedDesign = designSelection(meta?.design)
+    const capabilities = capabilityPayloads(meta?.capabilities)
     if (projectId) {
       const project = projects.get(projectId)
       if (!project) throw RequestError.resourceNotFound(projectId)
@@ -1061,7 +1080,8 @@ export class SessionManager {
     const prepareStartedAt = Date.now()
     const prepared = await this.resources.prepareNew(expertId, meta?.resourceChanges, preparationDeadline)
     mark('prepareNew', prepareStartedAt)
-    const { resolved, config: resourceConfig, preferences: resourcePreferences } = prepared
+    const { resolved, preferences: resourcePreferences } = prepared
+    let resourceConfig = prepared.config
     let activatedId: string | undefined
     let preparedId: string | undefined
     try {
@@ -1074,8 +1094,11 @@ export class SessionManager {
         mkdirSync(cwd, { mode: 0o700 })
       }
       const template = await prepareDesignTemplate(cwd, selectedDesign)
-      const preparedSession = selectedDesign ? await engine.prepareSession?.() : undefined
+      // 点名的能力按会话识别请求（X-MonkeyAI-Session-ID），要在建会话前拿到 ID
+      const preparedSession = selectedDesign || capabilities ? await engine.prepareSession?.() : undefined
       preparedId = preparedSession?.sessionId
+      const scope: CapabilityScope = { ...(preparedId ? { id: preparedId } : {}), cwd, ...(capabilities ? { capabilities } : {}) }
+      resourceConfig = this.resources.decorate(resourceConfig, resourcePreferences, scope)
       let design = selectedDesign && preparedId ? initializeDesignTask(cwd, preparedId, selectedDesign, Boolean(this.deps.designProvider), undefined, template) : undefined
       if (design) {
         await this.decorateDesignConfig(preparedId!, cwd, design, resourceConfig)
@@ -1085,7 +1108,7 @@ export class SessionManager {
         }
       }
       const createStartedAt = Date.now()
-      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? (design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, resourceConfig) : DESIGN_PRELOAD_TOOLS) : this.resources.preloadTools(resourceConfig) }).catch((error) => {
+      const r = await engine.createSession({ sessionId: preparedId, cwd, ...configuration, permissionMode: mode, expertId, resourceConfig, preloadTools: design ? (design.designType === 'slide_deck' ? withSlideResearchPreload(DESIGN_PRELOAD_TOOLS, resourceConfig) : DESIGN_PRELOAD_TOOLS) : this.resources.preloadTools(resourceConfig, scope) }).catch((error) => {
         // 只移除本次创建的空目录；如果引擎已写入文件，就保留它们。
         if (isDefaultWorkspace) {
           try {
@@ -1127,9 +1150,10 @@ export class SessionManager {
         updatedAt: now,
         context: r.contextWindow ? { used: 0, window: r.contextWindow } : undefined,
         design,
+        ...(capabilities ? { capabilities } : {}),
       })
       const live = newLiveSession(stored, 'ready')
-      live.browserSupportsImages = Boolean(configuration.modelConfig.supports_images)
+      live.capabilitySupportsImages = Boolean(configuration.modelConfig.supports_images)
       live.modelConfigStale = this.stale(live, configuration, thinking)
       this.sessions.set(stored.id, live)
       this.deps.clients.watch(stored.id, cx)
@@ -1140,7 +1164,7 @@ export class SessionManager {
       return {
         sessionId: stored.id,
         modes: this.modeState(mode),
-        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(design ? { design } : {}) },
+        _meta: { cwd, isDefaultWorkspace, model: modelId, thinking, expertId: r.expertId, contextWindow: r.contextWindow ?? null, ...(projectId ? { projectId } : {}), ...(design ? { design } : {}), ...(capabilities ? { capabilities } : {}) },
       }
     } catch (error) {
       if (activatedId && !this.sessions.has(activatedId)) {
@@ -1207,7 +1231,7 @@ export class SessionManager {
     s.submission?.abort.abort()
     setPhase(s, 'closing')
     this.resources.onClosing(s)
-    if (this.deps.hostResources) await this.deps.hostResources.revoke(id).catch(error => this.deps.log('browser revoke failed: ' + String(error)))
+    if (this.deps.capabilities) await this.deps.capabilities.revoke(id, false, scopeOf(s)).catch(error => this.deps.log('capability revoke failed: ' + String(error)))
     // 等待中的审批以拒绝收尾，引擎那边不会永久挂起。子会话在引擎里不是独立实例，不向引擎取消或销毁
     await this.approvals.drain(id)
     if (this.busy(s) && !s.stored.parent) await engine.cancel(id).catch(() => {})
@@ -1612,7 +1636,7 @@ export class SessionManager {
       if (!savedFiles) staged = await this.preparing(stageAttachments(s.stored.cwd, this.attachmentSources(files), submission.abort.signal), submission)
       const attachments = savedFiles ?? staged!.references
       await this.prepareInput(s, text, attachments, submission)
-      await this.deps.hostResources?.resume(s.stored.id)
+      await this.deps.capabilities?.resume(s.stored.id)
       this.currentSubmission(s, submission)
       if (this.busy(s)) throw new EngineRpcError(-32000, 'Session is busy')
       const completion = new Promise<PromptResponse>((resolve, reject) => { turn = { resolve, reject } })
@@ -1686,7 +1710,7 @@ export class SessionManager {
     this.pauseQueue(s, true)
     for (const edit of s.queueEdits?.values() ?? []) if (edit.saving) edit.cancelled = true
     s.submission?.abort.abort()
-    await this.deps.hostResources?.stop(id).catch(error => this.deps.log('browser stop failed: ' + String(error)))
+    await this.deps.capabilities?.stop(id).catch(error => this.deps.log('capability stop failed: ' + String(error)))
     if (s.submission && !s.submission.submitted && !s.turn && !this.busy(s)) {
       this.writeState(s, { status: 'interrupted' }, true)
       return

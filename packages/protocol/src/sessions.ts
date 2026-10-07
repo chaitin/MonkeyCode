@@ -288,6 +288,8 @@ export interface SessionInfo {
   agent?: SessionAgent
   tasks?: SessionTask[]
   design?: DesignTaskState
+  /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
+  capabilities?: Record<string, Record<string, unknown>>
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */

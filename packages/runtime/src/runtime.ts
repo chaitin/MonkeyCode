@@ -9,9 +9,9 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { DesignCatalogDetailRequest, DesignCatalogRequest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M, InvalidParams, type MethodSpec } from '@monkeyai/protocol/methods'
-import type { SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
-import type { BrowserRuntimeHost, BrowserSessionState } from '@monkeyai/protocol/browser'
-import { HostResources } from './server/host-resources.ts'
+import type { CapabilitiesSnapshot, SessionDeleteOptions, SessionInfo, SessionsDeleteResult } from '@monkeyai/protocol'
+import { CapabilityConflictError, CapabilityRegistry } from './capabilities/registry.ts'
+import { CapabilitySessions } from './capabilities/sessions.ts'
 import type { BillingClient } from './server/billing-client.ts'
 import type { FeedbackClient } from './server/feedback-client.ts'
 import type { Engine } from './engines/types.ts'
@@ -88,7 +88,6 @@ export interface RuntimeOptions {
   billing?: BillingClient
   /** 用户反馈上传；本地 profile 没有 */
   feedback?: FeedbackClient
-  browserHost?: BrowserRuntimeHost
   engine: Engine
   profileDir: string
   /** 团队配置同步；本地 profile 没有 */
@@ -125,9 +124,8 @@ export class Runtime {
   private readonly sessions: SessionManager
   private readonly log: (line: string) => void
   private readonly onSessionDeleted?: (sessionId: string) => void
-  private readonly browserHost?: BrowserRuntimeHost
-  private readonly hostResources?: HostResources
-  private closeBrowserSubscription?: () => void
+  private readonly capabilityRegistry = new CapabilityRegistry()
+  private readonly capabilities: CapabilitySessions
   private closing = false
   private engineStarted: Promise<void> | null = null
   /** 进行中的本机 MCP 连接测试；关停时一并取消，不让子进程留下来 */
@@ -144,8 +142,6 @@ export class Runtime {
     this.resources = opts.resourceSync ?? null
     this.local = opts.local
     this.log = opts.log ?? (() => {})
-    this.browserHost = opts.browserHost
-    this.hostResources = opts.browserHost ? new HostResources(opts.browserHost, this.engine, this.log) : undefined
     this.models = new ModelRegistry(opts.local, this.configSync)
     this.library = new ResourceLibrary(opts.profileDir, opts.local, this.resources)
     this.store = new SessionStore(opts.profileDir, { onError: (id, error) => this.log(`session ${id} is unreadable and was skipped: ${error.message}`) })
@@ -188,7 +184,17 @@ export class Runtime {
     }, this.log)
     this.projects = new ProjectStore(opts.profileDir)
     this.onSessionDeleted = opts.onSessionDeleted
-    this.clients = new ClientRegistry(() => this.sessions.onClientClosed())
+    this.clients = new ClientRegistry((key) => {
+      this.capabilityRegistry.dropOwner(key)
+      this.sessions.onClientClosed()
+    })
+    this.capabilities = new CapabilitySessions({ registry: this.capabilityRegistry, engine: this.engine, alive: (owner) => this.clients.alive(owner), log: this.log })
+    // 能力上下线：告诉所有客户端，已激活的会话经热更新拿到新的服务列表
+    this.capabilityRegistry.onChanged(() => {
+      if (this.closing) return
+      this.broadcast(M.capabilitiesChanged.name, this.capabilitiesSnapshot())
+      void this.sessions.resources.apply().catch(error => this.log(String(error)))
+    })
     this.designPreview = new DesignPreviewCoordinator((method, params) => this.broadcast(method, params))
     this.canvasMcp = new CanvasMcpServer(this.designCanvas, (sessionId, operation, document) => {
       this.log(`canvas changed session_id=${sessionId} canvas_id=${document.id} operation=${operation.type} nodes=${document.nodes.length}`)
@@ -212,7 +218,7 @@ export class Runtime {
       })
     })
     this.sessions = new SessionManager({
-      hostResources: this.hostResources,
+      capabilities: this.capabilities,
       engine: this.engine,
       store: this.store,
       projects: this.projects,
@@ -238,24 +244,6 @@ export class Runtime {
     this.app = this.buildApp()
     this.bindEngine()
     this.sessions.resources.refreshCatalogs()
-    this.closeBrowserSubscription = this.browserHost?.onChanged(sessionId => {
-      const ids = sessionId ? [sessionId] : this.sessions.ids()
-      for (const id of ids) if (this.store.get(id)) void this.browserHost!.request<BrowserSessionState>({ action: 'state', sessionId: id }).then(state => {
-        if (!this.closing) this.broadcast(M.sessionBrowserChanged.name, this.explainHost(state))
-      }).catch(error => this.log('browser state unavailable: ' + String(error)))
-    })
-  }
-
-  /**
-   * A browser the engine cannot actually drive says why. Without this the whole
-   * chain looks connected — checklist done, extension attached — while the model
-   * has no browser tools and nothing explains it.
-   */
-  private explainHost(state: BrowserSessionState): BrowserSessionState {
-    if (!this.hostResources || this.hostResources.available) return state
-    const reason = this.hostResources.summary().browser.reason
-    // engine_not_started is transient; host_unavailable means there is no browser at all.
-    return reason === 'browser_mcp_name_conflict' ? { ...state, enabled: false, reason } : state
   }
 
   // ---------- 引擎生命周期 ----------
@@ -315,7 +303,6 @@ export class Runtime {
     this.closing = true
     this.billing?.stop()
     this.feedback?.stop()
-    this.closeBrowserSubscription?.()
     this.configSync?.stop()
     // 会话收尾并发进行并设总预算：引擎假死时不能拖过宿主的强杀时限
     await bounded(this.sessions.closeAll(), CLOSE_SESSIONS_TIMEOUT_MS)
@@ -324,6 +311,20 @@ export class Runtime {
     this.designPreview.close()
     await this.canvasMcp.close()
     await this.mediaMcp.close()
+  }
+
+  /** 在线能力及各自此刻是否生效 */
+  private capabilitiesSnapshot(): CapabilitiesSnapshot {
+    const snapshot = this.capabilityRegistry.snapshot()
+    const availability = this.capabilities.summary()
+    return { ...snapshot, capabilities: snapshot.capabilities.map(status => ({ ...status, available: availability[status.id]?.available ?? false, ...(availability[status.id]?.reason ? { reason: availability[status.id].reason } : {}) })) }
+  }
+
+  /** /cap/<server>/mcp 的转发目标：已注册能力的服务地址与它登记的 headers；注册它的连接断了就没有 */
+  capabilityTarget(server: string): { url: string; headers?: Record<string, string> } | undefined {
+    const found = this.capabilityRegistry.server(server)
+    if (!found || !this.clients.alive(found.capability.owner)) return undefined
+    return { url: found.server.url, ...(found.server.headers ? { headers: found.server.headers } : {}) }
   }
 
   /** 进程即将异常退出时的同步收尾：把内存里的会话元信息落盘 */
@@ -339,16 +340,34 @@ export class Runtime {
         .onConnect((conn) => this.clients.add(conn.client, conn.closed))
         .onRequest(methods.agent.initialize, ({ params, client }) => {
           this.clients.setMessageSnapshots(client, params.clientCapabilities?._meta?.messageSnapshots === true)
+          this.clients.setCapabilityClient(client, params.clientCapabilities?._meta?.role === 'capability')
           return {
             protocolVersion: PROTOCOL_VERSION,
             agentCapabilities: {
               loadSession: true,
               promptCapabilities: { image: false, embeddedContext: true },
               sessionCapabilities: { list: {}, delete: {}, close: {} },
+              // 在线能力：界面据此决定显示哪些入口
+              _meta: { capabilities: Object.fromEntries(this.capabilityRegistry.snapshot().capabilities.map(({ id, ...status }) => [id, status])) },
             },
             agentInfo: { name: 'monkeyai-runtime', version: RUNTIME_VERSION },
           }
         })
+        .onRequest(...spec(M.capabilitiesRegister), ({ params, client }) => {
+          try {
+            this.capabilityRegistry.register(params.manifest, this.clients.link(client), this.clients.keyOf(client))
+          } catch (error) {
+            if (error instanceof CapabilityConflictError) throw RequestError.invalidParams({ reason: error.reason })
+            throw error
+          }
+          this.capabilities.registered(params.manifest.id)
+          return this.capabilitiesSnapshot()
+        })
+        .onRequest(...spec(M.capabilitiesUnregister), ({ params, client }) => {
+          this.capabilityRegistry.unregister(params.id, this.clients.keyOf(client))
+          return this.capabilitiesSnapshot()
+        })
+        .onRequest(...spec(M.capabilitiesList), () => this.capabilitiesSnapshot())
         .onRequest(methods.agent.authenticate, () => ({}))
         .onRequest(
           ...spec(M.projectsList),
@@ -372,27 +391,13 @@ export class Runtime {
         )
         .onRequest(methods.agent.session.new, async ({ params, client }) => this.sessions.newSession(params.cwd, params._meta ?? null, client))
         .onRequest(methods.agent.session.load, async ({ params, client }) => this.sessions.loadSession(params.sessionId, client))
-        .onRequest(...spec(M.sessionBrowserState), async ({ params }) => {
-          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
-          if (!this.browserHost) return { sessionId: params.sessionId, instance: '', stateVersion: 0, available: false, enabled: false, tabs: [], reason: 'host_unavailable' }
-          return this.explainHost(await this.browserHost.request<BrowserSessionState>({ action: 'state', sessionId: params.sessionId }))
-        })
-        .onRequest(...spec(M.sessionBrowserOperation), async ({ params }) => {
-          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
-          return this.browserHost ? this.browserHost.request({ action: 'operation', sessionId: params.sessionId, toolCallId: params.toolCallId }) : null
-        })
-        .onRequest(...spec(M.sessionBrowserArtifact), async ({ params }) => {
-          if (!this.store.get(params.sessionId)) throw RequestError.resourceNotFound(params.sessionId)
-          if (!this.browserHost) throw RequestError.resourceNotFound(params.artifactId)
-          return this.browserHost.request({ action: 'artifact', sessionId: params.sessionId, artifactId: params.artifactId })
-        })
         .onRequest(methods.agent.session.list, () => ({
           sessions: this.store.list().map((s) => ({
             sessionId: s.id,
             cwd: s.cwd,
             title: s.title ?? null,
             updatedAt: s.updatedAt,
-            _meta: { status: s.status, createdAt: s.createdAt, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.titleSource ? { titleSource: s.titleSource } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}) },
+            _meta: { status: s.status, createdAt: s.createdAt, ...(s.projectId ? { projectId: s.projectId } : {}), ...(s.isDefaultWorkspace ? { isDefaultWorkspace: true } : {}), ...(s.titleSource ? { titleSource: s.titleSource } : {}), ...(s.pinned ? { pinned: true } : {}), ...(s.archivedAt ? { archivedAt: s.archivedAt } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.agent ? { agent: s.agent } : {}), ...(s.capabilities ? { capabilities: s.capabilities } : {}) },
           })),
         }))
         .onRequest(methods.agent.session.delete, async ({ params }) => {
@@ -1049,7 +1054,7 @@ export class Runtime {
       viewRevision: ++this.configViewRevision,
       skillPackages: this.resources?.packages.states() ?? [],
       resourceSyncStatus: this.resources?.status() ?? {},
-      ...(this.hostResources ? { hostCapabilities: this.hostResources.summary() } : {}),
+      capabilities: this.capabilities.summary(),
       models: { default_model_id: this.models.defaultId() ?? '', all: this.models.list(), thinking: this.local.modelThinking(), status: this.configSync?.status() ?? null },
       // 遮蔽后的视图：headers/env 只给键名，值留在加密文件里
       mcp: this.local.mcpView().map(server => ({ ...server, scope: 'mine' as const, origin: 'local' as const })),
@@ -1099,7 +1104,7 @@ export class Runtime {
     for (const child of this.store.list().filter((s) => s.parent?.sessionId === id)) await this.deleteSession(child.id, options)
     const stored = this.store.get(id)
     await this.sessions.deleteSession(id)
-    await this.hostResources?.revoke(id, true)
+    await this.capabilities.revoke(id, true, stored ? { id, cwd: stored.cwd, ...(stored.capabilities ? { capabilities: stored.capabilities } : {}) } : undefined)
     this.store.delete(id)
     this.library.forgetSession(id)
     this.local.forgetSessionDraft(id)

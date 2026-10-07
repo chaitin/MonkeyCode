@@ -6,12 +6,14 @@ import type { Stream } from '@agentclientprotocol/sdk'
 import { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX } from '@monkeyai/protocol'
 import { WebSocketServer } from 'ws'
 import { webSocketStream } from '../acp/websocket.ts'
+import { proxyCapability, type CapabilityTarget } from './capability-proxy.ts'
 
-// runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）。现在有 /acp 与 /health，/files、/cap 以后加在这里。
+// runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：/acp、/cap/<server>/mcp、/health，/files 以后加在这里。
 // 只监听 127.0.0.1，端口由系统分配，每次启动换一个 32 字节的 token。每个请求先过三道检查：
 //   Host 必须是 127.0.0.1:<port>，挡住 DNS rebinding；
 //   带 Origin 的必须在白名单里，挡住网页发起的跨站请求；没有 Origin 的是本机的非浏览器客户端；
 //   token：HTTP 请求放 Authorization: Bearer，WebSocket 握手放子协议，因为浏览器的 WebSocket 不能带自定义头。
+// 页面的 fetch 是跨源请求：白名单来源拿到 CORS 头；预检请求不带 token，只过前两道检查。
 
 /** 单帧上限。MessagePort 没有上限，这里只防失控的客户端：要盖住经 ACP 以 data URL 回传的最大画布预览截图（16384² 的 JPEG） */
 const MAX_FRAME_BYTES = 256 * 1024 * 1024
@@ -24,7 +26,13 @@ export interface RuntimeHttpOptions {
   log?(line: string): void
   /** 测试用；默认 MAX_FRAME_BYTES */
   maxFrameBytes?: number
+  /** /cap/<server>/mcp 的转发目标；没有注册这个服务时返回 undefined */
+  capability?(server: string): CapabilityTarget | undefined
 }
+
+const CAP_PATH = /^\/cap\/([^/]+)\/mcp$/
+const CORS_ALLOW_HEADERS = 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id'
+const CORS_EXPOSE_HEADERS = 'mcp-session-id, mcp-protocol-version, www-authenticate'
 
 export interface RuntimeHttpServer {
   readonly port: number
@@ -53,9 +61,28 @@ export async function startHttpServer(options: RuntimeHttpOptions): Promise<Runt
   }
 
   const server = createServer((request, response) => {
-    const status = screen(request) || (matches(bearer(request.headers.authorization), token) ? 0 : 401)
-    if (status) return reply(response, status)
-    if (request.method === 'GET' && request.url === '/health') return reply(response, 200, { status: 'ok' })
+    const screened = screen(request)
+    if (screened) return reply(response, screened)
+    const origin = request.headers.origin
+    if (origin) {
+      response.setHeader('access-control-allow-origin', origin)
+      response.setHeader('access-control-expose-headers', CORS_EXPOSE_HEADERS)
+      response.setHeader('vary', 'Origin')
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204, { 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-allow-headers': CORS_ALLOW_HEADERS, 'access-control-max-age': '600' })
+      return response.end()
+    }
+    if (!matches(bearer(request.headers.authorization), token)) return reply(response, 401)
+    const path = new URL(request.url ?? '/', 'http://runtime.invalid').pathname
+    if (request.method === 'GET' && path === '/health') return reply(response, 200, { status: 'ok' })
+    const cap = CAP_PATH.exec(path)
+    if (cap) {
+      let name: string
+      try { name = decodeURIComponent(cap[1]) } catch { return reply(response, 404) }
+      const target = options.capability?.(name)
+      return target ? proxyCapability(request, response, target) : reply(response, 404)
+    }
     reply(response, 404)
   })
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {

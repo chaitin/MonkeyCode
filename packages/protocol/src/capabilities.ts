@@ -1,0 +1,237 @@
+// 能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
+// 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
+
+/** 按会话装进引擎的服务带上这个头，能力进程据此知道请求属于哪个会话 */
+export const CAPABILITY_SESSION_HEADER = 'X-MonkeyAI-Session-ID'
+
+export interface CapabilityMcpServer {
+  /** 引擎配置里的服务名，也是 /cap/<name>/mcp 的路径段 */
+  name: string
+  /** 只接受本机 http 地址 */
+  url: string
+  headers?: Record<string, string>
+  /** 是否注入引擎配置；界面专用的服务为 false */
+  agent?: boolean
+  tools: string[]
+}
+
+export interface CapabilityRule {
+  id: string
+  /** 支持 ${cwd}、${sessionId}、${capability.<字段>} 插值 */
+  path: string
+}
+
+export interface CapabilityProfile {
+  /** 会话没有显式选专家时用这个专家 */
+  expert?: string
+  rules?: CapabilityRule[]
+  /** 要装的服务及各自的工具白名单；省略时装上所有 agent 服务 */
+  mcp?: Record<string, { whitelist?: string[] }>
+  preload_tools?: string[]
+  builtin_tools?: { whitelist?: string[] }
+  /** 按会话负载里的字段追加预加载工具 */
+  variants?: { when: Record<string, string | number | boolean>; preload_tools?: string[] }[]
+}
+
+export interface CapabilityManifest {
+  schema_version: 1
+  kind: 'capability'
+  id: string
+  version: string
+  provides: {
+    mcp?: CapabilityMcpServer[]
+    experts?: { id: string; path: string }[]
+  }
+  requires?: { capabilities?: string[] }
+  /** 会话状态变化时是否收 _monkeyai/capability/session */
+  lifecycle?: boolean
+  session?: {
+    /** 装进每个会话；否则只装进 _meta.capabilities 点名的会话 */
+    auto?: boolean
+    profiles?: Record<string, CapabilityProfile>
+  }
+}
+
+/**
+ * preparing：引擎采用新配置之前，只收窄不放宽；active：引擎采用之后；stopped / resumed：本轮被取消、下一轮开始；
+ * closed：会话关闭；released：会话删除。
+ */
+export type CapabilityPhase = 'preparing' | 'active' | 'stopped' | 'resumed' | 'closed' | 'released'
+
+export interface CapabilityServerAccess {
+  enabled: boolean
+  tools: string[]
+}
+
+export interface CapabilitySessionRequest {
+  capability: string
+  sessionId: string
+  cwd: string
+  phase: CapabilityPhase
+  mode: string
+  model: { supportsImages: boolean }
+  stopped: boolean
+  /** 本能力装进这个会话的服务各自是否启用、开放哪些工具 */
+  servers: Record<string, CapabilityServerAccess>
+  /** session/new 时 _meta.capabilities 里给这个能力的负载 */
+  payload?: Record<string, unknown>
+}
+
+/** 引擎重启：能力作废旧凭据并重新注册，应答后 runtime 才按新清单装配会话 */
+export interface CapabilityResetRequest {
+  capability: string
+}
+
+export interface CapabilityStatus {
+  id: string
+  version: string
+  servers: string[]
+  /** degraded：依赖的能力不在线 */
+  state: 'ready' | 'degraded'
+  missing?: string[]
+  /** 此刻是否真能装进会话；不能时给出原因（见 CapabilityAvailability） */
+  available?: boolean
+  reason?: string
+}
+
+export interface CapabilitiesSnapshot {
+  revision: number
+  capabilities: CapabilityStatus[]
+}
+
+/** 设置页与会话资源快照里每项能力是否真的生效 */
+export interface CapabilityAvailability {
+  available: boolean
+  /** capability_unavailable、engine_not_started、mcp_name_conflict、capability_unresponsive */
+  reason?: string
+  /** 引擎可见的服务名 */
+  servers: string[]
+  /** 装进每个会话；否则只在点名它的会话里 */
+  auto: boolean
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+const TOOL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+class ManifestError extends Error {
+  readonly reason: string
+  constructor(reason: string) {
+    super(reason)
+    this.reason = reason
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function strings(value: unknown, pattern: RegExp, reason: string, max = 512): string[] {
+  if (!Array.isArray(value) || value.length > max || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw new ManifestError(reason)
+  return [...value] as string[]
+}
+
+function profile(value: unknown, servers: Map<string, CapabilityMcpServer>): CapabilityProfile {
+  if (!isRecord(value)) throw new ManifestError('invalid_capability_profile')
+  const out: CapabilityProfile = {}
+  if (value.expert !== undefined) {
+    if (typeof value.expert !== 'string' || !value.expert) throw new ManifestError('invalid_capability_profile')
+    out.expert = value.expert
+  }
+  if (value.rules !== undefined) {
+    if (!Array.isArray(value.rules) || value.rules.length > 32) throw new ManifestError('invalid_capability_profile')
+    out.rules = value.rules.map(rule => {
+      if (!isRecord(rule) || typeof rule.id !== 'string' || !NAME.test(rule.id) || typeof rule.path !== 'string' || !rule.path || rule.path.length > 4096) throw new ManifestError('invalid_capability_rule')
+      return { id: rule.id, path: rule.path }
+    })
+  }
+  if (value.mcp !== undefined) {
+    if (!isRecord(value.mcp)) throw new ManifestError('invalid_capability_profile')
+    out.mcp = {}
+    for (const [name, entry] of Object.entries(value.mcp)) {
+      const server = servers.get(name)
+      if (!server || !server.agent || !isRecord(entry)) throw new ManifestError('invalid_capability_profile')
+      const whitelist = entry.whitelist === undefined ? undefined : strings(entry.whitelist, TOOL, 'invalid_capability_profile')
+      if (whitelist?.some(tool => !server.tools.includes(tool))) throw new ManifestError('invalid_capability_profile')
+      out.mcp[name] = whitelist ? { whitelist } : {}
+    }
+  }
+  if (value.preload_tools !== undefined) out.preload_tools = strings(value.preload_tools, /^[A-Za-z0-9_.-]{1,256}$/, 'invalid_capability_profile', 128)
+  if (value.builtin_tools !== undefined) {
+    if (!isRecord(value.builtin_tools)) throw new ManifestError('invalid_capability_profile')
+    out.builtin_tools = value.builtin_tools.whitelist === undefined ? {} : { whitelist: strings(value.builtin_tools.whitelist, TOOL, 'invalid_capability_profile') }
+  }
+  if (value.variants !== undefined) {
+    if (!Array.isArray(value.variants) || value.variants.length > 16) throw new ManifestError('invalid_capability_profile')
+    out.variants = value.variants.map(variant => {
+      if (!isRecord(variant) || !isRecord(variant.when) || Object.values(variant.when).some(v => !['string', 'number', 'boolean'].includes(typeof v))) throw new ManifestError('invalid_capability_profile')
+      return { when: { ...variant.when } as Record<string, string | number | boolean>, ...(variant.preload_tools === undefined ? {} : { preload_tools: strings(variant.preload_tools, /^[A-Za-z0-9_.-]{1,256}$/, 'invalid_capability_profile', 128) }) }
+    })
+  }
+  return out
+}
+
+/** 校验并规范化一份清单；不合法时抛出带 reason 的错误，reason 形如 invalid_capability_* */
+export function parseCapabilityManifest(value: unknown): CapabilityManifest {
+  if (!isRecord(value) || value.schema_version !== 1 || value.kind !== 'capability') throw new ManifestError('invalid_capability_manifest')
+  if (typeof value.id !== 'string' || !NAME.test(value.id)) throw new ManifestError('invalid_capability_id')
+  if (typeof value.version !== 'string' || !value.version || value.version.length > 64) throw new ManifestError('invalid_capability_version')
+  if (!isRecord(value.provides)) throw new ManifestError('invalid_capability_manifest')
+  const servers = new Map<string, CapabilityMcpServer>()
+  if (value.provides.mcp !== undefined && !(Array.isArray(value.provides.mcp) && value.provides.mcp.length <= 16)) throw new ManifestError('invalid_capability_server')
+  for (const item of (value.provides.mcp ?? []) as unknown[]) {
+    if (!isRecord(item) || typeof item.name !== 'string' || !NAME.test(item.name) || servers.has(item.name)) throw new ManifestError('invalid_capability_server')
+    let url: URL
+    try { url = new URL(String(item.url)) } catch { throw new ManifestError('invalid_capability_server') }
+    if (url.protocol !== 'http:' || !LOOPBACK.has(url.hostname) || url.username || url.password) throw new ManifestError('invalid_capability_server')
+    let headers: Record<string, string> | undefined
+    if (item.headers !== undefined) {
+      if (!isRecord(item.headers) || Object.keys(item.headers).length > 16) throw new ManifestError('invalid_capability_server')
+      headers = {}
+      for (const [key, header] of Object.entries(item.headers)) {
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(key) || typeof header !== 'string' || header.length > 4096 || /[\r\n]/.test(header)) throw new ManifestError('invalid_capability_server')
+        headers[key] = header
+      }
+    }
+    if (item.agent !== undefined && typeof item.agent !== 'boolean') throw new ManifestError('invalid_capability_server')
+    servers.set(item.name, { name: item.name, url: url.href, ...(headers ? { headers } : {}), agent: item.agent === true, tools: strings(item.tools, TOOL, 'invalid_capability_server') })
+  }
+  const experts = value.provides.experts === undefined ? undefined : Array.isArray(value.provides.experts) && value.provides.experts.length <= 8
+    ? value.provides.experts.map(expert => {
+      if (!isRecord(expert) || typeof expert.id !== 'string' || !NAME.test(expert.id) || typeof expert.path !== 'string' || !expert.path) throw new ManifestError('invalid_capability_expert')
+      return { id: expert.id, path: expert.path }
+    })
+    : (() => { throw new ManifestError('invalid_capability_expert') })()
+  let requires: CapabilityManifest['requires']
+  if (value.requires !== undefined) {
+    if (!isRecord(value.requires)) throw new ManifestError('invalid_capability_manifest')
+    requires = value.requires.capabilities === undefined ? {} : { capabilities: strings(value.requires.capabilities, NAME, 'invalid_capability_manifest', 16) }
+  }
+  if (value.lifecycle !== undefined && typeof value.lifecycle !== 'boolean') throw new ManifestError('invalid_capability_manifest')
+  let session: CapabilityManifest['session']
+  if (value.session !== undefined) {
+    if (!isRecord(value.session) || value.session.auto !== undefined && typeof value.session.auto !== 'boolean') throw new ManifestError('invalid_capability_manifest')
+    let profiles: Record<string, CapabilityProfile> | undefined
+    if (value.session.profiles !== undefined) {
+      if (!isRecord(value.session.profiles) || Object.keys(value.session.profiles).length > 16) throw new ManifestError('invalid_capability_profile')
+      profiles = {}
+      for (const [name, entry] of Object.entries(value.session.profiles)) {
+        if (!NAME.test(name)) throw new ManifestError('invalid_capability_profile')
+        profiles[name] = profile(entry, servers)
+      }
+    }
+    session = { auto: value.session.auto === true, ...(profiles ? { profiles } : {}) }
+  }
+  return {
+    schema_version: 1,
+    kind: 'capability',
+    id: value.id,
+    version: value.version,
+    provides: { ...(servers.size ? { mcp: [...servers.values()] } : {}), ...(experts ? { experts } : {}) },
+    ...(requires ? { requires } : {}),
+    ...(value.lifecycle === true ? { lifecycle: true } : {}),
+    ...(session ? { session } : {}),
+  }
+}
+
+export function isManifestError(error: unknown): error is { reason: string } {
+  return error instanceof ManifestError
+}

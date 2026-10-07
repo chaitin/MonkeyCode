@@ -12,8 +12,9 @@ import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, 
 import type { Account } from '@monkeyai/host-bridge'
 import type { GatewayKey, RuntimeEndpoint } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
-import type { BrowserHostRequest } from '@monkeyai/protocol/browser'
-import { activateBrowserRuntime, closeBrowserRuntime, handleBrowserHostRequest, setBrowserRuntimeNotifier } from './browser/setup'
+import { activateBrowserRuntime, browserService, closeBrowserRuntime, setBrowserCapabilityListener } from './browser/setup'
+import { browserCapability } from './browser/capability'
+import { CapabilityHost } from './capabilities/host'
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
@@ -43,6 +44,8 @@ let backoff: { cancel: () => void } | null = null
 let endpoint: RuntimeEndpoint | null = null
 /** 页面来源，运行时的 HTTP 面只放行它 */
 let webOrigin = ''
+/** main 作为能力进程连 runtime：注册浏览器能力，应答会话生命周期 */
+let capabilities: CapabilityHost | null = null
 const readyWaiters: { resolve: () => void; reject: (error: Error) => void }[] = []
 
 export function runtimeStatus(): RuntimeStatus {
@@ -88,10 +91,11 @@ async function start(account: Account): Promise<void> {
   const execArgv = runtimeDebugArguments(app.isPackaged, process.env.MONKEYAI_RUNTIME_INSPECT_PORT)
   // 先读密钥：钥匙串锁定时直接把原因抛给 acp:connect，不留下已激活却无人使用的浏览器运行时
   const dataKey = getDataKey(account.id), gatewayKey = getGatewayKey(account.id)
-  const browser = await activateBrowserRuntime(account.id)
+  // 浏览器服务按账号激活；runtime 就绪后由能力连接按它的描述符注册浏览器能力
+  await activateBrowserRuntime(account.id)
   if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, gatewayKey, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(browser ? { browser } : {}) }
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, gatewayKey, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin }
   const args = ['--profile-dir', profile, ...(bin ? ['--engine-bin', bin] : [])]
   const proc = utilityProcess.fork(runtimeEntry, args, {
     serviceName: 'monkeyai-runtime',
@@ -106,25 +110,22 @@ async function start(account: Account): Promise<void> {
   const stderr = runtimeOutputLogger('stderr')
   proc.stdout?.on('data', (d: Buffer) => stdout.write(d))
   proc.stderr?.on('data', (d: Buffer) => stderr.write(d))
-  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string; request?: BrowserHostRequest; http?: unknown }) => {
+  proc.on('message', (message: { type?: string; id?: number; key?: GatewayKey | null; sessionId?: string; http?: unknown }) => {
     if (child === proc && message?.type === 'session/deleted' && typeof message.sessionId === 'string') onSessionDeleted(account.id, message.sessionId)
     // 同一账号改地址时旧进程可能仍在退出，不能把新登录态交给旧连接。
     if (child !== proc) {
       if (message?.type === 'token/request') proc.postMessage({ type: 'token', id: message.id, accessToken: null })
       if (message?.type === 'gateway/save') proc.postMessage({ type: 'gateway/saved', id: message.id, error: 'Runtime is no longer active' })
-      if (message?.type === 'browser/request') proc.postMessage({ type: 'browser/response', id: message.id, error: 'runtime_expired' })
       return
     }
-    if (message?.type === 'browser/request') {
-      try { proc.postMessage({ type: 'browser/response', id: message.id, result: handleBrowserHostRequest(account.id, message.request!) }) }
-      catch (error) { proc.postMessage({ type: 'browser/response', id: message.id, error: (error as Error).message }) }
-    } else if (message?.type === 'ready') {
+    if (message?.type === 'ready') {
       status = 'ready'
       endpoint = runtimeEndpoint(message.http)
       // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
       restart = recordReady()
       // 端口可以进日志，token 不行
       console.log(`[main] runtime ready${endpoint ? ` at ${endpoint.httpBase}` : ' without its local HTTP surface; pages use MessagePort'}`)
+      if (endpoint) capabilities?.connect(endpoint)
       settleReadyWaiters()
     } else if (message?.type === 'gateway/save') {
       try {
@@ -147,6 +148,7 @@ async function start(account: Account): Promise<void> {
     stderr.flush()
     console.log(`[main] runtime exited with code ${code}`)
     if (child !== proc) return
+    capabilities?.disconnect()
     closeBrowserRuntime()
     child = null
     status = 'exited'
@@ -186,6 +188,7 @@ function waitBackoff(ms: number): Promise<boolean> {
 }
 
 function stop(): Promise<void> {
+  capabilities?.disconnect()
   closeBrowserRuntime()
   cancelBackoff()
   const proc = child
@@ -282,7 +285,13 @@ async function readyRuntime(sender: WebContents): Promise<UtilityProcess> {
 
 export function setupRuntime(options: { webOrigin: string }): void {
   webOrigin = options.webOrigin
-  setBrowserRuntimeNotifier((sessionId, descriptor) => child?.postMessage({ type: 'browser/changed', sessionId, descriptor }))
+  const host = capabilities = new CapabilityHost({
+    providers: [browserCapability(browserService, app.getVersion())],
+    // 会话删除仍经 HostLink 的 session/deleted 送达（MessagePort 退路还在时两条路都可能断）
+    onSessionDeleted: () => {},
+    log: line => console.warn(line),
+  })
+  setBrowserCapabilityListener(() => host.refresh('browser'))
   setAccountChangeListener(() => void syncRuntimeToAccount())
   setBeforeAccountUpdate(accountId => {
     transition = transition.catch(() => {}).then(async () => {

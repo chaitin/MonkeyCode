@@ -15,6 +15,11 @@ export interface RuntimeEndpoint {
   token: string
 }
 
+/** 能力服务经 runtime 转发的 MCP 地址；请求带 Authorization: Bearer <token> */
+export function runtimeCapabilityUrl(endpoint: RuntimeEndpoint, server: string): string {
+  return new URL(`cap/${encodeURIComponent(server)}/mcp`, endpoint.httpBase.endsWith('/') ? endpoint.httpBase : endpoint.httpBase + '/').href
+}
+
 /** 连接 /acp 用的地址与子协议列表；子协议名在前，服务端按它回选。httpBase 带路径前缀（经反向代理）时保留前缀 */
 export function runtimeAcpTarget(endpoint: RuntimeEndpoint): { url: string; protocols: string[] } {
   const url = new URL(RUNTIME_ACP_PATH.slice(1), endpoint.httpBase.endsWith('/') ? endpoint.httpBase : endpoint.httpBase + '/')

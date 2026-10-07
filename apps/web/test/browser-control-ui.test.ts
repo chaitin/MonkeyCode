@@ -30,6 +30,7 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
     if (nextState) state.tabs[0].state = nextState
     publish()
   }
+  const browserState = async () => { calls.push(['session-state']); if (failures.has('refresh')) throw failures.get('refresh'); return structuredClone(state) }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     sonner: { toast: {
@@ -49,8 +50,9 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
       chooseUploadFiles: control('upload'), resolveUnknown: control('resolve', 'ready'),
     } } },
     '@/services/browser': {
-      browserState: async () => { calls.push(['session-state']); if (failures.has('refresh')) throw failures.get('refresh'); return structuredClone(state) },
-      onBrowserState: (listener: (next: BrowserSessionState) => void) => { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
+      browserState,
+      // 与真实实现一样：先读一次，之后随变化推送
+      watchBrowserState: (_id: string, listener: (next: BrowserSessionState) => void) => { sessionListeners.add(listener); void browserState().then(listener).catch(() => {}); return () => sessionListeners.delete(listener) },
       enableBrowser: async (id: string, enabled: boolean) => { calls.push(['enable', id, enabled]); state.enabled = enabled; publish() },
     },
   })

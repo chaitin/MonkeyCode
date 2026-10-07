@@ -15,7 +15,8 @@
     "./design-canvas": "./src/design-canvas.ts",
     "./sessions": "./src/sessions.ts",
     "./errors": "./src/errors.ts",
-    "./browser": "./src/browser.ts"
+    "./browser": "./src/browser.ts",
+    "./capabilities": "./src/capabilities.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

@@ -48,8 +48,8 @@ export interface QueueEdit {
 }
 
 export interface LiveSession {
-  /** Image capability of the model actually applied to this engine instance. */
-  browserSupportsImages?: boolean
+  /** 引擎实例实际采用的模型能否看图；能力（浏览器截图等）以它为准，模型切换成功后才更新 */
+  capabilitySupportsImages?: boolean
   stored: StoredSession
   phase: SessionPhase
   streamed: string
@@ -86,7 +86,7 @@ export interface LiveSession {
   resourceTask?: Promise<void>
   resourcePending?: EngineResourceConfig
   /** resourcePending 是按哪一版会话选择与资源目录算出来的；对不上就不能再原样重试 */
-  resourcePendingStamp?: { preferences: number; catalog: number; host?: number }
+  resourcePendingStamp?: { preferences: number; catalog: number; capabilities?: number }
   /** 本实例发出过的最大 resource_config revision：内容不同的两次请求不能共用一个 revision */
   resourceAttempt?: number
   resourceWanted?: boolean

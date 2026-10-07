@@ -29,6 +29,7 @@
     "sharp": "^0.35.4"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0",
     "@electron/fuses": "1.8.0",
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/protocol": "workspace:*",

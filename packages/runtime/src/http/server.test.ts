@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { connect } from 'node:net'
 import type { Stream } from '@agentclientprotocol/sdk'
 import { RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX } from '@monkeyai/protocol'
@@ -187,3 +187,60 @@ async function waitFor(check: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
 }
+
+test('/cap forwards MCP requests to the registered capability with its own credentials and streams the reply', { timeout: 10_000 }, async (t) => {
+  const seen: Record<string, unknown>[] = []
+  const upstream = createServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, headers: req.headers })
+    if (req.method === 'GET') {
+      // MCP 的服务端通知：SSE 流要逐条送达
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id': 'mcp-1' })
+      res.write('data: {"n":1}\n\n')
+      setTimeout(() => res.end('data: {"n":2}\n\n'), 50)
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => (body += chunk))
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'mcp-1', 'set-cookie': 'leak=1' })
+      res.end(JSON.stringify({ echo: JSON.parse(body) }))
+    })
+  })
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>((resolve) => { upstream.closeAllConnections(); upstream.close(() => resolve()) }))
+  const target = { url: `http://127.0.0.1:${(upstream.address() as { port: number }).port}/mcp/browser-ui`, headers: { Authorization: 'Bearer capability-secret' } }
+  const server = await startHttpServer({ origins: [ORIGIN], acp: () => {}, capability: (name) => (name === 'monkeyai_browser_ui' ? target : undefined) })
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.port}/cap/monkeyai_browser_ui/mcp`
+  const auth = { authorization: `Bearer ${server.token}` }
+
+  const preflight = await fetch(base, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'POST' } })
+  assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('access-control-allow-origin'), ORIGIN)
+  assert.match(preflight.headers.get('access-control-allow-headers')!, /mcp-session-id/)
+
+  const posted = await fetch(base, { method: 'POST', headers: { ...auth, origin: ORIGIN, 'content-type': 'application/json', accept: 'application/json, text/event-stream', cookie: 'page=1' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  assert.equal(posted.status, 200)
+  assert.deepEqual(await posted.json(), { echo: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })
+  assert.equal(posted.headers.get('mcp-session-id'), 'mcp-1')
+  assert.equal(posted.headers.get('access-control-allow-origin'), ORIGIN)
+  assert.equal(posted.headers.get('set-cookie'), null)
+  const forwarded = seen[0].headers as Record<string, string>
+  assert.equal(forwarded.authorization, 'Bearer capability-secret', 'the runtime token is replaced by the capability credentials')
+  assert.equal(forwarded.origin, undefined)
+  assert.equal(forwarded.cookie, undefined)
+  assert.equal(seen[0].url, '/mcp/browser-ui')
+
+  const stream = await fetch(base, { headers: { ...auth, accept: 'text/event-stream', 'mcp-session-id': 'mcp-1' } })
+  const reader = stream.body!.getReader()
+  const first = new TextDecoder().decode((await reader.read()).value)
+  assert.match(first, /"n":1/, 'the first event arrives before the upstream finishes')
+  let rest = ''
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) rest += new TextDecoder().decode(chunk.value)
+  assert.match(rest, /"n":2/)
+
+  assert.equal((await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+  assert.equal((await fetch(`http://127.0.0.1:${server.port}/cap/unknown/mcp`, { method: 'POST', headers: auth, body: '{}' })).status, 404)
+  await new Promise<void>((resolve) => { upstream.closeAllConnections(); upstream.close(() => resolve()) })
+  assert.equal((await fetch(base, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: '{}' })).status, 502)
+})

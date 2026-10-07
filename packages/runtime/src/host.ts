@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { PortLike } from './acp/message-port.ts'
 import { FEEDBACK_PLATFORMS, type FeedbackPlatform, type GatewayKey } from '@monkeyai/protocol'
-import type { BrowserHostDescriptor, BrowserHostRequest, BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 
 // 运行时与宿主（Electron 主进程）之间的 parentPort 消息协议。运行时不 import Electron。
 //   宿主 → 运行时：{type:'init', serverUrl, deviceName, dataKey, clientVersion, platform, webOrigin}
@@ -22,7 +21,6 @@ export interface HostInit {
   dataKey: string
   /** 密钥只在本进程内存里（stdio 模式没有 MONKEYAI_DATA_KEY）：不允许写任何加密文件 */
   ephemeralDataKey?: boolean
-  browser?: BrowserHostDescriptor
   /** 宿主应用版本，随反馈等上报进服务端的 client_version；未打包为 dev，stdio 模式为 stdio */
   clientVersion: string
   /** 宿主平台，取值与服务端一致 */
@@ -43,8 +41,6 @@ export class HostLink extends EventEmitter {
   private seq = 0
   private pending = new Map<number, (token: string | null) => void>()
   private saves = new Map<number, (error?: string) => void>()
-  private browserPending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>()
-  private browserDescriptor: BrowserHostDescriptor | null = null
   init: HostInit | null = null
   private readonly port: ParentPort
 
@@ -62,12 +58,10 @@ export class HostLink extends EventEmitter {
             deviceName: msg.deviceName ?? 'desktop',
             dataKey: msg.dataKey ?? '',
             gatewayKey: msg.gatewayKey ?? null,
-            browser: msg.browser,
             clientVersion: typeof msg.clientVersion === 'string' && msg.clientVersion ? msg.clientVersion : 'unknown',
             platform: (FEEDBACK_PLATFORMS as readonly string[]).includes(msg.platform ?? '') ? msg.platform! : 'desktop',
             ...(typeof msg.webOrigin === 'string' && msg.webOrigin ? { webOrigin: msg.webOrigin } : {}),
           }
-          this.browserDescriptor = msg.browser ?? null
           this.emit('init', this.init)
           return
         case 'token':
@@ -86,23 +80,6 @@ export class HostLink extends EventEmitter {
         case 'logout':
           this.emit('logout')
           return
-        case 'browser/response': {
-          const response = msg as typeof msg & { result?: unknown }
-          const pending = this.browserPending.get(msg.id ?? -1)
-          if (!pending) return
-          clearTimeout(pending.timer); this.browserPending.delete(msg.id!)
-          if (msg.error) pending.reject(new Error(msg.error))
-          else pending.resolve(response.result)
-          return
-        }
-        case 'browser/changed': {
-          // The host republishes its descriptor here, so a setting the user changes
-          // while the runtime is alive reaches resource delivery without a restart.
-          const update = msg as typeof msg & { sessionId?: string; descriptor?: BrowserHostDescriptor | null }
-          if (update.descriptor && this.browserDescriptor) this.browserDescriptor = update.descriptor
-          this.emit('browserChanged', update.sessionId)
-          return
-        }
         default:
           return
       }
@@ -114,14 +91,10 @@ export class HostLink extends EventEmitter {
   close(): void {
     if (this.closed) return
     this.closed = true
-    this.browserDescriptor = null
-    for (const pending of this.browserPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('browser_host_closed')) }
-    this.browserPending.clear()
     for (const resolve of this.pending.values()) resolve(null)
     this.pending.clear()
     for (const finish of this.saves.values()) finish('Host connection closed')
     this.saves.clear()
-    this.emit('browserChanged')
     this.emit('close')
   }
 
@@ -131,27 +104,6 @@ export class HostLink extends EventEmitter {
 
   logoutDone(): void {
     if (!this.closed) this.port.postMessage({ type: 'logout/done' })
-  }
-
-  browser(): BrowserRuntimeHost | undefined {
-    if (!this.browserDescriptor) return undefined
-    return {
-      descriptor: () => this.browserDescriptor,
-      request: async <T>(request: BrowserHostRequest): Promise<T> => {
-        if (this.closed) throw new Error('browser_host_closed')
-        const id = ++this.seq
-        const result = await new Promise<unknown>((resolve, reject) => {
-          const timer = setTimeout(() => { this.browserPending.delete(id); reject(new Error('browser_host_timeout')) }, request.action === 'artifact' ? 5000 : 1500)
-          this.browserPending.set(id, { resolve, reject, timer })
-          try { this.port.postMessage({ type: 'browser/request', id, request }) }
-          catch (error) { clearTimeout(timer); this.browserPending.delete(id); reject(error as Error) }
-        })
-        if (this.closed) throw new Error('browser_host_closed')
-        if (request.action === 'reset') this.browserDescriptor = result as BrowserHostDescriptor
-        return result as T
-      },
-      onChanged: listener => { this.on('browserChanged', listener); return () => { this.off('browserChanged', listener) } },
-    }
   }
 
   saveGatewayKey(key: GatewayKey | null): Promise<void> {

@@ -82,6 +82,9 @@ importers:
         specifier: ^0.35.4
         version: 0.35.4(@types/node@24.13.3)
     devDependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^1.4.0
+        version: 1.4.0(zod@3.25.76)
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0
@@ -130,6 +133,9 @@ importers:
       '@hugeicons/react':
         specifier: ^1.1.10
         version: 1.1.10(react@19.2.8)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@3.25.76)
       '@monkeyai/host-bridge':
         specifier: workspace:*
         version: link:../../packages/host-bridge

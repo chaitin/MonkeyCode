@@ -1,6 +1,6 @@
 # 运行时架构：内核、能力与宿主
 
-状态：S1 的第一步已落地（本机 HTTP 面的 `/acp` 与 `/health`，页面经 WebSocket 连 runtime，见第 3.1 节），其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
+状态：S1 进行中。已落地：本机 HTTP 面的 `/acp`、`/cap`、`/health`，页面经 WebSocket 连 runtime（3.1）；能力注册表、清单编排与会话生命周期，main 以能力进程身份注册浏览器能力（4.8）。其余仍是设计稿。核对日期：2026-10-07。依据本地 MonkeyAI `e56fc32`、OhMyAgent `5012cc1`。
 
 本文定义 runtime 拆分后的目标架构：内核只做通用的事，产品能力（设计画布、媒体、浏览器、渲染）以统一的能力协议接入，宿主（desktop main）退回到纯宿主。拆分完成后内核用 Go 重写，实施顺序在第 11 节。全部工作在本机完成，不改控制面；远程接入是同一架构的延伸，见第 10 节。
 
@@ -73,7 +73,7 @@ GET  /health
 
 ### 3.1 TS 阶段的落地（S1 第一步）
 
-已实现 `/acp` 与 `/health`，`/files`、`/cap` 还没有。代码在 `runtime/http/server.ts`、`runtime/acp/websocket.ts`，连接约定（路径、子协议、`runtimeAcpTarget`）在 `packages/protocol/src/runtime-endpoint.ts`，服务端和页面共用。
+已实现 `/acp`、`/cap` 与 `/health`，`/files` 还没有。代码在 `runtime/http/server.ts`、`runtime/acp/websocket.ts`，连接约定（路径、子协议、`runtimeAcpTarget`）在 `packages/protocol/src/runtime-endpoint.ts`，服务端和页面共用。
 
 - **地址怎么交出去。** TS 阶段 runtime 仍是 `utilityProcess`：HTTP 面起来后经 HostLink 的 `{type:'ready', version, http:{port, token}}` 交给 main；main 校验后经 `runtime:endpoint` IPC（`host.getRuntimeEndpoint()`）交给页面，handle 只接受我们窗口的主 frame。日志里只有端口。`--stdio` 模式没有页面，不起 HTTP 面。
 - **三道检查对所有请求生效，不只是握手。** `Host` 必须是 `127.0.0.1:<port>`；带 `Origin` 的必须是 main 在 `init` 里给的 `webOrigin`（打包后 `app://monkeyai`，开发时 dev server 的来源），不带 `Origin` 的视为本机非浏览器客户端；HTTP 请求的 token 只认 `Authorization: Bearer`，握手的 token 只认子协议，子协议里必须同时有 `monkeyai.v1`。检查不过的请求不暴露路径是否存在。
@@ -232,6 +232,17 @@ renderer                       design-provider（MCP）              runtime
 ```
 
 `design_init` 承担现在 `prepareDesignTemplate` 与 `initializeDesignTask` 的全部工作，只是不再需要 `engine.prepareSession()` 预生成会话 id：`DESIGN_TASK.md` 本来就不含会话 id，`design-context.json` 里的 `designSessionId` 在 `preparing` 时补写。画布选区作为附件、画布节点作为上下文：界面向 `monkeyai-canvas` 要 `canvas_selected_sources`，拿到工作区相对路径后拼成 `file://` 交给现有的 `_monkeyai/session/queue`；替代 `session-manager.ts:1425` 与 `canvasNodeReferences`。
+
+### 4.8 TS 阶段的落地
+
+代码在 `runtime/capabilities/`（`registry.ts` 注册表，`sessions.ts` 编排与生命周期，取代 `server/host-resources.ts`）、`runtime/http/capability-proxy.ts`（`/cap`）、`main/capabilities/`（main 作为能力进程）与 `main/browser/capability.ts`（浏览器清单）。与上文的出入：
+
+- **生命周期多了 `closed` 与 `stopped` 字段。** 阶段是 `preparing | active | stopped | resumed | closed | released`；`closed` 是会话关闭（不删记录），`released` 是删除。请求里带 `stopped`（本轮已取消）与 `servers: { <服务名>: { enabled, tools } }`，模式或模型变化按当前阶段重发。收放规则沿用 `HostResources`：`preparing` 只收窄；从未打开过访问的会话，能力不应答只记日志；打开过的必须得到应答，否则失败关闭。
+- **引擎重启走 `_monkeyai/capability/reset`。** runtime 清掉所有会话的访问记录，请求每个 lifecycle 能力；能力换凭据、重新 `register` 后应答，runtime 等到应答才装配会话。没应答的能力标 `capability_unresponsive`，重新注册即恢复。
+- **界面专用的服务单列。** 浏览器能力给界面的工具（`browser_state`、`browser_operation`、`browser_artifact`）与通知 `notifications/monkeyai/browser/changed` 放在 `monkeyai_browser_ui`（`agent: false`，有 MCP 会话、能经 SSE 推通知），不和引擎的 `monkeyai_browser` 混在一起：引擎那条是无会话的，界面那条要会话和通知。
+- **能力进程在 `initialize` 声明 `_meta.role = 'capability'`。** 审批与提问不投给它；它照样收广播（main 订阅 `_monkeyai/session/deleted`）。
+- **会话头只给点名的能力。** `X-MonkeyAI-Session-ID` 只加在 `_meta.capabilities` 点名的能力的服务上；`auto` 能力（浏览器）照旧从工具调用的 `_meta` 取会话，免得每个新会话多一次热更新。点名能力的会话在 `session/new` 时先经 `session/generate_id` 拿到 ID。
+- **设置页与资源快照。** `hostCapabilities.browser` 改为 `capabilities: { [id]: { available, reason?, servers, auto } }`；`_monkeyai/capabilities/list` 与 `changed` 也带 `available`、`reason`。原因码是 `capability_unavailable`、`engine_not_started`、`mcp_name_conflict`、`capability_unresponsive`。
 
 ## 5. 宿主（main）
 

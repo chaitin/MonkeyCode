@@ -1,0 +1,91 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as protocol from '@monkeyai/protocol'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+// 界面的能力客户端：经 /cap 转发，带本机 token；会话失效时换新客户端重试一次；跟着 ACP 连接断开与重连。
+
+function fixture() {
+  let endpoint: protocol.RuntimeEndpoint | null = { httpBase: 'http://127.0.0.1:52011', token: 'first' }
+  const opened: { url: string; headers: Record<string, string>; closed: boolean; client: FakeClient }[] = []
+  const connection = new Set<(connected: boolean) => void>()
+  let failNext = 0
+  class FakeClient {
+    fallbackNotificationHandler?: (notification: { method: string; params?: Record<string, unknown> }) => Promise<void>
+    record!: (typeof opened)[number]
+    async connect(transport: { url: URL; options: { requestInit: { headers: Record<string, string> } } }) {
+      this.record = { url: transport.url.href, headers: transport.options.requestInit.headers, closed: false, client: this }
+      opened.push(this.record)
+    }
+    async close() { this.record.closed = true }
+    async callTool(request: { name: string; arguments: Record<string, unknown> }) {
+      if (failNext > 0) { failNext--; throw new Error('Session not found') }
+      if (request.name === 'broken') return { isError: true, content: [{ type: 'text', text: 'tool_failed' }] }
+      return { structuredContent: { result: { tool: request.name, args: request.arguments } } }
+    }
+  }
+  class FakeTransport {
+    url: URL
+    options: unknown
+    constructor(url: URL, options: unknown) { this.url = url; this.options = options }
+  }
+  const loader = createSourceLoader({
+    '@modelcontextprotocol/sdk/client/index.js': { Client: FakeClient },
+    '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: FakeTransport },
+    '@monkeyai/protocol': protocol,
+    '@/services/acp': { onConnection: (listener: (connected: boolean) => void) => { connection.add(listener); return () => connection.delete(listener) } },
+    '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint } },
+  })
+  const service = loader.load(loader.source('services/capabilities/index.ts')) as typeof import('../src/services/capabilities/index.ts')
+  return { service, opened, failNext: (n: number) => { failNext = n }, setEndpoint: (value: typeof endpoint) => { endpoint = value }, connected: (value: boolean) => { for (const listener of connection) listener(value) } }
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+test('tool calls go through the runtime proxy with the local token and return structured results', async () => {
+  const f = fixture()
+  assert.deepEqual(await f.service.callCapability('monkeyai_browser_ui', 'browser_state', { session_id: 's1' }), { tool: 'browser_state', args: { session_id: 's1' } })
+  assert.equal(f.opened.length, 1)
+  assert.equal(f.opened[0].url, 'http://127.0.0.1:52011/cap/monkeyai_browser_ui/mcp')
+  assert.deepEqual(f.opened[0].headers, { Authorization: 'Bearer first' })
+  await f.service.callCapability('monkeyai_browser_ui', 'browser_state', { session_id: 's2' })
+  assert.equal(f.opened.length, 1, 'one client per server')
+  await assert.rejects(f.service.callCapability('monkeyai_browser_ui', 'broken', {}), /tool_failed/)
+})
+
+test('a stale MCP session is replaced once, and a restarted runtime gets a client with its new token', async () => {
+  const f = fixture()
+  await f.service.callCapability('monkeyai_browser_ui', 'browser_state', {})
+  f.failNext(1)
+  await f.service.callCapability('monkeyai_browser_ui', 'browser_state', {})
+  await tick()
+  assert.equal(f.opened.length, 2)
+  assert.equal(f.opened[0].closed, true)
+  f.setEndpoint({ httpBase: 'http://127.0.0.1:52012', token: 'second' })
+  await f.service.callCapability('monkeyai_browser_ui', 'browser_state', {})
+  assert.equal(f.opened.at(-1)!.url, 'http://127.0.0.1:52012/cap/monkeyai_browser_ui/mcp')
+  assert.deepEqual(f.opened.at(-1)!.headers, { Authorization: 'Bearer second' })
+  f.setEndpoint(null)
+  await assert.rejects(f.service.callCapability('other', 'x', {}), /runtime_unavailable/)
+})
+
+test('subscribers keep a connection for notifications and get it back after the runtime reconnects', async () => {
+  const f = fixture()
+  const received: unknown[] = []
+  const stop = f.service.onCapabilityNotification('monkeyai_browser_ui', (method, params) => received.push([method, params]))
+  await tick()
+  assert.equal(f.opened.length, 1, 'subscribing opens the notification stream')
+  await f.opened[0].client.fallbackNotificationHandler!({ method: 'notifications/monkeyai/browser/changed', params: { sessionId: 's1' } })
+  assert.deepEqual(received, [['notifications/monkeyai/browser/changed', { sessionId: 's1' }]])
+  f.connected(false)
+  await tick()
+  assert.equal(f.opened[0].closed, true)
+  f.setEndpoint({ httpBase: 'http://127.0.0.1:52013', token: 'third' })
+  f.connected(true)
+  await tick()
+  assert.equal(f.opened.length, 2)
+  assert.equal(f.opened[1].url, 'http://127.0.0.1:52013/cap/monkeyai_browser_ui/mcp')
+  stop()
+  await tick()
+  assert.equal(f.opened[1].closed, true, 'the last subscriber leaving closes the stream')
+})
