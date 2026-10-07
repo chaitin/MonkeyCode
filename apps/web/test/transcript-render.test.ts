@@ -49,7 +49,8 @@ test('prototype style question is not rendered as a second question card', async
     question: { requestId: 'q', questions: [{ header: '视觉风格', question: '请选择落地页的视觉风格', options: [{ label: '自然花艺', description: '奶油白' }], multiSelect: false }], resolve: () => {} },
   } as SessionView
   useSessions.setState({ views: { s: view } })
-  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
+  // 页面把风格提问显示成了风格卡片：这里不再出第二张问题卡
+  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {}, questionShownElsewhere: true })))
   assert.equal(container.querySelector('[data-interaction="question"]'), null)
   assert.equal(container.querySelector('.design-style-suggestions'), null)
   const message = container.querySelector('[data-message-id="u"]')!
@@ -66,6 +67,9 @@ test('prototype style question is not rendered as a second question card', async
     assert.equal(bubble.contains(chip), false)
     assert.equal(chip?.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   }
+  // 页面没能把它显示成风格卡片（设计状态还没拿到、画布上已经有页面）：问题卡照常出现，一个提问不能哪儿都看不见
+  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
+  assert.ok(container.querySelector('[data-interaction="question"]'), 'the question card is the fallback')
 })
 
 test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {

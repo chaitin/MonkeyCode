@@ -318,13 +318,13 @@ export const useSessions = create<SessionsState>((set, get) => {
     onSkillPackagesChanged: value => sessionsHooks.onSkillPackagesChanged(value),
   })
 
-  /** 设计会话的风格选择等状态在设计能力那边：打开会话时要一次 */
+  /** 设计会话的风格选择等状态在设计能力那边：打开会话时要一次。不管结果如何，等待标记都要清掉，页面才会按手头的状态继续 */
   const refreshDesign = (id: string) => {
     const current = connection.epoch()
     void designCall<DesignTaskState>('design_state', { sessionId: id }).then(design => {
-      // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新
-      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, designPending: false, design: view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design }))
-    }).catch(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
+      // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新；连接换过代的应答不用
+      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, design: view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design }))
+    }).catch(() => {}).finally(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
   }
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {

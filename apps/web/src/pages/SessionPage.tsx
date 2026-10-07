@@ -28,6 +28,7 @@ import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
+import { styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { userMessageBody } from '@/features/sessions/transcript'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
@@ -143,9 +144,8 @@ export function SessionPage() {
   const isPrototype = view.design?.designType === 'prototype'
   const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
   const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
-  const styleQuestion = view.question?.questions.find(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`) && !q.multiSelect)
-  const showStyleCard = usesStyleCard && !view.designPending && !running && view.status !== 'interrupted' && view.status !== 'error' && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
-    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || Boolean(styleQuestion))
+  const styleQuestion = styleQuestionOf(view)
+  const showStyleCard = styleCardVisible(view, { running, styleChosen: Boolean(style), styleSkipped, hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html') ?? false, assistantRequestedStyle })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
@@ -195,7 +195,7 @@ export function SessionPage() {
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} questionShownElsewhere={showStyleCard && Boolean(styleQuestion)} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
