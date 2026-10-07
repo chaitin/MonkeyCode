@@ -15,14 +15,14 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { activateBrowserRuntime, browserService, closeBrowserRuntime, setBrowserCapabilityListener } from './browser/setup'
 import { browserCapability } from './browser/capability'
-import { CapabilityHost, type CapabilityProvider } from './capabilities/host'
+import { CapabilityHost, type CapabilityProvider } from '@monkeyai/capability-kit'
 
 let onSessionDeleted: (accountId: string, sessionId: string) => void = () => {}
 export function setSessionDeletedListener(listener: typeof onSessionDeleted): void { onSessionDeleted = listener }
 
 // 运行时监督：按当前账号的 profile 目录拉起 packages/runtime（utilityProcess），账号切换时重启。
 // 与运行时之间只有启动时的 init/ready 一来一回（HostLink）；之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，
-// 地址与 token 由 runtime:endpoint 交给页面，main 以能力进程身份连上去（capabilities/host.ts）。
+// 地址与 token 由 runtime:endpoint 交给页面，main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
 // 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时优雅等待后强杀，保证同一 profile 只有一个运行时。
 // 引擎二进制：打包后在 Resources/bin/ohmyagent，开发时由运行时按 PATH 查找（或 MONKEYAI_OHMYAGENT_BIN）。
 
@@ -286,6 +286,7 @@ async function readyRuntime(sender: WebContents): Promise<RuntimeEndpoint> {
 export function setupRuntime(options: { webOrigin: string }): void {
   webOrigin = options.webOrigin
   const host = capabilities = new CapabilityHost({
+    name: 'monkeyai-desktop',
     providers: [browserCapability(browserService, app.getVersion())],
     // runtime 删会话时广播给所有连接：收掉这个会话的终端与预览
     onSessionDeleted: sessionId => { if (activeAccountId) onSessionDeleted(activeAccountId, sessionId) },

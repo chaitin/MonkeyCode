@@ -6,7 +6,7 @@ import type { BrowserBridge } from './native-bridge.ts'
 import type { BrowserResearchResult } from './research.ts'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
-import { UiMcpEndpoint, structuredResult } from '../capabilities/mcp-endpoint.ts'
+import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
 import type { BrowserUploadLease } from './uploads.ts'
 
 type Target = { scope: BrowserScope; tab: BrowserTab; rawTabId: number; grantedAt: number; controlVersion: number; active?: AbortController; activeTool?: BrowserToolName; tail: Promise<void>; queued: number }

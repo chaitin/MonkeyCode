@@ -3,8 +3,8 @@ import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-
 import { runtimeAcpTarget, type CapabilityManifest, type CapabilitySessionRequest, type RuntimeEndpoint } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 
-// main 作为能力进程（docs/RUNTIME-ARCHITECTURE.md 第 5 节）：以 ACP 客户端身份连 runtime 的 /acp，注册自己提供的能力，
-// 应答会话生命周期与引擎重启请求，并订阅会话删除。runtime 每次就绪给出新地址就重连；连接意外断开按退避重连。
+// 能力进程（docs/RUNTIME-ARCHITECTURE.md 第 4 节；main 与 design-provider 都是）：以 ACP 客户端身份连 runtime 的 /acp，
+// 注册自己提供的能力，应答会话生命周期与引擎重启请求，并订阅会话删除。runtime 每次就绪给出新地址就重连；连接意外断开按退避重连。
 
 export interface CapabilityProvider {
   readonly id: string
@@ -16,6 +16,8 @@ export interface CapabilityProvider {
 }
 
 export interface CapabilityHostOptions {
+  /** initialize 里的客户端名，写进 runtime 日志 */
+  name: string
   providers: CapabilityProvider[]
   onSessionDeleted(sessionId: string): void
   log(line: string): void
@@ -95,7 +97,7 @@ export class CapabilityHost {
     const target = runtimeAcpTarget(endpoint)
     const stream = createWebSocketStream(target.url, { protocols: target.protocols, ...(this.options.WebSocket ? { WebSocket: this.options.WebSocket as never } : {}) })
     const connection = acp
-      .client({ name: 'monkeyai-desktop' })
+      .client({ name: this.options.name })
       .onRequest(M.capabilitySession.name, (p) => p as CapabilitySessionRequest, async ({ params }) => {
         const provider = this.options.providers.find(item => item.id === params.capability)
         if (!provider?.session) throw acp.RequestError.resourceNotFound(params.capability)
@@ -119,7 +121,7 @@ export class CapabilityHost {
       await connection.agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
         clientCapabilities: { _meta: { role: 'capability' } },
-        clientInfo: { name: 'monkeyai-desktop', version: '1' },
+        clientInfo: { name: this.options.name, version: '1' },
       })
       if (generation !== this.generation) return
       this.failures = 0

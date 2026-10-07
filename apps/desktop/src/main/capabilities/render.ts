@@ -1,7 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { CapabilityManifest } from '@monkeyai/protocol'
-import type { CapabilityProvider } from './host'
-import { startLoopbackMcp, structuredResult } from './mcp-endpoint.ts'
+import { startLoopbackMcp, statelessMcp, structuredResult, type CapabilityProvider, type LoopbackMcp } from '@monkeyai/capability-kit'
 
 // 渲染能力 monkeyai-render（docs/RUNTIME-ARCHITECTURE.md 第 4.1、6 节）：在隐藏窗口里渲染一页 HTML 并截图。
 // 给设计能力做视觉检查用，不进引擎配置（agent: false），经 runtime 的 /cap 转发调用。
@@ -24,28 +23,26 @@ export interface RenderOptions {
 
 export function renderCapability(options: RenderOptions): CapabilityProvider & { start(): Promise<void>; close(): Promise<void> } {
   const bearer = randomBytes(32).toString('base64url')
-  let server: Awaited<ReturnType<typeof startLoopbackMcp>> | null = null
+  let server: LoopbackMcp | null = null
   return {
     id: 'render',
     async start() {
       server ??= await startLoopbackMcp({
         name: RENDER_MCP_NAME,
-        path: '/mcp/render',
-        tools: TOOLS,
         authenticate: token => token.length === bearer.length && timingSafeEqual(Buffer.from(token), Buffer.from(bearer)),
-        call: async (name, args) => {
+        routes: { '/mcp/render': statelessMcp({ name: RENDER_MCP_NAME, version: options.version, tools: TOOLS, call: async (name, args) => {
           if (name !== 'render_html') throw new Error('unsupported_tool')
           const accountId = options.accountId()
           const { session_id: sessionId, path, html, width, height } = args as Record<string, unknown>
           if (!accountId || typeof sessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) || typeof path !== 'string' || typeof html !== 'string') throw new Error('invalid_render_request')
           if (![width, height].every(value => Number.isInteger(value) && (value as number) >= 64 && (value as number) <= 16_384)) throw new Error('invalid_preview_bounds')
           return structuredResult({ data_url: await options.render(RENDER_OWNER, { accountId, sessionId }, path, html, width as number, height as number) })
-        },
+        } }) },
       })
     },
     manifest(): CapabilityManifest | null {
       if (!server || !options.accountId()) return null
-      return { schema_version: 1, kind: 'capability', id: 'render', version: options.version, provides: { mcp: [{ name: RENDER_MCP_NAME, url: server.url, headers: { Authorization: 'Bearer ' + bearer }, agent: false, tools: TOOLS.map(tool => tool.name) }] } }
+      return { schema_version: 1, kind: 'capability', id: 'render', version: options.version, provides: { mcp: [{ name: RENDER_MCP_NAME, url: server.url('/mcp/render'), headers: { Authorization: 'Bearer ' + bearer }, agent: false, tools: TOOLS.map(tool => tool.name) }] } }
     },
     async close() {
       await server?.close()

@@ -4,7 +4,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { BROWSER_TOOLS } from '@monkeyai/protocol/browser'
-import type { UiMcpEndpoint } from '../capabilities/mcp-endpoint'
+import type { UiMcpEndpoint } from '@monkeyai/capability-kit'
 
 export interface BrowserMcpHandler {
   authenticate(token: string): boolean

@@ -31,6 +31,7 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",
     "@electron/fuses": "1.8.0",
+    "@monkeyai/capability-kit": "workspace:*",
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/protocol": "workspace:*",
     "@monkeyai/runtime": "workspace:*",

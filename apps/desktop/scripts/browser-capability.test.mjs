@@ -13,7 +13,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BrowserService } from '../src/main/browser/service.ts'
 import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { browserCapability } from '../src/main/browser/capability.ts'
-import { CapabilityHost } from '../src/main/capabilities/host.ts'
+import { CapabilityHost } from '@monkeyai/capability-kit'
 import { Runtime } from '../../../packages/runtime/src/runtime.ts'
 import { LocalConfig } from '../../../packages/runtime/src/store/local-config.ts'
 import { startHttpServer } from '../../../packages/runtime/src/http/server.ts'
@@ -48,7 +48,7 @@ test('main registers the browser capability over WebSocket and the page reads it
   const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), log: () => {} })
   const http = await startHttpServer({ origins: [], acp: stream => runtime.app.connect(stream), capability: name => runtime.capabilityTarget(name) })
   const endpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
-  const host = new CapabilityHost({ providers: [browserCapability(() => service, 'test')], onSessionDeleted() {}, log() {} })
+  const host = new CapabilityHost({ name: 'test', providers: [browserCapability(() => service, 'test')], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))
   t.after(async () => {
     host.disconnect()
@@ -96,7 +96,7 @@ test('the render capability renders through /cap and refuses bad requests', { ti
   let account = 'account1'
   const render = renderCapability({ version: 'test', accountId: () => account, render: async (ownerId, scope, path, html, width, height) => { renders.push({ ownerId, scope, path, html, width, height }); return 'data:image/jpeg;base64,AAAA' } })
   await render.start()
-  const host = new CapabilityHost({ providers: [], onSessionDeleted() {}, log() {} })
+  const host = new CapabilityHost({ name: 'test', providers: [], onSessionDeleted() {}, log() {} })
   t.after(async () => { host.disconnect(); await render.close(); await http.close(); await runtime.shutdown(); rmSync(root, { recursive: true, force: true }) })
   host.connect(endpoint)
   host.addProvider(render)

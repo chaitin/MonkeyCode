@@ -1,6 +1,6 @@
 import { BROWSER_MCP_NAME, BROWSER_TOOL_NAMES, BROWSER_UI_MCP_NAME, BROWSER_UI_TOOLS, type BrowserPermissionMode } from '@monkeyai/protocol/browser'
 import type { CapabilityManifest, CapabilitySessionRequest } from '@monkeyai/protocol'
-import type { CapabilityProvider } from '../capabilities/host'
+import type { CapabilityProvider } from '@monkeyai/capability-kit'
 import type { BrowserService } from './service'
 
 // 浏览器能力（docs/RUNTIME-ARCHITECTURE.md 4.1）：引擎经 monkeyai_browser 操作用户的浏览器，界面经 monkeyai_browser_ui 读状态。
