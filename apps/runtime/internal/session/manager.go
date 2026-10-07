@@ -17,6 +17,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
@@ -67,6 +68,10 @@ type Deps struct {
 	Closing      func() bool
 	// Capabilities 把在线能力装进会话；为空时没有能力系统
 	Capabilities *Capabilities
+	// Resources 是账号资源目录（没登录时为 nil）；SyncCatalogs 立即同步一次服务端目录；ModelsCatalog 给出模型清单与目录是否就绪
+	Resources     *resourcesync.ResourceSync
+	SyncCatalogs  func(ctx context.Context)
+	ModelsCatalog func() ([]CatalogResource, bool)
 }
 
 // Manager 管理内存里的会话。
@@ -117,11 +122,14 @@ func NewManager(deps Deps) *Manager {
 			}
 			return out
 		},
-		writeState:   func(s *LiveSession, patch store.StatePatch) { m.writeState(s, patch, false) },
-		broadcast:    deps.Clients.Broadcast,
-		log:          deps.Log,
-		apiKey:       deps.APIKey,
-		capabilities: deps.Capabilities,
+		writeState:    func(s *LiveSession, patch store.StatePatch) { m.writeState(s, patch, false) },
+		broadcast:     deps.Clients.Broadcast,
+		log:           deps.Log,
+		apiKey:        deps.APIKey,
+		capabilities:  deps.Capabilities,
+		resources:     deps.Resources,
+		syncCatalogs:  deps.SyncCatalogs,
+		modelsCatalog: deps.ModelsCatalog,
 		supportsImages: func(s *LiveSession) bool {
 			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
 			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
@@ -950,13 +958,20 @@ func (m *Manager) rememberModel(model string) {
 }
 
 func (m *Manager) expertModel(expertID string) string {
-	experts, _ := LocalExperts(m.deps.ProfileDir)
-	for _, expert := range experts {
-		if expert.ID == expertID && expert.DefaultModel != "" {
-			if config, _ := m.deps.Models.RuntimeConfig(expert.DefaultModel, nil); config != nil {
-				return expert.DefaultModel
+	id := m.resources.serverExpertModel(expertID)
+	if id == "" {
+		experts, _ := LocalExperts(m.deps.ProfileDir)
+		for _, expert := range experts {
+			if expert.ID == expertID {
+				id = expert.DefaultModel
 			}
 		}
+	}
+	if id == "" {
+		return ""
+	}
+	if config, _ := m.deps.Models.RuntimeConfig(id, nil); config != nil {
+		return id
 	}
 	return ""
 }
@@ -1709,6 +1724,12 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 			expertID = expert
 		}
 	}
+	preparationDeadline := time.Now().Add(newSessionPreparation)
+	if expertID != "" && m.resources.isServerExpert(expertID) {
+		if err := m.resources.prepareExpert(ctx, expertID, preparationDeadline); err != nil {
+			return nil, err
+		}
+	}
 	modelID, _ := meta["model"].(string)
 	if modelID == "" && expertID != "" {
 		modelID = m.expertModel(expertID)
@@ -1763,7 +1784,7 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 			changes = append(changes, change)
 		}
 	}
-	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges)
+	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline)
 	if err != nil {
 		var invalid invalidParams
 		if errors.As(err, &invalid) {
@@ -2105,7 +2126,7 @@ func (m *Manager) currentSubmission(s *LiveSession, sub *submission) error {
 }
 
 func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string, files []store.QueuedAttachment, sub *submission) error {
-	if err := m.resources.prepareSkills(s); err != nil {
+	if err := m.resources.prepareSkills(sub.ctx, s); err != nil {
 		return err
 	}
 	if err := m.ensureActive(sub.ctx, s); err != nil {

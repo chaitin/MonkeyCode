@@ -161,6 +161,7 @@ type Catalog struct {
 	Value     Document
 	FetchedAt string
 	pages     map[int]page
+	etag      string
 }
 
 // Validate 校验并归一化一份目录文档（含 version 与 key 对应的数组）。
@@ -307,6 +308,61 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 	changed := c.Value == nil || previousVersion != version
 	c.pages = pending
 	c.Value = value
+	c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	return changed, nil
+}
+
+// Seed 是冷启动种子：用上次成功拉取的正文垫底，服务端暂时不可达时不至于变成"什么都不知道"。
+// 不带 ETag，所以下一次刷新照样是完整 GET；拉到就被覆盖，只在失败时才留着用。
+func (c *Catalog) Seed(value Document) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Value == nil {
+		c.Value = value
+	}
+}
+
+// Refresh 拉取一份单文档目录（带 ETag 协商）；返回内容是否变化。
+func (c *Catalog) Refresh(ctx context.Context, api *API, path string, validate Validate) (bool, error) {
+	c.mu.Lock()
+	headers := http.Header{}
+	if c.Value != nil && c.etag != "" {
+		headers.Set("If-None-Match", c.etag)
+	}
+	c.mu.Unlock()
+	response, err := api.Fetch(ctx, path, RequestOptions{Headers: headers})
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotModified {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.Value == nil {
+			return false, fmt.Errorf("%s: 304 without a cached response", path)
+		}
+		c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		return false, nil
+	}
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return false, err
+	}
+	var raw Document
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return false, fmt.Errorf("Invalid catalog document: %w", err)
+	}
+	next, err := validate(raw)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	previous, _ := json.Marshal(c.Value)
+	current, _ := json.Marshal(next)
+	changed := c.Value == nil || string(previous) != string(current)
+	c.Value = next
+	c.etag = response.Header.Get("ETag")
 	c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	return changed, nil
 }

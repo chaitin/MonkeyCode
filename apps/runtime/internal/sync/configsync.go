@@ -26,7 +26,7 @@ type Keys interface {
 
 // Resources 是账号资源目录的同步（可为 nil）。
 type Resources interface {
-	Refresh(ctx context.Context) error
+	RefreshAll(ctx context.Context) error
 	Stop()
 }
 
@@ -266,7 +266,7 @@ func (c *ConfigSync) Refresh(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = c.o.Resources.Refresh(ctx)
+			_ = c.o.Resources.RefreshAll(ctx)
 		}()
 	}
 	wg.Wait()

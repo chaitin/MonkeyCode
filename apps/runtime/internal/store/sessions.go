@@ -1007,3 +1007,76 @@ func (s *Store) List() []*Summary {
 	})
 	return out
 }
+
+// FileTool 找出改过这个文件的那次工具调用：先看进行中的一轮，再倒着翻回放缓存。
+func (s *Store) FileTool(id, path, toolCallID, messageID string) (*ToolCall, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.state(id)
+	if err != nil {
+		return nil, err
+	}
+	var file *FileChange
+	if st != nil {
+		for i := range st.info.Files {
+			if st.info.Files[i].Path == path {
+				file = &st.info.Files[i]
+			}
+		}
+	}
+	if st == nil || file == nil {
+		return nil, errors.New("File is not part of this session")
+	}
+	wanted := toolCallID
+	if wanted == "" {
+		wanted = file.ToolCallID
+	}
+	matches := func(tool *ToolCall) bool {
+		for _, change := range successfulFileChanges(tool, st.info.Cwd, "") {
+			if change.Path == path {
+				return true
+			}
+		}
+		return false
+	}
+	if st.pending != nil {
+		if pending, ok := st.pending.toolCalls[wanted]; ok && pending != nil {
+			inMessage := messageID == ""
+			for _, message := range st.pending.messages {
+				if message.ID != messageID {
+					continue
+				}
+				for _, change := range message.Files {
+					if change.Path == path && change.ToolCallID == wanted {
+						inMessage = true
+					}
+				}
+			}
+			if inMessage && matches(pending) {
+				return pending, nil
+			}
+		}
+	}
+	var found *ToolCall
+	err = readLinesReverse(filepath.Join(st.path, "replay.jsonl"), st.replayBytes, reverseOptions{}, func(line Line) error {
+		var rec ReplayRecord
+		if err := json.Unmarshal(line.Raw, &rec); err != nil {
+			return err
+		}
+		if messageID != "" && (rec.Message == nil || rec.Message.ID != messageID) {
+			return nil
+		}
+		if tool, ok := rec.ToolCalls[wanted]; ok && tool != nil && matches(tool) {
+			found = tool
+			return errStop
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if found == nil {
+		return nil, errors.New("File change not found")
+	}
+	return found, nil
+}

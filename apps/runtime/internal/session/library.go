@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 )
 
@@ -52,6 +54,11 @@ type CompiledSkill struct {
 	CommandName string `json:"commandName,omitempty"`
 	Invokable   *bool  `json:"invokable,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// 服务端技能的归属
+	OwnershipType string `json:"ownership_type,omitempty"`
+	User          any    `json:"user,omitempty"`
+	SharedUsers   any    `json:"shared_users,omitempty"`
+	Revision      any    `json:"revision,omitempty"`
 }
 
 // ConnectorDependency 是专家对连接器的依赖。
@@ -95,6 +102,7 @@ type CompiledExpert struct {
 	Origin        string
 	OwnershipType string
 	User          any
+	SharedUsers   any
 	Definition    ExpertDefinition
 	Skills        []ExpertSkill
 	Server        bool
@@ -307,16 +315,13 @@ func LocalSkills(profileDir string) []LocalSkill {
 
 // ImportLocalSkill 把一个目录或 ZIP 导入成本机技能。
 func ImportLocalSkill(profileDir, source string) ([]LocalSkill, error) {
-	if !filepath.IsAbs(source) {
-		return nil, errors.New("Select a skill ZIP or folder")
-	}
-	info, err := os.Stat(source)
-	if err != nil || !info.IsDir() {
-		return nil, errors.New("Select a skill ZIP or folder")
-	}
-	entries, err := readSkillDirectory(source)
+	raw, err := store.ReadSkillEntries(source)
 	if err != nil {
 		return nil, err
+	}
+	entries := make([]zipEntry, 0, len(raw))
+	for _, item := range raw {
+		entries = append(entries, zipEntry{name: item.Name, data: item.Data})
 	}
 	var manifest *zipEntry
 	for i := range entries {
@@ -355,6 +360,162 @@ func RemoveLocalSkill(profileDir, id string) []LocalSkill {
 		}
 	}
 	return LocalSkills(profileDir)
+}
+
+var localExpertID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// SetLocalExperts 校验并写入本机专家目录；reserved 是账号与能力已占用的 id。
+func SetLocalExperts(profileDir string, experts []any, reserved map[string]bool) ([]ExpertDefinition, error) {
+	ids := map[string]bool{}
+	clean := []map[string]any{}
+	for _, item := range experts {
+		e, ok := item.(map[string]any)
+		if !ok {
+			return nil, errors.New("Invalid expert catalog")
+		}
+		id, _ := e["id"].(string)
+		id = strings.TrimSpace(id)
+		if id == "" || !localExpertID.MatchString(id) || reserved[id] || ids[id] {
+			return nil, errors.New("Invalid or duplicate expert ID")
+		}
+		name, _ := e["name"].(string)
+		prompt, hasPrompt := e["prompt"].(string)
+		defaultModel, hasModel := e["default_model"].(string)
+		if strings.TrimSpace(name) == "" || !hasPrompt || strings.TrimSpace(prompt) == "" || !hasModel {
+			return nil, errors.New("Expert needs a name and prompt")
+		}
+		rawConnectors, ok := e["connectors"].([]any)
+		if !ok {
+			return nil, errors.New("Invalid connector dependencies")
+		}
+		ids[id] = true
+		connectors := []map[string]any{}
+		seen := map[string]bool{}
+		for _, raw := range rawConnectors {
+			p, _ := raw.(map[string]any)
+			connectorID, _ := p["connector_id"].(string)
+			if !ruleUUID.MatchString(connectorID) {
+				return nil, errors.New("Invalid connector dependency")
+			}
+			required := false
+			if value, present := p["required"]; present {
+				flag, ok := value.(bool)
+				if !ok {
+					return nil, errors.New("Invalid connector dependency")
+				}
+				required = flag
+			}
+			allow, err := idStrings(p["tool_allowlist"], true)
+			if err != nil {
+				return nil, err
+			}
+			deny, err := idStrings(p["tool_denylist"], true)
+			if err != nil {
+				return nil, err
+			}
+			lower := strings.ToLower(connectorID)
+			if seen[lower] {
+				return nil, errors.New("Duplicate connector dependency")
+			}
+			seen[lower] = true
+			connectors = append(connectors, map[string]any{"connector_id": lower, "required": required, "tool_allowlist": allow, "tool_denylist": deny})
+		}
+		description, _ := e["description"].(string)
+		out := map[string]any{"id": id, "name": strings.TrimSpace(name), "description": strings.TrimSpace(description), "prompt": prompt}
+		if category, ok := e["category"].(string); ok && category != "" {
+			out["category"] = category
+		}
+		if rawTags, present := e["tags"]; present && rawTags != nil {
+			tags, err := idStrings(rawTags, false)
+			if err != nil {
+				return nil, err
+			}
+			out["tags"] = tags
+		}
+		out["default_model"] = defaultModel
+		filter, err := builtinToolFilter(e["builtin_tools"])
+		if err != nil {
+			return nil, err
+		}
+		out["builtin_tools"] = filter
+		skillIDs, err := idStrings(e["skill_ids"], false)
+		if err != nil {
+			return nil, err
+		}
+		ruleIDs, err := idStrings(e["rule_ids"], false)
+		if err != nil {
+			return nil, err
+		}
+		out["skill_ids"] = skillIDs
+		out["rule_ids"] = ruleIDs
+		out["connectors"] = connectors
+		clean = append(clean, out)
+	}
+	if err := store.WriteJSON(store.LocalExpertsFile(profileDir), clean); err != nil {
+		return nil, err
+	}
+	return LocalExperts(profileDir)
+}
+
+// idStrings：资源 ID 列表，去重；optional 时缺省为空。
+func idStrings(value any, optional bool) ([]string, error) {
+	if value == nil && optional {
+		return []string{}, nil
+	}
+	list, ok := value.([]any)
+	if !ok {
+		return nil, errors.New("Expected resource IDs")
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, item := range list {
+		s, ok := item.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			return nil, errors.New("Expected resource IDs")
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// builtinToolFilter 校验内置工具过滤：只认 whitelist / blacklist，名字不能是 MCP 工具或基础设施工具。
+func builtinToolFilter(value any) (map[string]any, error) {
+	input, ok := value.(map[string]any)
+	if !ok {
+		return nil, errors.New("Invalid tool filter")
+	}
+	for key := range input {
+		if key != "whitelist" && key != "blacklist" {
+			return nil, errors.New("Invalid tool filter")
+		}
+	}
+	out := map[string]any{}
+	for _, key := range []string{"whitelist", "blacklist"} {
+		names := []string{}
+		if raw, present := input[key]; present && raw != nil {
+			list, ok := raw.([]any)
+			if !ok {
+				return nil, errors.New("Invalid builtin tool name")
+			}
+			seen := map[string]bool{}
+			for _, item := range list {
+				name, ok := item.(string)
+				if !ok || name == "" || name != strings.TrimSpace(name) || strings.HasPrefix(name, "mcp__") || store.IsInfrastructureTool(name) {
+					return nil, errors.New("Invalid builtin tool name")
+				}
+				if !seen[name] {
+					seen[name] = true
+					names = append(names, name)
+				}
+			}
+		}
+		sort.Strings(names)
+		out[key] = names
+	}
+	return out, nil
 }
 
 // LocalExperts 读本机专家定义（按 id 码点序）。
@@ -500,7 +661,16 @@ type ResourceSource interface {
 	Ready(kind string) bool
 	RulesReady() bool
 	Connectors() []map[string]any
-	Resolve(input map[string]any) (map[string]any, error)
+	Resolve(ctx context.Context, input map[string]any) (*resourcesync.ExpertManifest, error)
+	ServerRules() []resourcesync.ServerRule
+	ServerSkills() []resourcesync.ServerSkill
+	ServerExperts() []resourcesync.ServerExpert
+	ExpertSkillPackages() []resourcesync.ExpertPackage
+	SkillPrepared(id string, expected *resourcesync.PreparedPackage) bool
+	PackagePaths() []string
+	RetiredPackagePaths() []string
+	ForgetPackages(paths []string)
+	CanPrunePackages() bool
 }
 
 type cachedExpert struct {
@@ -594,22 +764,64 @@ func (l *Library) owned(path string) bool {
 	return ownedPackage.MatchString(rel) || ownedExpertSkill.MatchString(rel)
 }
 
-// Refresh 重新编目：规则文件、本机技能、本机专家包。
+// Refresh 重新编目：服务端目录与本机资源一起编成规则文件、技能包与专家包。
 func (l *Library) Refresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.current = map[string]bool{}
-	userRules := l.local.MyRules()
+	if l.source != nil {
+		paths := l.source.PackagePaths()
+		for _, path := range paths {
+			l.current[path] = true
+		}
+		for _, path := range append(append([]string{}, paths...), l.source.RetiredPackagePaths()...) {
+			if l.owned(path) {
+				l.known[path] = true
+			}
+		}
+	}
 	rules := []ConversationRule{}
+	ruleContents := map[string]string{}
+	if l.source != nil {
+		for _, rule := range l.source.ServerRules() {
+			source := "team"
+			if rule.OwnershipType == "user" {
+				source = "personal"
+			}
+			rules = append(rules, ConversationRule{ID: "rule/server/" + rule.ID, ReferenceID: rule.ID, Name: rule.Name, Content: rule.Content, OwnershipType: rule.OwnershipType, User: rule.User, Revision: revisionOf(rule.Revision), Scope: rule.Scope, Origin: "server", Source: source, Required: rule.Required})
+			ruleContents[rule.ID] = rule.Content
+		}
+	}
+	userRules := l.local.MyRules()
 	if strings.TrimSpace(userRules) != "" {
 		rules = append(rules, ConversationRule{ID: "rule/local/my-rules", ReferenceID: "local/my-rules", Name: "我的规则", Content: userRules, Source: "personal", Origin: "local", Scope: "mine", Required: false})
+		ruleContents["local/my-rules"] = userRules
 	}
 	l.Rules = rules
 	if err := syncRuleFiles(l.profileDir, l.Rules, l.source == nil || l.source.RulesReady()); err != nil {
 		l.log("rule files: " + err.Error())
 	}
 	skills := []CompiledSkill{}
-	packages := map[string]*CompiledSkill{}
+	if l.source != nil {
+		for _, skill := range l.source.ServerSkills() {
+			if !l.source.SkillPrepared(skill.ID, nil) {
+				continue
+			}
+			version := skill.Version
+			if version == "" {
+				version = "unavailable"
+			}
+			path := filepath.Join(l.root, ".unavailable", hashHex([]byte(skill.ID+"/"+skill.Version)))
+			if skill.PackageDir != nil {
+				path = *skill.PackageDir
+			}
+			compiled := CompiledSkill{ID: "skill/server/" + skill.ID, Path: path, Scope: skill.Scope, Origin: "server", OwnershipType: skill.OwnershipType, User: skill.User, SharedUsers: skill.SharedUsers, Revision: skill.Revision, Version: version, Name: skill.Name, Description: skill.Description, Invokable: skill.Invokable, Enabled: skill.PackageDir != nil}
+			if skill.CommandName != nil {
+				compiled.CommandName = *skill.CommandName
+			}
+			skills = append(skills, compiled)
+		}
+	}
 	for _, skill := range LocalSkills(l.profileDir) {
 		compiled, err := l.compileLocalSkill(skill)
 		if err != nil {
@@ -617,32 +829,85 @@ func (l *Library) Refresh() {
 			continue
 		}
 		skills = append(skills, compiled)
-		packages[compiled.ID] = &skills[len(skills)-1]
 	}
 	l.Skills = skills
-	experts := []CompiledExpert{}
-	definitions, err := LocalExperts(l.profileDir)
+	packages := map[string]*CompiledSkill{}
+	for i := range l.Skills {
+		if l.Skills[i].Error == "" {
+			packages[l.Skills[i].ID] = &l.Skills[i]
+		}
+	}
+	type pendingExpert struct {
+		definition ExpertDefinition
+		available  bool
+		server     bool
+		ownership  expertOwnership
+		rules      map[string]string
+	}
+	var definitions []pendingExpert
+	var serverSummary []any
+	if l.source != nil {
+		for _, expert := range l.source.ServerExperts() {
+			serverSummary = append(serverSummary, []any{expert.ID, expert.Version, expert.Available, expert.Issues})
+			definition := ExpertDefinition{ID: expert.ID, Name: expert.Name, Description: expert.Description, BuiltinTools: store.ToolFilter{}, SkillIDs: []string{}, RuleIDs: []string{}, Connectors: []ConnectorDependency{}}
+			private := map[string]string{}
+			if m := expert.Manifest; m != nil {
+				definition.Prompt = m.Prompt
+				if m.DefaultModelID != nil {
+					definition.DefaultModel = *m.DefaultModelID
+				}
+				for _, skill := range m.Skills {
+					definition.SkillIDs = append(definition.SkillIDs, "skill/server/"+skill.ID)
+				}
+				for _, rule := range m.Rules {
+					id, _ := rule["id"].(string)
+					content, _ := rule["content"].(string)
+					definition.RuleIDs = append(definition.RuleIDs, id)
+					private[id] = content
+				}
+				for _, connector := range m.Connectors {
+					id, _ := connector["id"].(string)
+					required, _ := connector["required"].(bool)
+					definition.Connectors = append(definition.Connectors, ConnectorDependency{ConnectorID: id, Required: required, ToolAllowlist: stringsOf(connector["tool_allowlist"]), ToolDenylist: stringsOf(connector["tool_denylist"])})
+				}
+			}
+			definitions = append(definitions, pendingExpert{definition: definition, available: expert.Available && expert.Prepared, server: true, ownership: expertOwnership{Scope: expert.Scope, Origin: "server", OwnershipType: expert.OwnershipType, User: expert.User, SharedUsers: expert.SharedUsers}, rules: private})
+		}
+	}
+	ids := map[string]bool{}
+	for _, item := range definitions {
+		ids[item.definition.ID] = true
+	}
+	localDefinitions, err := LocalExperts(l.profileDir)
 	if err != nil {
 		l.log("local experts: " + err.Error())
 	}
-	ruleContents := map[string]string{}
-	if strings.TrimSpace(userRules) != "" {
-		ruleContents["local/my-rules"] = userRules
+	for _, definition := range localDefinitions {
+		if ids[definition.ID] {
+			l.log("Duplicate expert ID: " + definition.ID)
+			continue
+		}
+		ids[definition.ID] = true
+		definitions = append(definitions, pendingExpert{definition: definition, available: true, server: false, ownership: expertOwnership{Scope: "mine", Origin: "local"}, rules: ruleContents})
 	}
-	for _, definition := range definitions {
-		experts = append(experts, l.compileExpert(definition, packages, ruleContents))
+	experts := []CompiledExpert{}
+	for _, item := range definitions {
+		experts = append(experts, l.compileExpert(item.definition, item.available, item.server, item.ownership, item.rules, packages))
 	}
 	l.Experts = experts
-	currentIDs := map[string]bool{}
-	for _, definition := range definitions {
-		currentIDs[definition.ID] = true
-	}
-	for id := range l.expertVersions {
-		if !currentIDs[id] {
-			delete(l.expertVersions, id)
+	if l.source == nil || l.source.Ready("experts") {
+		for id := range l.expertVersions {
+			if !ids[id] {
+				delete(l.expertVersions, id)
+			}
 		}
 	}
-	content, _ := json.Marshal([]any{l.Rules, l.Skills, expertSummaries(l.Experts), l.local.McpConfig()})
+	var connectors []map[string]any
+	if l.source != nil {
+		connectors = l.source.Connectors()
+	}
+	// 目录内容没变时不前进版本，避免定时刷新让所有活动会话重新解析连接
+	content, _ := json.Marshal([]any{l.Rules, l.Skills, expertSummaries(l.Experts), connectors, serverSummary, l.local.McpConfig()})
 	contentKey := hashHex(content)
 	if contentKey != l.contentKey {
 		l.contentKey = contentKey
@@ -656,6 +921,38 @@ func (l *Library) Refresh() {
 		l.expertIndex = string(index)
 	}
 	l.collectLocked()
+}
+
+// expertOwnership 是专家的归属展示。
+type expertOwnership struct {
+	Scope         string
+	Origin        string
+	OwnershipType string
+	User          any
+	SharedUsers   any
+}
+
+func revisionOf(value any) *int64 {
+	if number, ok := value.(float64); ok {
+		revision := int64(number)
+		return &revision
+	}
+	return nil
+}
+
+func stringsOf(value any) []string {
+	out := []string{}
+	for _, item := range listAny(value) {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func listAny(value any) []any {
+	list, _ := value.([]any)
+	return list
 }
 
 func expertSummaries(experts []CompiledExpert) []any {
@@ -694,8 +991,8 @@ func (l *Library) compileLocalSkill(skill LocalSkill) (CompiledSkill, error) {
 	return CompiledSkill{ID: skill.ID, Path: skill.Path, Version: skill.Version, Enabled: true, Scope: "mine", Origin: "local", Name: meta.Name, Description: meta.Description, CommandName: meta.Name, Invokable: &invokable}, nil
 }
 
-func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*CompiledSkill, rules map[string]string) CompiledExpert {
-	base := CompiledExpert{ID: d.ID, Scope: "mine", Origin: "local", Definition: d, Skills: []ExpertSkill{}}
+func (l *Library) compileExpert(d ExpertDefinition, available, server bool, ownership expertOwnership, rules map[string]string, packages map[string]*CompiledSkill) CompiledExpert {
+	base := CompiledExpert{ID: d.ID, Scope: ownership.Scope, Origin: ownership.Origin, OwnershipType: ownership.OwnershipType, User: ownership.User, SharedUsers: ownership.SharedUsers, Definition: d, Skills: []ExpertSkill{}, Server: server}
 	fail := func(reason string) CompiledExpert {
 		out := base
 		out.Path = filepath.Join(l.root, ".unavailable", hashHex([]byte(d.ID)))
@@ -703,8 +1000,13 @@ func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*Compile
 		out.Error = reason
 		return out
 	}
+	if !available {
+		return fail("expert_unavailable")
+	}
 	files := []zipEntry{{name: "agents/expert.md", data: []byte(d.Prompt)}}
-	var inputs []string
+	// 编包输入的指纹：定义本身 + 私有规则正文 + 每个技能包的版本。它们不变，包内容就不变。
+	inputs := []string{}
+	// 可见的规则走 resource_config.rules，个人规则仍可选；专家私有的规则留在它自己的指令里
 	conversationRules := map[string]bool{"local/my-rules": true}
 	for _, rule := range l.Rules {
 		conversationRules[rule.ReferenceID] = true
@@ -714,7 +1016,7 @@ func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*Compile
 		Path string `json:"path"`
 	}
 	ruleRefs := []ref{}
-	for index, id := range d.RuleIDs {
+	for _, id := range d.RuleIDs {
 		if conversationRules[id] {
 			continue
 		}
@@ -722,27 +1024,43 @@ func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*Compile
 		if !ok {
 			return fail("expert_rule_unavailable")
 		}
-		path := fmt.Sprintf("rules/%d.md", index)
+		path := fmt.Sprintf("rules/%d.md", len(ruleRefs))
 		files = append(files, zipEntry{name: path, data: []byte(content)})
 		inputs = append(inputs, hashHex([]byte(content)))
 		ruleRefs = append(ruleRefs, ref{Name: "rule/" + id, Path: path})
 	}
 	type dependency struct {
-		Path    string `json:"path"`
-		Version string `json:"version"`
+		Path      string `json:"path"`
+		Version   string `json:"version"`
+		Immutable bool   `json:"immutable"`
 	}
-	var dependencies []dependency
+	dependencies := []dependency{}
+	var remotePackages []resourcesync.ExpertPackage
+	if server && l.source != nil {
+		remotePackages = l.source.ExpertSkillPackages()
+	}
 	for _, id := range d.SkillIDs {
-		skill := packages[id]
-		if skill == nil {
+		var path, version string
+		immutable := false
+		if server {
+			for _, pkg := range remotePackages {
+				if pkg.ExpertID == d.ID && "skill/server/"+pkg.ID == id {
+					path, version, immutable = pkg.PackageDir, pkg.PackageSHA256, true
+				}
+			}
+		} else if skill := packages[id]; skill != nil {
+			path, version, immutable = skill.Path, skill.Version, skill.Origin == "server"
+		}
+		if path == "" || version == "" {
 			return fail("expert_skill_unavailable")
 		}
-		dependencies = append(dependencies, dependency{Path: skill.Path, Version: skill.Version})
+		dependencies = append(dependencies, dependency{Path: path, Version: version, Immutable: immutable})
 	}
-	keyData, _ := json.Marshal([]any{d, inputs, "mine", "local", dependencies})
+	keyData, _ := json.Marshal([]any{d, inputs, ownership.Scope, ownership.Origin, dependencies})
 	key := string(keyData)
 	remembered, hasRemembered := l.expertVersions[d.ID]
-	folder := ResourceFolder(l.profileDir, "experts", "mine", d.ID, "local")
+	folder := ResourceFolder(l.profileDir, "experts", ownership.Scope, d.ID, ownership.Origin)
+	// 目录变化比较身份与版本：没变的专家直接复用已发布的包（重启后也一样），不必遍历依赖
 	if hasRemembered && remembered.Key == key {
 		path := filepath.Join(folder, remembered.Version)
 		if _, err := os.Stat(path); err == nil {
@@ -781,7 +1099,16 @@ func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*Compile
 		}
 		skillRefs = append(skillRefs, map[string]string{"path": path})
 	}
-	providers := []map[string]any{}
+	type providerFilter struct {
+		Whitelist []string `json:"whitelist"`
+		Blacklist []string `json:"blacklist"`
+	}
+	type provider struct {
+		Identifier string         `json:"identifier"`
+		Required   bool           `json:"required"`
+		ToolFilter providerFilter `json:"tool_filter"`
+	}
+	providers := []provider{}
 	for _, c := range d.Connectors {
 		allow := c.ToolAllowlist
 		if allow == nil {
@@ -791,16 +1118,27 @@ func (l *Library) compileExpert(d ExpertDefinition, packages map[string]*Compile
 		if deny == nil {
 			deny = []string{}
 		}
-		providers = append(providers, map[string]any{"identifier": c.ConnectorID, "required": c.Required, "tool_filter": map[string]any{"whitelist": allow, "blacklist": deny}})
+		providers = append(providers, provider{Identifier: c.ConnectorID, Required: c.Required, ToolFilter: providerFilter{Whitelist: allow, Blacklist: deny}})
 	}
-	manifest := map[string]any{"schema_version": 1, "id": d.ID, "name": d.Name, "description": d.Description, "prompt_file": "agents/expert.md", "default_model": d.DefaultModel, "builtin_tools": d.BuiltinTools, "rules": ruleRefs, "skills": skillRefs, "connector_providers": providers}
-	if d.Category != "" {
-		manifest["category"] = d.Category
+	// expert.json 的键序与 TS 的 JSON.stringify 一致，两边算出同一个包版本
+	manifest := struct {
+		SchemaVersion      int                 `json:"schema_version"`
+		ID                 string              `json:"id"`
+		Name               string              `json:"name"`
+		Description        string              `json:"description"`
+		Category           string              `json:"category,omitempty"`
+		Tags               []string            `json:"tags,omitempty"`
+		PromptFile         string              `json:"prompt_file"`
+		DefaultModel       string              `json:"default_model"`
+		BuiltinTools       store.ToolFilter    `json:"builtin_tools"`
+		Rules              []ref               `json:"rules"`
+		Skills             []map[string]string `json:"skills"`
+		ConnectorProviders []provider          `json:"connector_providers"`
+	}{SchemaVersion: 1, ID: d.ID, Name: d.Name, Description: d.Description, Category: d.Category, Tags: d.Tags, PromptFile: "agents/expert.md", DefaultModel: d.DefaultModel, BuiltinTools: d.BuiltinTools, Rules: ruleRefs, Skills: skillRefs, ConnectorProviders: providers}
+	encoded, err := store.MarshalIndent(manifest)
+	if err != nil {
+		return fail(err.Error())
 	}
-	if d.Tags != nil {
-		manifest["tags"] = d.Tags
-	}
-	encoded, _ := json.MarshalIndent(manifest, "", "  ")
 	files = append(files, zipEntry{name: "expert.json", data: append(encoded, '\n')})
 	version := ""
 	if hasRemembered && remembered.Key == key {
@@ -916,6 +1254,15 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 		}
 		result.ToolStates[server.Name] = merged
 	}
+	if l.source != nil {
+		for _, connector := range l.source.Connectors() {
+			id, _ := connector["id"].(string)
+			key := "mcp/" + store.ConnectorName(id)
+			if _, set := result.Enabled[key]; !set {
+				result.Enabled[key] = resourcesync.ConnectorDefaultEnabled(connector)
+			}
+		}
+	}
 	if expert != nil {
 		for _, dependency := range expert.Definition.Connectors {
 			key := "mcp/" + store.ConnectorName(dependency.ConnectorID)
@@ -1025,6 +1372,23 @@ func (l *Library) ValidateRuleChange(change store.PreferenceChange) error {
 
 // ValidateChange 校验一次会话内的资源选择变化。
 func (l *Library) ValidateChange(change store.PreferenceChange, expert *CompiledExpert) error {
+	var selectedSkills []string
+	if change.Kind == "skill_selection" {
+		selectedSkills = change.IDs
+	} else if change.Kind == "resource" && change.Enabled != nil && *change.Enabled {
+		selectedSkills = []string{change.ID}
+	}
+	if l.source != nil && l.source.Ready("skills") {
+		visible := map[string]bool{}
+		for _, skill := range l.source.ServerSkills() {
+			visible["skill/server/"+skill.ID] = true
+		}
+		for _, id := range selectedSkills {
+			if strings.HasPrefix(id, "skill/server/") && !visible[id] {
+				return errors.New("所选技能已不可用，请刷新技能列表后重新选择")
+			}
+		}
+	}
 	if err := l.ValidateRuleChange(change); err != nil {
 		return err
 	}
@@ -1036,20 +1400,64 @@ func (l *Library) ValidateChange(change store.PreferenceChange, expert *Compiled
 		}
 	}
 	if change.Kind == "connector_credential" {
-		return errors.New("凭证不存在或需要重新认证")
+		valid := false
+		if l.source != nil {
+			for _, connector := range l.source.Connectors() {
+				if connector["id"] != change.ConnectorID || connector["authorization_mode"] != "independent" {
+					continue
+				}
+				for _, item := range listAny(connector["credentials"]) {
+					credential, _ := item.(map[string]any)
+					if credential != nil && credential["id"] == change.CredentialID && credential["authorization_status"] == "authorized" && credential["mcp_gateway"] != nil {
+						valid = true
+					}
+				}
+			}
+		}
+		if !valid {
+			return errors.New("凭证不存在或需要重新认证")
+		}
 	}
 	return nil
 }
 
 // ResolveConnectors 解析会话的连接器；没有账号目录时只报缺失的必需依赖。
-func (l *Library) ResolveConnectors(preferences store.ResourcePreferences, expert *CompiledExpert) (*Resolved, error) {
+func (l *Library) ResolveConnectors(ctx context.Context, preferences store.ResourcePreferences, expert *CompiledExpert) (*Resolved, error) {
 	var dependencies []ConnectorDependency
 	if expert != nil {
 		dependencies = expert.Definition.Connectors
 	}
+	selected := map[string]bool{}
+	var order []string
+	add := func(id string) {
+		if !selected[id] {
+			selected[id] = true
+			order = append(order, id)
+		}
+	}
+	if l.source != nil {
+		for _, connector := range l.source.Connectors() {
+			id, _ := connector["id"].(string)
+			if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+				add(id)
+			}
+		}
+	}
+	for _, id := range sortedKeys(preferences.ConnectorBindings) {
+		if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+			add(id)
+		}
+	}
+	for _, c := range dependencies {
+		if c.Required || preferences.Enabled["mcp/"+store.ConnectorName(c.ConnectorID)] {
+			add(c.ConnectorID)
+		}
+	}
 	bindings := map[string]string{}
 	for id, credential := range preferences.ConnectorBindings {
-		bindings[id] = credential
+		if selected[id] {
+			bindings[id] = credential
+		}
 	}
 	if l.source == nil {
 		issues := []map[string]any{}
@@ -1060,7 +1468,163 @@ func (l *Library) ResolveConnectors(preferences store.ResourcePreferences, exper
 		}
 		return &Resolved{Connectors: []map[string]any{}, Issues: issues, Bindings: bindings}, nil
 	}
-	return &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{}, Bindings: bindings}, nil
+	serverExpert := expert != nil && expert.Server
+	if len(selected) == 0 && !serverExpert {
+		return &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{}, Bindings: bindings}, nil
+	}
+	ruleIDs := []string{}
+	for _, rule := range l.SelectedRules(preferences, expert) {
+		if strings.HasPrefix(rule.ID, "rule/server/") {
+			ruleIDs = append(ruleIDs, rule.ReferenceID)
+		}
+	}
+	skillIDs := []string{}
+	l.mu.Lock()
+	for _, skill := range l.Skills {
+		if strings.HasPrefix(skill.ID, "skill/server/") && preferences.Enabled[skill.ID] {
+			skillIDs = append(skillIDs, strings.TrimPrefix(skill.ID, "skill/server/"))
+		}
+	}
+	l.mu.Unlock()
+	connectorIDs := []string{}
+	for _, id := range order {
+		dependent := false
+		for _, c := range dependencies {
+			if c.ConnectorID == id {
+				dependent = true
+			}
+		}
+		if !serverExpert || !dependent {
+			connectorIDs = append(connectorIDs, id)
+		}
+	}
+	input := map[string]any{"rule_ids": ruleIDs, "skill_ids": skillIDs, "connector_ids": connectorIDs, "connector_bindings": bindings}
+	if serverExpert {
+		input["expert_id"] = expert.ID
+	}
+	result, err := l.source.Resolve(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	issues := []map[string]any{}
+	for _, issue := range result.Issues {
+		if id, ok := issue["connector_id"].(string); !ok || id == "" || selected[id] {
+			issues = append(issues, issue)
+		}
+	}
+	connectors := []map[string]any{}
+	for _, connector := range result.Connectors {
+		id, _ := connector["id"].(string)
+		if !selected[id] {
+			continue
+		}
+		var dependency *ConnectorDependency
+		for i := range dependencies {
+			if dependencies[i].ConnectorID == id {
+				dependency = &dependencies[i]
+			}
+		}
+		if dependency != nil {
+			tools := []any{}
+			raw, hasRaw := connector[resourcesync.RawToolsKey].([]string)
+			kept := []string{}
+			for index, item := range listAny(connector["tools"]) {
+				tool, _ := item.(map[string]any)
+				name, _ := tool["name"].(string)
+				if (len(dependency.ToolAllowlist) == 0 || containsString(dependency.ToolAllowlist, name)) && !containsString(dependency.ToolDenylist, name) {
+					tools = append(tools, item)
+					if hasRaw && index < len(raw) {
+						kept = append(kept, raw[index])
+					}
+				}
+			}
+			connector["tools"] = tools
+			if hasRaw {
+				connector[resourcesync.RawToolsKey] = kept
+			}
+		}
+		if connector["authorization_mode"] == "independent" {
+			credential, _ := connector["credential_id"].(string)
+			if credential == "" || (bindings[id] != "" && bindings[id] != credential) {
+				return nil, errors.New("Invalid credential resolution")
+			}
+			bindings[id] = credential
+		}
+		if dependency != nil && dependency.Required && !anyToolEnabled(connector) {
+			issues = append(issues, map[string]any{"connector_id": id, "code": "tools_unavailable", "blocking": true})
+		}
+		connectors = append(connectors, connector)
+	}
+	for _, d := range dependencies {
+		if !d.Required {
+			continue
+		}
+		present := false
+		for _, connector := range connectors {
+			if connector["id"] == d.ConnectorID {
+				present = true
+			}
+		}
+		blocked := false
+		for _, issue := range issues {
+			if b, _ := issue["blocking"].(bool); b && issue["connector_id"] == d.ConnectorID {
+				blocked = true
+			}
+		}
+		if !present && !blocked {
+			issues = append(issues, map[string]any{"connector_id": d.ConnectorID, "code": "missing_connector", "blocking": true})
+		}
+	}
+	anyBlocking := false
+	for _, issue := range issues {
+		if b, _ := issue["blocking"].(bool); b {
+			anyBlocking = true
+		}
+	}
+	generalIssue := false
+	for _, issue := range result.Issues {
+		if id, ok := issue["connector_id"].(string); !ok || id == "" {
+			generalIssue = true
+		}
+	}
+	if !result.Available && !anyBlocking && generalIssue {
+		issues = append(issues, map[string]any{"code": "expert_unavailable", "blocking": true})
+	}
+	merged := map[string]string{}
+	for id, credential := range preferences.ConnectorBindings {
+		merged[id] = credential
+	}
+	for id, credential := range bindings {
+		merged[id] = credential
+	}
+	return &Resolved{Connectors: connectors, Issues: issues, Bindings: merged}, nil
+}
+
+func jsonText(value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "null"
+	}
+	return string(data)
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func anyToolEnabled(connector map[string]any) bool {
+	for _, item := range listAny(connector["tools"]) {
+		tool, _ := item.(map[string]any)
+		if enabled, ok := tool["enabled"].(bool); !ok || enabled {
+			return true
+		}
+	}
+	return false
 }
 
 // Configuration 算出会话的 resource_config。
@@ -1078,6 +1642,48 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	for _, server := range l.local.McpConfig() {
 		servers = append(servers, server)
 	}
+	var connectors []map[string]any
+	if l.source != nil {
+		connectors = l.source.Connectors()
+	}
+	for _, connector := range resolved {
+		if gatewayKey == "" || !resourcesync.IsCallableConnector(connector) {
+			continue
+		}
+		id, _ := connector["id"].(string)
+		names := []string{}
+		for _, item := range listAny(connector["tools"]) {
+			tool, _ := item.(map[string]any)
+			if enabled, ok := tool["enabled"].(bool); ok && !enabled {
+				continue
+			}
+			if name, ok := tool["name"].(string); ok {
+				names = append(names, name)
+			}
+		}
+		var credential map[string]any
+		for _, known := range connectors {
+			if known["id"] != id {
+				continue
+			}
+			for _, item := range listAny(known["credentials"]) {
+				if c, _ := item.(map[string]any); c != nil && c["id"] == connector["credential_id"] {
+					credential = c
+				}
+			}
+		}
+		// 引擎只在工具过滤变化时复用连接；公开的目录指纹让重新授权或结构变化时重连并发现当前工具
+		var credentialRevision, configRevision any
+		if credential != nil {
+			credentialRevision, configRevision = credential["revision"], credential["config_revision"]
+		}
+		// 与 TS 的 JSON.stringify 同一串字节：tools 用服务端原文，键序不变
+		fingerprint := []byte("[" + jsonText(connector["credential_id"]) + "," + jsonText(credentialRevision) + "," + jsonText(configRevision) + "," + jsonText(connector["tools_version"]) + "," + resourcesync.ToolsJSON(connector) + "]")
+		gateway, _ := connector["mcp_gateway"].(map[string]any)
+		gatewayURL, _ := gateway["url"].(string)
+		enabled := len(names) > 0
+		servers = append(servers, engine.MCPServer{Name: store.ConnectorName(id), Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: names}, Connector: &engine.MCPConnector{ID: id, Provider: id}})
+	}
 	unique := map[string]bool{}
 	for i := range servers {
 		server := &servers[i]
@@ -1085,12 +1691,64 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 			continue
 		}
 		unique[server.Name] = true
+		policyDisabled := false
+		for _, connector := range resolved {
+			id, _ := connector["id"].(string)
+			if store.ConnectorName(id) == server.Name && !anyToolEnabled(connector) {
+				policyDisabled = true
+			}
+		}
+		if expert != nil && server.Connector != nil {
+			for _, provider := range expert.Definition.Connectors {
+				if provider.ConnectorID != server.Connector.ID {
+					continue
+				}
+				// 显式过滤会在引擎里覆盖专家默认值：这里先取交集
+				inheritedWhitelist := provider.ToolAllowlist
+				explicitWhitelist := []string{}
+				explicitBlacklist := []string{}
+				if server.ToolFilter != nil {
+					explicitWhitelist = server.ToolFilter.Whitelist
+					explicitBlacklist = server.ToolFilter.Blacklist
+				}
+				var whitelist []string
+				switch {
+				case len(inheritedWhitelist) > 0 && len(explicitWhitelist) > 0:
+					whitelist = []string{}
+					for _, name := range inheritedWhitelist {
+						if containsString(explicitWhitelist, name) {
+							whitelist = append(whitelist, name)
+						}
+					}
+					if len(whitelist) == 0 {
+						policyDisabled = true
+					}
+				case len(inheritedWhitelist) > 0:
+					whitelist = append([]string{}, inheritedWhitelist...)
+				default:
+					whitelist = append([]string{}, explicitWhitelist...)
+				}
+				blacklist := []string{}
+				seen := map[string]bool{}
+				for _, name := range append(append([]string{}, provider.ToolDenylist...), explicitBlacklist...) {
+					if !seen[name] {
+						seen[name] = true
+						blacklist = append(blacklist, name)
+					}
+				}
+				if whitelist == nil {
+					whitelist = []string{}
+				}
+				server.ToolFilter = &engine.ToolFilter{Whitelist: whitelist, Blacklist: blacklist}
+			}
+		}
 		enabled := false
 		if value, set := prefs.Enabled["mcp/"+server.Name]; set {
 			enabled = value
 		} else if defaultEnabled {
 			enabled = server.Enabled == nil || *server.Enabled
 		}
+		enabled = !policyDisabled && enabled
 		server.Enabled = &enabled
 		states := map[string]bool{}
 		if defaultEnabled {
@@ -1259,18 +1917,35 @@ func (l *Library) collectLocked() {
 			keep[path] = true
 		}
 	}
-	for path := range l.known {
-		if keep[path] {
-			continue
+	// 两个目录都拉到了才回收；清单缺失的专家由 PackagePaths 继续保护它上一轮的包
+	if l.source == nil || l.source.CanPrunePackages() {
+		var retired []string
+		for path := range l.known {
+			if keep[path] {
+				continue
+			}
+			rel, _ := filepath.Rel(l.root, path)
+			if l.source == nil && !localPackage.MatchString(filepath.ToSlash(rel)) {
+				continue
+			}
+			retired = append(retired, path)
 		}
-		rel, _ := filepath.Rel(l.root, path)
-		if l.source == nil && !localPackage.MatchString(filepath.ToSlash(rel)) {
-			continue
+		sort.Strings(retired)
+		if l.source != nil {
+			var owned []string
+			for _, path := range retired {
+				if l.owned(path) {
+					owned = append(owned, path)
+				}
+			}
+			l.source.ForgetPackages(owned)
 		}
-		if l.owned(path) {
-			_ = os.RemoveAll(path)
+		for _, path := range retired {
+			if l.owned(path) {
+				_ = os.RemoveAll(path)
+			}
+			delete(l.known, path)
 		}
-		delete(l.known, path)
 	}
 	var entries []string
 	for path := range l.known {

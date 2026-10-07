@@ -333,3 +333,6 @@ type Summary struct {
 	Agent              *Agent
 	Capabilities       *map[string]map[string]any
 }
+
+// IsInfrastructureTool 判断是不是引擎的基础设施工具（不能出现在内置工具过滤里）。
+func IsInfrastructureTool(name string) bool { return infrastructureTools[name] }

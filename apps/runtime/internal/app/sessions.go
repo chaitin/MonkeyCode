@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // 会话的读路径：列表、历史分页、大纲、工具输出全文；项目与草稿。
@@ -144,6 +146,49 @@ func (a *App) registerSessionReads() {
 			return nil, err
 		}
 		return store.Projects(a.opts.ProfileDir)
+	})
+	// 预览会话改动过的文件：路径授权是"它在会话的改动列表里"
+	a.withParams("_monkeyai/session/files/preview", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		path := p["path"].(string)
+		if path == "" {
+			return nil, errors.New("Invalid file preview request")
+		}
+		toolCallID, _ := p["toolCallId"].(string)
+		messageID, _ := p["messageId"].(string)
+		tool, err := a.store.FileTool(p["sessionId"].(string), path, toolCallID, messageID)
+		if err != nil {
+			return nil, err
+		}
+		preview, err := workspace.PreviewFile(path)
+		if err != nil {
+			return nil, err
+		}
+		out := toMap(preview)
+		out["tool"] = tool
+		return out, nil
+	})
+	// 存储抛出的原因码放进错误的结构化字段，界面按它显示具体提示
+	projectRequest := func(run func() (any, error)) (any, error) {
+		result, err := run()
+		if err != nil && store.ProjectErrors[err.Error()] {
+			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		return result, err
+	}
+	a.withParams("_monkeyai/projects/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.CreateProject(a.opts.ProfileDir, p["name"], p["cwd"]) })
+	})
+	a.withParams("_monkeyai/projects/update", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.UpdateProject(a.opts.ProfileDir, p) })
+	})
+	a.withParams("_monkeyai/projects/move", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		beforeID, _ := p["beforeId"].(string)
+		return projectRequest(func() (any, error) {
+			return store.MoveProject(a.opts.ProfileDir, p["id"].(string), beforeID, p["beforeId"] == nil)
+		})
+	})
+	a.withParams("_monkeyai/projects/remove", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.RemoveProject(a.opts.ProfileDir, p["id"].(string)) })
 	})
 	a.router.Handle("_monkeyai/drafts", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		if _, err := parseParams(raw); err != nil {

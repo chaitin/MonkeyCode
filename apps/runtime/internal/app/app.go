@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/billing"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
@@ -66,10 +67,17 @@ type App struct {
 	// capabilityRegistry 登记在线能力；capabilities 把它们装进会话
 	capabilityRegistry *capability.Registry
 	capabilities       *session.Capabilities
-	mu                 sync.Mutex
-	closing            bool
-	engineOnce         *engineStart
-	viewRev            int64
+	// resources 是账号资源目录，resourceClient 读写服务端资源；billing / feedback 是控制面的记账与反馈。没登录时都为 nil
+	resources      *configsync.ResourceSync
+	resourceClient *controlplane.ResourceClient
+	billing        *billing.Client
+	feedback       *billing.Feedback
+	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的取消句柄
+	defaultSkillPreparations map[string]context.CancelFunc
+	mu                       sync.Mutex
+	closing                  bool
+	engineOnce               *engineStart
+	viewRev                  int64
 }
 
 type engineStart struct {
@@ -93,12 +101,21 @@ func New(opts Options) (*App, error) {
 			a.identity.Adopt(handoff)
 		}
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
-		a.configSync = configsync.New(configsync.Options{API: a.api, UserID: opts.UserID, DeviceName: opts.DeviceName, Keys: a.identity, Log: log})
+		a.billing = billing.NewClient(a.api, opts.UserID, log)
+		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
+		a.resources = configsync.NewResourceSync(configsync.ResourceOptions{ProfileDir: opts.ProfileDir, UserID: opts.UserID, API: a.api, Log: log})
+		a.resourceClient = controlplane.NewResourceClient(a.api, opts.UserID)
+		a.configSync = configsync.New(configsync.Options{API: a.api, UserID: opts.UserID, DeviceName: opts.DeviceName, Keys: a.identity, Resources: a.resources, Log: log})
 		a.models = models.NewRegistry(a.local, a.configSync)
 	} else {
 		a.models = models.NewRegistry(a.local, nil)
 	}
-	a.library = session.NewLibrary(opts.ProfileDir, a.local, nil, log)
+	a.defaultSkillPreparations = map[string]context.CancelFunc{}
+	var source session.ResourceSource
+	if a.resources != nil {
+		source = a.resources
+	}
+	a.library = session.NewLibrary(opts.ProfileDir, a.local, source, log)
 	mode := opts.PermissionMode
 	if mode == "" {
 		mode = "auto"
@@ -135,13 +152,22 @@ func New(opts Options) (*App, error) {
 	})
 	a.sessions = session.NewManager(session.Deps{
 		Capabilities: a.capabilities,
-		Engine:       eng,
-		Store:        a.store,
-		Library:      a.library,
-		Models:       a.models,
-		Local:        a.local,
-		ProfileDir:   opts.ProfileDir,
-		Clients:      a.clients,
+		Resources:    a.resources,
+		// 解析被 404 拒绝后立即同步一次服务端目录，再把内存视图和账号目录刷到最新
+		SyncCatalogs: func(ctx context.Context) {
+			if a.configSync != nil {
+				_ = a.configSync.Refresh(ctx)
+			}
+			a.sessions.Resources().RefreshCatalogs()
+		},
+		ModelsCatalog: a.modelsCatalog,
+		Engine:        eng,
+		Store:         a.store,
+		Library:       a.library,
+		Models:        a.models,
+		Local:         a.local,
+		ProfileDir:    opts.ProfileDir,
+		Clients:       a.clients,
 		APIKey: func() string {
 			if a.configSync == nil {
 				return ""
@@ -158,6 +184,24 @@ func New(opts Options) (*App, error) {
 	if a.configSync != nil {
 		a.configSync.OnChanged = func() { a.sessions.ApplyConfigChange(context.Background()) }
 		a.configSync.OnStatus = func() { a.broadcast("_monkeyai/config/changed", map[string]any{}) }
+	}
+	if a.resources != nil {
+		// 资源目录变化：活动会话热更新；同步状态变化：设置页刷新；技能包状态：增量广播
+		a.resources.OnChanged = func(kind string) {
+			if !a.isClosing() {
+				go a.sessions.Resources().Apply(context.Background())
+			}
+		}
+		a.resources.OnStatus = func() {
+			if !a.isClosing() {
+				a.broadcast("_monkeyai/config/changed", map[string]any{})
+			}
+		}
+		a.resources.Packages().Subscribe(func(notification configsync.PackagesChanged) {
+			a.broadcast("_monkeyai/resources/skills/packages/changed", notification)
+		})
+	}
+	if a.configSync != nil {
 		a.configSync.Start()
 	}
 	a.registerMethods()
@@ -235,9 +279,20 @@ func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport) *jsonrpc
 func (a *App) Shutdown(ctx context.Context) {
 	a.mu.Lock()
 	a.closing = true
+	preparations := a.defaultSkillPreparations
+	a.defaultSkillPreparations = map[string]context.CancelFunc{}
 	a.mu.Unlock()
+	for _, cancel := range preparations {
+		cancel()
+	}
 	if a.configSync != nil {
 		a.configSync.Stop()
+	}
+	if a.billing != nil {
+		a.billing.Stop()
+	}
+	if a.feedback != nil {
+		a.feedback.Stop()
 	}
 	done := make(chan struct{})
 	go func() {

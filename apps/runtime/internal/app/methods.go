@@ -53,6 +53,7 @@ func (a *App) registerMethods() {
 	a.registerSessionWrites()
 	a.registerWorkspace()
 	a.registerConfig()
+	a.registerResources()
 }
 
 type initializeParams struct {
@@ -598,9 +599,11 @@ func (a *App) registerConfig() {
 		if preferences.ConnectorBindings == nil {
 			preferences.ConnectorBindings = map[string]string{}
 		}
+		previous := a.local.ResourcePreferences()
 		if _, err := a.local.SetResourcePreferences(preferences); err != nil {
 			return nil, err
 		}
+		a.prepareDefaultSkills(previous, preferences)
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return a.configView(), nil
 	})
@@ -768,11 +771,6 @@ func (a *App) registerConfig() {
 	a.withParams("_monkeyai/capabilities/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		return a.capabilitiesSnapshot(), nil
 	})
-	for _, method := range []string{"_monkeyai/billing/account", "_monkeyai/billing/entries"} {
-		a.withParams(method, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-			return map[string]any{"data": nil, "error": "unsupported"}, nil
-		})
-	}
 }
 
 type draftInput struct {
@@ -786,107 +784,6 @@ func (a *App) setDraft(sessionID, newSession string, draft *draftInput) (any, er
 		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files}
 	}
 	return a.local.SetDraft(sessionID, newSession, raw)
-}
-
-// configView 是设置页视图。
-func (a *App) configView() map[string]any {
-	a.mu.Lock()
-	a.viewRev++
-	revision := a.viewRev
-	a.mu.Unlock()
-	library := a.library
-	resourceSkills := []map[string]any{}
-	for _, skill := range library.Skills {
-		item := map[string]any{"id": skill.ID, "version": skill.Version, "name": skill.Name, "description": skill.Description, "enabled": skill.Enabled}
-		if skill.Scope != "" {
-			item["scope"] = skill.Scope
-		}
-		if skill.Origin != "" {
-			item["origin"] = skill.Origin
-		}
-		if skill.CommandName != "" {
-			item["commandName"] = skill.CommandName
-		}
-		if skill.Invokable != nil {
-			item["invokable"] = *skill.Invokable
-		}
-		if skill.Error != "" {
-			item["error"] = skill.Error
-		}
-		resourceSkills = append(resourceSkills, item)
-	}
-	expertSummaries := []map[string]any{}
-	expertIssues := map[string]any{}
-	expertsOut := []map[string]any{}
-	for _, expert := range library.Experts {
-		if expert.Error != "" {
-			expertIssues[expert.ID] = expert.Error
-		}
-		if expert.Server {
-			continue
-		}
-		if expert.Enabled && expert.Error == "" {
-			expertSummaries = append(expertSummaries, map[string]any{"id": expert.ID, "name": expert.Definition.Name, "description": expert.Definition.Description, "skills": expert.Skills, "ruleIds": expert.Definition.RuleIDs, "connectors": expert.Definition.Connectors, "scope": expert.Scope, "origin": expert.Origin})
-		}
-	}
-	localExperts, _ := session.LocalExperts(a.opts.ProfileDir)
-	for _, expert := range localExperts {
-		data, _ := json.Marshal(expert)
-		var item map[string]any
-		_ = json.Unmarshal(data, &item)
-		item["source"] = "user"
-		item["origin"] = "local"
-		item["scope"] = "mine"
-		expertsOut = append(expertsOut, item)
-	}
-	mcp := []map[string]any{}
-	for _, server := range a.local.McpView() {
-		data, _ := json.Marshal(server)
-		var item map[string]any
-		_ = json.Unmarshal(data, &item)
-		item["scope"] = "mine"
-		item["origin"] = "local"
-		mcp = append(mcp, item)
-	}
-	var status any
-	if a.configSync != nil {
-		status = a.configSync.Status()
-	}
-	var mcpError any
-	if errText := a.local.McpError(); errText != "" {
-		mcpError = errText
-	}
-	skills := []map[string]any{}
-	for _, skill := range session.LocalSkills(a.opts.ProfileDir) {
-		data, _ := json.Marshal(skill)
-		var item map[string]any
-		_ = json.Unmarshal(data, &item)
-		skills = append(skills, item)
-	}
-	return map[string]any{
-		"viewRevision":        revision,
-		"skillPackages":       []any{},
-		"resourceSyncStatus":  map[string]any{},
-		"capabilities":        a.capabilities.Summary(),
-		"models":              map[string]any{"default_model_id": a.models.DefaultID(), "all": a.models.List(), "thinking": a.local.ModelThinking(), "status": status},
-		"mcp":                 mcp,
-		"mcpError":            mcpError,
-		"rules":               a.local.MyRules(),
-		"resourcePreferences": a.local.ResourcePreferences(),
-		"resourceSkills":      resourceSkills,
-		"resourceRules":       library.Rules,
-		"rulesReady":          true,
-		"expertSummaries":     expertSummaries,
-		"server":              map[string]any{"rules": []any{}, "skills": []any{}, "experts": []any{}, "connectors": []any{}},
-		"workspace":           map[string]any{"additional_directories": a.local.AdditionalDirectories(), "last_workspace": a.local.LastWorkspace()},
-		"display":             a.local.DisplayPreferences(),
-		"experts":             expertsOut,
-		"expertIssues":        expertIssues,
-		"expertMissingSkills": map[string]any{},
-		"skills":              skills,
-		"skillsDir":           store.LocalSkillsDir(a.opts.ProfileDir),
-		"engineDir":           engine.EngineDir(a.opts.ProfileDir),
-	}
 }
 
 func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {

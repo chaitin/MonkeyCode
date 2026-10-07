@@ -178,7 +178,10 @@ func (l *LocalConfig) MyRules() string {
 func (l *LocalConfig) SetMyRules(content string) error {
 	path := LocalRulesFile(l.ProfileDir)
 	if strings.TrimSpace(content) == "" {
-		return os.Remove(path)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
 	return writeText(path, []byte(content))
 }

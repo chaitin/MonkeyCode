@@ -1,8 +1,13 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 // profile 根下的本机文件：projects.json（项目书签）、drafts.json（输入框草稿）。
@@ -111,4 +116,198 @@ func Drafts(profileDir string) (*DraftBook, error) {
 		return out
 	}
 	return &DraftBook{Sessions: book(value.Sessions), NewSessions: book(value.NewSessions)}, nil
+}
+
+// 项目书签的写路径（与 store/projects.ts 对应）。抛出的原因码由运行时边界放进错误的结构化字段。
+
+var ProjectErrors = map[string]bool{"project_name_invalid": true, "project_folder_invalid": true, "project_folder_exists": true, "project_folder_missing": true, "project_not_found": true}
+
+var projectSorts = map[string]bool{"updated-desc": true, "updated-asc": true, "created-desc": true, "created-asc": true}
+
+func projectsFile(profileDir string) string { return filepath.Join(profileDir, "projects.json") }
+
+// readProjects 是落盘的原样记录；所有写路径都基于它，免得把 missing 这种派生字段写回文件。
+func readProjects(profileDir string) ([]Project, error) {
+	var projects []Project
+	if _, err := readJSON(projectsFile(profileDir), &projects); err != nil {
+		return nil, err
+	}
+	if projects == nil {
+		projects = []Project{}
+	}
+	return projects, nil
+}
+
+func markProjects(projects []Project) []Project {
+	out := make([]Project, 0, len(projects))
+	for _, project := range projects {
+		project.Missing = !FolderAvailable(project.Cwd)
+		out = append(out, project)
+	}
+	return out
+}
+
+// projectFolder 归一化成真实路径并确认它是个已存在的目录。
+func projectFolder(input any) (string, error) {
+	path, ok := input.(string)
+	if !ok || !filepath.IsAbs(path) {
+		return "", errors.New("project_folder_invalid")
+	}
+	cwd, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", errors.New("project_folder_invalid")
+	}
+	info, err := os.Stat(cwd)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("project_folder_invalid")
+	}
+	return cwd, nil
+}
+
+func projectName(input any) (string, error) {
+	name, _ := input.(string)
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 80 {
+		return "", errors.New("project_name_invalid")
+	}
+	return name, nil
+}
+
+// CreateProject 新建书签：同一个文件夹只能加一次。
+func CreateProject(profileDir string, nameInput, cwdInput any) (*Project, error) {
+	name, err := projectName(nameInput)
+	if err != nil {
+		return nil, err
+	}
+	cwd, err := projectFolder(cwdInput)
+	if err != nil {
+		return nil, err
+	}
+	projects, err := readProjects(profileDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, project := range projects {
+		if project.Cwd == cwd {
+			return nil, errors.New("project_folder_exists")
+		}
+	}
+	project := Project{ID: uuid.NewString(), Name: name, Cwd: cwd, CreatedAt: nowISO()}
+	if err := writeJSON(projectsFile(profileDir), append([]Project{project}, projects...)); err != nil {
+		return nil, err
+	}
+	return &project, nil
+}
+
+// MoveProject 调整顺序：把 id 插到 beforeID 前面，toEnd 表示移到末尾；文件里的数组顺序就是侧栏顺序。
+func MoveProject(profileDir, id string, beforeID string, toEnd bool) ([]Project, error) {
+	projects, err := readProjects(profileDir)
+	if err != nil {
+		return nil, err
+	}
+	index := -1
+	for i, project := range projects {
+		if project.ID == id {
+			index = i
+		}
+	}
+	if index < 0 {
+		return nil, errors.New("project_not_found")
+	}
+	if !toEnd && beforeID == id {
+		return markProjects(projects), nil
+	}
+	project := projects[index]
+	rest := append(append([]Project{}, projects[:index]...), projects[index+1:]...)
+	target := len(rest)
+	if !toEnd {
+		target = -1
+		for i, item := range rest {
+			if item.ID == beforeID {
+				target = i
+			}
+		}
+		if target < 0 {
+			return nil, errors.New("project_not_found")
+		}
+	}
+	ordered := append(append(append([]Project{}, rest[:target]...), project), rest[target:]...)
+	if err := writeJSON(projectsFile(profileDir), ordered); err != nil {
+		return nil, err
+	}
+	return markProjects(ordered), nil
+}
+
+// UpdateProject 改名、换文件夹，或记住侧栏是否展开、任务怎么排。
+func UpdateProject(profileDir string, input map[string]any) (*Project, error) {
+	id, _ := input["id"].(string)
+	projects, err := readProjects(profileDir)
+	if err != nil {
+		return nil, err
+	}
+	index := -1
+	for i, project := range projects {
+		if project.ID == id {
+			index = i
+		}
+	}
+	if index < 0 {
+		return nil, errors.New("project_not_found")
+	}
+	project := projects[index]
+	if raw, present := input["name"]; present && raw != nil {
+		name, err := projectName(raw)
+		if err != nil {
+			return nil, err
+		}
+		project.Name = name
+	}
+	// 换文件夹：项目的身份是 id，路径只是它当前指向哪里。文件夹被改名或移走之后，这是把书签接回去的办法
+	if raw, present := input["cwd"]; present && raw != nil {
+		cwd, err := projectFolder(raw)
+		if err != nil {
+			return nil, err
+		}
+		for _, other := range projects {
+			if other.ID != id && other.Cwd == cwd {
+				return nil, errors.New("project_folder_exists")
+			}
+		}
+		project.Cwd = cwd
+	}
+	if expanded, ok := input["expanded"].(bool); ok {
+		project.Expanded = &expanded
+	}
+	// 排序只是本机的显示偏好，认不出来的值保持原样
+	if sort, ok := input["sort"].(string); ok && projectSorts[sort] {
+		project.Sort = sort
+	}
+	projects[index] = project
+	if err := writeJSON(projectsFile(profileDir), projects); err != nil {
+		return nil, err
+	}
+	marked := project
+	marked.Missing = !FolderAvailable(project.Cwd)
+	return &marked, nil
+}
+
+// RemoveProject 只删这条书签：会话自己记着 projectId，匹配不上就回到主列表。
+func RemoveProject(profileDir, id string) ([]Project, error) {
+	projects, err := readProjects(profileDir)
+	if err != nil {
+		return nil, err
+	}
+	rest := []Project{}
+	for _, project := range projects {
+		if project.ID != id {
+			rest = append(rest, project)
+		}
+	}
+	if len(rest) == len(projects) {
+		return nil, errors.New("project_not_found")
+	}
+	if err := writeJSON(projectsFile(profileDir), rest); err != nil {
+		return nil, err
+	}
+	return markProjects(rest), nil
 }

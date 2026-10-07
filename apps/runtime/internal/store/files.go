@@ -131,3 +131,12 @@ func parseMillis(iso string) int64 {
 	}
 	return t.UnixMilli()
 }
+
+// WriteJSON 给别的包用：两空格缩进加末尾换行，原子替换。
+func WriteJSON(path string, value any) error { return writeJSON(path, value) }
+
+// ReadJSON 给别的包用：不存在时返回 (false, nil)。
+func ReadJSON(path string, out any) (bool, error) { return readJSON(path, out) }
+
+// MarshalIndent 给别的包用：与 JSON.stringify(value, null, 2) 一致，不转义 HTML 字符。
+func MarshalIndent(value any) ([]byte, error) { return marshalIndent(value) }
