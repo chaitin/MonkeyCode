@@ -2,8 +2,11 @@ import { localMcpFile } from './store/resource-paths.ts'
 // MonkeyAI Agent 运行时入口。两种宿主模式：
 //   --stdio                      ACP over stdio（CLI 调试、以后的容器宿主）
 //   （Electron utilityProcess）   从 parentPort 收一个 MessagePort，ACP 跑在上面
+// Electron 宿主下另起本机 HTTP 面（http/server.ts），页面经 /acp 用 WebSocket 连进来。地址和 token 只经 ready 消息交给宿主，
+// 不落盘：引擎执行的命令以同一用户身份运行，读得到文件就能拿 token 连进来改掉审批模式。
 // 运行时不 import 任何 Electron 模块（不变量 6）。
 import { parseArgs } from 'node:util'
+import type { Stream } from '@agentclientprotocol/sdk'
 import { messagePortStream, type PortLike } from './acp/message-port.ts'
 import { stdioStream } from './acp/stdio.ts'
 import { OhmyagentEngine } from './engines/ohmyagent/engine.ts'
@@ -19,6 +22,7 @@ import { open, seal } from './crypto.ts'
 import { AgentApi } from './server/api.ts'
 import { BillingClient } from './server/billing-client.ts'
 import { FeedbackClient } from './server/feedback-client.ts'
+import { startHttpServer, type RuntimeHttpServer } from './http/server.ts'
 import { readJson, writeJson } from './store/files.ts'
 import { LocalConfig } from './store/local-config.ts'
 import { ConfigSync } from './sync/config-sync.ts'
@@ -60,6 +64,32 @@ const engine = new OhmyagentEngine({
 log(`engine dir: ${engine.engineDir}`)
 let runtime: Runtime | null = null
 let hostLink: HostLink | null = null
+let httpServer: RuntimeHttpServer | null = null
+
+function attach(stream: Stream, transport: 'websocket' | 'message-port'): void {
+  log(`acp connection opened (${transport})`)
+  const conn = runtime!.app.connect(stream)
+  void conn.closed.then(() => log(`acp connection closed (${transport})`))
+}
+
+/** 起本机 HTTP 面。过渡期起不来不算启动失败：宿主拿不到地址，页面退回 MessagePort */
+async function startHttp(origins: readonly string[]): Promise<RuntimeHttpServer | null> {
+  let server: RuntimeHttpServer
+  try {
+    server = await startHttpServer({ origins, acp: (stream) => attach(stream, 'websocket'), log })
+  } catch (error) {
+    log(`http server failed to start: ${(error as Error).message}`)
+    return null
+  }
+  if (exiting) {
+    await server.close()
+    return null
+  }
+  httpServer = server
+  // token 只进 ready 消息，不进日志
+  log(`http listening on 127.0.0.1:${server.port}`)
+  return server
+}
 
 async function setup(init: HostInit, token: () => Promise<string | null>, persistKey: (key: GatewayKey | null) => Promise<void>, browserHost?: BrowserRuntimeHost): Promise<void> {
   const dataKey = Buffer.from(init.dataKey, 'base64')
@@ -99,6 +129,8 @@ async function shutdown(): Promise<void> {
     log('shutdown deadline reached, exiting')
     process.exit(1)
   }, 9_000).unref()
+  // 先停 HTTP 面：不再接受新连接，已连上的立即断开，客户端随即开始重连
+  await httpServer?.close()
   await runtime?.shutdown().catch(() => {})
   hostLink?.close()
   process.exit(0)
@@ -151,11 +183,7 @@ if (args.stdio) {
   const host = hostLink = new HostLink(parentPort)
   host.once('close', () => void shutdown())
   const pendingPorts: PortLike[] = []
-  const attach = (port: PortLike) => {
-    const conn = runtime!.app.connect(messagePortStream(port))
-    void conn.closed.then(() => log('acp connection closed'))
-  }
-  host.on('acp', (port: PortLike) => (runtime ? attach(port) : pendingPorts.push(port)))
+  host.on('acp', (port: PortLike) => (runtime ? attach(messagePortStream(port), 'message-port') : pendingPorts.push(port)))
   host.on('logout', () => {
     void (configSync?.revokeKey() ?? Promise.resolve()).catch((err: Error) => log(`revoke key failed: ${err.message}`)).finally(() => host.logoutDone())
   })
@@ -166,9 +194,10 @@ if (args.stdio) {
       (key) => host.saveGatewayKey(key),
       host.browser(),
     )
-      .then(() => {
-        for (const p of pendingPorts.splice(0)) attach(p)
-        host.ready(RUNTIME_VERSION)
+      .then(() => startHttp(init.webOrigin ? [init.webOrigin] : []))
+      .then((http) => {
+        for (const p of pendingPorts.splice(0)) attach(messagePortStream(p), 'message-port')
+        host.ready(RUNTIME_VERSION, http ? { port: http.port, token: http.token } : undefined)
       })
       .catch((error: Error) => {
         log(error.message)

@@ -4,11 +4,12 @@ import { FEEDBACK_PLATFORMS, type FeedbackPlatform, type GatewayKey } from '@mon
 import type { BrowserHostDescriptor, BrowserHostRequest, BrowserRuntimeHost } from '@monkeyai/protocol/browser'
 
 // 运行时与宿主（Electron 主进程）之间的 parentPort 消息协议。运行时不 import Electron。
-//   宿主 → 运行时：{type:'init', serverUrl, deviceName, dataKey, clientVersion, platform}   启动参数与 profile 数据密钥（不走环境变量）
+//   宿主 → 运行时：{type:'init', serverUrl, deviceName, dataKey, clientVersion, platform, webOrigin}
+//                                                                  启动参数与 profile 数据密钥（不走环境变量）；webOrigin 是页面来源，本机 HTTP 面只放行它
 //                  {type:'token', id, accessToken}                对 token/request 的回复
-//                  {type:'acp'} + ports[0]                        一条 ACP 通道
+//                  {type:'acp'} + ports[0]                        一条 ACP 通道（MessagePort；本机 HTTP 面起不来时页面退回这条）
 //                  {type:'logout'}                                退出登录前：撤销这台设备的调用密钥
-//   运行时 → 宿主：{type:'ready', version}
+//   运行时 → 宿主：{type:'ready', version, http?: {port, token}}  http 是本机 HTTP 面，起不来时缺省
 //                  {type:'token/request', id}                     要一个当前可用的 access token
 //                  {type:'logout/done'}
 
@@ -26,6 +27,8 @@ export interface HostInit {
   clientVersion: string
   /** 宿主平台，取值与服务端一致 */
   platform: FeedbackPlatform
+  /** 页面来源（打包后 app://monkeyai，开发时是 dev server）；本机 HTTP 面只放行这个来源的浏览器请求 */
+  webOrigin?: string
 }
 
 interface ParentPort {
@@ -62,6 +65,7 @@ export class HostLink extends EventEmitter {
             browser: msg.browser,
             clientVersion: typeof msg.clientVersion === 'string' && msg.clientVersion ? msg.clientVersion : 'unknown',
             platform: (FEEDBACK_PLATFORMS as readonly string[]).includes(msg.platform ?? '') ? msg.platform! : 'desktop',
+            ...(typeof msg.webOrigin === 'string' && msg.webOrigin ? { webOrigin: msg.webOrigin } : {}),
           }
           this.browserDescriptor = msg.browser ?? null
           this.emit('init', this.init)
@@ -121,8 +125,8 @@ export class HostLink extends EventEmitter {
     this.emit('close')
   }
 
-  ready(version: string): void {
-    if (!this.closed) this.port.postMessage({ type: 'ready', version })
+  ready(version: string, http?: { port: number; token: string }): void {
+    if (!this.closed) this.port.postMessage({ type: 'ready', version, ...(http ? { http } : {}) })
   }
 
   logoutDone(): void {

@@ -1,5 +1,6 @@
 import { importSkill, setExperts } from '../../../packages/runtime/src/engines/ohmyagent/config.ts'
 // Real Electron utilityProcess → built runtime → bundled engine. All data is temporary.
+// 页面一侧：隐藏窗口加载 app://monkeyai，用真实 Chromium 的 WebSocket 连运行时的本机 HTTP 面；外来来源的页面必须被拒。
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -59,22 +60,41 @@ const options = { profile, worker, engine, serverUrl: url, designExpert: join(ro
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
-const { app, utilityProcess, MessageChannelMain } = require('electron');
+const { app, utilityProcess, MessageChannelMain, BrowserWindow, protocol } = require('electron');
 const options = ${JSON.stringify(options)};
 app.setName('MonkeyAI Resource Test');
 app.setPath('userData', require('node:path').join(__dirname, 'data'));
+// 与 src/main/index.ts 一样注册页面协议，页面的来源才是 app://monkeyai
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+// 在页面里执行：经 WebSocket 连 /acp，initialize 后读一个会话的历史
+async function pageClient({ port, token, sessionId }) {
+  const socket = new WebSocket('ws://127.0.0.1:' + port + '/acp', ['monkeyai.v1', 'monkeyai.token.' + token]);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('websocket refused')); });
+  const pending = new Map(); let next = 0;
+  socket.onmessage = event => { const data = JSON.parse(event.data); const p = data.method ? undefined : pending.get(data.id); if (p) { pending.delete(data.id); data.error ? p.reject(new Error(data.error.message)) : p.resolve(data.result); } };
+  const call = (method, params) => new Promise((resolve, reject) => { const id = ++next; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); });
+  await call('initialize', { protocolVersion: 1, clientCapabilities: {} });
+  const history = await call('_monkeyai/session/messages', { sessionId });
+  socket.close();
+  return { origin: location.origin, protocol: socket.protocol, messages: history.messages.length };
+}
+const inPage = (win, args) => win.webContents.executeJavaScript('(' + pageClient.toString() + ')(' + JSON.stringify(args) + ')');
 app.whenReady().then(async () => {
   app.dock?.hide();
+  protocol.handle('app', () => new Response('<!doctype html><title>MonkeyAI</title>', { headers: { 'content-type': 'text/html' } }));
   const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe', env: { ...process.env, MONKEYAI_DESIGN_EXPERT_DIR: options.designExpert } });
-  child.stderr.on('data', chunk => process.stderr.write(chunk));
-  child.stdout.on('data', chunk => process.stderr.write(chunk));
+  let logs = '';
+  child.stderr.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
+  child.stdout.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
   let code = 1, port;
-  const timer = setTimeout(() => { child.kill(); app.exit(2); }, 20000);
+  const timer = setTimeout(() => { child.kill(); app.exit(2); }, 40000);
   child.on('exit', () => { clearTimeout(timer); app.exit(code); });
   child.on('message', async message => {
     if (message.type === 'token/request') child.postMessage({ type: 'token', id: message.id, accessToken: 'fixture-access' });
     if (message.type !== 'ready') return;
     try {
+      const http = message.http;
+      assert.ok(http && Number.isInteger(http.port) && typeof http.token === 'string' && http.token.length >= 43, 'the runtime reports its local HTTP surface');
       const channel = new MessageChannelMain();
       port = channel.port1;
       const pending = new Map(); let next = 0;
@@ -116,19 +136,28 @@ app.whenReady().then(async () => {
       assert.equal(history.session.resourcePreferences.enabled[personalRule.id], false);
       assert.ok(history.messages.some(m => m.parts.some(p => p.type === 'text' && p.text.includes('Desktop verified'))));
       const status = await call('_monkeyai/runtime/status', {});
-      console.log(JSON.stringify({ ok: true, engine: status.engine.version, revision: history.session.resourceRevision, messages: history.messages.length }));
+      const page = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+      await page.loadURL('app://monkeyai/');
+      const websocket = await inPage(page, { ...http, sessionId: created.sessionId });
+      assert.deepEqual(websocket, { origin: 'app://monkeyai', protocol: 'monkeyai.v1', messages: history.messages.length }, 'the page reads the same session over WebSocket');
+      const foreign = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+      await foreign.loadURL('data:text/html,<title>foreign</title>');
+      await assert.rejects(inPage(foreign, { ...http, sessionId: created.sessionId }), /websocket refused/);
+      page.destroy(); foreign.destroy();
+      assert.ok(!logs.includes(http.token), 'the HTTP token never reaches the logs');
+      console.log(JSON.stringify({ ok: true, engine: status.engine.version, revision: history.session.resourceRevision, messages: history.messages.length, websocket }));
       code = 0;
     } catch (error) { console.error(error.stack); }
     finally { port?.close(); child.kill(); }
   });
-  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null } });
+  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null }, webOrigin: 'app://monkeyai' });
 });
 `)
 const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = '', stderr = ''
 child.stdout.on('data', chunk => { stdout += chunk })
 child.stderr.on('data', chunk => { stderr += chunk })
-const timer = setTimeout(() => child.kill('SIGKILL'), 25000)
+const timer = setTimeout(() => child.kill('SIGKILL'), 50000)
 try {
   const code = await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject) })
   assert.equal(code, 0, stderr)

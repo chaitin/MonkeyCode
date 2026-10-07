@@ -5,6 +5,11 @@ export const WEB_SCHEME = 'app'
 export const WEB_HOST = 'monkeyai'
 export const WEB_URL = `${WEB_SCHEME}://${WEB_HOST}/`
 
+/** 页面的来源，运行时的本机 HTTP 面只放行它。Node 的 URL 对非特殊协议的 origin 给出 'null'，打包后的来源只能按约定拼 */
+export function webOrigin(devUrl?: string): string {
+  return devUrl ? new URL(devUrl).origin : `${WEB_SCHEME}://${WEB_HOST}`
+}
+
 function isAppUrl(url: URL): boolean {
   return url.protocol === `${WEB_SCHEME}:` && url.hostname.toLowerCase() === WEB_HOST && !url.port && !url.username && !url.password
 }

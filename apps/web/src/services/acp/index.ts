@@ -5,8 +5,10 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { portStream } from './port-stream'
+import { openWebSocket, webSocketStream } from './websocket-stream'
 
-// 前端的 ACP client。桌面端：向宿主要一条 MessagePort 通道；Web 版：以后换 WebSocket，这里其余不变。
+// 前端的 ACP client。优先用 WebSocket 直连运行时的本机 HTTP 面（地址和 token 由宿主给）；
+// 宿主给不出地址（浏览器版、运行时的 HTTP 面没起来）或握手失败时，退回宿主转交的 MessagePort。
 // 会话数据的消费者（store）通过 setHandlers 注册回调，避免 service 反向依赖 store。
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
@@ -164,6 +166,8 @@ let connecting: Promise<acp.ClientContext> | null = null
 let pendingAbort: AbortController | null = null
 let awaitedPortRequest: string | null = null
 let generation = 0
+/** 当前连接或正在建立的连接已经拿到了 MessagePort；只有这种通道需要宿主转告运行时退出 */
+let viaPort = false
 
 function waitForPort(requestId: string, signal: AbortSignal): Promise<MessagePort> {
   awaitedPortRequest = requestId
@@ -194,6 +198,40 @@ function waitForPort(requestId: string, signal: AbortSignal): Promise<MessagePor
   })
 }
 
+/**
+ * 打开到运行时的通道，返回把它包成 ACP 流的函数：流要到确认没被取消、马上交给连接时才建。
+ * opened.close 释放已经拿到、但还没交给连接的通道。
+ */
+async function openChannel(signal: AbortSignal, opened: { close?: () => void }): Promise<() => acp.Stream> {
+  let endpoint = await host.getRuntimeEndpoint()
+  signal.throwIfAborted()
+  // 运行时刚崩溃时宿主可能还给出旧地址：连不上就再问一次，地址变了再试，没变才退回 MessagePort
+  let tried: RuntimeEndpoint | null = null
+  while (endpoint && (endpoint.httpBase !== tried?.httpBase || endpoint.token !== tried.token)) {
+    try {
+      const socket = await openWebSocket(runtimeAcpTarget(endpoint), signal)
+      opened.close = () => socket.close()
+      return () => webSocketStream(socket)
+    } catch (error) {
+      signal.throwIfAborted()
+      console.warn('[acp] runtime websocket unavailable', error)
+      tried = endpoint
+      endpoint = await host.getRuntimeEndpoint()
+      signal.throwIfAborted()
+    }
+  }
+  const requestId = crypto.randomUUID()
+  const portPromise = waitForPort(requestId, signal).then((port) => {
+    // 拿到端口才算走 MessagePort：等端口期间到达的退出通知属于已经不在的旧运行时，宿主这次请求会自己失败或给出新端口
+    viaPort = true
+    opened.close = () => port.close()
+    return port
+  })
+  // 同时观察两条失败路径，避免宿主失败后留下未处理的端口超时。
+  const [, port] = await Promise.all([Promise.resolve().then(() => host.connectAcp(requestId)), portPromise])
+  return () => portStream(port)
+}
+
 /** 建立（或复用）到运行时的连接，返回可发请求的 agent 上下文 */
 export function connect(): Promise<acp.ClientContext> {
   if (connection && agentContext && !connection.signal.aborted) return Promise.resolve(agentContext)
@@ -204,17 +242,12 @@ export function connect(): Promise<acp.ClientContext> {
   pendingAbort = abort
   const active = () => current === generation && !abort.signal.aborted
   let pendingConnection: acp.ClientConnection | null = null
-  const received: { port?: MessagePort } = {}
+  const opened: { close?: () => void } = {}
   abort.signal.addEventListener('abort', () => pendingConnection?.close(), { once: true })
+  viaPort = false
   const task = (async () => {
     try {
-      const requestId = crypto.randomUUID()
-      const portPromise = waitForPort(requestId, abort.signal).then((port) => {
-        received.port = port
-        return port
-      })
-      // 同时观察两条失败路径，避免宿主失败后留下未处理的端口超时。
-      const [, port] = await Promise.all([Promise.resolve().then(() => host.connectAcp(requestId)), portPromise])
+      const channel = await openChannel(abort.signal, opened)
       abort.signal.throwIfAborted()
       const conn = acp
         .client({ name: 'monkeyai-web' })
@@ -296,7 +329,7 @@ export function connect(): Promise<acp.ClientContext> {
         )
         .onNotification('_monkeyai/resources/skills/packages/changed', p => p as SkillPackagesChanged,
           ({ params }) => { if (active()) handlers.onSkillPackagesChanged?.(params) })
-        .connect(portStream(port))
+        .connect(channel())
       pendingConnection = conn
       await conn.agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
@@ -314,7 +347,7 @@ export function connect(): Promise<acp.ClientContext> {
       return agentContext
     } catch (error) {
       abort.abort(error)
-      received.port?.close()
+      opened.close?.()
       throw error
     }
   })()
@@ -333,24 +366,25 @@ export function disconnect(): void {
   pendingAbort?.abort(new Error('ACP connection cancelled'))
   pendingAbort = null
   connecting = null
+  viaPort = false
   const conn = connection
   connection = null
   agentContext = null
   conn?.close()
 }
 
-// 宿主说运行时没了：对端进程死掉时 MessagePort 不会触发关闭，只能靠这条通知
+// 宿主说运行时没了：对端进程死掉时 MessagePort 不会触发关闭，只能靠这条通知。WebSocket 自己会报告断开，不受它影响
 window.addEventListener('message', (e: MessageEvent) => {
   if (e.source !== window) return
   if (e.data?.type === ACP_PORT_MESSAGE && e.data.requestId !== awaitedPortRequest) {
     for (const port of e.ports) port.close()
     return
   }
-  if (e.data?.type !== ACP_CLOSED_MESSAGE || (!connection && !connecting)) return
+  if (e.data?.type !== ACP_CLOSED_MESSAGE || !viaPort || (!connection && !connecting)) return
   disconnect()
   handlers.onDisconnect()
 })
 
 export const methods = acp.methods
 export type { ClientContext } from '@agentclientprotocol/sdk'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, runtimeAcpTarget, type RuntimeEndpoint } from '@monkeyai/protocol'

@@ -24,7 +24,7 @@ import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
-import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
+import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
 import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
@@ -284,7 +284,7 @@ function onReady(): void {
   setupHotkeys()
   setupAccounts()
   setupBrowserControl()
-  setupRuntime()
+  setupRuntime({ webOrigin: webOrigin(webDevUrl) })
   workspaceHost = setupWorkspaceHost()
   // 系统对话框以发起请求的窗口为父级，保持模态
   handle('dialog:pickFolder', none, async (event) => {

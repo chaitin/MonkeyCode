@@ -62,6 +62,7 @@ const host: HostApi = {
   fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
   captureWindow: () => ipcRenderer.invoke('feedback:capture'),
+  getRuntimeEndpoint: () => ipcRenderer.invoke('runtime:endpoint'),
   connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
   setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
   onHotkey: listener => subscribe('app:hotkey', listener),

@@ -11,7 +11,7 @@ export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
 
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
@@ -223,6 +223,11 @@ export interface HostApi {
   /** 把查看器里的图片保存到用户选的位置；取消时 saved 为 false。浏览器版触发下载 */
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
   /**
+   * 当前账号运行时的本机 HTTP 面（地址与 token），页面用它经 WebSocket 连 /acp。宿主按需拉起运行时并等它就绪，
+   * 失败时 reject 的错误码与 connectAcp 相同；运行时没起 HTTP 面时返回 null，页面退回 connectAcp。浏览器版返回 null。
+   */
+  getRuntimeEndpoint(): Promise<RuntimeEndpoint | null>
+  /**
    * 请求一条到运行时的 ACP 通道。Electron 下宿主建一对 MessagePort，一头给运行时、一头经
    * window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port]) 交给页面；requestId 用于丢弃旧账号的迟到端口。
    * 浏览器版没有本地运行时，reject。
@@ -416,6 +421,7 @@ export function createBrowserHost(): HostApi {
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
+    getRuntimeEndpoint: async () => null,
     connectAcp: async () => {
       throw new Error(ErrorCode.runtimeUnavailable)
     },

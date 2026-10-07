@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
 import { portStream } from '../src/services/acp/port-stream.ts'
+import * as websocketStream from '../src/services/acp/websocket-stream.ts'
 import * as errors from '../src/shared/errors.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
@@ -60,7 +61,8 @@ function service() {
       if (id === '@agentclientprotocol/sdk') return acp
       if (id === '@monkeyai/host-bridge') return { ACP_PORT_MESSAGE: PORT, ACP_CLOSED_MESSAGE: CLOSED }
       if (id === './port-stream') return { portStream }
-      if (id === '@/services/host') return { host: { connectAcp: async (id: string) => { requests.push(id) } } }
+      if (id === './websocket-stream') return websocketStream
+      if (id === '@/services/host') return { host: { getRuntimeEndpoint: async () => null, connectAcp: async (id: string) => { requests.push(id) } } }
       if (id === '@monkeyai/protocol') return protocol
       if (id === '@monkeyai/protocol/methods') return require(id)
       throw new Error(`Unexpected import: ${id}`)

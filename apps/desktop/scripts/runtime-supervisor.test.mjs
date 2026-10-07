@@ -33,7 +33,7 @@ function fixture(t, { killExits = true } = {}) {
     pid = 4000 + children.length
     postMessage(value) { this.messages.push(value) }
     kill() { this.killed = true; if (killExits) queueMicrotask(() => this.emit('exit', 0)); return true }
-    ready() { this.emit('message', { type: 'ready' }) }
+    ready(http) { this.emit('message', { type: 'ready', ...(http === undefined ? {} : { http }) }) }
     crash(code = 1) { this.emit('exit', code) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
@@ -48,9 +48,10 @@ function fixture(t, { killExits = true } = {}) {
   }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: () => {} }
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, handleBrowserHostRequest() {}, setBrowserRuntimeNotifier() {} }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
-  runtime.setupRuntime()
+  runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const connect = () => handlers.get('acp:connect')({ sender: webContents, senderFrame: webContents.mainFrame }, 'request-1')
-  return { runtime, children, sent, connect, logout: () => { account = null } }
+  const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
+  return { runtime, children, sent, connect, endpoint, logout: () => { account = null } }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async t => {
@@ -160,4 +161,38 @@ test('a planned stop while a connection waits for ready rejects that connection 
   await f.runtime.syncRuntimeToAccount()
   await assert.rejects(waiting, error => error.message === 'runtime_stopped')
   assert.equal(f.children[0].killed, true)
+})
+
+test('the page gets the HTTP surface of the ready runtime only, never a stale or malformed one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  assert.equal(f.children[0].messages[0].webOrigin, 'app://monkeyai', 'the runtime learns which page origin to admit')
+  const waiting = f.endpoint()
+  await settle()
+  f.children[0].ready({ port: 52011, token: 'secret' })
+  const endpoint = { httpBase: 'http://127.0.0.1:52011', token: 'secret' }
+  assert.deepEqual(await waiting, endpoint)
+  assert.deepEqual(await f.endpoint(), endpoint)
+  // 崩溃后的替代进程没起 HTTP 面：页面拿到 null 退回 MessagePort，旧地址不会留下来
+  f.children[0].crash()
+  const replaced = f.endpoint()
+  await settle()
+  t.mock.timers.tick(1000)
+  await settle()
+  f.children[0].emit('message', { type: 'ready', http: { port: 52012, token: 'stale' } })
+  f.children[1].ready()
+  assert.equal(await replaced, null)
+  f.logout()
+  await f.runtime.syncRuntimeToAccount()
+  await assert.rejects(f.endpoint(), error => error.message === 'no_active_account')
+
+  for (const http of [{ port: 0, token: 'x' }, { port: 65536, token: 'x' }, { port: 52011.5, token: 'x' }, { port: '52011', token: 'x' }, { port: 52011, token: '' }, { port: 52011 }, 'http://127.0.0.1:52011']) {
+    const g = fixture(t)
+    await g.runtime.syncRuntimeToAccount()
+    const pending = g.endpoint()
+    await settle()
+    g.children[0].ready(http)
+    assert.equal(await pending, null, JSON.stringify(http))
+  }
 })
