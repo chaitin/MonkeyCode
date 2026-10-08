@@ -26,11 +26,16 @@ export function buildRuntime(project, { os, arch }) {
   mkdirSync(dirname(out), { recursive: true })
   const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
   console.log(`building monkeyai-runtime ${version} for ${GOOS}/${GOARCH} → ${out}`)
-  execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/MonkeyAI/runtime/internal/app.Version=${version}`, '-o', out, './cmd/monkeyai-runtime'], {
-    cwd: join(project, 'apps/runtime'),
-    stdio: 'inherit',
-    env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
-  })
+  try {
+    execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/MonkeyAI/runtime/internal/app.Version=${version}`, '-o', out, './cmd/monkeyai-runtime'], {
+      cwd: join(project, 'apps/runtime'),
+      stdio: 'inherit',
+      env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
+    })
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('找不到 go：运行时是 Go 程序，请安装 Go 1.24 及以上（docs/BUILDING.md）', { cause: error })
+    throw error
+  }
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out
 }

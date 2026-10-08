@@ -70,7 +70,10 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: vendor/ohmyagent/go.mod
-          cache-dependency-path: vendor/ohmyagent/go.sum
+          cache-dependency-path: |
+            vendor/ohmyagent/go.sum
+            apps/runtime/go.sum
+            apps/browser-native-host/go.sum
 
       - name: Typecheck
         run: pnpm typecheck

@@ -82,7 +82,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
-移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器和 HTML 预览分区的存储。两种方式都不撤销服务器上的 token，与退出登录不同。
+移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器和 HTML 预览分区的存储。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
@@ -92,7 +92,7 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
-退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销，并兜底删文件。
+退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销（access token 快到期先续一次，删网关密钥，撤销两个 token，最后删文件），并兜底删文件。
 取消登录会关掉 login 子进程的 stdin：它中断回调等待与 token 交换，已拿到的 token 撤销；落盘指令写出之后只剩本机落盘，不再打断，凭据文件与账号索引不会对不上。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
 模型配置视图不会暴露网关密钥。
@@ -195,7 +195,7 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 `pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
 `resource-client.test.ts` 覆盖资源方法、所有权、ETag、共享、ZIP/multipart 和连接器认证；`resource-flow.test.ts` 使用真实前端 store、ACP 与 runtime 验证保存后的目录刷新、冲突保留、MCP 网关配置及旧账号响应失效。
 
-stdio 与实际引擎冒烟同样要求服务端：设置 `MONKEYAI_SERVER_URL`、`MONKEYAI_USER_ID`、`MONKEYAI_ACCESS_TOKEN`，
+下面是 TS 内核（`packages/runtime`）的 stdio 模式，Go 内核没有，S5 删 `packages/runtime` 时一并退役。stdio 与实际引擎冒烟同样要求服务端：设置 `MONKEYAI_SERVER_URL`、`MONKEYAI_USER_ID`、`MONKEYAI_ACCESS_TOKEN`，
 再运行 `pnpm --filter @monkeyai/runtime smoke`。不从本机引擎配置导入上游模型。
 stdio 若需要保存凭据或重用包含加密配置的 profile，另外提供固定的 base64 编码 32 字节 `MONKEYAI_DATA_KEY`。
 未提供数据密钥时新建的 stdio profile 只在当前进程持有网关调用密钥。
@@ -209,7 +209,7 @@ stdio 若需要保存凭据或重用包含加密配置的 profile，另外提供
 ### 调试 runtime 本身
 
 runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime serve` 拉起，登录后才会启动。它和引擎的 stderr 按行进 `logs/main.log`（`[runtime]`、`[engine]` 前缀区分来源），控制面请求失败时记目标地址与状态码，不记凭据。
-`MONKEYAI_RUNTIME_BIN` 可以让 main 拉起别处编译的二进制（比如 `go build -race` 的产物），`MONKEYAI_OHMYAGENT_BIN` 指定引擎；改了 Go 代码重新 `pnpm runtime:go` 后退出登录再登录（或重启应用）即可换上新的。
+`MONKEYAI_RUNTIME_BIN` 可以让 main 拉起别处编译的二进制（比如 `go build -race` 的产物），`MONKEYAI_OHMYAGENT_BIN` 指定引擎；这两个覆盖只在未打包的开发版生效，打包版不能让环境变量把拿到数据密钥的进程换掉。改了 Go 代码重新 `pnpm runtime:go` 后退出登录再登录（或重启应用）即可换上新的。`MONKEYAI_OAUTH_NO_BROWSER=1` 让 main 只把授权地址打进日志、不开浏览器，自动化测试登录时用。
 `MONKEYAI_DEBUG_PORT` 是页面 Chromium 的调试端口，与 runtime 无关。
 
 验证入口：`node --test apps/desktop/scripts/runtime-supervisor.test.mjs apps/desktop/scripts/runtime-cli.test.mjs` 用替身子进程覆盖拉起、ready、退避、停止与 login/logout 子命令的协议；

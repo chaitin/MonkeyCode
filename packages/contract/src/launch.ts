@@ -22,7 +22,7 @@ export const FAKE_ENGINE = fileURLToPath(new URL('../../runtime/src/test-helpers
 export const KERNEL = process.env.CONTRACT_KERNEL === 'go' ? 'go' : 'ts'
 const OS_NAMES: Record<string, string> = { darwin: 'mac', win32: 'win', linux: 'linux' }
 const TARGET = `${OS_NAMES[process.platform] ?? process.platform}-${process.arch}`
-const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN ?? fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/monkeyai-runtime${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
+const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN || fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/monkeyai-runtime${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
 
 /** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项 */
 const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'USERPROFILE']

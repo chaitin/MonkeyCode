@@ -31,7 +31,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# 引擎二进制由 scripts/engine.mjs 生成
+# 引擎与运行时二进制由 scripts/engine.mjs、scripts/runtime-go.mjs 生成
 apps/desktop/resources/bin/
 
 .monkeyai/
