@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,5 +66,76 @@ func TestCallGivesUpWhenTheEnginePipeIsBlocked(t *testing.T) {
 	}
 	if strings.Join(methods, ",") != "session/sendMessage,session/cancel" {
 		t.Fatalf("requests reached the pipe as %v", methods)
+	}
+}
+
+// 回复与取消同时到：回复要么交给调用方（按成功返回），要么交给迟到回复处理，恰好一边，不能两头落空。
+// 落空时放弃的 session/create 没人去销毁那个已经建好的实例，后面再恢复同一个会话会一直撞上"仍在恢复"。
+func TestAReplyRacingCancellationGoesToExactlyOneSide(t *testing.T) {
+	for i := 0; i < 400; i++ {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &rpc{cmd: &exec.Cmd{}, stdin: writer, pending: map[int64]*pending{}, exited: make(chan struct{}), onExchange: func(Exchange) {}, onNotification: func(string, json.RawMessage, json.RawMessage) {}, onStderr: func(string) {}, onExit: func(int) {}}
+		late := make(chan LateReply, 2)
+		ctx, cancel := context.WithCancel(context.Background())
+		type outcome struct {
+			result json.RawMessage
+			err    error
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			result, err := r.call(ctx, "session/create", map[string]any{"resume": "s"}, "", callOptions{timeout: time.Minute, onLate: func(reply LateReply) { late <- reply }})
+			done <- outcome{result, err}
+		}()
+		line, err := bufio.NewReader(reader).ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var request struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(line, &request); err != nil {
+			t.Fatal(err)
+		}
+		// 回复与取消一起放出去
+		start := make(chan struct{})
+		replied := make(chan struct{})
+		go func() {
+			<-start
+			r.handleLine([]byte(`{"jsonrpc":"2.0","id":` + strconv.FormatInt(request.ID, 10) + `,"result":{"session_id":"s"}}`))
+			close(replied)
+		}()
+		go func() { <-start; cancel() }()
+		close(start)
+		got := <-done
+		<-replied
+		switch {
+		case got.err == nil:
+			if string(got.result) != `{"session_id":"s"}` {
+				t.Fatalf("iteration %d: unexpected result %s", i, got.result)
+			}
+			if len(late) != 0 {
+				t.Fatalf("iteration %d: the caller took the reply and the late handler ran too", i)
+			}
+		default:
+			select {
+			case reply := <-late:
+				if reply.Err != nil || string(reply.Result) != `{"session_id":"s"}` {
+					t.Fatalf("iteration %d: the late handler got %+v", i, reply)
+				}
+			default:
+				t.Fatalf("iteration %d: the caller returned %v and the reply never reached the late handler: it was dropped", i, got.err)
+			}
+		}
+		r.mu.Lock()
+		left := len(r.pending)
+		r.mu.Unlock()
+		if left != 0 {
+			t.Fatalf("iteration %d: %d entries left waiting", i, left)
+		}
+		reader.Close()
+		writer.Close()
 	}
 }

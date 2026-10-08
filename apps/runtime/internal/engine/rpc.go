@@ -186,8 +186,11 @@ func (r *rpc) handleLine(line []byte) {
 		}
 		r.mu.Lock()
 		entry, ok := r.pending[id]
+		late := false
 		if ok {
 			delete(r.pending, id)
+			// 放弃的一方只在条目还在表里时设 timedOut：读和删在同一把锁里，归属就此定下
+			late = entry.timedOut
 		}
 		r.mu.Unlock()
 		// 已超时或已被拒绝的请求，其迟到回复不再有人等
@@ -201,7 +204,7 @@ func (r *rpc) handleLine(line []byte) {
 		if message.Error != nil {
 			replyErr = &RPCError{Code: message.Error.Code, Message: message.Error.Message}
 		}
-		if entry.timedOut {
+		if late {
 			if entry.onLate != nil {
 				entry.onLate(LateReply{Result: message.Result, Err: replyErr})
 			}
@@ -252,17 +255,32 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 	if sessionID != "" {
 		r.onExchange(Exchange{SessionID: sessionID, Direction: "out", Message: json.RawMessage(line)})
 	}
-	// forget 放弃等待：要接迟到回复的条目留在表里，直到回复到达或引擎退出；其余的删掉，迟到的回复没人等
-	forget := func(late bool) {
+	// forget 放弃等待，与回复的交付在同一把锁里原子地分出归属：条目还在表里，就由放弃的这一方处置——
+	// 要接迟到回复的留在表里（回复到达或引擎退出时交给 onLate），其余的删掉；返回 true。
+	// 条目已经不在，说明回复（或引擎退出的错误）已经交给了这次调用：返回 false，调用方照常取走它，
+	// 不然回复两头落空，放弃的 session/create 就没人去销毁那个已经建好的实例
+	forget := func(late bool) bool {
 		r.mu.Lock()
-		if current, ok := r.pending[id]; ok && current == entry {
-			if late && entry.onLate != nil {
-				entry.timedOut = true
-			} else {
-				delete(r.pending, id)
-			}
+		defer r.mu.Unlock()
+		current, ok := r.pending[id]
+		if !ok || current != entry {
+			return false
 		}
-		r.mu.Unlock()
+		if late && entry.onLate != nil {
+			entry.timedOut = true
+		} else {
+			delete(r.pending, id)
+		}
+		return true
+	}
+	// delivered 取走已经交给这次调用的回复；条目离开等待表时结果一定会送进通道
+	delivered := func() (json.RawMessage, error) {
+		select {
+		case result := <-entry.result:
+			return result, nil
+		case err := <-entry.err:
+			return nil, err
+		}
 	}
 	var timer <-chan time.Time
 	if options.timeout > 0 {
@@ -286,16 +304,22 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 	select {
 	case err := <-written:
 		if err != nil {
-			forget(false)
-			return nil, err
+			if forget(false) {
+				return nil, err
+			}
+			return delivered()
 		}
 	case <-timer:
-		forget(true)
-		return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+		if forget(true) {
+			return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+		}
+		return delivered()
 	case <-ctx.Done():
 		// 请求可能已经送到或稍后才送到引擎：取消的调用方同样要接迟到回复（放弃的 session/create 要销毁迟到建好的实例）
-		forget(true)
-		return nil, ctx.Err()
+		if forget(true) {
+			return nil, ctx.Err()
+		}
+		return delivered()
 	}
 	select {
 	case result := <-entry.result:
@@ -303,11 +327,15 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 	case err := <-entry.err:
 		return nil, err
 	case <-timer:
-		forget(true)
-		return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+		if forget(true) {
+			return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+		}
+		return delivered()
 	case <-ctx.Done():
-		forget(true)
-		return nil, ctx.Err()
+		if forget(true) {
+			return nil, ctx.Err()
+		}
+		return delivered()
 	}
 }
 
