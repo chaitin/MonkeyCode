@@ -1,0 +1,180 @@
+package identity
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// oauthStub 是控制面的替身：发现文档、授权页（直接 302 回回环）、换 token、取用户、撤销、删网关密钥。
+type oauthStub struct {
+	server  *httptest.Server
+	mu      sync.Mutex
+	issued  int
+	user    string
+	revoked []string
+	deleted []string
+}
+
+func newOAuthStub(t *testing.T) *oauthStub {
+	t.Helper()
+	stub := &oauthStub{user: "user-1"}
+	stub.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		base := "http://" + r.Host
+		switch {
+		case r.URL.Path == "/.well-known/oauth-authorization-server":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"authorization_endpoint": base + "/oauth/authorize", "token_endpoint": base + "/oauth/token", "revocation_endpoint": base + "/oauth/revoke"})
+		case r.URL.Path == "/oauth/authorize":
+			redirect := r.URL.Query().Get("redirect_uri") + "?code=code&state=" + r.URL.Query().Get("state")
+			http.Redirect(w, r, redirect, http.StatusFound)
+		case r.URL.Path == "/oauth/token":
+			stub.issued++
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", stub.issued), "refresh_token": fmt.Sprintf("refresh-%d", stub.issued), "expires_in": 1800})
+		case r.URL.Path == "/api/v1/me":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": stub.user, "name": "Fixture"})
+		case r.URL.Path == "/oauth/revoke":
+			_ = r.ParseForm()
+			stub.revoked = append(stub.revoked, r.Form.Get("token"))
+			_, _ = w.Write([]byte("{}"))
+		case strings.HasPrefix(r.URL.Path, "/api/v1/api-keys/") && r.Method == http.MethodDelete:
+			stub.deleted = append(stub.deleted, strings.TrimPrefix(r.URL.Path, "/api/v1/api-keys/"))
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.server.Close)
+	return stub
+}
+
+func (s *oauthStub) revokedTokens() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.revoked...)
+}
+
+func (s *oauthStub) deletedKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.deleted...)
+}
+
+func contains(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+func expiring(label string, in time.Duration) *TokenSet {
+	return &TokenSet{AccessToken: label + "-access", RefreshToken: label + "-refresh", ExpiresAt: time.Now().Add(in).UTC().Format(time.RFC3339Nano)}
+}
+
+// 续期与建网关密钥写回的文件要一直记着属于谁，不然别的用户的 login 会接着用这把密钥
+func TestSavedCredentialsKeepTheUserAcrossRefreshAndKeyWrites(t *testing.T) {
+	stub := newOAuthStub(t)
+	key := testKey(t)
+	dir := t.TempDir()
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	identity.Adopt(&Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("a", time.Minute)})
+	identity.SetKey(&GatewayKey{ID: "key-1", APIKey: "secret"})
+	stored, err := ReadCredentials(filepath.Join(dir, CredentialsFile), key)
+	if err != nil || stored == nil || stored.UserID != "user-1" || stored.GatewayKey == nil {
+		t.Fatalf("after SetKey: %+v %v", stored, err)
+	}
+	// 离到期不足 5 分钟：要 token 时先续期，写回的文件仍记着用户
+	token, err := identity.AccessToken(context.Background())
+	if err != nil || token != "access-1" {
+		t.Fatalf("refreshed token: %q %v", token, err)
+	}
+	stored, err = ReadCredentials(filepath.Join(dir, CredentialsFile), key)
+	if err != nil || stored == nil || stored.UserID != "user-1" || stored.Tokens.RefreshToken != "refresh-1" || stored.GatewayKey == nil || stored.GatewayKey.ID != "key-1" {
+		t.Fatalf("after refresh: %+v %v", stored, err)
+	}
+	// 没记过用户的旧文件（TS 内核写的）：写回时补上宿主启动时给的账号
+	fresh := New(Options{ProfileDir: t.TempDir(), DataKey: key, ServerURL: stub.server.URL, UserID: "user-2", Log: func(string) {}})
+	fresh.Adopt(&Credentials{Server: stub.server.URL, Tokens: expiring("b", time.Hour)})
+	stored, err = ReadCredentials(fresh.file, key)
+	if err != nil || stored == nil || stored.UserID != "user-2" {
+		t.Fatalf("legacy file: %+v %v", stored, err)
+	}
+}
+
+// login 刚写的文件就是准数：不按到期时间和内存里的合并，也不改写文件；内存里的网关密钥在文件没有时留下
+func TestReloadTakesTheFileAsIsWithoutRewritingIt(t *testing.T) {
+	stub := newOAuthStub(t)
+	key := testKey(t)
+	dir := t.TempDir()
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	identity.Adopt(&Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("later", 2*time.Hour)})
+	identity.SetKey(&GatewayKey{ID: "key-1", APIKey: "secret"})
+	file := filepath.Join(dir, CredentialsFile)
+	if err := writeCredentials(file, key, &Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("login", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := ReadCredentials(file, key)
+	if err := identity.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := identity.AccessToken(context.Background())
+	if token != "login-access" {
+		t.Fatalf("reload kept the older set: %q", token)
+	}
+	if identity.Key() == nil || identity.Key().ID != "key-1" {
+		t.Fatal("the gateway key held in memory was dropped")
+	}
+	after, _ := ReadCredentials(file, key)
+	if after.Tokens.RefreshToken != before.Tokens.RefreshToken || after.GatewayKey != nil {
+		t.Fatalf("reload rewrote the file: %+v", after)
+	}
+}
+
+// 退出登录要把 login 写了、serve 还没采用的那套也撤销；退出之后锁外读到的旧文件不能再装回来
+func TestLogoutRevokesTheSetWrittenByALoginAndBlocksLateAdoption(t *testing.T) {
+	stub := newOAuthStub(t)
+	key := testKey(t)
+	dir := t.TempDir()
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	identity.Adopt(&Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("mem", time.Hour)})
+	file := filepath.Join(dir, CredentialsFile)
+	if err := writeCredentials(file, key, &Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("login", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	// 像 adoptFile 那样先在锁外读了文件
+	stored, generation, err := identity.readFile()
+	if err != nil || stored == nil {
+		t.Fatalf("read: %+v %v", stored, err)
+	}
+	identity.Logout(context.Background())
+	revoked := stub.revokedTokens()
+	for _, token := range []string{"mem-access", "mem-refresh", "login-access", "login-refresh"} {
+		if !contains(revoked, token) {
+			t.Fatalf("%s was not revoked: %v", token, revoked)
+		}
+	}
+	if _, err := ReadCredentials(file, key); err != nil {
+		t.Fatal(err)
+	} else if stored, _ := ReadCredentials(file, key); stored != nil {
+		t.Fatal("the credentials file survived the logout")
+	}
+	if identity.adoptRead(stored, generation) != nil || identity.HasTokens() {
+		t.Fatal("a file read before the logout was adopted afterwards")
+	}
+	if err := identity.Reload(); err == nil {
+		t.Fatal("reload after logout must fail: there is no file")
+	}
+}

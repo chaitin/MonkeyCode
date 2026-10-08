@@ -1,15 +1,20 @@
-// monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。三个子命令：
+// monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。子命令：
 //
-//	serve  --profile-dir <dir> --engine-bin <path>            stdin 第一行收 init（参数、数据密钥、token），起本机 HTTP 面，stdout 报 ready
+//	serve  --profile-dir <dir> --engine-bin <path> [--permission-mode auto]
+//	       stdin 第一行收 init（serverUrl、userId、deviceName、dataKey、token、clientVersion、platform、webOrigin，
+//	       可选 credentials 交接），起本机 HTTP 面，stdout 报 {"event":"ready","version","port"}；stdin 关闭或 SIGTERM 即收尾
 //	login  --server <url> [--profile-dir <dir>] [--no-browser] [--lang zh-CN|en-US] [--user <id>]
-//	       stdin 第一行收 {"type":"init","dataKey"?}，之后宿主要一直拿着 stdin（关闭即取消）；
-//	       stdout 先报 {"event":"authorize","url"}。给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘；
-//	       没给（desktop 托管：登录的是谁决定 profile）则拿到用户后报 {"event":"user","user"}，等 stdin 的
-//	       {"type":"save","profileDir","dataKey"} 再落盘。完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}
+//	       stdin 第一行收 {"type":"init","dataKey"?}；stdout 先报 {"event":"authorize","url"}。
+//	       给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
+//	       没给（desktop 托管：登录的是谁决定 profile）则宿主要一直拿着 stdin（关闭即取消），拿到用户后报
+//	       {"event":"user","user"}，等 stdin 的 {"type":"save","profileDir","dataKey"} 再落盘。
+//	       完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}，reason 只有错误码
 //	logout --profile-dir <dir> [--server <url>]
-//	       stdin 第一行收数据密钥；撤销网关密钥与 token、删凭据文件，stdout 报 done
+//	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done
+//	version
 //
-// 退出码：0 成功，1 失败，2 参数或 init 不对。密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
+// --profile-dir 缺省取 MONKEYAI_PROFILE_DIR，--engine-bin 缺省取 MONKEYAI_OHMYAGENT_BIN。
+// 退出码：0 成功，1 失败，2 参数、init 或 save 行不对。密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
 package main
 
 import (
@@ -138,23 +143,25 @@ func login(args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	// stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done。
-	// 之后的行只认 save 指令
+	// 托管模式下 stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done，
+	// 之后的行只认 save 指令。独立运行（目录定了）不再看 stdin：管道关了也接着等浏览器，取消靠信号
 	lines := make(chan []byte, 1)
-	go func() {
-		defer cancel()
-		for {
-			line, err := host.ReadLine(reader)
-			if err != nil {
-				return
+	if !direct {
+		go func() {
+			defer cancel()
+			for {
+				line, err := host.ReadLine(reader)
+				if err != nil {
+					return
+				}
+				select {
+				case lines <- line:
+				default:
+					logf("ignoring an unexpected stdin line")
+				}
 			}
-			select {
-			case lines <- line:
-			default:
-				logf("ignoring an unexpected stdin line")
-			}
-		}
-	}()
+		}()
+	}
 	fail := func(err error) int {
 		reason := failReason(err)
 		if ctx.Err() != nil && reason == "login_failed" {
@@ -178,21 +185,29 @@ func login(args []string) int {
 	target := *profileDir
 	if !direct {
 		emit("user", map[string]any{"user": session.User})
+		var line []byte
 		select {
-		case line := <-lines:
-			save, err := host.ParseSave(line)
-			if err != nil {
-				logf("%v", err)
-				session.Discard()
-				emit("error", map[string]any{"reason": "invalid_save"})
-				return 2
-			}
-			target, dataKey = save.ProfileDir, save.DataKeyBytes()
+		case line = <-lines:
 		case <-ctx.Done():
+			// 取消和 save 行可能同时到；读取器总是先交出行再看到 EOF，所以再看一眼，有 save 就照样落盘
+			select {
+			case line = <-lines:
+			default:
+			}
+		}
+		if line == nil {
 			// 宿主在落盘前取消了（关了 stdin 或发了信号）：token 不能留在服务端
 			session.Discard()
 			return fail(&identity.OAuthError{Code: "cancelled", Message: "cancelled before the credentials were saved"})
 		}
+		save, err := host.ParseSave(line)
+		if err != nil {
+			logf("%v", err)
+			session.Discard()
+			emit("error", map[string]any{"reason": "invalid_save"})
+			return 2
+		}
+		target, dataKey = save.ProfileDir, save.DataKeyBytes()
 	}
 	if err := session.Save(target, dataKey); err != nil {
 		session.Discard()

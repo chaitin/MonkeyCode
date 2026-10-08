@@ -188,10 +188,6 @@ func (p *projection) beginInput(event *Event, message *EngineMessage, previousAt
 		parts = append(parts, textPart("text", split.Text))
 	}
 	parts = append(parts, split.Files...)
-	if parts == nil {
-		// 空输入也得是 []：客户端对每条消息的 parts 直接 .some/.map
-		parts = []Part{}
-	}
 	user := &Message{ID: "u-" + turn.id, Role: "user", At: parseMillis(event.At), Parts: parts, QueueMessageID: event.QueueMessageID}
 	turn.messages = append([]*Message{user}, turn.messages...)
 	if p.info.Title == nil {

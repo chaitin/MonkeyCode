@@ -62,7 +62,8 @@ func readInitLine(reader *bufio.Reader) (*Init, error) {
 		Init
 	}
 	if err := json.Unmarshal(line, &message); err != nil {
-		return nil, fmt.Errorf("init is not JSON: %w", err)
+		// 解析错误会带上出错位置附近的字符，而这一行里有密钥：只说不是 JSON
+		return nil, errors.New("init is not JSON")
 	}
 	if message.Type != "init" {
 		return nil, fmt.Errorf("expected init, got %q", message.Type)
@@ -111,7 +112,7 @@ func ParseSave(line []byte) (*Save, error) {
 		Save
 	}
 	if err := json.Unmarshal(line, &message); err != nil {
-		return nil, fmt.Errorf("save is not JSON: %w", err)
+		return nil, errors.New("save is not JSON")
 	}
 	if message.Type != "save" {
 		return nil, fmt.Errorf("expected save, got %q", message.Type)

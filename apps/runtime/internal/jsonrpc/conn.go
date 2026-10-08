@@ -183,7 +183,8 @@ func (c *Conn) deliver(response *Message) {
 }
 
 func (c *Conn) send(message *Message) {
-	data, err := marshal(message)
+	// 错误里的 data 同样不能带 null 数组
+	data, err := marshal(fillNilSlices(message).(*Message))
 	if err != nil {
 		return
 	}

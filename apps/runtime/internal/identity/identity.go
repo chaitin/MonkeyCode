@@ -449,6 +449,8 @@ type Identity struct {
 	state     *Credentials
 	endpoints *Endpoints
 	refresh   *refreshing
+	// signedOut 每退出一次登录加一：锁外读文件再锁内采用的路径（adoptFile、Reload）据此发现中途退出过，不把删掉的凭据又装回来
+	signedOut uint64
 }
 
 type refreshing struct {
@@ -715,17 +717,34 @@ func (i *Identity) usable(stored *Credentials) bool {
 	return stored.UserID == "" || i.o.UserID == "" || stored.UserID == i.o.UserID
 }
 
+// readFile 锁外读凭据文件，连同读之前的退出计数一起返回；采用时在锁内核对计数，中途退出过就作废。
+func (i *Identity) readFile() (*Credentials, uint64, error) {
+	i.mu.Lock()
+	generation := i.signedOut
+	i.mu.Unlock()
+	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	return stored, generation, err
+}
+
 // adoptFile 在内存里没有 token 时读文件：login 子命令写的新凭据直接采用，不改写文件。
 func (i *Identity) adoptFile() *TokenSet {
 	if i.o.Ephemeral || i.o.AccessToken != "" {
 		return nil
 	}
-	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	stored, generation, err := i.readFile()
 	if err != nil || !i.usable(stored) {
 		return nil
 	}
+	return i.adoptRead(stored, generation)
+}
+
+// adoptRead 把锁外读到的文件内容装进内存；读之后退出过登录就作废。
+func (i *Identity) adoptRead(stored *Credentials, generation uint64) *TokenSet {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if generation != i.signedOut {
+		return nil
+	}
 	if current := i.current(); current != nil && current.Tokens != nil {
 		return current.Tokens
 	}
@@ -734,13 +753,14 @@ func (i *Identity) adoptFile() *TokenSet {
 	return stored.Tokens
 }
 
-// Reload 由宿主在 login 子命令完成后调用：重读凭据文件并并入（规则同 Adopt）。
+// Reload 由宿主在 login 子命令完成后调用：重读凭据文件并换上。登录刚写的文件就是准数，不按到期时间和内存里的合并，
+// 也不改写文件；文件里没有网关密钥而内存里有（登录读文件之后 serve 才建的）就留着内存里的。
 // 文件没有、属于别的服务器或别的用户、没有 token 时报错，内存里的凭据不动。
 func (i *Identity) Reload() error {
 	if i.o.Ephemeral || i.o.AccessToken != "" {
 		return errors.New("credentials are not stored")
 	}
-	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	stored, generation, err := i.readFile()
 	if err != nil {
 		return err
 	}
@@ -750,28 +770,57 @@ func (i *Identity) Reload() error {
 	if !i.usable(stored) {
 		return errors.New("credentials file is not usable by this runtime")
 	}
-	i.Adopt(stored)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if generation != i.signedOut {
+		return errors.New("signed out meanwhile")
+	}
+	if stored.GatewayKey == nil {
+		if current := i.current(); current != nil {
+			stored.GatewayKey = current.GatewayKey
+		}
+	}
+	i.state = stored
 	return nil
 }
 
 // Logout 删掉本地凭据，再去服务端撤销 token；网关密钥要在这之前由 ConfigSync 撤销。
+// 文件里若有另一套 token（login 子命令写了、serve 还没采用的），一并撤销，不能让它在服务端留成孤儿。
 func (i *Identity) Logout(ctx context.Context) {
 	i.mu.Lock()
 	current := i.current()
-	var tokens *TokenSet
-	if current != nil {
-		tokens = current.Tokens
+	var sets []*TokenSet
+	if current != nil && current.Tokens != nil {
+		sets = append(sets, current.Tokens)
 	}
+	if !i.o.Ephemeral {
+		if stored, err := ReadCredentials(i.file, i.o.DataKey); err == nil && i.usable(stored) && (len(sets) == 0 || stored.Tokens.RefreshToken != sets[0].RefreshToken) {
+			sets = append(sets, stored.Tokens)
+		}
+	}
+	i.signedOut++
 	i.saveLocked(nil)
 	server := i.o.ServerURL
 	i.mu.Unlock()
-	if tokens == nil || server == "" {
+	if len(sets) == 0 || server == "" {
 		return
 	}
-	revokeTokens(ctx, i.endpointsOf(ctx, server), tokens)
+	endpoints := i.endpointsOf(ctx, server)
+	for _, tokens := range sets {
+		revokeTokens(ctx, endpoints, tokens)
+	}
 }
 
 func (i *Identity) saveLocked(value *Credentials) {
+	if value != nil && value.UserID == "" {
+		// 文件要一直记着属于谁：续期、建网关密钥时写回的新内容沿用之前的用户，没有就是宿主启动时给的账号
+		if i.state != nil {
+			value.UserID = i.state.UserID
+		}
+		if value.UserID == "" {
+			value.UserID = i.o.UserID
+		}
+	}
 	i.state = value
 	if i.o.Ephemeral {
 		return

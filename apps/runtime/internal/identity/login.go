@@ -326,6 +326,7 @@ func (s *Session) Save(profileDir string, dataKey []byte) error {
 	if readErr != nil {
 		s.log("previous credentials unreadable; replacing them")
 	}
+	var replaced *TokenSet
 	if previous != nil && previous.Server == s.server {
 		// 同一台服务器、同一个用户的网关密钥保留（与 Identity.Adopt 一致）；别的用户留下的密钥不能接着用
 		if previous.UserID == "" || previous.UserID == s.User.ID {
@@ -333,15 +334,19 @@ func (s *Session) Save(profileDir string, dataKey []byte) error {
 		} else {
 			s.log("profile holds another user's gateway key; dropping it")
 		}
-		// 被顶掉的那套 token 顺手撤销，服务端不留孤儿
 		if previous.Tokens != nil && previous.Tokens.RefreshToken != s.tokens.RefreshToken {
-			revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
-			revokeTokens(revokeCtx, s.endpoints, previous.Tokens)
-			cancelRevoke()
+			replaced = previous.Tokens
 		}
 	}
+	// 先落盘再撤销被顶掉的那套：撤销要走网络，写失败或中途被杀时文件里不能只剩已撤销的 token
 	if err := writeCredentials(file, dataKey, next); err != nil {
 		return &OAuthError{Code: "credentials_write_failed", Message: err.Error()}
+	}
+	if replaced != nil {
+		// 顺手撤销，服务端不留孤儿；撤不掉也到期自失效
+		revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
+		revokeTokens(revokeCtx, s.endpoints, replaced)
+		cancelRevoke()
 	}
 	return nil
 }

@@ -9,6 +9,8 @@ import (
 // Go 的 nil 切片会编码成 null（append 到 nil 上、var 声明、过滤后为空都会得到 nil），逐处小心靠不住，
 // 所以在出口统一把 nil 切片换成空切片。[]byte（含 json.RawMessage）不动：空的 RawMessage 不是合法 JSON；
 // 自己实现了 json.Marshaler 的类型也不动。不改调用方的值：要换的地方拷一份再换，共享的结构不会被并发改写。
+// 只走导出字段：匿名嵌入的非导出结构体里由 encoding/json 提升出来的字段这里看不到（反射设不了），
+// 发给客户端的类型目前没有这种写法，新增类型时别用。
 
 var marshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
 
@@ -62,6 +64,26 @@ func fill(v reflect.Value) (reflect.Value, bool) {
 			if !copied.IsValid() {
 				copied = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 				reflect.Copy(copied, v)
+			}
+			copied.Index(i).Set(fixed)
+		}
+		if copied.IsValid() {
+			return copied, true
+		}
+		return v, false
+	case reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 || custom(v.Type()) {
+			return v, false
+		}
+		var copied reflect.Value
+		for i := 0; i < v.Len(); i++ {
+			fixed, changed := fill(v.Index(i))
+			if !changed {
+				continue
+			}
+			if !copied.IsValid() {
+				copied = reflect.New(v.Type()).Elem()
+				copied.Set(v)
 			}
 			copied.Index(i).Set(fixed)
 		}
