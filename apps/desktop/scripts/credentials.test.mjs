@@ -66,17 +66,17 @@ test('supported Linux backends and native macOS/Windows storage round-trip throu
 })
 
 // 旧版本的 main 自己登录，token 与网关密钥暂存在 auth.json 里等着交给运行时；登录搬进运行时后这份副本作废，迁移时丢掉
-test('legacy files are atomically re-encrypted: the data key survives, tokens and gateway keys the old main kept are dropped', t => {
+test('legacy files are atomically re-encrypted: the data key survives and the tokens and gateway key the old main kept stay sealed until the runtime takes them over', t => {
   const f = fixture(t)
   const plain = value => ({ cipher: 'none', data: Buffer.from(value).toString('base64') })
-  const file = { loggedIn: true, user: { id: 'fixture' }, server: { url: 'https://fixture.invalid' }, tokens: plain('{"accessToken":"fixture-access"}'), dataKey: plain('original-data-key'), gatewayKey: plain('{"api_key":"fixture-gateway"}') }
+  const file = { loggedIn: true, user: { id: 'fixture' }, server: { url: 'https://fixture.invalid' }, tokens: plain('{"accessToken":"fixture-access","refreshToken":"fixture-refresh","expiresAt":"2030-01-01T00:00:00.000Z"}'), dataKey: plain('original-data-key'), gatewayKey: plain('{"id":"key-1","api_key":"fixture-gateway"}') }
   writeFileSync(f.path, JSON.stringify(file))
   const result = f.api.readAuthFile(f.path)
   assert.equal(f.api.openString(result.dataKey), 'original-data-key')
-  assert.deepEqual(Object.keys(result).sort(), ['dataKey', 'loggedIn', 'server', 'user'])
-  assert.equal(result.loggedIn, true, 'the account stays signed in; the runtime holds the credentials from now on')
+  assert.deepEqual(Object.keys(result).sort(), ['dataKey', 'gatewayKey', 'loggedIn', 'server', 'tokens', 'user'])
+  assert.equal(result.loggedIn, true, 'the account stays signed in; the runtime takes the credentials over on its first start')
   const disk = readFileSync(f.path, 'utf8')
-  assert.equal(disk.includes('fixture-access'), false)
+  assert.equal(disk.includes('fixture-access'), false, 'legacy fields are re-sealed with safeStorage, not left in the old format')
   assert.equal(disk.includes('fixture-gateway'), false)
   assert.equal(disk.includes(file.dataKey.data), false)
   assert.equal(disk.includes('"none"'), false)
@@ -85,6 +85,20 @@ test('legacy files are atomically re-encrypted: the data key survives, tokens an
   assert.equal(readFileSync(f.path, 'utf8'), disk, 'a second read changes nothing')
   if (process.platform !== 'win32') assert.equal(statSync(f.path).mode & 0o777, 0o600)
   assert.deepEqual(readdirSync(f.dir), ['auth.json'])
+  // 交接给运行时的是解开后的 JSON；运行时就绪后去掉，数据密钥不动
+  assert.deepEqual(f.api.readLegacyCredentials(f.path), { tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: '2030-01-01T00:00:00.000Z' }, gatewayKey: { id: 'key-1', api_key: 'fixture-gateway' } })
+  f.api.dropLegacyCredentials(f.path)
+  const dropped = readFileSync(f.path, 'utf8')
+  assert.deepEqual(Object.keys(JSON.parse(dropped)).sort(), ['dataKey', 'loggedIn', 'server', 'user'])
+  assert.equal(f.api.openString(JSON.parse(dropped).dataKey), 'original-data-key')
+  assert.equal(f.api.readLegacyCredentials(f.path), null)
+  f.api.dropLegacyCredentials(f.path)
+  assert.equal(readFileSync(f.path, 'utf8'), dropped, 'nothing to drop leaves the file alone')
+  // 形状不对或解不开的旧字段不交接；解不开的在迁移时丢掉
+  writeFileSync(f.path, JSON.stringify({ ...JSON.parse(dropped), tokens: plain('{"accessToken":"only"}'), gatewayKey: plain('"text"') }))
+  assert.equal(f.api.readLegacyCredentials(f.path), null)
+  writeFileSync(f.path, JSON.stringify({ ...JSON.parse(dropped), tokens: { cipher: 'none', data: '%%%bad%%%' } }))
+  assert.equal('tokens' in f.api.readAuthFile(f.path), false)
   // 不迁移的读取原样返回，不碰文件
   writeFileSync(f.path, JSON.stringify(file))
   assert.deepEqual(f.api.readAuthFile(f.path, false), file)

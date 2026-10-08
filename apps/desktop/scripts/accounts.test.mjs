@@ -355,15 +355,22 @@ test('login failures reported by the runtime become readable text in the preferr
   assert.deepEqual(f.logins, [])
 })
 
-test('tokens the old main kept in auth.json are dropped at startup; the account stays signed in and the runtime logs in on its own', async t => {
+test('credentials the old main kept in auth.json stay sealed until the runtime takes them over; the account stays signed in', async t => {
   const f = fixture(t)
-  f.seed(userId, oldServer, { tokens: { cipher: 'safeStorage', version: 1, data: Buffer.from('{"accessToken":"stale"}').toString('base64') }, gatewayKey: { cipher: 'safeStorage', version: 1, data: Buffer.from('{"api_key":"stale"}').toString('base64') } })
+  const tokens = { accessToken: 'stale-access', refreshToken: 'stale-refresh', expiresAt: '2030-01-01T00:00:00.000Z' }
+  const key = { id: 'key-1', api_key: 'stale-gateway', key_prefix: 'mk', scopes: [], expires_at: null }
+  f.seed(userId, oldServer, { tokens: f.credentials.sealString(JSON.stringify(tokens)), gatewayKey: f.credentials.sealString(JSON.stringify(key)) })
   f.accounts.setupAccounts()
+  assert.deepEqual(f.accounts.legacyCredentials(userId), { tokens, gatewayKey: key }, 'handed to the runtime on its first start')
+  assert.equal(f.readAuth(userId).loggedIn, true)
+  assert.equal(f.accounts.getDataKey(userId), 'data-key')
+  f.accounts.dropLegacyCredentials(userId)
   const auth = f.readAuth(userId)
   assert.equal(auth.tokens, undefined)
   assert.equal(auth.gatewayKey, undefined)
   assert.equal(auth.loggedIn, true)
   assert.equal(f.accounts.getDataKey(userId), 'data-key')
+  assert.equal(f.accounts.legacyCredentials(userId), null)
 })
 
 test('multiple legacy profiles for the same user are preserved and the selected profile is reused', () => {
@@ -400,7 +407,7 @@ test('runtime supervisor restarts for an address change while retaining the same
     kill() { queueMicrotask(() => { if (this.exitCode === null) { this.exitCode = 0; this.emit('exit', 0) } }); return true }
   }
   const electron = { app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null } }
-  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setReloadCredentialsHook: () => {} }
+  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', legacyCredentials: () => null, dropLegacyCredentials: () => {}, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setReloadCredentialsHook: () => {} }
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, 'node:child_process': { spawn: (_bin, args) => { const child = new Child(); child.args = args; children.push(child); return child } }, './accounts': accounts, './runtime-bin': { runtimeBin: () => '/bin/monkeyai-runtime', engineBin: () => undefined }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })

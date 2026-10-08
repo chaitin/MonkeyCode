@@ -28,6 +28,8 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let logoutHook = async () => false
   let reloadHook = async () => false
+  let legacy = null
+  const dropped = []
   class Child extends EventEmitter {
     stdout = new EventEmitter()
     stderr = new EventEmitter()
@@ -58,6 +60,7 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
   const accounts = {
     currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
+    legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
     setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
   }
   // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
@@ -72,7 +75,7 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
   const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
-  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
+  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, dropped, setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async t => {
@@ -373,4 +376,33 @@ test('sessions deleted in the runtime are reported with the account they belong 
   await f.runtime.syncRuntimeToAccount()
   f.capability.options.onSessionDeleted('after-stop')
   assert.deepEqual(deleted, [[userId, 'session-1']])
+})
+
+test('credentials the old main kept in auth.json go over in the init line and are dropped only once the runtime is ready', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  const legacy = { tokens: { accessToken: 'old-access', refreshToken: 'old-refresh', expiresAt: '2030-01-01T00:00:00.000Z' }, gatewayKey: { id: 'key-1', api_key: 'old-gateway' } }
+  f.setLegacy(legacy)
+  await f.runtime.syncRuntimeToAccount()
+  assert.deepEqual(f.children[0].init.credentials, { server: 'https://server.invalid', ...legacy })
+  assert.deepEqual(f.dropped, [], 'not dropped before the runtime took them over')
+  // 没就绪就崩了：下次拉起再交一遍
+  f.children[0].crash()
+  const second = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await second
+  assert.deepEqual(f.children[1].init.credentials, { server: 'https://server.invalid', ...legacy })
+  assert.deepEqual(f.dropped, [])
+  f.children[1].ready()
+  assert.deepEqual(f.dropped, [userId], 'ready means the runtime sealed them into its own file')
+  // 之后的拉起不再交接；旧凭据只走 stdin，不进日志
+  f.setLegacy(null)
+  f.children[1].crash()
+  const third = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await third
+  assert.equal('credentials' in f.children[2].init, false)
+  assert.equal(JSON.stringify(f.logged).includes('old-access'), false)
 })

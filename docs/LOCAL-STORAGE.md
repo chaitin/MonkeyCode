@@ -90,7 +90,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
 已有账号在同一地址重新登录时 runtime 不停：`monkeyai-runtime login` 写好凭据文件后 main 让它重读（`_monkeyai/auth/credentials`）；换了地址才先停掉它。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
 
-OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器、哪个用户，与当前账号不一致时不使用。登录由 runtime 的 `login` 子命令完成：main 只打开系统浏览器、在知道登录的是谁之后定下 profile 与数据密钥，token 不经 main 的手。旧版本 main 自己登录时暂存在 auth.json 里、还没交给 runtime 的 token 在迁移时丢弃。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
+OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器、哪个用户，与当前账号不一致时不使用。登录由 runtime 的 `login` 子命令完成：main 只打开系统浏览器、在知道登录的是谁之后定下 profile 与数据密钥，token 不经 main 的手。旧版本 main 自己登录时暂存在 auth.json 里的 token 与网关密钥，升级后第一次拉起 runtime 时交接给它，就绪后从 auth.json 去掉。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。

@@ -5,7 +5,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { isAccountId, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
-import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile } from './credentials'
+import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
 import { flag, handle, none, text } from './ipc'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
@@ -132,6 +132,17 @@ function readAuth(accountId: string, migrate = false): AuthFile | null {
 function writeAuth(accountId: string, file: AuthFile): void {
   writeJsonAtomic(authFile(accountId), file)
   authCache.set(accountId, file)
+}
+
+/** 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时交接给它（runtime.ts） */
+export function legacyCredentials(accountId: string): LegacyCredentials | null {
+  return readLegacyCredentials(authFile(accountId))
+}
+
+/** 运行时接手了（就绪）：auth.json 里不再留旧凭据 */
+export function dropLegacyCredentials(accountId: string): void {
+  dropLegacyCredentialsFile(authFile(accountId))
+  authCache.delete(accountId)
 }
 
 function statusOf(f: AccountsFile): AuthStatus {

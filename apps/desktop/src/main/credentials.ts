@@ -54,12 +54,29 @@ export interface AuthFile {
   dataKey?: Sealed
 }
 
-/** 旧版本 main 暂存在 auth.json 里的字段；运行时接手登录后不再有 */
+/** 旧版本 main 自己登录时存在 auth.json 里的字段；运行时接手登录后不再写，升级后第一次拉起运行时时交接给它，就绪后去掉 */
 const LEGACY_KEYS = ['tokens', 'gatewayKey'] as const
+type LegacyFields = Partial<Record<(typeof LEGACY_KEYS)[number], Sealed>>
+
+/** 交接给运行时的旧凭据（解开后的 JSON，形状已核过） */
+export interface LegacyCredentials {
+  tokens?: { accessToken: string; refreshToken: string; expiresAt: string }
+  gatewayKey?: Record<string, unknown>
+}
+
+function writeJsonAtomic(path: string, value: unknown): void {
+  const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600, flag: 'wx' })
+    renameSync(temporary, path)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
 
 export function readAuthFile(path: string, migrate = true): AuthFile | null {
   try {
-    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile & Partial<Record<(typeof LEGACY_KEYS)[number], unknown>>
+    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile & LegacyFields
     if (!migrate || !isSecureStorageAvailable()) return file
     const upgraded = { ...file }
     let changed = false
@@ -71,20 +88,15 @@ export function readAuthFile(path: string, migrate = true): AuthFile | null {
       changed = true
     }
     for (const key of LEGACY_KEYS) {
-      if (!(key in upgraded)) continue
-      // 这份 token 从没交给过运行时（登录后它一直没起来），运行时现在自己登录，旧副本作废
-      delete upgraded[key]
+      const sealed = upgraded[key]
+      if (!sealed || (sealed.cipher === 'safeStorage' && sealed.version === 1)) continue
+      // 旧凭据留着等运行时接手（见 readLegacyCredentials），但不能以明文或旧格式放在盘上；解不开的交接不了，丢掉
+      const plaintext = openString(sealed)
+      if (plaintext === null) delete upgraded[key]
+      else upgraded[key] = sealString(plaintext)
       changed = true
     }
-    if (changed) {
-      const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
-      try {
-        writeFileSync(temporary, JSON.stringify(upgraded, null, 2), { mode: 0o600, flag: 'wx' })
-        renameSync(temporary, path)
-      } finally {
-        rmSync(temporary, { force: true })
-      }
-    }
+    if (changed) writeJsonAtomic(path, upgraded)
     return upgraded
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
@@ -92,4 +104,41 @@ export function readAuthFile(path: string, migrate = true): AuthFile | null {
     if (error instanceof CodedError) throw error
     throw new CodedError(ErrorCode.credentialsUnreadable, error)
   }
+}
+
+function parseLegacy(sealed: Sealed | undefined): Record<string, unknown> | null {
+  const text = openString(sealed)
+  if (text === null) return null
+  try {
+    const value: unknown = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 旧版本 main 自己登录时存在 auth.json 里、还没交给运行时的 token 与网关密钥：升级后第一次拉起运行时时随 init 行交给它，
+ * 它封进自己的凭据文件。形状不对的略过；一样都没有就 null
+ */
+export function readLegacyCredentials(path: string): LegacyCredentials | null {
+  let file: LegacyFields
+  try { file = JSON.parse(readFileSync(path, 'utf8')) as LegacyFields } catch { return null }
+  const out: LegacyCredentials = {}
+  const tokens = parseLegacy(file.tokens)
+  if (tokens && typeof tokens.accessToken === 'string' && typeof tokens.refreshToken === 'string' && typeof tokens.expiresAt === 'string') {
+    out.tokens = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresAt }
+  }
+  const gatewayKey = parseLegacy(file.gatewayKey)
+  if (gatewayKey && typeof gatewayKey.id === 'string' && typeof gatewayKey.api_key === 'string') out.gatewayKey = gatewayKey
+  return out.tokens || out.gatewayKey ? out : null
+}
+
+/** 运行时已经接手（就绪）：把旧字段从 auth.json 去掉；没有这些字段就不碰文件 */
+export function dropLegacyCredentials(path: string): void {
+  let file: Record<string, unknown>
+  try { file = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> } catch { return }
+  if (!LEGACY_KEYS.some(key => key in file)) return
+  for (const key of LEGACY_KEYS) delete file[key]
+  writeJsonAtomic(path, file)
 }

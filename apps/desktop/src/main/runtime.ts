@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { app, type WebContents } from 'electron'
-import { currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
+import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
 import { handle, none } from './ipc'
 import { runtimeOutputLogger } from './logging'
 import { engineBin, runtimeBin } from './runtime-bin'
@@ -40,6 +40,8 @@ const LOGOUT_TIMEOUT_MS = 10_000
 const RELOAD_TIMEOUT_MS = 15_000
 
 let child: ChildProcess | null = null
+/** 这次拉起的 init 行里交接了 auth.json 的旧凭据的账号；就绪后去掉它们 */
+let handoff: string | null = null
 let status: RuntimeStatus = 'stopped'
 let activeProfile: string | null = null
 let activeServerUrl: string | null = null
@@ -106,6 +108,11 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
   endpoint = ready
   // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
   restart = recordReady()
+  // 旧凭据运行时已经接手（init 时封进了它的凭据文件）：auth.json 里不再留
+  if (handoff !== null) {
+    dropLegacyCredentials(handoff)
+    handoff = null
+  }
   // 端口可以进日志，token 不行
   console.log(`[main] runtime ${typeof event.version === 'string' && event.version ? event.version + ' ' : ''}ready at ${endpoint.httpBase}`)
   capabilities?.connect(endpoint)
@@ -146,7 +153,11 @@ async function start(account: Account): Promise<void> {
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin }
+  // 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时随 init 行交给它（它封进凭据文件），
+  // 就绪后再从 auth.json 去掉；没就绪就留着，下次拉起再交。和数据密钥一样只走 stdin
+  const legacy = legacyCredentials(account.id)
+  handoff = legacy ? account.id : null
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
   const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
