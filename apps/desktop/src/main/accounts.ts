@@ -215,8 +215,15 @@ function openAuthorizeUrl(url: string): void {
 }
 
 let pendingLogin: AbortController | null = null
+/** 中止已经开始、正在等浏览器的登录 */
 function cancelAccountLogin(): void {
   pendingLogin?.abort(new CodedError(ErrorCode.loginCancelled))
+}
+
+/** 用户点了取消：正在等浏览器的登录中止，还排在队里没开始的登录也作废（它开始时会发现自己被取代） */
+function cancelLogin(): void {
+  accountTickets++
+  cancelAccountLogin()
 }
 
 /**
@@ -381,13 +388,13 @@ export function setupAccounts(): void {
     notifyAccountChanged()
     return r
   })
-  handle('auth:cancelLogin', none, () => cancelAccountLogin())
+  handle('auth:cancelLogin', none, () => cancelLogin())
   handle('auth:logout', none, async () => {
     const r = await accountOperation(logout)
     notifyAccountChanged()
     return r
   })
-  app.on('before-quit', () => cancelAccountLogin())
+  app.on('before-quit', () => cancelLogin())
   handle('accounts:list', none, () => accountList(accountsState()))
   const accountId = (args: unknown[]): [string] => {
     if (!isAccountId(args[0])) throw new Error(ErrorCode.invalidAccountId)

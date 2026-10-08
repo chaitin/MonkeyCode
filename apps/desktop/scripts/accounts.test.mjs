@@ -255,7 +255,7 @@ test('a login started while a logout is still revoking waits for it, so the logo
   assert.equal(existsSync(f.runtimeCredentials(userId)), true, 'the credentials the new login wrote survive')
   assert.equal(f.readIndex().currentId, userId, 'the logout finishing does not clear the account the login just chose')
   assert.equal(f.readAuth(userId).loggedIn, true)
-  assert.equal(status.loggedIn ?? true, true)
+  assert.equal(status.loggedIn, true)
 })
 
 test('a login still waiting its turn gives way to a later account operation instead of opening the browser', async t => {
@@ -275,6 +275,27 @@ test('a login still waiting its turn gives way to a later account operation inst
   await second
   assert.deepEqual(f.opened, [], 'the superseded login never opened the browser')
   assert.equal(f.logins.length, 0)
+})
+
+test('cancelling a login that is still waiting its turn drops it before it opens the browser', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let release
+  const revoking = new Promise(resolve => { release = resolve })
+  f.accounts.setLogoutHook(async () => { await revoking; return true })
+  const logout = f.handlers.get('auth:logout')({})
+  await new Promise(resolve => setImmediate(resolve))
+  const login = f.login(oldServer)
+  const rejected = assert.rejects(login, /login_cancelled/)
+  await f.handlers.get('auth:cancelLogin')({})
+  release()
+  await logout
+  await rejected
+  assert.deepEqual(f.opened, [], 'the cancelled login never opened the browser')
+  assert.equal(f.logins.length, 0)
+  // 取消之后再登录照常
+  await f.login(oldServer)
+  assert.equal(f.logins.length, 1)
 })
 
 test('unavailable secure storage prevents login and new data keys but still permits local logout', async t => {
