@@ -26,12 +26,17 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
   const showsCanvas = Boolean(preview)
-  // 设计能力推来的画布改动（Agent 或别的窗口）、评审结果与设计状态
+  // 设计能力推来的画布改动（Agent 或别的窗口）、评审结果与设计状态。
+  // 通知流断开又接上（runtime 或设计能力重启、连接闪断）时，断开期间的改动没推过来：补读这个会话的画布与设计状态，把选区交回去
   useEffect(() => onDesignNotification({
     canvasChanged: value => useDesignCanvas.getState().changed(value),
     juryChanged: value => useDesignCanvas.getState().juryChanged(value),
     stateChanged: ({ sessionId: id, design }) => useSessions.getState().applyDesign(id, design),
-  }), [])
+    resync: () => {
+      void useDesignCanvas.getState().resync(sessionId).catch(() => {})
+      useSessions.getState().reloadDesign(sessionId)
+    },
+  }), [sessionId])
   useEffect(() => {
     setSurface('canvas')
     return () => releaseEmbeddedBrowser(leaseId)

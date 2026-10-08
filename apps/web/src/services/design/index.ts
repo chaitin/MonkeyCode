@@ -15,6 +15,8 @@ export interface DesignListeners {
   canvasChanged?(value: CanvasChangedNotification): void
   juryChanged?(value: CanvasJuryResult): void
   stateChanged?(value: { sessionId: string; design: DesignTaskState }): void
+  /** 通知流断开后重新接上：断开期间 Agent 对画布、设计状态的改动没有推过来，要重新读 */
+  resync?(): void
 }
 
 /** 订阅设计能力推来的画布改动、评审结果与设计状态；返回取消函数 */
@@ -23,5 +25,5 @@ export function onDesignNotification(listeners: DesignListeners): () => void {
     if (method === DESIGN_CANVAS_CHANGED) listeners.canvasChanged?.(params as unknown as CanvasChangedNotification)
     else if (method === DESIGN_JURY_CHANGED) listeners.juryChanged?.(params as unknown as CanvasJuryResult)
     else if (method === DESIGN_STATE_CHANGED) listeners.stateChanged?.(params as unknown as { sessionId: string; design: DesignTaskState })
-  })
+  }, listeners.resync ? { resync: () => listeners.resync?.() } : {})
 }

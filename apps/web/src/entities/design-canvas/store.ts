@@ -4,7 +4,7 @@ import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 
 // 画布视图：文档、选区、撤销重做与媒体处理的进行状态。读写都经设计能力（services/design）；
-// 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）。
+// 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）；通知流断过时由 resync 补读。
 
 interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
 type ProcessingNodes = Record<string, true>
@@ -34,6 +34,11 @@ interface CanvasViewState {
   future: Record<string, HistoryEntry[] | undefined>
   importImage(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number }): Promise<void>
   load(sessionId: string): Promise<void>
+  /**
+   * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
+   * 再把界面的选区交回去（设计能力重启过就没有了）；上次没读成的重新读
+   */
+  resync(sessionId: string): Promise<void>
   apply(sessionId: string, operation: CanvasOperation): Promise<void>
   media(sessionId: string, request: Omit<CanvasMediaRequest, 'sessionId'>): Promise<void>
   undo(sessionId: string): Promise<void>
@@ -92,6 +97,23 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     } catch (error) {
       set(state => ({ loading: { ...state.loading, [sessionId]: false }, errors: { ...state.errors, [sessionId]: errorMessage(error) } }))
     }
+  },
+  resync: async (sessionId) => {
+    const state = get()
+    if (!state.documents[sessionId]) {
+      // 没读成的（打开页面时设计能力还没起来）重新读；没读过、正在读的交给画布页面自己的 load
+      if (state.errors[sessionId] !== undefined && !state.loading[sessionId]) await get().load(sessionId)
+      return
+    }
+    const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
+    set(current => {
+      const known = current.documents[sessionId]
+      // 读的这段时间账号换过（store 清空）就不写；本地改动或推来的通知已经带回同一份或更新的画布，也不拿它盖掉
+      if (!known) return current
+      if (known.id === result.document.id && result.document.updatedAt <= known.updatedAt) return current
+      return { documents: { ...current.documents, [sessionId]: result.document }, errors: { ...current.errors, [sessionId]: undefined } }
+    })
+    await get().syncSelection(sessionId)
   },
   apply: async (sessionId, operation) => {
     const before = get().documents[sessionId]

@@ -119,6 +119,35 @@ test('a timeout or tool failure leaves the shared client alone; a lost connectio
   assert.deepEqual(received, ['notifications/monkeyai/design/canvas'])
 })
 
+test('subscribers are told to resync whenever a new client takes over, not for the client already connected', async () => {
+  const f = fixture()
+  await f.service.callCapability('monkeyai-design', 'canvas_get', {})
+  let resyncs = 0
+  f.service.onCapabilityNotification('monkeyai-design', () => {}, { resync: () => { throw new Error('one subscriber failing') } })
+  const stop = f.service.onCapabilityNotification('monkeyai-design', () => {}, { resync: () => { resyncs++ } })
+  await tick()
+  assert.equal(f.opened.length, 1)
+  assert.equal(resyncs, 0, 'the client connected before subscribing has not missed anything')
+  // 运行时重启：断开时客户端关掉，重连后给订阅者换新客户端
+  f.connected(false)
+  await tick()
+  f.connected(true)
+  await tick()
+  assert.equal(f.opened.length, 2)
+  assert.equal(resyncs, 1, 'a failing subscriber does not keep the others from resyncing')
+  // 连接断了（能力进程重启）：换新客户端接回通知流
+  f.failNext(1, 'MCP error -32000: Connection closed')
+  await assert.rejects(f.service.callCapability('monkeyai-design', 'canvas_get', {}), /Connection closed/)
+  await tick()
+  assert.equal(f.opened.length, 3)
+  assert.equal(resyncs, 2)
+  stop()
+  f.connected(false)
+  await tick()
+  await f.service.callCapability('monkeyai-design', 'canvas_get', {})
+  assert.equal(resyncs, 2, 'an unsubscribed listener is not told any more')
+})
+
 test('a call that fails after reaching the capability is not repeated, and long operations get their own deadline', async () => {
   const f = fixture()
   f.failNext(1, 'network error mid-request')

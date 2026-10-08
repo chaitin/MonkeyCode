@@ -5,13 +5,20 @@ import { onConnection } from '@/services/acp'
 import { host } from '@/services/host'
 
 // 界面调用能力：经 runtime 的 /cap/<server>/mcp 转发到能力进程的 MCP 服务（docs/RUNTIME-ARCHITECTURE.md 4.6）。
-// 每个服务一个 MCP 客户端，跟着 ACP 连接走：运行时断开就关掉，重连后给还有订阅的服务重新打开，以免漏掉通知。
+// 每个服务一个 MCP 客户端，跟着 ACP 连接走：运行时断开就关掉，重连后给还有订阅的服务重新打开。
 // 有订阅的服务连不上（能力还没注册、能力进程重启过）时按退避重试，直到订阅取消。
+// 旧客户端断开到新客户端连上之间推来的通知收不到：每换上一个新客户端就告诉订阅者（resync），由它们重新读一遍状态。
 
 export type CapabilityNotification = (method: string, params: Record<string, unknown>) => void
 
+export interface NotificationOptions {
+  /** 这个服务换上了新客户端（通知流重新接上）：之前断开期间的通知可能漏了，按需重新读状态 */
+  resync?(): void
+}
+
 const clients = new Map<string, { key: string; client: Promise<Client>; resolved?: Client }>()
 const listeners = new Map<string, Set<CapabilityNotification>>()
+const resyncs = new Map<string, Set<() => void>>()
 const RETRY_MIN_MS = 500
 const RETRY_MAX_MS = 30_000
 /** 等着重试的定时器与下一次的间隔 */
@@ -62,8 +69,19 @@ async function open(server: string): Promise<Client> {
   })()
   const entry: { key: string; client: Promise<Client>; resolved?: Client } = { key, client }
   clients.set(server, entry)
-  client.then(value => { if (clients.get(server) === entry) entry.resolved = value }, () => forget(server, client))
+  client.then(value => {
+    if (clients.get(server) !== entry) return
+    entry.resolved = value
+    announce(server)
+  }, () => forget(server, client))
   return client
+}
+
+/** 新客户端连上了：让还在订阅的界面补读断开期间漏掉的状态；一个订阅者出错不影响别的 */
+function announce(server: string): void {
+  for (const resync of [...(resyncs.get(server) ?? [])]) {
+    try { resync() } catch { /* 订阅者自己处理补读失败 */ }
+  }
 }
 
 export interface CallOptions {
@@ -121,15 +139,26 @@ export async function callCapability<T>(server: string, tool: string, args: Reco
 
 /**
  * 订阅一个服务的通知；有订阅时保持连接，运行时重连后自动接回。
+ * 之后每换上一个新客户端（运行时或能力进程重启、连接断过）调一次 options.resync；订阅时已经连着的那个客户端不算。
  * 最后一个订阅者走了只停掉重试，客户端留着：它上面可能还有没跑完的调用（离开画布页面时分层还在跑），
  * 它会在运行时断开或换地址时关掉
  */
-export function onCapabilityNotification(server: string, listener: CapabilityNotification): () => void {
+export function onCapabilityNotification(server: string, listener: CapabilityNotification, options: NotificationOptions = {}): () => void {
   let set = listeners.get(server)
   if (!set) listeners.set(server, set = new Set())
   set.add(listener)
+  const resync = options.resync ? () => options.resync!() : undefined
+  if (resync) {
+    let callbacks = resyncs.get(server)
+    if (!callbacks) resyncs.set(server, callbacks = new Set())
+    callbacks.add(resync)
+  }
   keep(server)
   return () => {
+    if (resync) {
+      resyncs.get(server)?.delete(resync)
+      if (!resyncs.get(server)?.size) resyncs.delete(server)
+    }
     set!.delete(listener)
     if (!set!.size) {
       listeners.delete(server)

@@ -82,6 +82,8 @@ interface SessionsState {
   designStyleDecision(id: string, decision: 'selected' | 'skipped', styleRef?: DesignResourceRef): Promise<void>
   /** 设计能力推来的设计状态（别的窗口做了风格选择） */
   applyDesign(id: string, design: DesignTaskState): void
+  /** 重新向设计能力要一次设计状态：通知流断过，断开期间的变化没推过来 */
+  reloadDesign(id: string): void
   designCatalog(params?: DesignCatalogRequest): Promise<DesignCatalog>
   designCatalogDetail(id: string): Promise<DesignCatalogItem>
   /** 删除一个会话；普通对话的工作区默认保留，`deleteWorkspace` 为真时一起删 */
@@ -551,6 +553,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       patchView(id, view => ({ ...view, design }))
     },
     applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design, designPending: false })) },
+    reloadDesign: (id) => { if (get().views[id]?.design) refreshDesign(id) },
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
