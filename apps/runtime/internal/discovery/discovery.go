@@ -68,6 +68,9 @@ type TestInput struct {
 	ModelID string
 }
 
+// IsChatProtocol 判断是不是对话模型的接入协议。
+func IsChatProtocol(protocol string) bool { return chatProtocol(protocol) }
+
 func chatProtocol(protocol string) bool {
 	for _, candidate := range models.ChatProtocols {
 		if candidate == protocol {
@@ -83,7 +86,7 @@ func ValidateDiscoverInput(value map[string]any) (Input, error) {
 	if value == nil || !chatProtocol(protocol) {
 		return Input{}, jsonrpc.InvalidParams("invalid_protocol")
 	}
-	rawURL := stringOf(value["base_url"])
+	rawURL := strings.TrimSpace(stringOf(value["base_url"]))
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return Input{}, jsonrpc.InvalidParams("invalid_base_url")

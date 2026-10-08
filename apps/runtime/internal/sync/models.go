@@ -47,6 +47,7 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 		return nil, errors.New("Model and display name are required")
 	}
 	baseURL, _ := input["base_url"].(string)
+	baseURL = strings.TrimSpace(baseURL)
 	parsed, err := url.Parse(baseURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return nil, errors.New("Invalid URL")
@@ -99,7 +100,7 @@ func (c *ConfigSync) awaitModels(ctx context.Context) {
 	if running != nil {
 		<-running
 	}
-	c.refreshModels(ctx)
+	c.refreshModels(context.WithoutCancel(ctx))
 }
 
 // GetModel 读一条个人模型的详情；不是当前用户的模型按错误处理。

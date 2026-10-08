@@ -183,7 +183,8 @@ func New(opts Options) (*App, error) {
 		Closing:      a.isClosing,
 	})
 	if a.configSync != nil {
-		a.configSync.OnChanged = func() { a.sessions.ApplyConfigChange(context.Background()) }
+		// 目录变了就让会话去应用，但不拖住目录刷新本身（TS 里是 void apply）
+		a.configSync.OnChanged = func() { go a.sessions.ApplyConfigChange(context.Background()) }
 		a.configSync.OnStatus = func() { a.broadcast("_monkeyai/config/changed", map[string]any{}) }
 	}
 	if a.resources != nil {

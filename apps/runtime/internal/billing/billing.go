@@ -400,7 +400,8 @@ func (c *Client) Overview(ctx context.Context, refresh bool) map[string]any {
 	pending := make(chan struct{})
 	c.pending = pending
 	c.mu.Unlock()
-	result := c.readOverview(ctx)
+	// 概览是各连接共用的：发起的那条断开了，别人等的结果不能跟着失败
+	result := c.readOverview(context.WithoutCancel(ctx))
 	c.mu.Lock()
 	c.result = result
 	c.pending = nil
@@ -452,6 +453,32 @@ func (c *Client) readOverview(ctx context.Context) map[string]any {
 
 // validateEntriesQuery 只保留契约里的字段：page 整数 1–100000、page_size 整数 1–100；content 不超过 200 个 UTF-8 字节；
 // category、mode、entry_type 取计费枚举；from、until 是计费时间戳且 from 早于 until。
+// ValidateEntriesQuery 只校验参数：没登录服务器时也要像 TS 一样先拒绝不合法的查询。
+func ValidateEntriesQuery(params map[string]any) error {
+	_, err := validateEntriesQuery(params)
+	return err
+}
+
+// ValidateFeedback 只校验参数：没登录服务器时也要像 TS 一样先拒绝不合法的反馈。
+func ValidateFeedback(params map[string]any) error {
+	_, err := validateFeedback(params)
+	return err
+}
+
+// parseLooseTime 接受 Date.parse 认的常见写法：带不带时区、带不带毫秒、只有日期。
+func parseLooseTime(value string) (time.Time, error) {
+	layouts := []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05", "2006-01-02"}
+	var last error
+	for _, layout := range layouts {
+		if parsed, err := time.Parse(layout, strings.TrimSpace(value)); err == nil {
+			return parsed, nil
+		} else {
+			last = err
+		}
+	}
+	return time.Time{}, last
+}
+
 func validateEntriesQuery(params map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for _, field := range []struct {
@@ -734,7 +761,7 @@ func submission(value any, created bool) (map[string]any, error) {
 	createdAt, okCreated := v["created_at"].(string)
 	rawAttachments, okAttachments := v["attachments"].([]any)
 	if okCreated {
-		_, parseErr := time.Parse(time.RFC3339Nano, createdAt)
+		_, parseErr := parseLooseTime(createdAt)
 		okCreated = parseErr == nil
 	}
 	if !okID || !okCreated || !okAttachments {

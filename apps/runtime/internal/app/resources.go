@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/billing"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/discovery"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
@@ -96,10 +97,10 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		limit := 0
+		limit := 20
 		if value, ok := p["limit"].(float64); ok {
 			limit = int(value)
-			if value != float64(limit) {
+			if value != float64(limit) || limit < 1 || limit > 100 {
 				return nil, errors.New("User search limit must be 1–100")
 			}
 		}
@@ -169,12 +170,33 @@ func (a *App) registerResources() {
 			}
 			return discovery.TestModel(ctx, discovery.TestInput{Input: discovery.Input{Protocol: target.Protocol, BaseURL: target.BaseURL, APIKey: target.APIKey}, ModelID: target.ModelID}), nil
 		}
+		// 草稿：先按字段顺序查齐全（与 TS 的 shape 一致），再校验地址
+		if protocol, _ := p["protocol"].(string); !discovery.IsChatProtocol(protocol) {
+			return nil, jsonrpc.InvalidParams("invalid_protocol")
+		}
+		for _, field := range []string{"base_url", "api_key", "model_id"} {
+			if _, ok := p[field].(string); !ok {
+				return nil, jsonrpc.InvalidParams("missing_" + field)
+			}
+		}
 		return discovery.TestModelRequest(ctx, p)
 	})
 	a.withParams("_monkeyai/config/models/create-many", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
 		if err != nil {
 			return nil, err
+		}
+		inputs := listAny(p["inputs"])
+		if len(inputs) == 0 {
+			return nil, jsonrpc.InvalidParams("missing_inputs")
+		}
+		if len(inputs) > configsync.MaxModelsCreate {
+			return nil, jsonrpc.InvalidParams("too_many_inputs")
+		}
+		for _, item := range inputs {
+			if _, ok := item.(map[string]any); !ok {
+				return nil, jsonrpc.InvalidParams("invalid_inputs")
+			}
 		}
 		results, err := catalog.CreateModels(ctx, p["inputs"])
 		if err != nil {
@@ -493,12 +515,19 @@ func (a *App) registerResources() {
 		return a.billing.Overview(ctx, refresh), nil
 	})
 	a.withParams("_monkeyai/billing/entries", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		// 参数不合法先拒绝，没登录服务器再说不支持（与 TS 的校验顺序一致）
+		if err := billing.ValidateEntriesQuery(p); err != nil {
+			return nil, err
+		}
 		if a.billing == nil {
 			return map[string]any{"data": nil, "error": "unsupported"}, nil
 		}
 		return a.billing.Entries(ctx, p)
 	})
 	a.withParams("_monkeyai/feedback/submit", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if err := billing.ValidateFeedback(p); err != nil {
+			return nil, err
+		}
 		if a.feedback == nil {
 			return map[string]any{"data": nil, "error": "unsupported"}, nil
 		}

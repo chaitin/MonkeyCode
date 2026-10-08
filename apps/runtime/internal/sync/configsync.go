@@ -176,8 +176,7 @@ func (c *ConfigSync) Status() Status {
 			status.Version = &version
 		}
 	}
-	if c.directory.FetchedAt != "" {
-		fetched := c.directory.FetchedAt
+	if fetched := c.directory.LastFetched(); fetched != "" {
 		status.FetchedAt = &fetched
 	}
 	if gateway := c.Gateway(); gateway != nil {
@@ -236,6 +235,8 @@ func (c *ConfigSync) Stop() {
 
 // Refresh 刷新模型目录与资源目录；并发的调用共享同一次。
 func (c *ConfigSync) Refresh(ctx context.Context) error {
+	// 刷新是所有连接共用的：发起的那条断开了，别人等的结果不能跟着失败
+	ctx = context.WithoutCancel(ctx)
 	c.mu.Lock()
 	if c.stopped {
 		c.mu.Unlock()
@@ -310,6 +311,8 @@ func (c *ConfigSync) refreshModels(ctx context.Context) {
 	}
 	c.mu.Lock()
 	stopped := c.stopped
+	// 同一版本号下服务端也可能重发了不同内容（共享对象变了）：拉到就重新解析
+	c.cachedKey = ""
 	c.mu.Unlock()
 	if !stopped && c.directory.Current() != nil {
 		keyChanged, err := c.ensureKey(ctx)

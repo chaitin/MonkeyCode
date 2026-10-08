@@ -387,6 +387,13 @@ func (c *Catalog) Refresh(ctx context.Context, api *API, path string, validate V
 	return changed, nil
 }
 
+// LastFetched 是最近一次成功拉取的时刻（ISO），没拉过为空。
+func (c *Catalog) LastFetched() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.FetchedAt
+}
+
 // Current 返回当前目录（可能为 nil）。
 func (c *Catalog) Current() Document {
 	c.mu.Lock()
