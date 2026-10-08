@@ -44,8 +44,8 @@ type Options struct {
 	Origins []string
 	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
 	Token string
-	// ACP 接手通过检查的 /acp 连接
-	ACP func(conn *websocket.Conn)
+	// ACP 接手通过检查的 /acp 连接；page 为真表示握手带了 Origin，即页面来的连接（能力进程与 main 不带 Origin）
+	ACP func(conn *websocket.Conn, page bool)
 	// Capability 给出 /cap/<server>/mcp 的转发目标；没有注册这个服务时返回 nil
 	Capability func(server string) http.Handler
 	// Files 处理 /files/<grant>/<path>；签名在 grant 里
@@ -211,7 +211,7 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(h.opts.MaxFrameBytes)
 	h.server.conns.Store(conn, struct{}{})
 	if h.opts.ACP != nil {
-		h.opts.ACP(conn)
+		h.opts.ACP(conn, r.Header.Get("Origin") != "")
 	}
 }
 

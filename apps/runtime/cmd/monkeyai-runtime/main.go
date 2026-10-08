@@ -12,7 +12,8 @@
 //	       {"event":"user","user"}，等 stdin 的 {"type":"save","profileDir","dataKey"} 再落盘。
 //	       完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}，reason 只有错误码
 //	logout --profile-dir <dir> [--server <url>]
-//	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done
+//	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done。
+//	       这个 profile 还有 serve 在跑（runtime.lock 被占）就不替它收尾：报 {"event":"error","reason":"runtime_running","pid"} 以 1 退出
 //	version
 //
 // --profile-dir 缺省取 MONKEYAI_PROFILE_DIR，--engine-bin 缺省取 MONKEYAI_OHMYAGENT_BIN。
@@ -237,6 +238,19 @@ func logout(args []string) int {
 		emit("error", map[string]any{"reason": "missing_data_key"})
 		return 2
 	}
+	// serve 还在跑就不替它收尾：它自己会撤销（_monkeyai/auth/logout）；两个进程一个撤销、一个续期，会把对方刚换的 token 留成孤儿
+	lock, err := profilelock.Acquire(*profileDir)
+	if err != nil {
+		var locked *profilelock.LockedError
+		if errors.As(err, &locked) {
+			emit("error", map[string]any{"reason": "runtime_running", "pid": locked.PID})
+			logf("a runtime is still serving this profile (pid %d); log out through it", locked.PID)
+			return 1
+		}
+		logf("profile lock: %v; logging out without it", err)
+	} else {
+		defer lock.Release()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	identity.LogoutStored(ctx, *profileDir, *server, dataKey, func(line string) { logf("%s", line) })
@@ -302,9 +316,9 @@ func serve(args []string) int {
 		Origins: origins,
 		Token:   boot.Token,
 		Log:     func(line string) { logf("%s", line) },
-		ACP: func(ws *websocket.Conn) {
+		ACP: func(ws *websocket.Conn, page bool) {
 			logf("acp connection opened (websocket)")
-			conn := a.Connect(ctx, &httpserver.WebSocketTransport{Conn: ws})
+			conn := a.Connect(ctx, &httpserver.WebSocketTransport{Conn: ws}, page)
 			go func() {
 				<-conn.Closed()
 				server.Forget(ws)

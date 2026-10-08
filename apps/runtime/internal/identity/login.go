@@ -432,7 +432,7 @@ func LogoutStored(ctx context.Context, profileDir, server string, dataKey []byte
 		if err != nil {
 			normalized = strings.TrimRight(server, "/")
 		}
-		if stored, err := ReadCredentials(filepath.Join(profileDir, CredentialsFile), dataKey); err == nil && stored != nil && stored.Server != normalized {
+		if stored, err := readCredentialsLocked(profileDir, filepath.Join(profileDir, CredentialsFile), dataKey, log); err == nil && stored != nil && stored.Server != normalized {
 			log("stored credentials belong to another server; revoking them anyway")
 		}
 	}

@@ -1,5 +1,5 @@
 // Package identity 保管身份（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：OAuth token 与网关调用密钥由 runtime 保管、续期、撤销。
-// 凭据文件 <profile>/credentials.enc.json 用数据密钥封装（AES-256-GCM，与 mcp.enc.json 同一个信封）；
+// 凭据文件 <profile>/credentials.enc.json 用数据密钥封装（AES-256-GCM，与本机 MCP 配置密文同一个信封）；
 // 凭据记着属于哪台服务器，和当前服务器不一致的一律不用，免得把 token 发给别的主机。
 package identity
 
@@ -488,7 +488,7 @@ type refreshing struct {
 func New(options Options) *Identity {
 	identity := &Identity{o: options, file: filepath.Join(options.ProfileDir, CredentialsFile)}
 	if !options.Ephemeral {
-		stored, err := ReadCredentials(identity.file, options.DataKey)
+		stored, err := readCredentialsLocked(options.ProfileDir, identity.file, options.DataKey, options.Log)
 		if err != nil {
 			reason := "cannot decrypt"
 			if err.Error() == "unsupported format" {
@@ -546,6 +546,13 @@ func (i *Identity) Adopt(handoff *Credentials) {
 		next.GatewayKey = previousKey
 	}
 	i.saveLocked(next)
+}
+
+// readCredentialsLocked 在凭据锁里读文件。写入是临时文件加 rename，读到的总是完整的一份；拿锁是为了 Windows：
+// 那里打开着的文件不许别人改名覆盖，锁外的读会让另一个进程此刻的写回失败（login 报 credentials_write_failed、serve 续期结果只留在内存）。
+func readCredentialsLocked(profileDir, file string, dataKey []byte, log func(string)) (*Credentials, error) {
+	defer lockCredentials(profileDir, log)()
+	return ReadCredentials(file, dataKey)
 }
 
 // lockFile 拿凭据文件的跨进程锁（只存内存时不用）；调用方已经拿着 i.mu，顺序总是先 i.mu 后文件锁。
@@ -798,7 +805,7 @@ func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
 	if i.o.Ephemeral || i.o.AccessToken != "" {
 		return "", false
 	}
-	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	stored, err := readCredentialsLocked(i.o.ProfileDir, i.file, i.o.DataKey, i.o.Log)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.current() == nil || i.current().Tokens != known {
@@ -837,7 +844,7 @@ func (i *Identity) readFile() (*Credentials, uint64, error) {
 	i.mu.Lock()
 	generation := i.signedOut
 	i.mu.Unlock()
-	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	stored, err := readCredentialsLocked(i.o.ProfileDir, i.file, i.o.DataKey, i.o.Log)
 	return stored, generation, err
 }
 
@@ -961,7 +968,7 @@ func (i *Identity) saveLocked(value *Credentials) {
 // 撤销走网络、可能要好几秒，凭据锁不拿着它：最后在锁里核对文件还是开头读到的那份再删，这期间一次新登录写进来的凭据留着。
 func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []byte, log func(string)) {
 	file := filepath.Join(profileDir, CredentialsFile)
-	stored, err := ReadCredentials(file, dataKey)
+	stored, err := readCredentialsLocked(profileDir, file, dataKey, log)
 	defer deleteUnlessReplaced(profileDir, dataKey, stored, log)
 	if err != nil {
 		log("stored credentials unreadable; deleting them without revocation")

@@ -192,3 +192,26 @@ func TestStoredLogoutKeepsCredentialsALoginWroteMeanwhile(t *testing.T) {
 		t.Fatalf("an undisturbed logout left the file: %+v", stored)
 	}
 }
+
+// 锁外的读也排在写之后：Windows 上打开着的文件不许别人改名覆盖，不排队会让另一个进程此刻的写回失败
+func TestReloadWaitsForAWriterHoldingTheLock(t *testing.T) {
+	stub := newOAuthStub(t)
+	key := testKey(t)
+	dir := t.TempDir()
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	file := filepath.Join(dir, CredentialsFile)
+	held := holdCredentialsLock(t, dir)
+	done := make(chan error, 1)
+	go func() { done <- identity.Reload() }()
+	stillWaiting(t, done, "the reload")
+	if err := writeCredentials(file, key, &Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("login", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	held.Release()
+	if err := received(t, done, "the reload"); err != nil {
+		t.Fatal(err)
+	}
+	if token, _ := identity.AccessToken(context.Background()); token != "login-access" {
+		t.Fatalf("reload read the file before the writer finished: %q", token)
+	}
+}

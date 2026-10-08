@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runtimeCapabilityUrl } from '@monkeyai/protocol'
 import { expectGolden } from '../src/golden.ts'
-import { client, http, newSession, prompt, scenario, transcript } from '../src/harness.ts'
+import { client, http, newSession, prompt, PROTOCOL_VERSION, scenario, transcript } from '../src/harness.ts'
 import { WEB_ORIGIN } from '../src/launch.ts'
 import { startMcpServer } from '../src/mcp-server.ts'
 
@@ -75,4 +75,19 @@ test('a capability registers, follows a session through its lifecycle, and serve
     proxied: n.value(mcp.requests.filter((request) => request.path === '/mcp/ui')),
     engineSessionConfig: n.value(created.map((params) => ({ resource_config: params.resource_config, mcp: params.mcp_servers }))),
   })
+})
+
+// 能力进程的身份只认不带 Origin 的本机连接：页面拿着连接 token 也不能自称能力进程，网关密钥与凭据操作到不了 renderer
+test('a page connection cannot claim the capability role', { timeout: 60_000 }, async (t) => {
+  const { rt } = await scenario(t, { account: false })
+  const page = await rt.connect({ origin: WEB_ORIGIN })
+  const refused = await page.call('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { _meta: { role: 'capability' } } })
+  assert.deepEqual('error' in refused ? refused.error.data : null, { reason: 'capability_role_not_allowed' })
+  await page.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+  const key = await page.call('_monkeyai/gateway/image-model', {})
+  assert.deepEqual('error' in key ? key.error.data : null, { reason: 'capability_only' })
+  // 不带 Origin 的本机连接（main、能力进程）照常
+  const capability = await client(rt, { capability: true })
+  const allowed = await capability.call('_monkeyai/gateway/image-model', {})
+  assert.ok('result' in allowed, JSON.stringify(allowed))
 })

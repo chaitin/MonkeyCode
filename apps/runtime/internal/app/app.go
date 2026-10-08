@@ -270,10 +270,13 @@ func (a *App) restartEngine(ctx context.Context) error {
 	return a.ensureEngine(ctx)
 }
 
-// Connect 接手一条通过检查的连接。
-func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport) *jsonrpc.Conn {
+// Connect 接手一条通过检查的连接；page 为真表示它来自页面（握手带 Origin），之后不能自称能力进程。
+func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport, page bool) *jsonrpc.Conn {
 	conn := jsonrpc.Serve(ctx, transport, a.router, func(closed *jsonrpc.Conn) { a.clients.Remove(closed) })
 	a.clients.Add(conn)
+	if page {
+		a.clients.SetPage(conn)
+	}
 	return conn
 }
 

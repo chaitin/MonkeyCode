@@ -150,13 +150,14 @@ func (e *OhMyAgent) Start(ctx context.Context) (*Info, error) {
 		if index := strings.IndexByte(entry, '='); index >= 0 {
 			name = entry[:index]
 		}
+		// Windows 上环境变量名不分大小写：按不分大小写的方式认，免得 Monkeyai_Data_Key 这样的写法漏过去（与 discovery 的探测子进程一致）
 		secret := false
 		for _, forbidden := range RuntimeSecretEnv {
-			if name == forbidden {
+			if sameEnvName(name, forbidden) {
 				secret = true
 			}
 		}
-		if _, override := e.opts.Env[name]; override || secret || name == "OHMYAGENT_CONFIG_DIR" {
+		if _, override := e.opts.Env[name]; override || secret || sameEnvName(name, "OHMYAGENT_CONFIG_DIR") {
 			continue
 		}
 		filtered = append(filtered, entry)
@@ -900,4 +901,12 @@ func (e *OhMyAgent) RespondQuestion(ctx context.Context, requestID string, answe
 	}
 	_, err = current.call(ctx, "question/respond", params, sessionID, callOptions{timeout: quickTimeout})
 	return err
+}
+
+// sameEnvName：Windows 上环境变量名不分大小写，其他平台区分。
+func sameEnvName(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

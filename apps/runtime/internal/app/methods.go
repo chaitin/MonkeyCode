@@ -75,7 +75,12 @@ func (a *App) registerACP() {
 			}
 		}
 		a.clients.SetSnapshots(conn, p.ClientCapabilities.Meta.MessageSnapshots)
-		a.clients.SetCapability(conn, p.ClientCapabilities.Meta.Role == "capability")
+		capability := p.ClientCapabilities.Meta.Role == "capability"
+		// 能力进程的身份只认不带 Origin 的本机连接：页面拿着连接 token 也不能自称能力进程去要网关密钥、动凭据
+		if capability && a.clients.IsPage(conn) {
+			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_role_not_allowed"})
+		}
+		a.clients.SetCapability(conn, capability)
 		return map[string]any{
 			"protocolVersion": ProtocolVersion,
 			"agentCapabilities": map[string]any{

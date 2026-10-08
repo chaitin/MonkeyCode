@@ -1,5 +1,5 @@
 // Package session 是会话的生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
-// 与 packages/runtime/src/server/{session-manager,live-session,engine-events,approvals,client-registry,one-shot}.ts 对应。
+// 与原 TS 内核（已删除）的 packages/runtime/src/server/{session-manager,live-session,engine-events,approvals,client-registry,one-shot}.ts 对应。
 package session
 
 import (
@@ -13,7 +13,9 @@ type Client = *jsonrpc.Conn
 
 type clientState struct {
 	capability bool
-	snapshots  bool
+	// page：握手带了 Origin 的页面连接；它不能自称能力进程（网关密钥、凭据操作只给能力进程）
+	page      bool
+	snapshots bool
 }
 
 type links struct {
@@ -82,6 +84,23 @@ func (r *Registry) Snapshots(client Client) bool {
 	defer r.mu.Unlock()
 	state, ok := r.clients[client]
 	return ok && state.snapshots
+}
+
+// SetPage 记录连接来自页面（握手带 Origin）。
+func (r *Registry) SetPage(client Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state, ok := r.clients[client]; ok {
+		state.page = true
+	}
+}
+
+// IsPage 判断连接是否来自页面。
+func (r *Registry) IsPage(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.clients[client]
+	return ok && state.page
 }
 
 // SetCapability 记录连接在 initialize 里声明自己是能力进程。
