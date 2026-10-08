@@ -451,6 +451,10 @@ type Identity struct {
 	refresh   *refreshing
 	// signedOut 每退出一次登录加一：锁外读文件再锁内采用的路径（adoptFile、Reload）据此发现中途退出过，不把删掉的凭据又装回来
 	signedOut uint64
+	// rejected 是服务端刚以 401 拒掉的 access token：下一次要 token 时当作已到期，先看文件再续期
+	rejected string
+	// renewedAfterReject 是上一次因 401 而换 token 的时刻：换来的又被拒就不再反复续期，交给用户重新登录
+	renewedAfterReject time.Time
 }
 
 type refreshing struct {
@@ -608,6 +612,38 @@ func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
 	return found
 }
 
+// Rejected 由控制面客户端在拿到 401 时调用：这把 access token 服务端不认了（服务端撤销、重新登录换了一套而这边还没重读）。
+// 把它记成已到期，再按常规路径取一次 token：先看文件（login 可能换了新的），再续期；返回新的 access token，拿不到返回空。
+// 一分钟内换来的 token 又被拒就不再换，交给用户重新登录，免得每个请求都去续期。
+func (i *Identity) Rejected(ctx context.Context, token string) (string, error) {
+	if i.o.AccessToken != "" || token == "" {
+		return "", nil
+	}
+	i.mu.Lock()
+	current := i.current()
+	if current == nil || current.Tokens == nil || current.Tokens.AccessToken != token {
+		// 已经不是这把了：返回现在这把（可能别的请求已经换过）
+		i.mu.Unlock()
+		next, err := i.AccessToken(ctx)
+		if err != nil || next == token {
+			return "", err
+		}
+		return next, nil
+	}
+	if time.Since(i.renewedAfterReject) < time.Minute {
+		i.mu.Unlock()
+		i.o.Log("access token rejected again right after a renewal; sign in again")
+		return "", nil
+	}
+	i.rejected = token
+	i.mu.Unlock()
+	next, err := i.AccessToken(ctx)
+	if err != nil || next == "" || next == token {
+		return "", err
+	}
+	return next, nil
+}
+
 func (i *Identity) fresh(ctx context.Context) string {
 	i.mu.Lock()
 	server := i.o.ServerURL
@@ -616,6 +652,7 @@ func (i *Identity) fresh(ctx context.Context) string {
 	if current != nil {
 		tokens = current.Tokens
 	}
+	rejected := i.rejected
 	i.mu.Unlock()
 	if server == "" {
 		return ""
@@ -627,7 +664,7 @@ func (i *Identity) fresh(ctx context.Context) string {
 		}
 	}
 	left := time.Until(parseTime(tokens.ExpiresAt)).Milliseconds()
-	if left > refreshBeforeMs {
+	if left > refreshBeforeMs && tokens.AccessToken != rejected {
 		return tokens.AccessToken
 	}
 	// 续期前先看一眼文件：login 子命令可能刚写了新 token，logout 可能刚删了文件，都以文件为准
@@ -675,6 +712,10 @@ func (i *Identity) fresh(ctx context.Context) string {
 		}
 		return ""
 	}
+	if rejected != "" {
+		// 这次续期是 401 逼出来的：换来的又被拒就不再换
+		i.renewedAfterReject = time.Now()
+	}
 	i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
 	return renewed.AccessToken
 }
@@ -697,12 +738,14 @@ func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
 	if stored == nil {
 		i.o.Log("credentials file is gone; treating the account as signed out")
 		i.state = nil
+		i.rejected = ""
 		return "", true
 	}
 	if stored.Server != i.o.ServerURL || (stored.UserID != "" && i.o.UserID != "" && stored.UserID != i.o.UserID) || stored.Tokens == nil || stored.Tokens.RefreshToken == known.RefreshToken {
 		return "", false
 	}
 	i.state = stored
+	i.rejected = ""
 	if time.Until(parseTime(stored.Tokens.ExpiresAt)).Milliseconds() > refreshBeforeMs {
 		return stored.Tokens.AccessToken, true
 	}
@@ -750,6 +793,7 @@ func (i *Identity) adoptRead(stored *Credentials, generation uint64) *TokenSet {
 	}
 	i.o.Log("adopting credentials written by a login")
 	i.state = stored
+	i.rejected = ""
 	return stored.Tokens
 }
 
@@ -781,6 +825,7 @@ func (i *Identity) Reload() error {
 		}
 	}
 	i.state = stored
+	i.rejected = ""
 	return nil
 }
 
@@ -812,6 +857,8 @@ func (i *Identity) Logout(ctx context.Context) {
 }
 
 func (i *Identity) saveLocked(value *Credentials) {
+	// 凭据换了，被拒的那把就不再算数
+	i.rejected = ""
 	if value != nil && value.UserID == "" {
 		// 文件要一直记着属于谁：续期、建网关密钥时写回的新内容沿用之前的用户，没有就是宿主启动时给的账号
 		if i.state != nil {

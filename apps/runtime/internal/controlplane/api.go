@@ -51,6 +51,8 @@ type API struct {
 	client    *http.Client
 	ctx       context.Context
 	cancel    context.CancelFunc
+	// Rejected 在服务端以 401 拒掉 token 时调用：给出一把新的就用它把请求重发一次，给不出就把 401 报给调用方
+	Rejected func(ctx context.Context, token string) (string, error)
 }
 
 // New 建客户端；token 每次请求时取（会在到期前续期）。
@@ -68,10 +70,13 @@ type RequestOptions struct {
 	Body    []byte
 	Headers http.Header
 	Timeout time.Duration
+	// retried：401 之后换 token 重发过一次，不再重发
+	retried bool
 }
 
 // Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
 func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
+	parent := ctx
 	token, err := a.token(ctx)
 	if err != nil {
 		return nil, err
@@ -120,6 +125,20 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	if err != nil {
 		release()
 		return nil, &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
+	}
+	if response.StatusCode == http.StatusUnauthorized && a.Rejected != nil && !options.retried {
+		// 服务端不认这把 token：重新登录换过、或被服务端撤销。让身份保管换一把（看文件、续期），换到了就重发一次
+		response.Body.Close()
+		release()
+		next, err := a.Rejected(parent, token)
+		if err != nil {
+			return nil, err
+		}
+		if next != "" && next != token {
+			options.retried = true
+			return a.Fetch(parent, path, options)
+		}
+		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
 	}
 	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
 		response.Body.Close()

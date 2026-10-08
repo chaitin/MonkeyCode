@@ -101,6 +101,7 @@ func New(opts Options) (*App, error) {
 			a.identity.Adopt(handoff)
 		}
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
+		a.api.Rejected = a.identity.Rejected
 		a.billing = billing.NewClient(a.api, opts.UserID, log)
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
 		a.resources = configsync.NewResourceSync(configsync.ResourceOptions{ProfileDir: opts.ProfileDir, UserID: opts.UserID, API: a.api, Log: log})

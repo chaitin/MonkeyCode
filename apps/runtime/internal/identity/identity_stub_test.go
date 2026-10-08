@@ -178,3 +178,42 @@ func TestLogoutRevokesTheSetWrittenByALoginAndBlocksLateAdoption(t *testing.T) {
 		t.Fatal("reload after logout must fail: there is no file")
 	}
 }
+
+// 服务端以 401 拒掉 token：先看文件（login 可能换了新的），再续期一次；换来的又被拒就不再换
+func TestRejectedTokenIsReplacedFromTheFileOrRenewedOnce(t *testing.T) {
+	stub := newOAuthStub(t)
+	key := testKey(t)
+	dir := t.TempDir()
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	identity.Adopt(&Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("mem", time.Hour)})
+	// 文件里是 login 刚写的另一套：直接换上，不用续期
+	file := filepath.Join(dir, CredentialsFile)
+	if err := writeCredentials(file, key, &Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("login", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := identity.Rejected(context.Background(), "mem-access")
+	if err != nil || next != "login-access" {
+		t.Fatalf("rejected → file: %q %v", next, err)
+	}
+	if stub.issued != 0 {
+		t.Fatal("no refresh was needed")
+	}
+	// 文件没变：续期一次
+	next, err = identity.Rejected(context.Background(), "login-access")
+	if err != nil || next != "access-1" {
+		t.Fatalf("rejected → renew: %q %v", next, err)
+	}
+	// 换来的马上又被拒：不再续期，交给用户重新登录
+	next, err = identity.Rejected(context.Background(), "access-1")
+	if err != nil || next != "" {
+		t.Fatalf("rejected twice: %q %v", next, err)
+	}
+	if stub.issued != 1 {
+		t.Fatalf("renewed %d times", stub.issued)
+	}
+	// 不是现在这把（别的请求已经换过）：直接给现在这把
+	next, err = identity.Rejected(context.Background(), "mem-access")
+	if err != nil || next != "access-1" {
+		t.Fatalf("stale token: %q %v", next, err)
+	}
+}

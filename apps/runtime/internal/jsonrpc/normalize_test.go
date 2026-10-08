@@ -63,3 +63,35 @@ func TestFillNilSlicesLeavesBytesAndCustomMarshalersAlone(t *testing.T) {
 		t.Fatalf("got %s", out)
 	}
 }
+
+// 非导出的嵌入结构体：encoding/json 会把它导出的字段提升上来，里面的 nil 切片同样要补
+type base struct {
+	Items []string `json:"items"`
+	note  string
+}
+
+type derived struct {
+	base
+	*extra
+	Name string `json:"name"`
+}
+
+type extra struct {
+	Flags []int `json:"flags"`
+}
+
+func TestFillNilSlicesReachesPromotedFieldsOfUnexportedEmbeddedStructs(t *testing.T) {
+	value := derived{Name: "x", extra: &extra{}}
+	out := encode(t, value)
+	if out != `{"items":[],"flags":[],"name":"x"}` {
+		t.Fatalf("got %s", out)
+	}
+	if value.base.Items != nil || value.extra.Flags != nil {
+		t.Fatal("the caller's value was mutated")
+	}
+	// 指针为 nil 的嵌入照常省略；没有 nil 切片时原样返回
+	plain := derived{base: base{Items: []string{}}, Name: "y"}
+	if fillNilSlices(plain).(derived).Name != "y" || encode(t, plain) != `{"items":[],"name":"y"}` {
+		t.Fatalf("got %s", encode(t, plain))
+	}
+}

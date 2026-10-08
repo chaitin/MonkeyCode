@@ -3,16 +3,34 @@ package jsonrpc
 import (
 	"encoding/json"
 	"reflect"
+	"unsafe"
 )
 
 // 发给客户端的 JSON 里，数组字段一律是数组：TS 内核从不发 null 的数组，客户端对它们直接 .map/.some/.at。
 // Go 的 nil 切片会编码成 null（append 到 nil 上、var 声明、过滤后为空都会得到 nil），逐处小心靠不住，
 // 所以在出口统一把 nil 切片换成空切片。[]byte（含 json.RawMessage）不动：空的 RawMessage 不是合法 JSON；
 // 自己实现了 json.Marshaler 的类型也不动。不改调用方的值：要换的地方拷一份再换，共享的结构不会被并发改写。
-// 只走导出字段：匿名嵌入的非导出结构体里由 encoding/json 提升出来的字段这里看不到（反射设不了），
-// 发给客户端的类型目前没有这种写法，新增类型时别用。
+// 匿名嵌入的非导出结构体（encoding/json 会把它导出的字段提升上来）也要走：反射对非导出字段只能读不能写，
+// 所以先把外层结构体拷一份，再经 unsafe 拿到副本里那个字段的可写视图；原值照样不动。
 
 var marshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+
+// promoted 判断一个非导出的匿名字段会不会被 encoding/json 提升：只有结构体或指向结构体的指针才会。
+func promoted(field reflect.StructField) bool {
+	if field.IsExported() || !field.Anonymous {
+		return false
+	}
+	t := field.Type
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.Struct
+}
+
+// writable 把副本里的非导出字段变成可写的视图（副本是 reflect.New 出来的，可取地址）。
+func writable(field reflect.Value) reflect.Value {
+	return reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
+}
 
 // fillNilSlices 返回一个 nil 切片都换成了空切片的值；没有 nil 切片时原样返回。
 func fillNilSlices(value any) any {
@@ -121,18 +139,35 @@ func fill(v reflect.Value) (reflect.Value, bool) {
 		}
 		var copied reflect.Value
 		for i := 0; i < v.NumField(); i++ {
-			if !v.Type().Field(i).IsExported() {
+			field := v.Type().Field(i)
+			if !field.IsExported() && !promoted(field) {
 				continue
 			}
-			fixed, changed := fill(v.Field(i))
+			if field.IsExported() {
+				fixed, changed := fill(v.Field(i))
+				if !changed {
+					continue
+				}
+				if !copied.IsValid() {
+					copied = reflect.New(v.Type()).Elem()
+					copied.Set(v)
+				}
+				copied.Field(i).Set(fixed)
+				continue
+			}
+			// 非导出的嵌入结构体：在副本上拿可写视图再处理，没改动就把副本丢掉
+			scratch := copied
+			if !scratch.IsValid() {
+				scratch = reflect.New(v.Type()).Elem()
+				scratch.Set(v)
+			}
+			view := writable(scratch.Field(i))
+			fixed, changed := fill(view)
 			if !changed {
 				continue
 			}
-			if !copied.IsValid() {
-				copied = reflect.New(v.Type()).Elem()
-				copied.Set(v)
-			}
-			copied.Field(i).Set(fixed)
+			view.Set(fixed)
+			copied = scratch
 		}
 		if copied.IsValid() {
 			return copied, true
