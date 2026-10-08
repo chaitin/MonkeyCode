@@ -43,6 +43,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
     auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
     runtime.lock                        runtime：同一 profile 只有一个运行时在跑的锁（操作系统持有，进程没了即释放；内容是持有者 PID）
+    credentials.lock                    runtime：serve、login、logout 改写凭据文件前拿的短事务锁（同样由操作系统持有，内容为空）
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
@@ -93,7 +94,7 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
-退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销（access token 快到期先续一次，删网关密钥，撤销两个 token，最后删文件），并兜底删文件。
+退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销（access token 快到期先续一次，删网关密钥，撤销两个 token，最后删文件；撤销期间一次新登录写进来的凭据不删），并兜底删文件。
 取消登录会关掉 login 子进程的 stdin：它中断回调等待与 token 交换，已拿到的 token 撤销；落盘指令写出之后只剩本机落盘，不再打断，凭据文件与账号索引不会对不上。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
 模型配置视图不会暴露网关密钥。

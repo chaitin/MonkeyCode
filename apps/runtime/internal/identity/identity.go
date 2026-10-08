@@ -23,10 +23,32 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/filelock"
 )
 
 // CredentialsFile 是 profile 下的凭据文件名。
 const CredentialsFile = "credentials.enc.json"
+
+// CredentialsLockFile 是凭据文件的跨进程锁（与凭据文件同目录）。serve、login、logout 三个进程改写凭据文件前都拿它，
+// 锁内只做"读一眼文件→决定→写或删"，网络请求都在锁外，所以别的进程最多占几毫秒。
+const CredentialsLockFile = "credentials.lock"
+
+// credentialsLockWait 是等凭据锁的上限：等这么久还拿不到，说明持有者卡住了
+const credentialsLockWait = 5 * time.Second
+
+// lockCredentials 拿凭据文件的跨进程锁，返回放锁函数。拿不到（持有者卡在锁里、目录不可写）就记一笔照常往下做：
+// 退回没有锁时的行为，也不让续期结果丢掉或退出登录卡死。
+func lockCredentials(profileDir string, log func(string)) func() {
+	lock, err := filelock.Acquire(filepath.Join(profileDir, CredentialsLockFile), credentialsLockWait)
+	if err != nil {
+		if log != nil {
+			log("credentials lock unavailable (" + err.Error() + "); going on without it")
+		}
+		return func() {}
+	}
+	return lock.Release
+}
 
 // ClientID 是 OAuth 公开客户端。
 const ClientID = "monkeyai-desktop"
@@ -503,6 +525,7 @@ func newer(a, b *TokenSet) *TokenSet {
 func (i *Identity) Adopt(handoff *Credentials) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	defer i.lockFile()()
 	var previous *Credentials
 	if i.state != nil && i.state.Server == handoff.Server {
 		previous = i.state
@@ -523,6 +546,14 @@ func (i *Identity) Adopt(handoff *Credentials) {
 		next.GatewayKey = previousKey
 	}
 	i.saveLocked(next)
+}
+
+// lockFile 拿凭据文件的跨进程锁（只存内存时不用）；调用方已经拿着 i.mu，顺序总是先 i.mu 后文件锁。
+func (i *Identity) lockFile() func() {
+	if i.o.Ephemeral {
+		return func() {}
+	}
+	return lockCredentials(i.o.ProfileDir, i.o.Log)
 }
 
 func (i *Identity) current() *Credentials {
@@ -549,9 +580,17 @@ func (i *Identity) SetKey(key *GatewayKey) {
 	if i.o.ServerURL == "" {
 		return
 	}
+	defer i.lockFile()()
 	next := &Credentials{Server: i.o.ServerURL}
+	var known *TokenSet
 	if current := i.current(); current != nil {
-		next.Tokens = current.Tokens
+		known = current.Tokens
+	}
+	next.Tokens = known
+	// 写之前看一眼文件：login 子命令刚写了另一套 token、这边还没采用，就把密钥加在它上面，不拿内存里的旧 token 盖掉
+	if stored := i.loginWrote(known); stored != nil {
+		i.o.Log("adopting credentials written by a login")
+		next.Tokens, next.UserID = stored.Tokens, stored.UserID
 	}
 	next.GatewayKey = key
 	i.saveLocked(next)
@@ -612,14 +651,14 @@ func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
 	return found
 }
 
-// loginWrote 在续期的结果写回之前再看一眼文件：login 子命令可能趁续期在途时替这个账号写了另一套 token，
-// 文件为准，旧 lineage 续出来的结果不能盖掉它。
+// loginWrote 在写回之前（拿着凭据锁）再看一眼文件：login 子命令可能趁续期在途时替这个账号写了另一套 token，
+// 文件为准，旧 lineage 续出来的结果不能盖掉它。known 为空表示内存里没有 token，文件里有可用的就算。
 func (i *Identity) loginWrote(known *TokenSet) *Credentials {
 	if i.o.Ephemeral || i.o.AccessToken != "" {
 		return nil
 	}
 	stored, err := ReadCredentials(i.file, i.o.DataKey)
-	if err != nil || !i.usable(stored) || stored.Tokens.RefreshToken == known.RefreshToken {
+	if err != nil || !i.usable(stored) || (known != nil && stored.Tokens.RefreshToken == known.RefreshToken) {
 		return nil
 	}
 	return stored
@@ -705,6 +744,8 @@ func (i *Identity) fresh(ctx context.Context) string {
 		defer i.mu.Unlock()
 		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录；续期在途时 login 写了新一套就换上它，不能把它删掉
 		if code == "invalid_grant" && i.current() != nil && i.current().Tokens == tokens {
+			// 看文件和丢 token 在凭据锁里一起做：看完之后 login 再写的那套不会被这次删掉
+			defer i.lockFile()()
 			if stored := i.loginWrote(tokens); stored != nil {
 				i.o.Log("adopting credentials written by a login")
 				i.state = stored
@@ -731,7 +772,8 @@ func (i *Identity) fresh(ctx context.Context) string {
 		}
 		return ""
 	}
-	// 续期在途时 login 写了新一套：以文件为准，续出来的这套撤销
+	// 续期在途时 login 写了新一套：以文件为准，续出来的这套撤销。看文件和写回在凭据锁里一起做，中间别的进程插不进来
+	defer i.lockFile()()
 	if stored := i.loginWrote(tokens); stored != nil {
 		go revokeTokens(context.Background(), endpoints, renewed)
 		i.o.Log("adopting credentials written by a login")
@@ -868,6 +910,8 @@ func (i *Identity) Logout(ctx context.Context) {
 	if current != nil && current.Tokens != nil {
 		sets = append(sets, current.Tokens)
 	}
+	// 读文件和删文件在凭据锁里一起做：读到的那套会被撤销，读完之后 login 再写的不会被这次删掉
+	release := i.lockFile()
 	if !i.o.Ephemeral {
 		if stored, err := ReadCredentials(i.file, i.o.DataKey); err == nil && i.usable(stored) && (len(sets) == 0 || stored.Tokens.RefreshToken != sets[0].RefreshToken) {
 			sets = append(sets, stored.Tokens)
@@ -875,6 +919,7 @@ func (i *Identity) Logout(ctx context.Context) {
 	}
 	i.signedOut++
 	i.saveLocked(nil)
+	release()
 	server := i.o.ServerURL
 	i.mu.Unlock()
 	if len(sets) == 0 || server == "" {
@@ -913,10 +958,11 @@ func (i *Identity) saveLocked(value *Credentials) {
 
 // RevokeStoredCredentials 由宿主或 logout 子命令调用：access token 快到期就先续一次，用它删这台设备的网关密钥，
 // 再撤销两个 token，最后删文件。撤销失败也删文件——服务端那边到期自会失效，本机不能留着凭据。
+// 撤销走网络、可能要好几秒，凭据锁不拿着它：最后在锁里核对文件还是开头读到的那份再删，这期间一次新登录写进来的凭据留着。
 func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []byte, log func(string)) {
 	file := filepath.Join(profileDir, CredentialsFile)
-	defer os.Remove(file)
 	stored, err := ReadCredentials(file, dataKey)
+	defer deleteUnlessReplaced(profileDir, dataKey, stored, log)
 	if err != nil {
 		log("stored credentials unreadable; deleting them without revocation")
 		return
@@ -958,4 +1004,16 @@ func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []b
 	if replaced != nil {
 		revokeTokens(ctx, endpoints, replaced)
 	}
+}
+
+// deleteUnlessReplaced 在凭据锁里删凭据文件，除非它已经换成了另一套 token（开头读的时候没有 token 或读不出来，现在却有了）。
+func deleteUnlessReplaced(profileDir string, dataKey []byte, read *Credentials, log func(string)) {
+	file := filepath.Join(profileDir, CredentialsFile)
+	defer lockCredentials(profileDir, log)()
+	now, err := ReadCredentials(file, dataKey)
+	if err == nil && now != nil && now.Tokens != nil && (read == nil || read.Tokens == nil || now.Tokens.RefreshToken != read.Tokens.RefreshToken) {
+		log("credentials were replaced by a new login during logout; keeping them")
+		return
+	}
+	_ = os.Remove(file)
 }

@@ -219,8 +219,26 @@ function cancelAccountLogin(): void {
   pendingLogin?.abort(new CodedError(ErrorCode.loginCancelled))
 }
 
-async function login(server: ServerConfig): Promise<AuthStatus> {
+/**
+ * 会写或删运行时凭据文件的账号操作排成一队：登录（包括切到要重新登录的账号）、退出、移除账号。
+ * 退出还在撤销时开始的一次登录要等退出做完，不然退出最后兜底删凭据文件会把新登录刚写的删掉、把当前账号清空，
+ * 而 auth.json 记着已登录。切到已登录的账号只改索引，不排队，退出等运行时撤销时也能马上切过去。
+ * 新来的操作先取消还在等浏览器的登录，免得排在一次可能要等好几分钟的授权后面。
+ */
+let accountQueue: Promise<unknown> = Promise.resolve()
+let accountTickets = 0
+/** run 拿到的 superseded() 为真表示排队期间又来了新操作：还没开始的登录就此作废（新操作原本就会取消它） */
+function accountOperation<T>(run: (superseded: () => boolean) => Promise<T>): Promise<T> {
   cancelAccountLogin()
+  const ticket = ++accountTickets
+  const next = accountQueue.catch(() => {}).then(() => run(() => accountTickets !== ticket))
+  accountQueue = next.catch(() => {})
+  return next
+}
+
+async function login(server: ServerConfig, superseded: () => boolean = () => false): Promise<AuthStatus> {
+  cancelAccountLogin()
+  if (superseded()) throw new CodedError(ErrorCode.loginCancelled)
   requireSecureStorage()
   const attempt = new AbortController()
   pendingLogin = attempt
@@ -312,12 +330,12 @@ export function getDataKey(accountId: string): string {
   return key
 }
 
-async function switchAccount(id: string): Promise<AuthStatus> {
+async function switchAccount(id: string, superseded: () => boolean = () => false): Promise<AuthStatus> {
   const f = accountsState()
   const account = f.accounts.find((a) => a.id === id)
   if (!account) throw new Error(ErrorCode.unknownAccount)
   // 退出过登录的账号切回去要重新登录（登录的是谁就切到谁）
-  if (!isLoggedIn(id)) return login(account.server)
+  if (!isLoggedIn(id)) return login(account.server, superseded)
   const lastUsedAt = new Date().toISOString()
   return statusOf(writeAccounts({ ...f, accounts: f.accounts.map((a) => (a.id === id ? { ...a, lastUsedAt } : a)), currentId: id, lastServer: account.server }))
 }
@@ -359,13 +377,13 @@ export function setupAccounts(): void {
     if (!isValidServer(args[0])) throw new Error(ErrorCode.invalidServer)
     return [args[0]]
   }, async (_event, server) => {
-    const r = await login(server).catch((error: unknown) => { throw loginFailure(error) })
+    const r = await accountOperation(superseded => login(server, superseded)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
   handle('auth:cancelLogin', none, () => cancelAccountLogin())
   handle('auth:logout', none, async () => {
-    const r = await logout()
+    const r = await accountOperation(logout)
     notifyAccountChanged()
     return r
   })
@@ -377,17 +395,19 @@ export function setupAccounts(): void {
   }
   handle('accounts:switch', accountId, async (_event, id) => {
     // 切回没有 token 的账号会重新走浏览器登录，失败形态与 auth:login 相同
-    const r = await switchAccount(id).catch((error: unknown) => { throw loginFailure(error) })
+    const r = await (isLoggedIn(id) ? switchAccount(id) : accountOperation(superseded => switchAccount(id, superseded))).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
   // 第二个参数是“连本机数据一起删”，省略按保留
   const accountRemoval = (args: unknown[]): [string, boolean] => [...accountId(args), args[1] === undefined ? false : flag(args[1], ErrorCode.invalidRequest)]
   handle('accounts:remove', accountRemoval, async (_event, id, deleteData) => {
-    if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
-    await beforeAccountUpdate(id)
-    await beforeAccountRemoval(id, deleteData)
-    const r = await removeAccount(id, deleteData)
+    const r = await accountOperation(async () => {
+      if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
+      await beforeAccountUpdate(id)
+      await beforeAccountRemoval(id, deleteData)
+      return removeAccount(id, deleteData)
+    })
     notifyAccountChanged()
     return r
   })

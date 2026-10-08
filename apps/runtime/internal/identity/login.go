@@ -322,6 +322,8 @@ func (s *Session) Save(profileDir string, dataKey []byte) error {
 	}
 	file := filepath.Join(profileDir, CredentialsFile)
 	next := &Credentials{Server: s.server, UserID: s.User.ID, Tokens: s.tokens}
+	// 读旧文件和写新文件在凭据锁里一起做：读完之后 serve 才建的网关密钥、才续出的 token 不会被这次写盖掉而不自知
+	release := lockCredentials(profileDir, s.log)
 	previous, readErr := ReadCredentials(file, dataKey)
 	if readErr != nil {
 		s.log("previous credentials unreadable; replacing them")
@@ -338,8 +340,10 @@ func (s *Session) Save(profileDir string, dataKey []byte) error {
 			replaced = previous.Tokens
 		}
 	}
-	// 先落盘再撤销被顶掉的那套：撤销要走网络，写失败或中途被杀时文件里不能只剩已撤销的 token
-	if err := writeCredentials(file, dataKey, next); err != nil {
+	// 先落盘再撤销被顶掉的那套：撤销要走网络，写失败或中途被杀时文件里不能只剩已撤销的 token；撤销在锁外
+	err := writeCredentials(file, dataKey, next)
+	release()
+	if err != nil {
 		return &OAuthError{Code: "credentials_write_failed", Message: err.Error()}
 	}
 	if replaced != nil {

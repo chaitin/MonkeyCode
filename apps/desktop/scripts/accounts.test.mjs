@@ -233,6 +233,50 @@ test('cancelling while stopping a previous runtime prevents late login credentia
   assert.deepEqual(f.logins, [], 'the runtime never got a save instruction')
 })
 
+test('a login started while a logout is still revoking waits for it, so the logout does not delete the new credentials', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let release
+  const revoking = new Promise(resolve => { release = resolve })
+  let logoutDone = false
+  // 运行时撤销得慢（最多 10 秒），最后没能确认：main 再跑 logout 子命令、兜底删文件
+  f.accounts.setLogoutHook(async () => { await revoking; return false })
+  const logout = f.handlers.get('auth:logout')({}).then(() => { logoutDone = true })
+  await new Promise(resolve => setImmediate(resolve))
+  const login = f.login(oldServer)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(f.logins.length, 0, 'the login waits for the logout instead of running beside it')
+  release()
+  await logout
+  const status = await login
+  assert.equal(logoutDone, true)
+  assert.equal(f.logouts.length, 1)
+  assert.equal(f.logins.length, 1)
+  assert.equal(existsSync(f.runtimeCredentials(userId)), true, 'the credentials the new login wrote survive')
+  assert.equal(f.readIndex().currentId, userId, 'the logout finishing does not clear the account the login just chose')
+  assert.equal(f.readAuth(userId).loggedIn, true)
+  assert.equal(status.loggedIn ?? true, true)
+})
+
+test('a login still waiting its turn gives way to a later account operation instead of opening the browser', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let release
+  const revoking = new Promise(resolve => { release = resolve })
+  f.accounts.setLogoutHook(async () => { await revoking; return true })
+  const first = f.handlers.get('auth:logout')({})
+  await new Promise(resolve => setImmediate(resolve))
+  const login = f.login(oldServer)
+  const rejected = assert.rejects(login, /login_cancelled/)
+  const second = f.handlers.get('auth:logout')({})
+  release()
+  await first
+  await rejected
+  await second
+  assert.deepEqual(f.opened, [], 'the superseded login never opened the browser')
+  assert.equal(f.logins.length, 0)
+})
+
 test('unavailable secure storage prevents login and new data keys but still permits local logout', async t => {
   const f = fixture(t)
   f.seed(userId)
