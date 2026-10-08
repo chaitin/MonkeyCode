@@ -94,11 +94,12 @@ func Start(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// Close 停止接受连接并立即断开已有连接；关停流程不能被不回应的对端拖住。
+// Close 停止接受连接并立即断开已有连接：不做关闭握手（Close 会等对端的关闭帧，不回应的对端每条要等 5 秒，
+// 串起来就吃光了 9 秒的退出预算，会话落盘与引擎收尾就来不及做）。页面与能力进程把断开当作重连信号，不需要握手。
 func (s *Server) Close() {
 	s.closing.Do(func() {
 		s.conns.Range(func(key, _ any) bool {
-			_ = key.(*websocket.Conn).Close(websocket.StatusGoingAway, "shutdown")
+			_ = key.(*websocket.Conn).CloseNow()
 			return true
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownGraceLimit)
