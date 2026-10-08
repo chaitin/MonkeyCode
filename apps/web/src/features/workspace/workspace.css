@@ -72,8 +72,16 @@
   min-width: 0;
   overflow: hidden;
 }
-.workspace-tab-body[hidden] {
+.workspace-tab-body[hidden],
+.workspace-embedded-browser[hidden] {
   display: none;
+}
+/* 原生浏览器按占位区域的尺寸显示；外层必须分到剩余高度，加载后不能随空内容收缩。 */
+.workspace-embedded-browser {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 .workspace-file-view,
 .workspace-files,
