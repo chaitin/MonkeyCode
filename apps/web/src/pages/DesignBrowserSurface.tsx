@@ -53,7 +53,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
     })
   }
   useEffect(() => {
-    if (!deck) return
+    if (!deck || !active) return
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
       const target = event.target
@@ -67,7 +67,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       window.removeEventListener('keydown', onKey)
       stop?.()
     }
-  }, [deck])
+  }, [deck, active])
   const published = useCanvasBrowserNavigation(scope, { designPath, nodes: slides, focusedNodeId: node?.id, revision, deck }, active)
   const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
     {slides.map((item, pageIndex) => <li key={item.id}>
@@ -80,6 +80,5 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane scope={scope} active={active} navigation={published ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} />
+  return <BrowserPane scope={scope} active={active} navigation={published ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} pageTurnUrl={deck && pages ? published?.url : undefined} />
 }
-

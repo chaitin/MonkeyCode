@@ -8,6 +8,62 @@ import { createSourceLoader } from './helpers/load-source.ts'
 const scope = { accountId: 'account', sessionId: 'session' }
 const nodes = [{ id: 'page', type: 'html', title: '首页', entry: 'artifacts/page/index.html' }]
 
+test('HTML preview defaults to page keyboard input and enables slide keys only explicitly', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const shown: Array<[string, boolean]> = []
+  let native: { show(area: object): Promise<void> } | undefined
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@/entities/design-canvas/html-artifact': { presentPrototypeMedia: (content: string) => content },
+    '@/services/host': { host: { kind: 'electron', htmlPreview: {
+      create: async () => 'monkeyai-preview://page/1.html', revoke: async () => {},
+      show: async (url: string, _area: object, pageTurns: boolean) => { shown.push([url, pageTurns]) },
+    } } },
+    './NativeViewport': { NativeViewport: (props: { show(area: object): Promise<void> }) => { native = props; return React.createElement('div', null) } },
+  })
+  const { HtmlPreview } = loader.load(loader.source('features/workspace/HtmlPreview.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  for (const pageTurns of [undefined, true, false]) {
+    await React.act(async () => root.render(React.createElement(HtmlPreview, { scope, path: '/snake.html', content: '<canvas></canvas>', pageTurns })))
+    assert.ok(native)
+    await native.show({ x: 0, y: 0, width: 400, height: 300 })
+    assert.deepEqual(shown.at(-1), ['monkeyai-preview://page/1.html', pageTurns === true])
+  }
+})
+
+test('only a visible deck enables page turns, using its published slide address', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const published = { id: 1, url: 'http://127.0.0.1:1234/files/slide' }
+  const seen: Array<{ pageTurnUrl?: string }> = []
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { pageTurnUrl?: string }) => { seen.push(props); return null } },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
+    '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => published },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  for (const [deck, active] of [[false, true], [true, true], [true, false]]) {
+    await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+      scope, designPath: '.monkeyai/design/1', nodes, deck, active, navigation: null,
+    })))
+    assert.equal(seen.at(-1)?.pageTurnUrl, deck ? published.url : undefined)
+    const event = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    await React.act(async () => window.dispatchEvent(event))
+    assert.equal(event.defaultPrevented, deck && active, 'inactive decks and prototypes must not consume space')
+  }
+})
+
 test('web prototype is selectable and PPTX stays unavailable while creating a task', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

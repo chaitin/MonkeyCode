@@ -30,6 +30,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
     if (next) setChosenId(next.id)
   }
   useEffect(() => {
+    if (!deck) return
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
       const target = event.target
@@ -43,7 +44,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       window.removeEventListener('keydown', onKey)
       stop?.()
     }
-  }, [index, nodes])
+  }, [deck, index, nodes])
   const path = node ? `${designPath}/${node.entry}` : undefined
 
   useEffect(() => {
@@ -90,9 +91,8 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       {!path ? <p role="status">{deck ? '等待生成幻灯片 HTML 页面' : '等待生成网页原型'}</p>
         : error ? <p role="alert">预览加载失败，请检查页面文件。</p>
           : page?.path !== path ? <p role="status">正在加载预览…</p>
-            : <div className="design-artifact-preview-frame"><HtmlPreview key={`${path}:${revision}:${refresh}`} scope={scope} path={path} content={deck ? fitSlidePreview(page.content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : page.content} /></div>}
+            : <div className="design-artifact-preview-frame"><HtmlPreview key={`${path}:${revision}:${refresh}`} scope={scope} path={path} pageTurns={deck} content={deck ? fitSlidePreview(page.content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : page.content} /></div>}
     </div>
     </div>
   </div>
 }
-

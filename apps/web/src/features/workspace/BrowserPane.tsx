@@ -9,7 +9,7 @@ import { host } from '@/services/host'
 import { DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -18,6 +18,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   sidebar?: ReactNode
   /** 幻灯片信箱是深色，圆角裁切露出来的底要跟着变，避免白边。 */
   letterbox?: boolean
+  pageTurnUrl?: string
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -180,9 +181,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   }, [activeTab])
   const viewScope: BrowserTarget = design ? { ...scope, tabId: activeTab } : scope
   const viewport = (
-    <NativeViewport identity={JSON.stringify(viewScope)} active={active && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
-      show={bounds => host.browser.show(viewScope, bounds)} onShown={accept} hide={() => host.browser.hide(viewScope)}
+      show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
       {error ? (
         <div className="workspace-placeholder" role="alert">

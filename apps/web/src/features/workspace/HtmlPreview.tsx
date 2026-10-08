@@ -11,9 +11,10 @@ interface Props {
   scope: WorkspaceScope
   path: string
   content: string
+  pageTurns?: boolean
 }
 
-export function HtmlPreview({ scope, path, content }: Props) {
+export function HtmlPreview({ scope, path, content, pageTurns = false }: Props) {
   const previewContent = useMemo(() => presentPrototypeMedia(content), [content])
   const { t } = useTranslation()
   const [page, setPage] = useState<(Props & { url?: string; error?: boolean }) | null>(null)
@@ -43,5 +44,5 @@ export function HtmlPreview({ scope, path, content }: Props) {
   const current = page?.scope.accountId === scope.accountId && page?.scope.sessionId === scope.sessionId && page.path === path && page.content === content ? page : null
   if (current?.error) return <div className="file-panel-empty" role="alert">{t('files.loadError')}</div>
   if (!current?.url) return <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>
-  return <HtmlPreviewViewport key={current.url} url={current.url} />
+  return <HtmlPreviewViewport key={current.url} url={current.url} pageTurns={pageTurns} />
 }

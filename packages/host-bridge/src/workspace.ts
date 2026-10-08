@@ -5,11 +5,12 @@ export interface WorkspaceScope {
 export interface HtmlPreviewHost {
   /** 为已经读出的 HTML 分配独立来源；文件读取仍经 ACP。 */
   create(scope: WorkspaceScope, path: string, content: string): Promise<string>
-  show(url: string, bounds: BrowserBounds): Promise<void>
+  /** 仅幻灯片预览开启 pageTurns；普通 HTML 的按键交给页面。 */
+  show(url: string, bounds: BrowserBounds, pageTurns?: boolean): Promise<void>
   hide(url: string): Promise<void>
   capture(url: string): Promise<string>
   revoke(url: string): Promise<void>
-  /** 预览视图获得焦点时，左右方向键由宿主转回页面翻页。 */
+  /** 已开启翻页的预览获得焦点时，左右方向键和空格由宿主转回页面。 */
   onPageTurn?(listener: (delta: 1 | -1) => void): () => void
 }
 export interface BrowserBounds {
@@ -37,7 +38,8 @@ export interface ChromeProfileOffer {
 }
 export type BrowserTarget = WorkspaceScope & { tabId?: string }
 export interface BrowserHost {
-  show(scope: BrowserTarget, bounds: BrowserBounds): Promise<BrowserState>
+  /** 仅当前地址与 pageTurnUrl 相同的幻灯片页面启用方向键和空格翻页。 */
+  show(scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): Promise<BrowserState>
   hide(scope: BrowserTarget): Promise<void>
   close(scope: BrowserTarget): Promise<void>
   capture(scope: BrowserTarget): Promise<string>
