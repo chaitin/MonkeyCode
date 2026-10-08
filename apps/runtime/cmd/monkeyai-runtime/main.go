@@ -2,7 +2,9 @@
 //
 //	serve  --profile-dir <dir> --engine-bin <path> [--permission-mode auto]
 //	       stdin 第一行收 init（serverUrl、userId、deviceName、dataKey、token、clientVersion、platform、webOrigin，
-//	       可选 credentials 交接），起本机 HTTP 面，stdout 报 {"event":"ready","version","port"}；stdin 关闭或 SIGTERM 即收尾
+//	       可选 credentials 交接），起本机 HTTP 面，stdout 报 {"event":"ready","version","port"}；stdin 关闭或 SIGTERM 即收尾。
+//	       同一 profile 同时只有一个 serve：profile 里的 runtime.lock 由操作系统持有（进程没了就释放），
+//	       被占用时 stdout 报 {"event":"error","reason":"profile_locked","pid"} 并以 1 退出
 //	login  --server <url> [--profile-dir <dir>] [--no-browser] [--lang zh-CN|en-US] [--user <id>]
 //	       stdin 第一行收 {"type":"init","dataKey"?}；stdout 先报 {"event":"authorize","url"}。
 //	       给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
@@ -37,6 +39,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
 )
 
 // 宿主等 10 秒后强杀并在同一 profile 上拉起新进程；必须更早自行退出，避免两个运行时并存
@@ -266,6 +269,20 @@ func serve(args []string) int {
 		logf("profile dir: %v", err)
 		return 1
 	}
+	// 同一 profile 同时只能有一个运行时（两个一起改会话、草稿与凭据文件会互相覆盖）：
+	// 被占着（多半是正在退出的旧进程）就报 profile_locked 退出，宿主按退避重试
+	lock, err := profilelock.Acquire(*profileDir)
+	if err != nil {
+		var locked *profilelock.LockedError
+		if errors.As(err, &locked) {
+			emit("error", map[string]any{"reason": "profile_locked", "pid": locked.PID})
+			logf("profile is in use by another runtime (pid %d)", locked.PID)
+			return 1
+		}
+		logf("profile lock: %v", err)
+		return 1
+	}
+	defer lock.Release()
 
 	dataKey, _ := boot.DataKeyBytes()
 	a, err := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName, ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials, Log: func(line string) { logf("%s", line) }})

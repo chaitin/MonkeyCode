@@ -83,11 +83,13 @@ type Logger = ReturnType<typeof runtimeOutputLogger>
 function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Logger): void {
   const line = raw.trim()
   if (!line) return
-  let event: { event?: unknown; port?: unknown; version?: unknown } | null = null
+  let event: { event?: unknown; port?: unknown; version?: unknown; reason?: unknown } | null = null
   if (line.startsWith('{')) {
     try { event = JSON.parse(line) } catch { event = null }
   }
   if (!event || event.event !== 'ready') {
+    // 起不来的原因（例如 profile 被还没退干净的旧运行时占着：profile_locked）进控制台；进程退出后按退避重试
+    if (event?.event === 'error' && child === proc) console.error(`[main] runtime refused to start: ${typeof event.reason === 'string' ? event.reason : 'unknown'}`)
     logger.write(line + '\n')
     return
   }

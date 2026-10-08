@@ -42,6 +42,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   profiles/<accountId>/
     auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
+    runtime.lock                        runtime：同一 profile 只有一个运行时在跑的锁（操作系统持有，进程没了即释放；内容是持有者 PID）
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目

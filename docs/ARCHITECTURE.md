@@ -362,6 +362,6 @@ ui, protocol           → 无
 | 3 | Scheduler | 无 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |
-| 2 / 9 | S5：删掉 `packages/runtime`、stdio 入口、profile 单实例锁 | TS 内核仍在仓库（契约对照）；Go 运行时已随安装包分发，Windows 补签在发布流程核验，CI 有 Windows job |
+| 2 / 9 | S5：删掉 `packages/runtime`、stdio 入口 | TS 内核仍在仓库（契约对照）；Go 运行时已随安装包分发，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
 | 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | sharp、引擎二进制、内置专家在 runtime 启动路径上，任一失败则对话全部不可用 |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |
