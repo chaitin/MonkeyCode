@@ -28,7 +28,7 @@
     "package:linux": "node scripts/package.mjs --linux --x64",
     "package:win": "node scripts/package.mjs --win --x64",
     "package:mac": "node scripts/package.mjs --mac",
-    "test:package": "node --test scripts/package.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/engine-source.test.mjs scripts/version.test.mjs scripts/package-fuses.test.mjs",
+    "test:package": "node --test scripts/package.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/engine-source.test.mjs scripts/engine-models.test.mjs scripts/version.test.mjs scripts/package-fuses.test.mjs",
     "brand": "node scripts/brand.mjs",
     "version:date": "node scripts/version.mjs"
   },

@@ -33,11 +33,11 @@ git -C vendor/ohmyagent fetch origin
 git -C vendor/ohmyagent checkout --detach <经过验证的commit>
 git add vendor/ohmyagent
 pnpm engine
-git add packages/protocol/src/engine-models.json
+git add packages/protocol/src/engine-models.json apps/runtime/internal/models/engine-models.json
 git commit -m "chore: 更新内置 Agent"
 ```
 
-`pnpm engine` 同步桌面的模型能力表（思考档位、上下文、输出上限、图片输入）。子模块指针及该能力表应在同一次提交中更新。
+`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；两份不一致时 `pnpm test:runtime-go` 直接失败。
 
 ## 更新模型品牌图标
 
