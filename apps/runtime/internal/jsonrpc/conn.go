@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
 )
@@ -41,6 +42,9 @@ func (r *Router) lookup(method string) (Handler, bool) {
 	handler, ok := r.methods[method]
 	return handler, ok
 }
+
+// writeTimeout 是一帧写出的上限；本机回环上 256 MiB 也用不了这么久
+const writeTimeout = 30 * time.Second
 
 // Conn 是一条 JSON-RPC 连接：收对端的请求与通知按 Router 分发，自己也能向对端发请求与通知。
 // 写出的消息按调用顺序落到传输层；每个收到的请求在自己的 goroutine 里处理。
@@ -185,7 +189,10 @@ func (c *Conn) send(message *Message) {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	if err := c.transport.Write(c.ctx, data); err != nil {
+	// 发送经常在管理器锁内进行：对端不读时不能让整个运行时跟着卡住，超时就当这条连接死了
+	ctx, cancel := context.WithTimeout(c.ctx, writeTimeout)
+	defer cancel()
+	if err := c.transport.Write(ctx, data); err != nil {
 		c.cancel()
 	}
 }
