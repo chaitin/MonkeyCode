@@ -1,0 +1,45 @@
+{
+  "id": "d717e504-59b3-4b10-af52-7d60a7788467",
+  "cwd": "/nonexistent/monkeyai-fixture/workspace",
+  "title": "echo:第二个会话",
+  "titleSource": "prompt",
+  "pinned": true,
+  "model": "model",
+  "resourceRevision": 1,
+  "resourceIds": [],
+  "resourcePreferences": {
+    "enabled": {},
+    "tool_states": {},
+    "builtin_tools": {
+      "whitelist": [],
+      "blacklist": []
+    },
+    "connector_bindings": {}
+  },
+  "resourcePreferencesRevision": 1,
+  "skillSelectionVersion": 2,
+  "thinking": {
+    "enabled": true,
+    "effort": "medium"
+  },
+  "mode": "auto",
+  "status": "idle",
+  "createdAt": "2026-10-07T10:38:49.501Z",
+  "updatedAt": "2026-10-07T10:38:49.619Z",
+  "context": {
+    "used": 25,
+    "window": 2000
+  },
+  "files": [],
+  "schema_version": 1,
+  "replay_version": 11,
+  "engine": "ohmyagent",
+  "engine_session_id": "d717e504-59b3-4b10-af52-7d60a7788467",
+  "replay_generation": "04062f68-df23-4593-ad4c-d3828a9957f7",
+  "last_event_seq": 10,
+  "replay_applied_seq": 10,
+  "events_offset": 2749,
+  "replay_bytes": 342,
+  "message_count": 2,
+  "view_seq": 13
+}

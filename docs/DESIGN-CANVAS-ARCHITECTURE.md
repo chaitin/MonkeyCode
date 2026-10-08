@@ -1,6 +1,6 @@
 # MonkeyAI 本地无限设计画布架构
 
-> 状态：方案草案
+> 状态：方案草案。画布与媒体已拆成独立的设计能力进程（apps/design-provider），接入方式以 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 4、6 节为准；本文中经 runtime 的 `_monkeyai/design/*` 方法已改为设计能力的 MCP 工具。
 >
 > 本文定义 MonkeyAI 本地无限设计画布的目标架构与首期实现边界。设计能力本身保留完整闭环；首期只限制画布节点类型为图片和 HTML。系统暂不实现 OhMyDesign 的产物同步与版本管理；模板、设计风格和 Design System 通过客户端既有 OhMyDesign 资源 API 按需获取，但基础设计能力不依赖这些远端资源。
 
@@ -72,24 +72,28 @@ MonkeyAI 应在未接入 OhMyDesign、未登录或离线时仍具备完整的基
 
 ```text
 MonkeyAI Desktop
-├── Web Renderer
-│   └── Infinite Canvas UI
+├── Web Renderer（apps/web）
+│   └── Infinite Canvas UI：经 runtime 的 /cap/monkeyai-design/mcp 调设计能力、收画布通知
 │       ├── Viewport / Pan / Zoom
 │       ├── Selection / Drag / Resize
 │       ├── Image Renderer
 │       └── HTML Renderer
 │
-├── Runtime
-│   ├── Canvas Store
-│   ├── Canvas Operations
+├── Runtime（apps/runtime，Go）
+│   ├── 能力注册与会话编排（capability/session，新建时的 creating 阶段）
+│   ├── /cap 代理：界面经它调能力的 MCP
+│   └── 把能力的 MCP 服务写进 OMA 的 resource_config
+│
+├── 设计能力（apps/design-provider，独立进程）
+│   ├── Canvas Store / Canvas Operations
 │   ├── Asset Store
 │   ├── History / Recovery
-│   ├── Preview / Screenshot
+│   ├── Preview / Screenshot（经 runtime 调 monkeyai-render）
 │   ├── Design Jury State
-│   ├── Local Canvas MCP
-│   └── Design Session Coordinator
+│   ├── Canvas MCP（monkeyai-canvas）与 Media MCP（monkeyai-media）：给引擎
+│   └── 界面 MCP（monkeyai-design）
 │
-├── Bundled Design Resources
+├── Bundled Design Resources（packages/design-expert）
 │   ├── Design Expert
 │   ├── Canvas Workflow
 │   ├── HTML / Image Design Skills
@@ -106,7 +110,7 @@ MonkeyAI Desktop
     ├── 加载 Design Expert
     ├── 执行 Skill / Workflow
     ├── 生成和修改设计内容
-    └── 调用 Local Canvas MCP
+    └── 调用 monkeyai-canvas / monkeyai-media
 ```
 
 核心边界：
@@ -119,9 +123,9 @@ MonkeyAI Desktop
 
 ### 3.1 Expert 与执行位置演进
 
-当前阶段以快速调试设计效果为目标：Canvas MCP、画布文件和真实预览继续运行在 MonkeyAI Client；OMA 仍由本地 Runtime 驱动。Design Expert 已拆成独立版本化 Bundle `packages/design-expert`，由 Client 打包并加载，但不再属于 Runtime 源码的一部分。
+当前阶段以快速调试设计效果为目标：Canvas MCP、Media MCP、画布文件和真实预览都在设计能力进程（`apps/design-provider`）里，随客户端分发；OMA 由本地 Go 运行时驱动。设计能力经能力协议向运行时注册，运行时把 `monkeyai-canvas`、`monkeyai-media` 连同会话头写进设计会话的引擎配置（[运行时架构](RUNTIME-ARCHITECTURE.md) 第 4、6 节）。Design Expert 是独立版本化 Bundle `packages/design-expert`，设计能力在清单的 `provides.experts` 里交给运行时发布。
 
-Bundle 的 `bundle.json` 固定声明 Expert ID、语义版本、入口和所需 Host Tools；Runtime 加载时验证能力清单并计算完整内容 SHA-256。当前客户端加载路径保留为兼容执行方式。
+Bundle 的 `bundle.json` 固定声明 Expert ID、语义版本、入口和所需 Host Tools；运行时发布时校验它要求的工具与服务都由这项能力提供，并计算完整内容 SHA-256。
 
 未来 Agent Runtime 可用后，部署边界调整为：
 
@@ -130,7 +134,7 @@ Agent Runtime: OMA + Design Expert Bundle + Media MCP
 MonkeyAI Client: Canvas MCP + Canvas Store + Electron Renderer
 ```
 
-当前 `monkeyai-media` 作为 Runtime 内部独立模块运行，首个 Agnes Adapter 支持真实文生图，模型名随 Tool Call 动态传入，Provider 连接配置由 Runtime 注入。未来同一 Expert Bundle 内置到 Agent Runtime，Client 仅发送 Expert ID/版本；Canvas MCP 不迁移，通过 Agent Runtime 提供的 Host Tool Relay 调用；Media MCP 整体迁往 Agent Runtime。远程执行和 Expert 传输协议不在当前阶段实现。
+当前 `monkeyai-media` 是设计能力进程里的独立模块，首个 Agnes Adapter 支持真实文生图，模型名随 Tool Call 动态传入，网关地址与调用密钥由设计能力经 `_monkeyai/gateway/image-model` 向运行时要（只对能力进程开放）。未来同一 Expert Bundle 内置到 Agent Runtime，Client 仅发送 Expert ID/版本；Canvas MCP 不迁移，通过 Agent Runtime 提供的 Host Tool Relay 调用；Media MCP 整体迁往 Agent Runtime。远程执行和 Expert 传输协议不在当前阶段实现。
 
 ## 4. MonkeyAI 职责
 
@@ -236,7 +240,7 @@ Canvas Operation 是以下能力的共同基础：
 
 所有路径都必须经过标准化和边界检查：
 
-- `canvas.json` 只由 MonkeyAI Runtime 写入；
+- `canvas.json` 只由设计能力进程写入；
 - OMA 只写 Host 分配的 HTML Artifact 目录；
 - 图片通过资产导入接口进入 `assets/images/`；
 - 预览和历史目录只由 MonkeyAI 管理；
@@ -325,7 +329,7 @@ HTML 节点是画布中的一种节点，不是整个设计任务的唯一入口
 
 ### 4.6 Local Canvas MCP
 
-MonkeyAI Runtime 提供仅本机可访问的 MCP Server。第一阶段工具：
+设计能力进程提供仅本机可访问的 MCP Server `monkeyai-canvas`：引擎直接连它（不经 `/cap`），服务本身无会话，按运行时写进引擎配置的 `X-MonkeyAI-Session-ID` 区分会话。界面另用 `monkeyai-design`，经运行时的 `/cap` 代理。第一阶段工具：
 
 ```text
 canvas_get_document
@@ -356,28 +360,26 @@ canvas_delete_node
 
 ```text
 OMA 调用 canvas_create_html
-→ MonkeyAI 创建节点和 Artifact 目录
+→ 设计能力创建节点和 Artifact 目录
 → 返回 nodeId 与受控 artifactPath
 → OMA 写入 index.html 和节点资源
 → OMA 调用 canvas_commit_html
-→ MonkeyAI 校验入口文件
-→ MonkeyAI 更新节点并通知 UI
-→ MonkeyAI 渲染真实预览
+→ 设计能力校验入口文件
+→ 设计能力更新节点，经 monkeyai-design 的通知推给界面（通知流断过时界面接上后自己补读画布）
+→ 设计能力经 monkeyai-render 渲染真实预览
 → OMA 生成五视角结构化评审并调用 design_jury_submit
 → 未通过则按 must-fix 修改并重新评审，最多三轮
 ```
 
 ### 4.7 Design Session Coordinator
 
-创建本地设计会话时，MonkeyAI 负责：
+创建本地设计会话时（界面只发一次 `session/new { _meta.capabilities.design: <选择> }`）：
 
-1. 创建独立 `canvasId`；
-2. 初始化本地画布目录；
-3. 启动或配置 Local Canvas MCP；
-4. 自动选择 Design Expert；
-5. 将 Canvas MCP 写入 OMA `resource_config.mcp_config`；
-6. 创建 OMA Session；
-7. 持久化 `canvasId` 与 Agent Session ID 的映射。
+1. 运行时拿到会话 ID、建好默认工作区，在引擎建会话之前请求设计能力的 `creating` 阶段；
+2. 设计能力创建独立 `canvasId`，初始化本地画布目录，写 `design-context.json` 与 `DESIGN_TASK.md`，应答负载 `{ canvasId, localDesignPath }`；
+3. 运行时按清单的 profile 自动选择 Design Expert，把 `monkeyai-canvas`、`monkeyai-media`（带会话头）写入 OMA `resource_config.mcp_config`，任务说明作为会话规则；
+4. 创建 OMA Session；
+5. 运行时把负载存进会话记录，`canvasId` 与会话 ID 的映射由此持久化。
 
 `canvasId` 与 OMA Session ID 必须分离。画布生命周期不应永久绑定某一个聊天会话。
 
@@ -463,10 +465,10 @@ previews/**
 
 ### 6.1 归属和目录
 
-Design Expert 由 MonkeyAI 随客户端发布，建议目录：
+Design Expert 由 MonkeyAI 随客户端发布（实际在 `packages/design-expert/`，设计能力经清单的 `provides.experts` 交给 runtime 发布）；目录结构：
 
 ```text
-packages/runtime/resources/experts/design/
+packages/design-expert/
 ├── expert.json
 ├── prompt.md
 ├── PROVENANCE.md
@@ -620,18 +622,18 @@ Workflow 管理 Agent 执行步骤和评审收敛，不管理画布坐标、渲�
 
 ```text
 用户创建本地设计任务
-→ MonkeyAI 创建 canvasId 和 canvas.json
-→ MonkeyAI 自动选择 Design Expert
-→ MonkeyAI 将 Local Canvas MCP 传给 OMA
+→ 设计能力在 creating 阶段创建 canvasId 和 canvas.json
+→ 运行时自动选择 Design Expert
+→ 运行时把 monkeyai-canvas、monkeyai-media 写进 OMA 的会话配置
 → 用户发送设计要求
 → OMA 调用 canvas_get_document / canvas_get_selection
 → OMA 调用 canvas_create_html 或 canvas_create_image
-→ MonkeyAI 创建节点并返回受控路径
+→ 设计能力创建节点并返回受控路径
 → OMA 生成内容
 → OMA 调用 canvas_commit_html 或对应提交工具
-→ MonkeyAI 校验文件并应用 Canvas Operation
-→ Web UI 收到状态更新并渲染节点
-→ MonkeyAI 生成真实预览
+→ 设计能力校验文件并应用 Canvas Operation
+→ 设计能力经 monkeyai-design 推画布通知，Web UI 渲染节点
+→ 设计能力经 monkeyai-render 生成真实预览
 → OMA 输出五视角结构化评审
 → OMA 调用 design_jury_submit
 → 未通过则修改、重新渲染并再次评审，本次任务最多三轮
@@ -729,9 +731,9 @@ Workflow 管理 Agent 执行步骤和评审收敛，不管理画布坐标、渲�
 |---|---|
 | 产品形态 | 本地 Agent 驱动的无限设计画布 |
 | 第一阶段节点 | 图片、HTML |
-| 画布权威 | MonkeyAI Runtime |
+| 画布权威 | 设计能力进程（apps/design-provider） |
 | 推理与生成 | OhMyAgent |
-| Agent 与画布通信 | Local Canvas MCP |
+| Agent 与画布通信 | Local Canvas MCP（设计能力的 monkeyai-canvas，运行时写进引擎配置） |
 | Design Expert | MonkeyAI 随客户端发布的动态 Expert 资源包 |
 | OpenDesign 迁移方式 | 提取设计方法，不迁移 Daemon 和平台实现 |
 | OhMyDesign | 复用既有静态资源 API；暂不做产物同步与版本管理 |

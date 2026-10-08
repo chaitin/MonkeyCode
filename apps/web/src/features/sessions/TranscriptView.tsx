@@ -63,20 +63,20 @@ type FilePart = Extract<MessagePart, { type: 'file' }>
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
 export type OpenWorkspaceFile = (path: string) => void
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage }) {
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -245,7 +245,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && !((view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck') && view.question.questions.some(q => /视觉风格|设计风格/.test(`${q.header} ${q.question}`))) && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.question && !questionShownElsewhere && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (

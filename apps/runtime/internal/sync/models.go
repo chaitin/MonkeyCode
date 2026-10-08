@@ -1,0 +1,334 @@
+package sync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+)
+
+// 个人模型的增删改与共享（与 sync/config-sync.ts 的 getModel / saveModel / createModels / deleteModel /
+// searchUsers / getModelRecipients / shareModel / revokeModelShare 对应）。服务端仍是授权的最终执行方；
+// 写入前都先读详情验证所有权，写完等掉在途的目录刷新再刷新一次。
+
+// MaxModelsCreate 是批量新建一次最多的条数。
+const MaxModelsCreate = 50
+
+func isSafeInteger(value any) (float64, bool) {
+	f, ok := value.(float64)
+	if !ok || f != float64(int64(f)) || f > 9007199254740991 || f < -9007199254740991 {
+		return 0, false
+	}
+	return f, true
+}
+
+func trimmedString(value any) (string, bool) {
+	s, ok := value.(string)
+	if !ok || strings.TrimSpace(s) == "" {
+		return "", false
+	}
+	return s, true
+}
+
+// validateModelInput 校验并规范化一条模型输入；creating 为真时密钥必填。
+func validateModelInput(value any, creating bool) (map[string]any, error) {
+	input, ok := value.(map[string]any)
+	protocol, _ := input["protocol"].(string)
+	if !ok || !chatProtocol(protocol) {
+		return nil, errors.New("Invalid model protocol")
+	}
+	modelID, hasModel := trimmedString(input["model_id"])
+	displayName, hasName := trimmedString(input["display_name"])
+	if !hasModel || !hasName {
+		return nil, errors.New("Model and display name are required")
+	}
+	baseURL, _ := input["base_url"].(string)
+	baseURL = strings.TrimSpace(baseURL)
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil, errors.New("Invalid URL")
+	}
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+		return nil, errors.New("Invalid upstream URL")
+	}
+	advanced, ok := input["advanced_config"].(map[string]any)
+	if !ok {
+		return nil, errors.New("Invalid model capabilities")
+	}
+	contextWindow, okContext := isSafeInteger(advanced["context_window_tokens"])
+	maxOutput, okOutput := isSafeInteger(advanced["max_output_tokens"])
+	supportsVision, okVision := advanced["supports_vision"].(bool)
+	if !okContext || contextWindow <= 0 || !okOutput || maxOutput <= 0 || !okVision {
+		return nil, errors.New("Invalid model capabilities")
+	}
+	apiKey, hasKey := input["api_key"]
+	if hasKey {
+		if _, ok := apiKey.(string); !ok {
+			return nil, errors.New("Invalid API key")
+		}
+	}
+	if creating {
+		key, _ := apiKey.(string)
+		if strings.TrimSpace(key) == "" {
+			return nil, errors.New("API key is required")
+		}
+	}
+	body := map[string]any{
+		"model_id":        strings.TrimSpace(modelID),
+		"display_name":    strings.TrimSpace(displayName),
+		"protocol":        protocol,
+		"base_url":        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		"advanced_config": map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision},
+	}
+	if hasKey {
+		body["api_key"] = apiKey
+	}
+	return body, nil
+}
+
+func modelPath(id string) string { return "/api/v1/models/" + url.PathEscape(id) }
+
+// awaitModels 等掉在途的目录刷新，再刷新一次：写入后的目录要立刻反映出来。
+func (c *ConfigSync) awaitModels(ctx context.Context) {
+	c.mu.Lock()
+	running := c.modelsRun
+	c.mu.Unlock()
+	if running != nil {
+		<-running
+	}
+	c.refreshModels(context.WithoutCancel(ctx))
+}
+
+// GetModel 读一条个人模型的详情；不是当前用户的模型按错误处理。
+func (c *ConfigSync) GetModel(ctx context.Context, id string) (map[string]any, error) {
+	var item map[string]any
+	if err := c.o.API.Request(ctx, modelPath(id), "GET", nil, &item); err != nil {
+		return nil, err
+	}
+	user, _ := item["user"].(map[string]any)
+	userID, _ := user["id"].(string)
+	if item["ownership_type"] != "user" || userID != c.o.UserID || item["id"] != id {
+		return nil, errors.New("Model is not owned by the current user")
+	}
+	return item, nil
+}
+
+// SaveModel 新建（id 为空）或更新一条个人模型。
+func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any) (map[string]any, error) {
+	body, err := validateModelInput(input, id == "")
+	if err != nil {
+		return nil, err
+	}
+	// 服务端仍是授权的最终执行方；读取编辑详情也验证所有权
+	if id != "" {
+		if _, err := c.GetModel(ctx, id); err != nil {
+			return nil, err
+		}
+	}
+	path, method := "/api/v1/models", "POST"
+	if id != "" {
+		path, method = modelPath(id), "PUT"
+	}
+	var item map[string]any
+	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
+		return nil, err
+	}
+	c.awaitModels(ctx)
+	return item, nil
+}
+
+// CreateModels 批量新建：先把每条都按单条规则校验完，任一条不合法就一条都不建；然后逐条 POST 汇报结果，目录只刷新一次。
+func (c *ConfigSync) CreateModels(ctx context.Context, inputs any) ([]map[string]any, error) {
+	list, ok := inputs.([]any)
+	if !ok || len(list) < 1 || len(list) > MaxModelsCreate {
+		return nil, fmt.Errorf("Provide 1–%d models", MaxModelsCreate)
+	}
+	bodies := make([]map[string]any, 0, len(list))
+	for _, input := range list {
+		body, err := validateModelInput(input, true)
+		if err != nil {
+			return nil, err
+		}
+		bodies = append(bodies, body)
+	}
+	results := make([]map[string]any, 0, len(bodies))
+	for index, body := range bodies {
+		var item map[string]any
+		if err := c.o.API.Request(ctx, "/api/v1/models", "POST", body, &item); err != nil {
+			results = append(results, map[string]any{"index": index, "error": err.Error()})
+			continue
+		}
+		result := map[string]any{"index": index}
+		if id, ok := item["id"]; ok {
+			result["id"] = id
+		}
+		results = append(results, result)
+	}
+	c.awaitModels(ctx)
+	return results, nil
+}
+
+// DeleteModel 删除一条个人模型。
+func (c *ConfigSync) DeleteModel(ctx context.Context, id string) error {
+	if _, err := c.GetModel(ctx, id); err != nil {
+		return err
+	}
+	if err := c.o.API.Request(ctx, modelPath(id), "DELETE", nil, nil); err != nil {
+		return err
+	}
+	c.awaitModels(ctx)
+	return nil
+}
+
+// SearchUsers 按关键字找用户（共享对象候选）；limit 为 0 时取 20。
+func (c *ConfigSync) SearchUsers(ctx context.Context, query string, limit int) ([]map[string]any, error) {
+	if limit == 0 {
+		limit = 20
+	}
+	q := strings.TrimSpace(query)
+	if q == "" || len(q) > 200 {
+		return nil, errors.New("User search query must be 1–200 bytes")
+	}
+	if limit < 1 || limit > 100 {
+		return nil, errors.New("User search limit must be 1–100")
+	}
+	params := url.Values{}
+	params.Set("q", q)
+	params.Set("limit", fmt.Sprint(limit))
+	var response map[string]any
+	if err := c.o.API.Request(ctx, "/api/v1/users?"+params.Encode(), "GET", nil, &response); err != nil {
+		return nil, err
+	}
+	rows, ok := response["users"].([]any)
+	if !ok {
+		return nil, errors.New("Invalid user search response")
+	}
+	self := strings.ToLower(c.o.UserID)
+	seen := map[string]bool{}
+	users := []map[string]any{}
+	for _, row := range rows {
+		user, ok := row.(map[string]any)
+		name, hasName := user["name"].(string)
+		if !ok || !hasName {
+			return nil, errors.New("Invalid user search response")
+		}
+		rawID, _ := user["id"].(string)
+		id, err := store.ResourceID(rawID)
+		if err != nil {
+			return nil, err
+		}
+		// email 在契约里是可选的，没有邮箱的用户照样可以被共享
+		if id == self || seen[id] {
+			continue
+		}
+		seen[id] = true
+		summary := map[string]any{"id": id, "name": name}
+		if email, ok := user["email"].(string); ok {
+			summary["email"] = email
+		}
+		users = append(users, summary)
+	}
+	if len(users) > limit {
+		users = users[:limit]
+	}
+	return users, nil
+}
+
+// GetModelRecipients 是一条模型已共享给的用户；目录不返回已删除用户，但已有授权仍需允许撤销，缺少姓名时保留 ID。
+func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) ([]map[string]any, error) {
+	id, err := store.ResourceID(id)
+	if err != nil {
+		return nil, err
+	}
+	model, err := c.GetModel(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	authorization, _ := model["authorization"].(map[string]any)
+	rawIDs, ok := authorization["user_ids"].([]any)
+	if !ok {
+		return nil, errors.New("Invalid model sharing response")
+	}
+	known := map[string]models.UserSummary{}
+	for _, item := range c.Models() {
+		if item.ID != id {
+			continue
+		}
+		for _, user := range item.SharedUsers {
+			known[strings.ToLower(user.ID)] = user
+		}
+	}
+	seen := map[string]bool{}
+	out := []map[string]any{}
+	for _, raw := range rawIDs {
+		value, _ := raw.(string)
+		userID, err := store.ResourceID(value)
+		if err != nil {
+			return nil, err
+		}
+		if seen[userID] {
+			continue
+		}
+		seen[userID] = true
+		summary := map[string]any{"id": userID, "name": userID}
+		if user, ok := known[userID]; ok {
+			if user.Name != "" {
+				summary["name"] = user.Name
+			}
+			if user.Email != "" {
+				summary["email"] = user.Email
+			}
+		}
+		out = append(out, summary)
+	}
+	return out, nil
+}
+
+// ShareModel 把模型共享给这些用户。
+func (c *ConfigSync) ShareModel(ctx context.Context, id string, userIDs []string) error {
+	return c.changeModelSharing(ctx, id, userIDs, "POST")
+}
+
+// RevokeModelShare 撤销这些用户的共享。
+func (c *ConfigSync) RevokeModelShare(ctx context.Context, id string, userIDs []string) error {
+	return c.changeModelSharing(ctx, id, userIDs, "DELETE")
+}
+
+func (c *ConfigSync) changeModelSharing(ctx context.Context, id string, userIDs []string, method string) error {
+	id, err := store.ResourceID(id)
+	if err != nil {
+		return err
+	}
+	if userIDs == nil || len(userIDs) < 1 || len(userIDs) > 100 {
+		return errors.New("Select 1–100 users")
+	}
+	seen := map[string]bool{}
+	recipients := []string{}
+	for _, raw := range userIDs {
+		userID, err := store.ResourceID(raw)
+		if err != nil {
+			return err
+		}
+		if !seen[userID] {
+			seen[userID] = true
+			recipients = append(recipients, userID)
+		}
+	}
+	if method == "POST" && seen[strings.ToLower(c.o.UserID)] {
+		return errors.New("Cannot share a model with yourself")
+	}
+	// 接收方不可转共享；请求写入前再次读取详情验证所有权
+	if _, err := c.GetModel(ctx, id); err != nil {
+		return err
+	}
+	body := map[string]any{"resources": []map[string]any{{"type": "model", "id": id}}, "user_ids": recipients}
+	if err := c.o.API.Request(ctx, "/api/v1/resources/shares", method, body, nil); err != nil {
+		return err
+	}
+	c.awaitModels(ctx)
+	return nil
+}

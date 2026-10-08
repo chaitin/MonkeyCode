@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE, type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
+import { type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
@@ -62,21 +62,19 @@ const host: HostApi = {
   fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
   captureWindow: () => ipcRenderer.invoke('feedback:capture'),
-  connectAcp: (requestId) => ipcRenderer.invoke('acp:connect', requestId),
+  getRuntimeEndpoint: () => ipcRenderer.invoke('runtime:endpoint'),
   setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
   onHotkey: listener => subscribe('app:hotkey', listener),
   htmlPreview: {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
-    show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),
+    show: (url, bounds, pageTurns) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds, pageTurns),
     hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
     capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
-    render: (scope, path, content, width, height) => ipcRenderer.invoke('workspace:html-preview:render', scope, path, content, width, height),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
-    publish: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:publish', scope, path, content),
     onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
   },
   browser: {
-    show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
+    show: (sessionId, bounds, pageTurnUrl) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds, pageTurnUrl),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
     close: sessionId => ipcRenderer.invoke('workspace:browser:close', sessionId),
     focusHost: () => ipcRenderer.sendSync('workspace:browser:focus-host'),
@@ -120,11 +118,3 @@ const host: HostApi = {
 }
 
 contextBridge.exposeInMainWorld('monkeyai', host)
-
-// MessagePort 不能穿过 contextBridge，只能用 window.postMessage 的 transfer 交给页面
-ipcRenderer.on('acp:port', (event, requestId: string) => {
-  window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', event.ports)
-})
-ipcRenderer.on('acp:closed', () => {
-  window.postMessage({ type: ACP_CLOSED_MESSAGE }, '*')
-})

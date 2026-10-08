@@ -4,6 +4,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { BROWSER_TOOLS } from '@monkeyai/protocol/browser'
+import type { UiMcpEndpoint } from '@monkeyai/capability-kit'
 
 export interface BrowserMcpHandler {
   authenticate(token: string): boolean
@@ -13,21 +14,33 @@ export function sameBrowserToken(actual: string, expected: string): boolean {
   const a = Buffer.from(actual), b = Buffer.from(expected)
   return a.length === b.length && a.length >= 32 && timingSafeEqual(a, b)
 }
+// 同一个回环端口上两条路：/mcp/browser 给引擎（无会话，每次请求一个 MCP 实例），
+// /mcp/browser-ui 给界面（经 runtime 的 /cap 转发，有会话，能推通知）。两条都要求同一把 bearer、不接受带 Origin 的请求。
 export class BrowserMcpServer {
   private server: HttpServer | null = null
   private active = new Set<Server>()
   private handler: BrowserMcpHandler
+  private ui: UiMcpEndpoint | null = null
   endpoint = ''
+  uiEndpoint = ''
   constructor(handler: BrowserMcpHandler) { this.handler = handler }
+  attachUi(endpoint: UiMcpEndpoint): void { this.ui = endpoint }
   async start(): Promise<string> {
     if (this.server) return this.endpoint
     const server = this.server = createServer((req, res) => {
       void (async () => {
         const address = server.address()
         const host = typeof address === 'object' && address ? `127.0.0.1:${address.port}` : ''
-        if (req.headers.host !== host || req.headers.origin !== undefined || req.url !== '/mcp/browser') { res.writeHead(403).end(); return }
+        const ui = req.url === '/mcp/browser-ui'
+        if (req.headers.host !== host || req.headers.origin !== undefined || (req.url !== '/mcp/browser' && !ui)) { res.writeHead(403).end(); return }
         const auth = req.headers.authorization
         if (!auth?.startsWith('Bearer ') || auth.length > 1024 || !this.handler.authenticate(auth.slice(7))) { res.writeHead(401).end(); return }
+        if (ui && req.method !== 'POST') {
+          if (!this.ui) { res.writeHead(404).end(); return }
+          if (req.method !== 'GET' && req.method !== 'DELETE') { res.writeHead(405, { Allow: 'GET, POST, DELETE' }).end(); return }
+          await this.ui.handle(req, res)
+          return
+        }
         if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return }
         if (!req.headers['content-type']?.startsWith('application/json')) { res.writeHead(415).end(); return }
         let bytes = 0
@@ -39,6 +52,11 @@ export class BrowserMcpServer {
         }
         let body: unknown
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { res.writeHead(400).end(); return }
+        if (ui) {
+          if (!this.ui) { res.writeHead(404).end(); return }
+          await this.ui.handle(req, res, body)
+          return
+        }
         const mcp = new Server({ name: 'monkeyai-browser', version: '1.0.0' }, { capabilities: { tools: {} } })
         this.active.add(mcp)
         const abort = new AbortController()
@@ -59,10 +77,12 @@ export class BrowserMcpServer {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Browser MCP could not bind')
     this.endpoint = `http://127.0.0.1:${address.port}/mcp/browser`
+    this.uiEndpoint = `http://127.0.0.1:${address.port}/mcp/browser-ui`
     return this.endpoint
   }
   async close(): Promise<void> {
     const server = this.server; this.server = null
+    await this.ui?.close()
     await Promise.allSettled([...this.active].map(mcp => mcp.close()))
     this.active.clear()
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }

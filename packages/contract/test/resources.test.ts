@@ -1,0 +1,123 @@
+import { test } from 'node:test'
+import { createHash } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { GATEWAY_KEY, jsonFile, type ServerResources } from '../src/control-plane.ts'
+import { expectGolden } from '../src/golden.ts'
+import { client, newSession, scenario, transcript } from '../src/harness.ts'
+import type { Wire } from '../src/wire.ts'
+import { zip } from '../src/zip.ts'
+
+// 服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能，
+// 怎样变成会话的资源状态与引擎看到的 resource_config；技能包按 sha256 下载校验，坏的只跳过自己；
+// 必选规则不能在会话里关掉；点名专家的会话带上它的清单依赖；连接器经网关接入时密钥只出现在引擎配置里。
+
+const RULE_TEAM = '11111111-1111-4111-8111-111111111111'
+const RULE_MINE = '22222222-2222-4222-8222-222222222222'
+const SKILL = '33333333-3333-4333-8333-333333333333'
+const SKILL_BROKEN = '44444444-4444-4444-8444-444444444444'
+const EXPERT = '55555555-5555-4555-8555-555555555555'
+const CONNECTOR = '66666666-6666-4666-8666-666666666666'
+const OWNER = { id: 'owner', name: 'Owner' }
+
+const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+/** 引擎里连接器服务的名字：由 id 决定，和 runtime 一样算 */
+const connectorName = (id: string) => 'c' + BigInt('0x' + id.replaceAll('-', '')).toString(36)
+
+const TEAM_RULE = '# 团队规则\n\n必须遵守。\n'
+const MY_RULE = '# 我的规则\n\n随便改。\n'
+const SKILL_MD = '---\nname: review\ndescription: Review code\n---\n\n# 审查\n\n先看 diff。\n'
+const PACKAGE = zip({ 'SKILL.md': SKILL_MD, 'scripts/check.sh': '#!/bin/sh\necho ok\n' })
+const SKILL_ROW = { id: SKILL, name: 'review', description: 'Review code', ownership_type: 'system', package_sha256: sha256(PACKAGE), package_size_bytes: PACKAGE.length, download_path: '/packages/review.zip', tags: [{ id: 'tag-code', name: 'Code' }] }
+const CONNECTOR_ROW = {
+  id: CONNECTOR, name: '搜索', ownership_type: 'system', authorization_mode: 'centralized', authorization_method: 'http_header', authorization_status: 'authorized',
+  capabilities: ['catalog', 'invoke'], mcp_gateway: { url: 'https://gateway.invalid/mcp/search', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' },
+  tools: [{ name: 'search', description: '搜一下', enabled: true }, { name: 'fetch', description: '抓网页', enabled: false }], tools_version: '1',
+}
+const MANIFEST_PATH = `/api/v1/experts/${EXPERT}/manifest`
+
+const RESOURCES: Partial<ServerResources> = {
+  rules: [
+    { id: RULE_TEAM, name: '团队规则', content: TEAM_RULE, sha256: sha256(TEAM_RULE), required: true, ownership_type: 'system', revision: 1 },
+    { id: RULE_MINE, name: '我的规则', content: MY_RULE, sha256: sha256(MY_RULE), required: false, ownership_type: 'user', user: OWNER, revision: 2 },
+  ],
+  skills: [SKILL_ROW, { id: SKILL_BROKEN, name: 'broken', description: '校验值不合法', ownership_type: 'system', package_sha256: 'nope', download_path: '/packages/broken.zip' }],
+  experts: [{ id: EXPERT, name: '审查专家', description: '带规则、技能和连接器', version: 'v1', manifest_path: MANIFEST_PATH, available: true, issues: [], ownership_type: 'system' }],
+  connectors: [CONNECTOR_ROW],
+  files: {
+    '/packages/review.zip': { body: PACKAGE, headers: { 'content-type': 'application/zip' } },
+    [MANIFEST_PATH]: jsonFile({
+      expert_id: EXPERT, name: '审查专家', prompt: '你是审查专家。', version: 'v1', available: true,
+      rules: [{ id: RULE_TEAM, name: '团队规则', content: TEAM_RULE, sha256: sha256(TEAM_RULE), required: true }],
+      skills: [SKILL_ROW],
+      connectors: [{ id: CONNECTOR, name: '搜索', required: true, tool_allowlist: ['search'], tool_denylist: [] }],
+      issues: [],
+    }),
+    [`/api/v1/rules/${RULE_MINE}`]: jsonFile({ id: RULE_MINE, name: '我的规则', content: MY_RULE, revision: 2, ownership_type: 'user', user: OWNER, grants: [] }, { etag: '"2"' }),
+    [`/api/v1/skills/${SKILL}/manifest`]: jsonFile({ name: 'review', description: 'Review code', content: SKILL_MD, revision: 1 }),
+  },
+}
+
+/** 资源变更是排队应用的：等到会话不再 updating */
+async function settled(wire: Wire, sessionId: string): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    const state = await wire.request<{ updating: boolean }>('_monkeyai/session/resources', { sessionId })
+    if (!state.updating) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new Error('session resources never settled')
+}
+
+test('server and local resources reach the session state and the engine configuration', { timeout: 90_000 }, async (t) => {
+  const { rt, cp, n } = await scenario(t, { resources: RESOURCES })
+  n.literal(GATEWAY_KEY, '<gateway-key>').literal(RULE_TEAM, '<rule-team>').literal(RULE_MINE, '<rule-mine>').literal(SKILL_BROKEN, '<skill-broken>').literal(SKILL, '<skill>').literal(EXPERT, '<expert>').literal(CONNECTOR, '<connector>').literal(connectorName(CONNECTOR), '<connector-name>')
+
+  // 本机资源：导入一个技能目录、写本机规则；这条连接只做准备，不入金样
+  const source = join(rt.root, 'skill-source')
+  mkdirSync(source)
+  writeFileSync(join(source, 'SKILL.md'), '---\nname: local-notes\ndescription: 本机技能\n---\n\n# 本机技能\n')
+  const setup = await client(rt)
+  await setup.request('_monkeyai/config/skills/import', { path: source })
+  await setup.request('_monkeyai/config/rules/set', { content: '# 本机规则\n' })
+
+  const page = await client(rt)
+  const from = page.frames.length
+  await page.call('_monkeyai/resources/skills/tags', {})
+  await page.call('_monkeyai/resources/get', { kind: 'rule', id: RULE_MINE })
+  await page.call('_monkeyai/resources/get', { kind: 'rule', id: RULE_TEAM })
+  await page.call('_monkeyai/resources/experts/details', { id: EXPERT })
+  await page.call('_monkeyai/resources/skills/manifest', { id: SKILL })
+  await page.call('_monkeyai/resources/skills/prepare', { id: SKILL })
+  await page.call('_monkeyai/resources/skills/prepare', { id: SKILL_BROKEN })
+  await page.call('_monkeyai/resources/skills/packages', { ids: ['skill/server/' + SKILL, 'skill/server/' + SKILL_BROKEN] })
+  await page.call('_monkeyai/resources/skills/content', { id: SKILL })
+  await page.call('_monkeyai/resources/preferences/set', { enabled: { ['skill/server/' + SKILL]: true, ['rule/server/' + RULE_MINE]: false, ['mcp/' + connectorName(CONNECTOR)]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+
+  // 普通会话：默认选择加上本次的改动；必选规则关不掉，可选的能开
+  const plain = await newSession(page, rt, { resourceChanges: [{ kind: 'builtin_tool', name: 'WebFetch', enabled: false }] })
+  await settled(setup, plain)
+  await page.call('_monkeyai/session/resources', { sessionId: plain })
+  await page.call('_monkeyai/session/resources/set', { sessionId: plain, change: { kind: 'resource', id: 'rule/server/' + RULE_TEAM, enabled: false } })
+  await page.call('_monkeyai/session/resources/set', { sessionId: plain, change: { kind: 'resource', id: 'rule/server/' + RULE_MINE, enabled: true } })
+  await settled(setup, plain)
+  await page.call('_monkeyai/session/resources', { sessionId: plain })
+
+  // 专家会话：清单里的规则、技能与必需连接器一起进来
+  const expert = await newSession(page, rt, { profile: EXPERT })
+  await settled(setup, expert)
+  await page.call('_monkeyai/session/resources', { sessionId: expert })
+  await page.call('_monkeyai/session/workspace', { sessionId: expert })
+
+  const engine = rt.engineLog().filter((entry) => entry.direction === 'in').map((entry) => entry.message)
+  const created = engine.filter((message) => message.method === 'session/create').map((message) => {
+    const params = message.params as Record<string, unknown>
+    return { expert_id: params.expert_id ?? null, resource_config: params.resource_config, mcp_servers: params.mcp_servers ?? null }
+  })
+  const updated = engine.filter((message) => message.method === 'session/resources/update').map((message) => (message.params as Record<string, unknown>).resource_config)
+  const server = cp!.requests.filter((request) => /\/resources\/resolve$|\/packages\/|\/manifest$|\/rules\//.test(request.path)).map(({ method, path, body }) => ({ method, path, ...(body ? { body: JSON.parse(body) as unknown } : {}) }))
+  expectGolden('resources', {
+    page: transcript(page, n, from),
+    engine: n.value({ created, updated }),
+    server: n.value(server),
+  })
+})

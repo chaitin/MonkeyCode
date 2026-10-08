@@ -7,7 +7,7 @@ import type { BrowserHostStatus, BrowserScope, BrowserSessionState, BrowserTab }
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { host } from '@/services/host'
-import { browserState, enableBrowser, onBrowserState } from '@/services/browser'
+import { browserState, enableBrowser, watchBrowserState } from '@/services/browser'
 import { newerBrowserState } from '@/services/browser/state'
 import { browserBlockingStep } from './steps'
 import './browser-control.css'
@@ -195,8 +195,7 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
     version.current++; setState(null)
     if (!active || !scope.sessionId || host.kind !== 'electron') return
     const current = version.current
-    const unsubscribe = onBrowserState(next => { if (version.current === current && next.sessionId === scope.sessionId) setState(old => newerBrowserState(old, next, connection.instance)) })
-    void refresh().catch(() => {})
+    const unsubscribe = watchBrowserState(scope.sessionId, next => { if (version.current === current && next.sessionId === scope.sessionId) setState(old => newerBrowserState(old, next, connection.instance)) })
     return () => { version.current++; unsubscribe() }
   }, [scope.accountId, scope.sessionId, active, connection.instance])
   if (!active) return null

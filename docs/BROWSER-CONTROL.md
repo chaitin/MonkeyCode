@@ -70,12 +70,15 @@ pnpm dev
 ## 实现与生命周期
 
 ```text
-apps/web → ACP → Runtime → OhMyAgent → MCP → BrowserService
-                               HostLink ↗             ↓
-                               生命周期/历史      native host → 扩展 → CDP
+apps/web → ACP → Runtime → OhMyAgent → MCP（monkeyai_browser）→ BrowserService
+   │                ↑ capability/session                          ↓
+   │                main（能力进程，经 /acp 注册浏览器能力）    native host → 扩展 → CDP
+   └→ Runtime /cap → MCP（monkeyai_browser_ui）→ BrowserService：控制状态、操作记录、产物与变化通知
 ```
 
-MCP server 为 `monkeyai_browser`，仅监听随机 loopback 端口，使用每个 Runtime / 引擎代次的随机凭据。凭据通过 HostLink 和临时资源配置传递，不进入 renderer、用户 MCP 配置或会话日志。
+浏览器是一项能力（[运行时架构](RUNTIME-ARCHITECTURE.md)第 4 节）：main 以 ACP 客户端身份连 runtime 的 `/acp`，注册清单 `browser`。清单给出两个 MCP 服务：引擎用的 `monkeyai_browser`，界面用的 `monkeyai_browser_ui`（不进引擎配置）。两者只监听随机 loopback 端口，使用每个 Runtime / 引擎代次的随机 bearer。bearer 只出现在清单与临时资源配置里，不进入 renderer、用户 MCP 配置或会话日志；界面经 runtime 的 `/cap/monkeyai_browser_ui/mcp` 转发，转发时换上清单里的凭据。
+
+会话的执行权限随 `_monkeyai/capability/session` 收放：`preparing` 在引擎采用新配置之前只收窄，`active` 在采用之后给出实际访问，`stopped` / `resumed` 对应取消与下一轮，`closed` / `released` 对应关闭与删除。引擎重启时 runtime 发 `_monkeyai/capability/reset`：BrowserService 撤销旧代次、换新 bearer，main 重新注册后才应答。
 
 引擎在 MCP `tools/call` 的 `_meta` 里带上执行上下文中的真实 `session_id` 和 `tool_call_id`。宿主把 `tool_call_id` 当作必填项：缺失直接以 `invalid_browser_identity` 拒绝，任何派发之前。去重和操作记录归属都依赖这个身份可信，所以它不接受来自工具参数的值。
 
@@ -83,7 +86,7 @@ MCP server 为 `monkeyai_browser`，仅监听随机 loopback 端口，使用每�
 
 现有 `session/load` 会恢复引擎。新增的浏览器历史查询直接读宿主记录，不调用 `session/load`，也不恢复页面授权。关闭会话只解除外部页面控制，删除会话同时删除本会话浏览器记录；用户的标签页和网站登录态由浏览器持有。
 
-完整状态和协议实现分别见 `packages/protocol/src/browser.ts`、`apps/desktop/src/main/browser/`、`packages/runtime/src/server/host-resources.ts` 和 `apps/browser-extension/src/`。
+完整状态和协议实现分别见 `packages/protocol/src/browser.ts`、`apps/desktop/src/main/browser/`（`capability.ts` 是清单与生命周期映射）、`apps/runtime/internal/session/capabilities.go` 和 `apps/browser-extension/src/`。
 
 ## 安装与打包
 

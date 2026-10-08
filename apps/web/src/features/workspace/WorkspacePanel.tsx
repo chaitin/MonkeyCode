@@ -69,7 +69,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>{browserControl}</div>
             <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
               <p className="browser-preview-hint">{canvasOwnsBrowser ? t('workspace.browser.shownOnCanvas') : t('browserControl.embeddedHint')}</p>
-              <div hidden={canvasOwnsBrowser}>
+              <div className="workspace-embedded-browser" hidden={canvasOwnsBrowser}>
                 <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded' && !canvasOwnsBrowser} navigation={view.navigation} />
               </div>
             </div>

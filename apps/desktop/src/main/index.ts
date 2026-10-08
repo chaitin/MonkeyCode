@@ -24,14 +24,15 @@ import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
-import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL } from './web-security'
+import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
 import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
 import { setupAccounts } from './accounts'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
-import { runtimeStatus, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
 import { resolveLocale } from './locale'
@@ -284,7 +285,10 @@ function onReady(): void {
   setupHotkeys()
   setupAccounts()
   setupBrowserControl()
-  setupRuntime()
+  setupRuntime({ webOrigin: webOrigin(webDevUrl) })
+  // 设计能力是独立进程：随应用启动，跟着 runtime 的地址重连
+  setRuntimeEndpointListener(setDesignRuntime)
+  setupDesignProvider({ version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert') })
   workspaceHost = setupWorkspaceHost()
   // 系统对话框以发起请求的窗口为父级，保持模态
   handle('dialog:pickFolder', none, async (event) => {

@@ -15,8 +15,8 @@
 
 | 文件 | 职责 |
 |---|---|
-| `packages/runtime/src/sync/resource-library.ts` | 账号资源目录 → 物化文件 → `configuration()` 生成 `resource_config`；资源包租约与 GC |
-| `packages/runtime/src/server/session-resources.ts` | 会话级协调：激活时下发、变化时热更新、快照合并、状态广播 |
+| `apps/runtime/internal/session/library.go` | 账号资源目录 → 物化文件 → 生成 `resource_config`；资源包租约与 GC |
+| `apps/runtime/internal/session/resources.go` | 会话级协调：激活时下发、变化时热更新、快照合并、状态广播 |
 
 ## 1. 磁盘布局
 
@@ -61,7 +61,7 @@
 
 ## 2. `resource_config` 字段表
 
-权威定义在 `packages/runtime/src/engines/types.ts`（`EngineResourceConfig`）。序列化后原样作为 `session/create.resource_config` 与 `session/resources/update.resource_config`。
+权威定义在 `apps/runtime/internal/engine/types.go`（`ResourceConfig`）与 `packages/protocol/src/runtime-resources.ts`。序列化后原样作为 `session/create.resource_config` 与 `session/resources/update.resource_config`。
 
 | 字段 | 类型 | 必填 | 语义 |
 |---|---|:--:|---|
@@ -388,7 +388,7 @@ skills/<n>/…       专家自带技能，整包拷入
 
 ### MCP
 
-宿主浏览器是独立资源来源：`SessionResources` 经 `HostResources` 在最终引擎配置中追加 `monkeyai_browser`，使用会话偏好的 `mcp/monkeyai_browser` 与 `tool_states.monkeyai_browser` 开关；会话没有表态时默认开启，显式关过的会话保持关闭。其 endpoint / bearer 仅来自 HostLink，保留在内存，不保存到用户 MCP 文件，也不进入配置视图。新建和恢复均在 `session/create` 之后通过资源更新加入该 server，触发引擎的工具发现。资源重试戳包含宿主 descriptor revision，旧凭据不会通过失败重试重新下发。关闭资源先撤销宿主执行权限，扩大范围在引擎更新成功后生效。细节见 [浏览器控制](BROWSER-CONTROL.md)。
+宿主浏览器是独立资源来源：`SessionResources` 经能力编排（`runtime/capabilities/sessions.ts`）在最终引擎配置中追加 `monkeyai_browser`，使用会话偏好的 `mcp/monkeyai_browser` 与 `tool_states.monkeyai_browser` 开关；会话没有表态时默认开启，显式关过的会话保持关闭。其 endpoint / bearer 仅来自 main 注册的能力清单，保留在内存，不保存到用户 MCP 文件，也不进入配置视图。新建和恢复均在 `session/create` 之后通过资源更新加入该 server，触发引擎的工具发现。资源重试戳包含能力注册表的 revision，旧凭据不会通过失败重试重新下发。关闭资源先撤销宿主执行权限，扩大范围在引擎更新成功后生效。细节见 [浏览器控制](BROWSER-CONTROL.md)。
 
 `configuration()` 把两个来源合并：
 
@@ -573,17 +573,16 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 
 | 关注点 | 位置 |
 |---|---|
-| `resource_config` / 快照类型 | `packages/runtime/src/engines/types.ts`、`packages/protocol/src/runtime-resources.ts` |
-| 目录 → 物化 → 组装 | `packages/runtime/src/sync/resource-library.ts` |
-| 会话协调、热更新、广播 | `packages/runtime/src/server/session-resources.ts` |
-| 服务端目录拉取与技能下载 | `packages/runtime/src/sync/resources.ts` |
-| ETag 轮询与网关密钥 | `packages/runtime/src/sync/config-sync.ts` |
-| 规则文件物化 | `packages/runtime/src/store/rule-files.ts` |
-| 版本目录发布 | `packages/runtime/src/store/resource-package.ts` |
-| 本机 MCP / 偏好 / 遮蔽 | `packages/runtime/src/store/local-config.ts`、`packages/protocol/src/mcp.ts` |
-| 本机 MCP 连接测试 | `packages/runtime/src/server/mcp-probe.ts`、`packages/runtime/src/server/child-env.ts`、`apps/web/src/pages/settings/sections/ConnectionTest.tsx` |
-| 本机技能与专家定义 | `packages/runtime/src/engines/ohmyagent/config.ts` |
-| 引擎 RPC 与事件分发 | `packages/runtime/src/engines/ohmyagent/engine.ts` |
+| `resource_config` / 快照类型 | `apps/runtime/internal/engine/types.go`、`packages/protocol/src/runtime-resources.ts` |
+| 目录 → 物化 → 组装 | `apps/runtime/internal/session/library.go` |
+| 会话协调、热更新、广播 | `apps/runtime/internal/session/resources.go` |
+| 服务端目录拉取与技能下载 | `apps/runtime/internal/sync/resources.go`、`apps/runtime/internal/sync/skillpackages.go` |
+| ETag 轮询与网关密钥 | `apps/runtime/internal/sync/configsync.go` |
+| 规则文件物化、版本目录发布 | `apps/runtime/internal/session/library.go`、`apps/runtime/internal/store/skillpackage.go` |
+| 本机 MCP / 偏好 / 遮蔽 | `apps/runtime/internal/store/localconfig.go`、`packages/protocol/src/mcp.ts` |
+| 本机 MCP 连接测试 | `apps/runtime/internal/discovery/`、`apps/web/src/pages/settings/sections/ConnectionTest.tsx` |
+| 本机技能与专家定义 | `apps/runtime/internal/session/library.go` |
+| 引擎 RPC 与事件分发 | `apps/runtime/internal/engine/ohmyagent.go`、`apps/runtime/internal/engine/rpc.go` |
 | ACP 扩展方法表 | `packages/protocol/src/methods.ts` |
 | 快照 → 界面选择项 | `apps/web/src/widgets/capabilities/capability-choices.ts` |
 

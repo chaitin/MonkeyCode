@@ -11,7 +11,7 @@ import { handle, none } from './ipc'
 // 不记任何凭据：token、网关密钥、MCP headers 从不经过这里；运行时的 init 消息也不打印。
 
 export type LogLevel = 'info' | 'warn' | 'error'
-export type LogSource = 'main' | 'runtime' | 'engine'
+export type LogSource = 'main' | 'runtime' | 'engine' | 'design'
 
 export const LOG_FILE = 'main.log'
 export const MAX_LOG_BYTES = 5 * 1024 * 1024
@@ -133,23 +133,24 @@ function captureConsole(): void {
   wrap('error', 'error')
 }
 
-/** 运行时自己给每行加 [runtime] 前缀，引擎输出再套一层 [engine]；剥掉前缀后按来源归类 */
-function classify(line: string): { source: LogSource; message: string } {
+/** 运行时自己给每行加 [runtime] 前缀，引擎输出再套一层 [engine]；剥掉前缀后按来源归类。没有前缀的行（崩溃堆栈、Node 自己的警告）归给这个子进程 */
+function classify(line: string, fallback: LogSource): { source: LogSource; message: string } {
+  if (line.startsWith('[design] ')) return { source: 'design', message: line.slice('[design] '.length) }
   const message = line.startsWith('[runtime] ') ? line.slice('[runtime] '.length) : line
   if (message.startsWith('[engine] ')) return { source: 'engine', message: message.slice('[engine] '.length) }
-  return { source: 'runtime', message }
+  return { source: line.startsWith('[runtime] ') ? 'runtime' : fallback, message }
 }
 
 /**
  * 运行时子进程 stdout / stderr 的接收器：按行切分，跨 chunk 的半行留到下一次；每行写文件并回显到控制台。
  * 运行时的正常日志走 stderr，所以两个流都按 info 记，级别只由内容决定不了。
  */
-export function runtimeOutputLogger(stream: 'stdout' | 'stderr'): { write(chunk: Buffer | string): void; flush(): void } {
+export function runtimeOutputLogger(stream: 'stdout' | 'stderr', fallback: LogSource = 'runtime'): { write(chunk: Buffer | string): void; flush(): void } {
   let tail = ''
   const emit = (raw: string) => {
     const line = raw.trimEnd()
     if (!line) return
-    const { source, message } = classify(line)
+    const { source, message } = classify(line, fallback)
     original.log(`[${source}] ${message}`)
     writeLog(stream === 'stderr' && source === 'main' ? 'warn' : 'info', source, message)
   }

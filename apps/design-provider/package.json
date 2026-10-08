@@ -1,0 +1,28 @@
+{
+  "name": "@monkeyai/design-provider",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Design capability: canvas, media and catalog served over MCP, registered with the runtime",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test src/**/*.test.ts test/*.test.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@monkeyai/capability-kit": "workspace:*",
+    "@monkeyai/protocol": "workspace:*",
+    "@neplex/vectorizer": "0.1.0",
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/ws": "^8.18.1",
+    "typescript": "~6.0.3",
+    "ws": "^8.21.3"
+  }
+}

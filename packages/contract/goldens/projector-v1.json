@@ -1,0 +1,660 @@
+{
+  "8f3cad25-4ffc-4411-807b-9a62f7d435ae": {
+    "list": {
+      "sessions": [
+        {
+          "sessionId": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
+          "cwd": "/nonexistent/monkeyai-projector/workspace",
+          "title": "投影金样",
+          "updatedAt": "2026-10-07T15:21:33.650Z",
+          "_meta": {
+            "status": "interrupted",
+            "createdAt": "2026-10-07T15:21:32.758Z",
+            "titleSource": "user",
+            "pinned": true
+          }
+        }
+      ]
+    },
+    "messages": {
+      "session": {
+        "id": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
+        "cwd": "/nonexistent/monkeyai-projector/workspace",
+        "title": "投影金样",
+        "titleSource": "user",
+        "pinned": true,
+        "model": "model",
+        "resourceRevision": 1,
+        "resourceIds": [],
+        "resourcePreferences": {
+          "enabled": {},
+          "tool_states": {},
+          "builtin_tools": {
+            "whitelist": [],
+            "blacklist": []
+          },
+          "connector_bindings": {}
+        },
+        "resourcePreferencesRevision": 1,
+        "skillSelectionVersion": 2,
+        "thinking": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "mode": "plan",
+        "status": "interrupted",
+        "createdAt": "2026-10-07T15:21:32.758Z",
+        "updatedAt": "2026-10-07T15:21:33.650Z",
+        "context": {
+          "used": 312,
+          "window": 2000
+        },
+        "files": [],
+        "tasks": [
+          {
+            "id": "tc-61605363",
+            "type": "agent",
+            "status": "completed",
+            "subject": "探索",
+            "agentType": "explore",
+            "background": false,
+            "toolCallId": "tc-61605363",
+            "startedAt": 1791386493053,
+            "sessionId": "sub-8e8dd9ec",
+            "finishedAt": 1791386493088,
+            "agentId": "agent-1e0fe112"
+          },
+          {
+            "id": "tc-b4091530",
+            "type": "agent",
+            "status": "completed",
+            "subject": "后台探索",
+            "agentType": "explore",
+            "background": true,
+            "toolCallId": "tc-b4091530",
+            "startedAt": 1791386493153,
+            "sessionId": "sub-99614847",
+            "agentId": "agent-e82bd065",
+            "finishedAt": 1791386493237
+          },
+          {
+            "id": "proc-27ee3017",
+            "type": "process",
+            "status": "completed",
+            "subject": "构建",
+            "command": "sleep 1",
+            "background": true,
+            "toolCallId": "tc-f6fe09ec",
+            "startedAt": 1791386493341,
+            "finishedAt": 1791386493425,
+            "exitCode": 0
+          }
+        ]
+      },
+      "messages": [
+        {
+          "id": "u-turn-3",
+          "role": "user",
+          "at": 1791386492806,
+          "parts": [
+            {
+              "type": "text",
+              "text": "echo:第一轮 👋 こんにちは"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-3",
+          "role": "assistant",
+          "at": 1791386492819,
+          "parts": [
+            {
+              "type": "text",
+              "text": "第一轮 👋 こんにちは"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-13",
+          "role": "user",
+          "at": 1791386492840,
+          "parts": [
+            {
+              "type": "text",
+              "text": "tool:Read:文件内容"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-13",
+          "role": "assistant",
+          "at": 1791386492875,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-99df3329"
+            },
+            {
+              "type": "text",
+              "text": "tool finished"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-30",
+          "role": "user",
+          "at": 1791386492893,
+          "parts": [
+            {
+              "type": "text",
+              "text": "tool:Write"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-30",
+          "role": "assistant",
+          "at": 1791386492926,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-a6962641"
+            },
+            {
+              "type": "text",
+              "text": "tool was denied"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-47",
+          "role": "user",
+          "at": 1791386492954,
+          "parts": [
+            {
+              "type": "text",
+              "text": "question:选择|要哪一个？|甲,乙"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-47",
+          "role": "assistant",
+          "at": 1791386492989,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-b6571eb0"
+            },
+            {
+              "type": "text",
+              "text": "answered: 乙"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-64",
+          "role": "user",
+          "at": 1791386493011,
+          "parts": [
+            {
+              "type": "text",
+              "text": "summary:检查了代码"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-64",
+          "role": "assistant",
+          "at": 1791386493023,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-f9e22bbd"
+            },
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-111dde90"
+            },
+            {
+              "type": "text",
+              "text": "summary finished"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-83",
+          "role": "user",
+          "at": 1791386493043,
+          "parts": [
+            {
+              "type": "text",
+              "text": "agent:探索:子代理结果"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-83",
+          "role": "assistant",
+          "at": 1791386493115,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-61605363"
+            },
+            {
+              "type": "text",
+              "text": "delegated: 子代理结果"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-99",
+          "role": "user",
+          "at": 1791386493141,
+          "parts": [
+            {
+              "type": "text",
+              "text": "bgagent:后台探索:80"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-99",
+          "role": "assistant",
+          "at": 1791386493206,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-b4091530"
+            },
+            {
+              "type": "text",
+              "text": "launched agent"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-113",
+          "role": "assistant",
+          "at": 1791386493237,
+          "parts": [
+            {
+              "type": "thought",
+              "text": "后台子代理「后台探索」已完成"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-114",
+          "role": "assistant",
+          "at": 1791386493306,
+          "parts": [
+            {
+              "type": "text",
+              "text": "noticed 后台探索"
+            }
+          ],
+          "origin": {
+            "type": "notification"
+          }
+        },
+        {
+          "id": "u-turn-122",
+          "role": "user",
+          "at": 1791386493330,
+          "parts": [
+            {
+              "type": "text",
+              "text": "background:构建:80"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-122",
+          "role": "assistant",
+          "at": 1791386493360,
+          "parts": [
+            {
+              "type": "tool_call",
+              "toolCallId": "tc-f6fe09ec"
+            },
+            {
+              "type": "text",
+              "text": "started command"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-136",
+          "role": "assistant",
+          "at": 1791386493425,
+          "parts": [
+            {
+              "type": "thought",
+              "text": "后台命令「构建」已完成，退出码 0"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-137",
+          "role": "assistant",
+          "at": 1791386493462,
+          "parts": [
+            {
+              "type": "text",
+              "text": "noticed 构建"
+            }
+          ],
+          "origin": {
+            "type": "notification"
+          }
+        },
+        {
+          "id": "u-turn-144",
+          "role": "user",
+          "at": 1791386493483,
+          "parts": [
+            {
+              "type": "text",
+              "text": "error:模型服务不可用"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-144",
+          "role": "assistant",
+          "at": 1791386493493,
+          "parts": [
+            {
+              "type": "error",
+              "reason": "模型服务不可用"
+            }
+          ]
+        },
+        {
+          "id": "u-turn-150",
+          "role": "user",
+          "at": 1791386493523,
+          "parts": [
+            {
+              "type": "text",
+              "text": "hang"
+            }
+          ]
+        },
+        {
+          "id": "a-turn-150",
+          "role": "assistant",
+          "at": 1791386493560,
+          "parts": []
+        }
+      ],
+      "toolCalls": {
+        "tc-f6fe09ec": {
+          "id": "tc-f6fe09ec",
+          "name": "Bash",
+          "title": "Bash sleep 1",
+          "kind": "execute",
+          "status": "completed",
+          "input": {
+            "command": "sleep 1",
+            "description": "构建",
+            "run_in_background": true
+          },
+          "startedAt": 1791386493340,
+          "isError": false,
+          "output": "{\"status\":\"running\",\"task_id\":\"proc-27ee3017\",\"task_type\":\"process\"}",
+          "endedAt": 1791386493341
+        },
+        "tc-b4091530": {
+          "id": "tc-b4091530",
+          "name": "Agent",
+          "title": "Agent 后台探索",
+          "kind": "think",
+          "status": "completed",
+          "input": {
+            "description": "后台探索",
+            "prompt": "do 后台探索",
+            "subagent_type": "explore",
+            "run_in_background": true
+          },
+          "startedAt": 1791386493153,
+          "isError": false,
+          "output": "{\"status\":\"running\",\"agentId\":\"agent-e82bd065\",\"task_id\":\"agent-e82bd065\",\"agentType\":\"explore\"}",
+          "endedAt": 1791386493199
+        },
+        "tc-61605363": {
+          "id": "tc-61605363",
+          "name": "Agent",
+          "title": "Agent 探索",
+          "kind": "think",
+          "status": "completed",
+          "input": {
+            "description": "探索",
+            "prompt": "do 探索",
+            "subagent_type": "explore"
+          },
+          "startedAt": 1791386493053,
+          "isError": false,
+          "output": "{\"status\":\"completed\",\"agentId\":\"agent-1e0fe112\",\"agentType\":\"explore\",\"content\":\"子代理结果\"}",
+          "endedAt": 1791386493105
+        },
+        "tc-f9e22bbd": {
+          "id": "tc-f9e22bbd",
+          "name": "Read",
+          "title": "Read /a",
+          "kind": "read",
+          "status": "completed",
+          "input": {
+            "path": "/a"
+          },
+          "startedAt": 1791386493022,
+          "isError": false,
+          "output": "a",
+          "endedAt": 1791386493023,
+          "summary": "检查了代码"
+        },
+        "tc-111dde90": {
+          "id": "tc-111dde90",
+          "name": "Grep",
+          "title": "Grep x",
+          "kind": "search",
+          "status": "completed",
+          "input": {
+            "pattern": "x"
+          },
+          "startedAt": 1791386493023,
+          "isError": false,
+          "output": "b",
+          "endedAt": 1791386493023,
+          "summary": "检查了代码"
+        },
+        "tc-b6571eb0": {
+          "id": "tc-b6571eb0",
+          "name": "AskUserQuestion",
+          "title": "AskUserQuestion",
+          "kind": "other",
+          "status": "completed",
+          "input": {
+            "questions": [
+              {
+                "question": "要哪一个？",
+                "header": "选择",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "label": "甲",
+                    "description": ""
+                  },
+                  {
+                    "label": "乙",
+                    "description": ""
+                  }
+                ]
+              }
+            ]
+          },
+          "startedAt": 1791386492964,
+          "isError": false,
+          "output": "answered: 乙",
+          "endedAt": 1791386492989
+        },
+        "tc-a6962641": {
+          "id": "tc-a6962641",
+          "name": "Write",
+          "title": "Write fake Write",
+          "kind": "edit",
+          "status": "failed",
+          "input": {
+            "command": "fake Write"
+          },
+          "startedAt": 1791386492904,
+          "isError": true,
+          "output": "Error: permission denied",
+          "endedAt": 1791386492925
+        },
+        "tc-99df3329": {
+          "id": "tc-99df3329",
+          "name": "Read",
+          "title": "Read fake Read",
+          "kind": "read",
+          "status": "completed",
+          "input": {
+            "command": "fake Read"
+          },
+          "startedAt": 1791386492851,
+          "isError": false,
+          "output": "文件内容",
+          "endedAt": 1791386492874
+        }
+      },
+      "olderCursor": null,
+      "newerCursor": null
+    },
+    "outline": {
+      "entries": [
+        {
+          "id": "u-turn-3",
+          "at": 1791386492806,
+          "text": "echo:第一轮 👋 こんにちは",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-13",
+          "at": 1791386492840,
+          "text": "tool:Read:文件内容",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-30",
+          "at": 1791386492893,
+          "text": "tool:Write",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-47",
+          "at": 1791386492954,
+          "text": "question:选择|要哪一个？|甲,乙",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-64",
+          "at": 1791386493011,
+          "text": "summary:检查了代码",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-83",
+          "at": 1791386493043,
+          "text": "agent:探索:子代理结果",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-99",
+          "at": 1791386493141,
+          "text": "bgagent:后台探索:80",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-122",
+          "at": 1791386493330,
+          "text": "background:构建:80",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-144",
+          "at": 1791386493483,
+          "text": "error:模型服务不可用",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        },
+        {
+          "id": "u-turn-150",
+          "at": 1791386493523,
+          "text": "hang",
+          "attachments": 0,
+          "cursor": "<cursor>"
+        }
+      ]
+    },
+    "toolOutputs": {
+      "tc-111dde90": {
+        "result": {
+          "output": "b",
+          "length": 1
+        }
+      },
+      "tc-61605363": {
+        "result": {
+          "output": "{\"status\":\"completed\",\"agentId\":\"agent-1e0fe112\",\"agentType\":\"explore\",\"content\":\"子代理结果\"}",
+          "length": 89
+        }
+      },
+      "tc-99df3329": {
+        "result": {
+          "output": "文件内容",
+          "length": 4
+        }
+      },
+      "tc-a6962641": {
+        "result": {
+          "output": "Error: permission denied",
+          "length": 24
+        }
+      },
+      "tc-b4091530": {
+        "result": {
+          "output": "{\"status\":\"running\",\"agentId\":\"agent-e82bd065\",\"task_id\":\"agent-e82bd065\",\"agentType\":\"explore\"}",
+          "length": 96
+        }
+      },
+      "tc-b6571eb0": {
+        "result": {
+          "output": "answered: 乙",
+          "length": 11
+        }
+      },
+      "tc-f6fe09ec": {
+        "result": {
+          "output": "{\"status\":\"running\",\"task_id\":\"proc-27ee3017\",\"task_type\":\"process\"}",
+          "length": 68
+        }
+      },
+      "tc-f9e22bbd": {
+        "result": {
+          "output": "a",
+          "length": 1
+        }
+      }
+    }
+  }
+}

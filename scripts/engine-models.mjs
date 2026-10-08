@@ -4,7 +4,11 @@ import { join } from 'node:path'
 /**
  * Keep the desktop's copy of the engine's model capability catalog tied to the engine it ships with:
  * thinking fields drive the thinking menu, capacities and image support prefill new model entries.
+ * The same table is embedded in the Go runtime (apps/runtime/internal/models); both copies are written
+ * together and `pnpm test:runtime-go` fails when they drift apart.
  */
+export const ENGINE_MODEL_COPIES = ['packages/protocol/src/engine-models.json', 'apps/runtime/internal/models/engine-models.json']
+
 export function syncEngineModels(source, root, revision) {
   const sourceModels = JSON.parse(readFileSync(join(source, 'internal/provider/models.json'), 'utf8'))
   const pick = (value, keys) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]))
@@ -16,9 +20,11 @@ export function syncEngineModels(source, root, revision) {
       ...(value.protocols ? { protocols: Object.fromEntries(Object.entries(value.protocols).map(([protocol, caps]) => [protocol, pick(caps, thinking)])) } : {}),
     }]
   }))
-  const output = join(root, 'packages/protocol/src/engine-models.json')
   const content = JSON.stringify({ revision, models }, null, 2) + '\n'
-  let previous = ''
-  try { previous = readFileSync(output, 'utf8') } catch {}
-  if (previous !== content) writeFileSync(output, content)
+  for (const copy of ENGINE_MODEL_COPIES) {
+    const output = join(root, copy)
+    let previous = ''
+    try { previous = readFileSync(output, 'utf8') } catch {}
+    if (previous !== content) writeFileSync(output, content)
+  }
 }

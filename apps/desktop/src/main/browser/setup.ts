@@ -2,7 +2,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app, clipboard, dialog, shell } from 'electron'
-import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostRequest, type BrowserHostStatus, type BrowserScope } from '@monkeyai/protocol/browser'
+import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostStatus, type BrowserScope } from '@monkeyai/protocol/browser'
 import { currentAccount, isLoggedIn, profileDir } from '../accounts'
 import { handle, integer, liveWindows, none, record, text, trustedWindow } from '../ipc'
 import { resourcesDir } from '../paths'
@@ -16,29 +16,18 @@ import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, 
 let service: BrowserService | null = null
 let bridge: NativeBrowserBridge | null = null
 let ready: Promise<void> | null = null
-let notifyRuntime: (sessionId?: string, descriptor?: BrowserHostDescriptor | null) => void = () => {}
+let capabilityChanged: () => void = () => {}
 const stores = new Map<string, BrowserOperationStore>()
 
-export function setBrowserRuntimeNotifier(notify: typeof notifyRuntime): void { notifyRuntime = notify }
+/** 浏览器服务；能力提供方按它生成清单、处理会话访问 */
+export function browserService(): BrowserService | null { return service }
+/** 描述符（地址或 bearer）变了：能力要按新清单重新注册 */
+export function setBrowserCapabilityListener(listener: () => void): void { capabilityChanged = listener }
 export async function activateBrowserRuntime(accountId: string): Promise<BrowserHostDescriptor | undefined> {
   if (!service || !ready) return undefined
   try { await ready; return service.activateRuntime(accountId) } catch { return undefined }
 }
 export function closeBrowserRuntime(): void { service?.runtimeClosed() }
-export function handleBrowserHostRequest(accountId: string, request: BrowserHostRequest): unknown {
-  if (!service || currentAccount()?.id !== accountId) throw new Error('browser_unavailable')
-  if (!request || typeof request !== 'object') throw new Error('invalid_browser_request')
-  if (request.action === 'reset') return service.resetEngine()
-  if (request.action === 'register') { service.register(request.registration); return {} }
-  const sessionId = text(request.sessionId, 'invalid_session_id', 128)
-  if (!BROWSER_ID.test(sessionId)) throw new Error('invalid_session_id')
-  const scope = { accountId, sessionId }
-  if (request.action === 'revoke') { service.revokeSession(sessionId, request.remove === true); return {} }
-  if (request.action === 'state') return service.state(scope)
-  if (request.action === 'operation') return service.operation(scope, text(request.toolCallId, 'invalid_tool_call_id', 128))
-  if (request.action === 'artifact') return service.artifact(scope, text(request.artifactId, 'invalid_artifact_id', 128))
-  throw new Error('invalid_browser_request')
-}
 /** 移除账号时收掉它的浏览器控制状态；deleteData 为真时连 profile 下的 browser/ 目录（操作记录、产物、上传副本）一起删 */
 export function removeBrowserAccount(accountId: string, deleteData = true): void {
   if (currentAccount()?.id === accountId) service?.runtimeClosed()
@@ -78,12 +67,14 @@ export function setupBrowserControl(): void {
     try { extensionId = browserExtensionId(extensionDirectory) } catch { /* Report the missing extension bundle below. */ }
     return { available: bridgeReady && Boolean(extensionId), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
   }
-  const publish = (sessionId?: string) => {
+  const publish = () => {
     statusVersion++
     const state = status()
     for (const owner of liveWindows()) owner.webContents.send('browser-control:state', state)
-    notifyRuntime(sessionId, currentService.hostDescriptor)
+    // 会话的控制状态由界面经能力的 MCP 服务读取并接收通知；这里只关心清单（地址、bearer）有没有变
+    capabilityChanged()
   }
+
   const start = async () => {
     try { await currentBridge.start(); bridgeReady = true; reason = undefined }
     catch (error) { bridgeReady = false; reason = error instanceof Error && error.message === 'version_mismatch' ? 'version_mismatch' : 'native_host_unavailable' }

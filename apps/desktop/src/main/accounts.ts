@@ -1,14 +1,15 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { app, shell } from 'electron'
-import type { Account, AccountList, AuthStatus, ServerConfig } from '@monkeyai/host-bridge'
+import { app, BrowserWindow, shell } from 'electron'
+import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { isAccountId, resolveAccountId } from '@monkeyai/host-bridge'
-import type { GatewayKey } from '@monkeyai/protocol'
-import { openString, openTokens, readAuthFile, requireSecureStorage, sealString, sealTokens, type AuthFile } from './credentials'
-import { flag, handle, none, text } from './ipc'
-import { cancelLogin, discoverEndpoints, loginWithBrowser, refreshTokens, revokeToken, type OAuthError, type TokenSet } from './oauth'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
+import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
+import { flag, handle, none, text } from './ipc'
+import { resolveLocale, type Locale } from './locale'
+import { readPrefs } from './prefs'
+import { LoginError, runLogin, runLogout } from './runtime-cli'
 
 // 账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）
 let onAccountChanged: () => void = () => {}
@@ -27,15 +28,20 @@ function notifyAccountChanged(): void {
 // 移除账号前的钩子：收掉它的原生视图和终端；deleteData 为真时连内嵌浏览器数据一起清
 let beforeAccountRemoval: (accountId: string, deleteData: boolean) => Promise<void> = async () => {}
 export function setBeforeAccountRemoval(fn: typeof beforeAccountRemoval): void { beforeAccountRemoval = fn }
-// 更换地址并覆写同一 profile 的凭证前停止旧 runtime，避免新 token 被旧连接使用。
+// 更换地址或移除账号前停止它的运行时：它连着旧地址，凭据文件要换成新地址的
 let beforeAccountUpdate: (accountId: string) => Promise<void> = async () => {}
 export function setBeforeAccountUpdate(fn: (accountId: string) => Promise<void>): void {
   beforeAccountUpdate = fn
 }
-// 退出登录前的钩子：运行时撤销这台设备的调用密钥（要在本地 token 删掉之前做，它还需要 access token）
-let beforeLogout: () => Promise<void> = async () => {}
-export function setLogoutHook(fn: () => Promise<void>): void {
+/** 退出登录前先让运行时撤销它保管的凭据；返回它是否确认做完 */
+let beforeLogout: () => Promise<boolean> = async () => false
+export function setLogoutHook(fn: () => Promise<boolean>): void {
   beforeLogout = fn
+}
+/** 同一账号、同一地址重新登录后让正在运行的运行时重读凭据文件；没在跑或没就绪返回 false，它下次启动自己读 */
+let reloadCredentials: (accountId: string, server: string) => Promise<boolean> = async () => false
+export function setReloadCredentialsHook(fn: typeof reloadCredentials): void {
+  reloadCredentials = fn
 }
 
 // 账号与 profile 隔离。
@@ -44,16 +50,18 @@ export function setLogoutHook(fn: () => Promise<void>): void {
 //     prefs.json              设备级界面偏好（不隔离）
 //     accounts.json           账号索引：登录过的账号、当前账号、上次服务器
 //     profiles/<accountId>/   每个稳定账号独立的本机数据：
-//       auth.json               登录态：用户、服务器、加密后的 token（见 credentials.ts）
-//       runtime/                运行时数据：会话、事件日志、产物索引
+//       auth.json               登录态：用户、服务器、数据密钥（见 credentials.ts）
+//       credentials.enc.json    runtime 保管的 token 与网关密钥，用数据密钥加密（docs/RUNTIME-ARCHITECTURE.md 第 7 节）
+//       runtime.lock            runtime：同一 profile 只跑一个运行时的锁；credentials.lock 是改写凭据文件的短事务锁
+//       runtime/                运行时数据：会话与事件日志（sessions/）、账号资源与引擎数据、本机 MCP 配置密文（ohmyagent/）
 //       prefs.json              默认模型 ID、本机目录和规则
 //       drafts.json             各输入框里没发出去的文字和附件
-//       mcp.enc.json            本机 MCP 配置密文
-//       packages/               服务端技能包缓存
+//       projects.json           本机项目；workspaces/ 是普通对话的工作区
 //   Partitions/                Electron 内置浏览器分区，按稳定账号 ID 隔离
 //
 // 新账号 accountId = user.id；已有账号复用原 ID。服务器地址更新不改变 profile。
-// 退出登录会撤销并删除 token，目录保留；切回一个没有 token 的账号会重新走一遍浏览器登录。
+// 登录由运行时的 login 子命令完成（runtime-cli.ts）：main 开浏览器、在知道登录的是谁之后定下 profile 与数据密钥，
+// token 直接进运行时的凭据文件，main 不经手。退出登录会撤销并删除 token，目录保留；切回一个已退出的账号会重新走一遍登录。
 // 删除账号才删目录。
 //
 // 账号索引与各账号的登录态常驻内存：所有写入都经这里的函数并同步内存，只有启动和显式 reload 才读盘。
@@ -110,8 +118,10 @@ function writeAccounts(f: AccountsFile): AccountsFile {
 }
 
 const authFile = (accountId: string) => join(profileDir(accountId), 'auth.json')
+/** runtime 的凭据文件；退出登录、移除账号时 runtime 可能不在，main 兜底删掉 */
+const runtimeCredentialsFile = (accountId: string) => join(profileDir(accountId), 'credentials.enc.json')
 
-/** 登录态默认取内存；migrate 为 true 时重新读盘并升级旧格式凭据，只在启动和登录时这么做 */
+/** 登录态默认取内存；migrate 为 true 时重新读盘并升级旧格式，只在启动和登录时这么做 */
 function readAuth(accountId: string, migrate = false): AuthFile | null {
   if (!migrate && authCache.has(accountId)) return authCache.get(accountId) ?? null
   const file = readAuthFile(authFile(accountId), migrate)
@@ -122,6 +132,17 @@ function readAuth(accountId: string, migrate = false): AuthFile | null {
 function writeAuth(accountId: string, file: AuthFile): void {
   writeJsonAtomic(authFile(accountId), file)
   authCache.set(accountId, file)
+}
+
+/** 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时交接给它（runtime.ts） */
+export function legacyCredentials(accountId: string): LegacyCredentials | null {
+  return readLegacyCredentials(authFile(accountId))
+}
+
+/** 运行时接手了（就绪）：auth.json 里不再留旧凭据 */
+export function dropLegacyCredentials(accountId: string): void {
+  dropLegacyCredentialsFile(authFile(accountId))
+  authCache.delete(accountId)
 }
 
 function statusOf(f: AccountsFile): AuthStatus {
@@ -155,24 +176,87 @@ function isValidServer(server: unknown): server is ServerConfig {
   }
 }
 
-/** 登录失败跨 IPC 只传 message：取消与超时换成错误码，其它 OAuth 错误保留可读原因给用户看 */
+function locale(): Locale {
+  return resolveLocale(readPrefs().locale, app.getLocale())
+}
+
+/** 运行时报的登录失败原因只有错误码；给用户看的文案在这里按语言配 */
+function loginFailureText(lang: Locale, reason: string): string {
+  const known: Record<string, [string, string]> = {
+    network_error: ['无法连接服务器，请检查网络和服务器地址。', 'Cannot reach the server. Check your network and the server address.'],
+    access_denied: ['授权被拒绝，登录没有完成。', 'Authorization was refused, so sign-in did not complete.'],
+    user_mismatch: ['登录的不是当前账号。', 'You signed in as a different user.'],
+    login_failed: ['登录失败，请重试。', 'Sign-in failed. Please try again.'],
+    [ErrorCode.runtimeUnavailable]: ['本机运行时不可用，无法登录。', 'The local runtime is unavailable, so sign-in cannot start.'],
+    [ErrorCode.runtimeExited]: ['本机运行时在登录时退出了，请重试。', 'The local runtime exited during sign-in. Please try again.'],
+    runtime_killed: ['本机运行时在登录时被结束了，请重试。', 'The local runtime was killed during sign-in. Please try again.'],
+    invalid_user: ['运行时返回的登录结果不完整。', 'The runtime returned an incomplete sign-in result.'],
+    invalid_authorize_url: ['运行时给出的授权地址不合法。', 'The runtime returned an invalid authorization URL.'],
+  }
+  const pair = known[reason]
+  if (pair) return lang === 'zh-CN' ? pair[0] : pair[1]
+  return lang === 'zh-CN' ? `登录失败（${reason}）。` : `Sign-in failed (${reason}).`
+}
+
+/** 登录失败跨 IPC 只传 message：取消与超时是共享错误码，运行时报的其它原因换成可读文案给用户看 */
 function loginFailure(error: unknown): Error {
-  if (errorCode(error) === ErrorCode.loginCancelled) return error as Error
-  // 按 name 而不是 instanceof 识别 OAuthError：测试替身与不同模块实例产生的错误也要能认出
-  const oauth = error instanceof Error && error.name === 'OAuthError' ? (error as OAuthError).code : null
-  if (oauth === 'cancelled') return new CodedError(ErrorCode.loginCancelled, error)
-  if (oauth === 'timeout') return new CodedError(ErrorCode.loginTimeout, error)
+  const code = errorCode(error)
+  if (code === ErrorCode.loginCancelled || code === ErrorCode.loginTimeout) return error as Error
+  // 按 name 而不是 instanceof 识别 LoginError：测试替身与不同模块实例产生的错误也要能认出
+  if (error instanceof Error && error.name === 'LoginError') return new Error(loginFailureText(locale(), (error as LoginError).reason))
   return error instanceof Error ? error : new Error(String(error))
 }
 
-let pendingLogin: AbortController | null = null
-function cancelAccountLogin(): void {
-  pendingLogin?.abort(new CodedError(ErrorCode.loginCancelled))
-  cancelLogin()
+/** 浏览器那边完成后把应用窗口拉回前台，用户不用自己切回来 */
+function bringAppToFront(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  app.focus({ steal: true })
 }
 
-async function login(server: ServerConfig): Promise<AuthStatus> {
+function openAuthorizeUrl(url: string): void {
+  if (process.env.MONKEYAI_OAUTH_NO_BROWSER) {
+    console.log(`[auth] authorize url: ${url}`)
+    return
+  }
+  shell.openExternal(url).catch((error: Error) => console.warn(`[auth] cannot open the browser: ${error.message}`))
+}
+
+let pendingLogin: AbortController | null = null
+/** 中止已经开始、正在等浏览器的登录 */
+function cancelAccountLogin(): void {
+  pendingLogin?.abort(new CodedError(ErrorCode.loginCancelled))
+}
+
+/** 用户点了取消：正在等浏览器的登录中止，还排在队里没开始的登录也作废（它开始时会发现自己被取代） */
+function cancelLogin(): void {
+  accountTickets++
   cancelAccountLogin()
+}
+
+/**
+ * 会写或删运行时凭据文件的账号操作排成一队：登录（包括切到要重新登录的账号）、退出、移除账号。
+ * 退出还在撤销时开始的一次登录要等退出做完，不然退出最后兜底删凭据文件会把新登录刚写的删掉、把当前账号清空，
+ * 而 auth.json 记着已登录。切到已登录的账号只改索引，不排队，退出等运行时撤销时也能马上切过去。
+ * 新来的操作先取消还在等浏览器的登录，免得排在一次可能要等好几分钟的授权后面。
+ */
+let accountQueue: Promise<unknown> = Promise.resolve()
+let accountTickets = 0
+/** run 拿到的 superseded() 为真表示排队期间又来了新操作：还没开始的登录就此作废（新操作原本就会取消它） */
+function accountOperation<T>(run: (superseded: () => boolean) => Promise<T>): Promise<T> {
+  cancelAccountLogin()
+  const ticket = ++accountTickets
+  const next = accountQueue.catch(() => {}).then(() => run(() => accountTickets !== ticket))
+  accountQueue = next.catch(() => {})
+  return next
+}
+
+async function login(server: ServerConfig, superseded: () => boolean = () => false): Promise<AuthStatus> {
+  cancelAccountLogin()
+  if (superseded()) throw new CodedError(ErrorCode.loginCancelled)
   requireSecureStorage()
   const attempt = new AbortController()
   pendingLogin = attempt
@@ -185,43 +269,56 @@ async function login(server: ServerConfig): Promise<AuthStatus> {
 
 async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise<AuthStatus> {
   const normalized: ServerConfig = { kind: server.kind, url: server.url.replace(/\/+$/, '') }
-  const { user, tokens } = await loginWithBrowser(normalized.url, signal)
-  signal.throwIfAborted()
-  const before = accountsState()
-  const id = resolveAccountId(before.accounts, user.id, before.currentId)
+  const chosen: { id?: string } = {}
+  const user: AuthUser = await runLogin({
+    server: normalized.url,
+    lang: locale(),
+    signal,
+    authorize: openAuthorizeUrl,
+    // 登录的是谁定了：新账号的 profile 按用户 ID 建，已有账号复用原 ID；换了地址就先停掉它的运行时（它连着旧地址）。
+    // 同一地址重新登录（token 过期是最常见的情况）不停：凭据文件写好后让它重读，正在跑的任务不受影响
+    async target(signedIn) {
+      const before = accountsState()
+      const id = resolveAccountId(before.accounts, signedIn.id, before.currentId)
+      chosen.id = id
+      const existing = before.accounts.find(account => account.id === id)
+      // 取消和 user 事件可能同时到：已经取消的登录不能再去停正在跑的运行时
+      signal.throwIfAborted()
+      if (existing && existing.server.url !== normalized.url) {
+        await beforeAccountUpdate(id)
+        if (signal.aborted) notifyAccountChanged()
+      }
+      signal.throwIfAborted()
+      for (const sub of ['runtime', 'packages']) mkdirSync(join(profileDir(id), sub), { recursive: true })
+      // 登录时重新读盘并迁移旧格式；dataKey 保护已有本机数据，没有就生成
+      readAuth(id, true)
+      return { profileDir: profileDir(id), dataKey: getDataKey(id) }
+    },
+  })
+  if (chosen.id === undefined) throw new LoginError('invalid_user')
+  const id = chosen.id
   const account: Account = { id, server: normalized, user, lastUsedAt: new Date().toISOString() }
-
-  const existing = before.accounts.find(account => account.id === id)
-  if (existing && existing.server.url !== normalized.url) {
-    await beforeAccountUpdate(id)
-    if (signal.aborted) notifyAccountChanged()
-  }
-  signal.throwIfAborted()
-  for (const sub of ['runtime', 'packages']) mkdirSync(join(profileDir(id), sub), { recursive: true })
-  // dataKey 保护已有本机数据；网关凭据不能自动带到更换后的地址。登录时重新读盘并迁移旧格式。
-  const previous = readAuth(id, true)
-  const { gatewayKey, ...saved } = previous ?? {}
-  const sameServer = (previous?.server as ServerConfig | undefined)?.url === normalized.url
-  writeAuth(id, { ...saved, ...(sameServer && gatewayKey ? { gatewayKey } : {}), loggedIn: true, user, server: normalized, tokens: sealTokens(tokens) })
-  tokenRequests.delete(id)
-
+  const previous = readAuth(id)
+  writeAuth(id, { ...(previous?.dataKey ? { dataKey: previous.dataKey } : {}), loggedIn: true, user, server: normalized })
+  bringAppToFront()
   const f = accountsState()
-  return statusOf(writeAccounts({ ...f, accounts: [account, ...f.accounts.filter((a) => a.id !== id)], currentId: id, lastServer: normalized }))
+  const status = statusOf(writeAccounts({ ...f, accounts: [account, ...f.accounts.filter((a) => a.id !== id)], currentId: id, lastServer: normalized }))
+  // 这个账号的运行时正连着同一地址：凭据文件已经是新的，叫它重读；换了地址的由账号变化通知重启
+  await reloadCredentials(id, normalized.url)
+  return status
 }
 
 async function logout(): Promise<AuthStatus> {
   cancelAccountLogin()
   const current = currentAccount()
   if (current) {
-    await beforeLogout().catch(() => {})
+    const confirmed = await beforeLogout().catch(() => false)
     const file = readAuth(current.id)
-    const tokens = openTokens(file?.tokens)
-    // 先把本地凭证删掉再去撤销，撤销失败也不能让用户留在登录态；dataKey 保留，数据还要能解
+    // 先把本地登录态改掉再去撤销，撤销失败也不能让用户留在登录态；dataKey 保留，数据还要能解
     writeAuth(current.id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: current.user, server: current.server })
-    if (tokens) {
-      const endpoints = await discoverEndpoints(current.server.url)
-      await Promise.all([revokeToken(endpoints, tokens.refreshToken), revokeToken(endpoints, tokens.accessToken)])
-    }
+    // 运行时没能自己撤销（没起来、崩溃退避中、超时）：用数据密钥让 logout 子命令替它撤销
+    if (!confirmed) await revokeRuntimeCredentials(current.id, current.server.url)
+    rmSync(runtimeCredentialsFile(current.id), { force: true })
   }
   // 等待期间可能已切到别的账号：只清掉仍指向本账号的当前项，不用旧快照覆盖中途的改动
   const latest = accountsState()
@@ -229,7 +326,17 @@ async function logout(): Promise<AuthStatus> {
   return statusOf(accountsState())
 }
 
-/** 本 profile 的数据密钥：没有就生成，safeStorage 加密后存在 auth.json；只在启动运行时时解开一次交给它 */
+/** 撤销 runtime 保管在 credentials.enc.json 里的凭据（网关密钥、两个 token）并删掉文件；解不开钥匙串就只能删文件 */
+async function revokeRuntimeCredentials(accountId: string, server: string): Promise<void> {
+  const dataKey = openString(readAuth(accountId)?.dataKey)
+  if (!dataKey) {
+    console.warn('[main] cannot open the data key; deleting the runtime credentials without revoking them')
+    return
+  }
+  await runLogout(profileDir(accountId), dataKey, server)
+}
+
+/** 本 profile 的数据密钥：没有就生成，safeStorage 加密后存在 auth.json；只在启动运行时和登录时解开交给它 */
 export function getDataKey(accountId: string): string {
   requireSecureStorage()
   const file = readAuth(accountId) ?? { loggedIn: false, user: null, server: null }
@@ -241,63 +348,12 @@ export function getDataKey(accountId: string): string {
   return key
 }
 
-export function getGatewayKey(accountId: string): GatewayKey | null {
-  const sealed = readAuth(accountId)?.gatewayKey
-  if (!sealed) return null
-  const raw = openString(sealed)
-  if (raw === null) throw new Error(ErrorCode.credentialsLocked)
-  return JSON.parse(raw) as GatewayKey
-}
-
-export function saveGatewayKey(accountId: string, key: GatewayKey | null): void {
-  const file = readAuth(accountId)
-  if (!file) throw new Error(ErrorCode.profileUnavailable)
-  if (key && !file.loggedIn) throw new Error(ErrorCode.accountSignedOut)
-  const { gatewayKey: _previous, ...rest } = file
-  writeAuth(accountId, { ...rest, ...(key ? { gatewayKey: sealString(JSON.stringify(key)) } : {}) })
-}
-
-/**
- * 当前账号的可用 access token：临近过期就用 refresh token 换新并落盘。
- * 拿不到（从未登录、refresh 失效）返回 null，调用方应当引导重新登录。
- */
-const tokenRequests = new Map<string, Promise<string | null>>()
-export function ensureAccessToken(accountId: string): Promise<string | null> {
-  const running = tokenRequests.get(accountId)
-  if (running) return running
-  const request = refreshAccessToken(accountId).finally(() => {
-    if (tokenRequests.get(accountId) === request) tokenRequests.delete(accountId)
-  })
-  tokenRequests.set(accountId, request)
-  return request
-}
-
-async function refreshAccessToken(accountId: string): Promise<string | null> {
-  const file = readAuth(accountId)
-  const tokens = openTokens(file?.tokens)
-  if (!file?.loggedIn || !tokens) return null
-  if (Date.parse(tokens.expiresAt) - Date.now() > 60_000) return tokens.accessToken
-  const server = file.server as ServerConfig
-  let fresh: TokenSet
-  try {
-    fresh = await refreshTokens(await discoverEndpoints(server.url), tokens.refreshToken)
-  } catch (err) {
-    console.warn('[auth] refresh failed:', (err as Error).message)
-    return null
-  }
-  // 网络请求期间 main 可能保存过网关密钥或已退出；不能用旧快照覆盖。
-  const latest = readAuth(accountId)
-  if (!latest?.loggedIn || latest.tokens?.data !== file.tokens?.data || (latest.server as ServerConfig).url !== server.url) return null
-  writeAuth(accountId, { ...latest, tokens: sealTokens(fresh) })
-  return fresh.accessToken
-}
-
-async function switchAccount(id: string): Promise<AuthStatus> {
+async function switchAccount(id: string, superseded: () => boolean = () => false): Promise<AuthStatus> {
   const f = accountsState()
   const account = f.accounts.find((a) => a.id === id)
   if (!account) throw new Error(ErrorCode.unknownAccount)
-  // 退出过登录的账号没有 token，切回去要重新登录（登录的是谁就切到谁）
-  if (!openTokens(readAuth(id)?.tokens)) return login(account.server)
+  // 退出过登录的账号切回去要重新登录（登录的是谁就切到谁）
+  if (!isLoggedIn(id)) return login(account.server, superseded)
   const lastUsedAt = new Date().toISOString()
   return statusOf(writeAccounts({ ...f, accounts: f.accounts.map((a) => (a.id === id ? { ...a, lastUsedAt } : a)), currentId: id, lastServer: account.server }))
 }
@@ -306,23 +362,25 @@ async function switchAccount(id: string): Promise<AuthStatus> {
  * 移除账号：从索引摘掉、作废凭证。deleteData 为真时整个 profile 目录一起删；
  * 否则像退出登录那样只留数据密钥，会话等本机数据原地保留，同一用户重新登录会复用这个 profile（accountId 就是 user.id）。
  */
-function removeAccount(id: string, deleteData: boolean): AccountList {
+async function removeAccount(id: string, deleteData: boolean): Promise<AccountList> {
   const f = accountsState()
   const account = f.accounts.find(account => account.id === id)
   if (!account) throw new Error(ErrorCode.unknownAccount)
   const next = writeAccounts({ ...f, accounts: f.accounts.filter((a) => a.id !== id), currentId: f.currentId === id ? null : f.currentId })
-  tokenRequests.delete(id)
+  // 它的 runtime 已经停了（beforeAccountUpdate）：runtime 保管的凭据由这里撤销，不能随目录一起无声消失
+  await revokeRuntimeCredentials(id, account.server.url)
   if (deleteData) rmSync(profileDir(id), { recursive: true, force: true })
   else {
     const file = readAuth(id)
     writeAuth(id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: account.user, server: account.server })
+    rmSync(runtimeCredentialsFile(id), { force: true })
   }
   authCache.delete(id)
   return accountList(next)
 }
 
 export function setupAccounts(): void {
-  // 启动：读一次索引；当前账号的登录态顺带把旧格式凭据升级，升级失败不阻止启动
+  // 启动：读一次索引；当前账号的登录态顺带把旧格式升级，升级失败不阻止启动
   reloadAccounts()
   const current = currentAccount()
   if (current) {
@@ -337,17 +395,17 @@ export function setupAccounts(): void {
     if (!isValidServer(args[0])) throw new Error(ErrorCode.invalidServer)
     return [args[0]]
   }, async (_event, server) => {
-    const r = await login(server).catch((error: unknown) => { throw loginFailure(error) })
+    const r = await accountOperation(superseded => login(server, superseded)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
-  handle('auth:cancelLogin', none, () => cancelAccountLogin())
+  handle('auth:cancelLogin', none, () => cancelLogin())
   handle('auth:logout', none, async () => {
-    const r = await logout()
+    const r = await accountOperation(logout)
     notifyAccountChanged()
     return r
   })
-  app.on('before-quit', () => cancelAccountLogin())
+  app.on('before-quit', () => cancelLogin())
   handle('accounts:list', none, () => accountList(accountsState()))
   const accountId = (args: unknown[]): [string] => {
     if (!isAccountId(args[0])) throw new Error(ErrorCode.invalidAccountId)
@@ -355,17 +413,19 @@ export function setupAccounts(): void {
   }
   handle('accounts:switch', accountId, async (_event, id) => {
     // 切回没有 token 的账号会重新走浏览器登录，失败形态与 auth:login 相同
-    const r = await switchAccount(id).catch((error: unknown) => { throw loginFailure(error) })
+    const r = await (isLoggedIn(id) ? switchAccount(id) : accountOperation(superseded => switchAccount(id, superseded))).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
   // 第二个参数是“连本机数据一起删”，省略按保留
   const accountRemoval = (args: unknown[]): [string, boolean] => [...accountId(args), args[1] === undefined ? false : flag(args[1], ErrorCode.invalidRequest)]
   handle('accounts:remove', accountRemoval, async (_event, id, deleteData) => {
-    if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
-    await beforeAccountUpdate(id)
-    await beforeAccountRemoval(id, deleteData)
-    const r = removeAccount(id, deleteData)
+    const r = await accountOperation(async () => {
+      if (!accountsState().accounts.some(account => account.id === id)) throw new Error(ErrorCode.unknownAccount)
+      await beforeAccountUpdate(id)
+      await beforeAccountRemoval(id, deleteData)
+      return removeAccount(id, deleteData)
+    })
     notifyAccountChanged()
     return r
   })

@@ -3,6 +3,16 @@
 // so grants carry no origin fence and nothing is authorized per page.
 export const BROWSER_PROTOCOL_VERSION = 3
 export const BROWSER_MCP_NAME = 'monkeyai_browser'
+/** 浏览器能力给界面的 MCP 服务：经 runtime 的 /cap 转发，只读控制状态、操作记录与产物 */
+export const BROWSER_UI_MCP_NAME = 'monkeyai_browser_ui'
+/** 某个会话（缺省为全部）的浏览器控制状态变了，界面重新读 browser_state */
+export const BROWSER_UI_CHANGED = 'notifications/monkeyai/browser/changed'
+export interface McpToolSpec { name: string; description: string; inputSchema: { type: 'object'; properties: Record<string, object>; required: string[]; additionalProperties: boolean } }
+export const BROWSER_UI_TOOLS: McpToolSpec[] = [
+  { name: 'browser_state', description: 'Browser control state of a conversation: whether it is enabled and which tabs it holds.', inputSchema: { type: 'object', properties: { session_id: { type: 'string' } }, required: ['session_id'], additionalProperties: false } },
+  { name: 'browser_operation', description: 'The full record of one browser tool call.', inputSchema: { type: 'object', properties: { session_id: { type: 'string' }, tool_call_id: { type: 'string' } }, required: ['session_id', 'tool_call_id'], additionalProperties: false } },
+  { name: 'browser_artifact', description: 'A screenshot or snapshot saved by a browser tool call.', inputSchema: { type: 'object', properties: { session_id: { type: 'string' }, artifact_id: { type: 'string' } }, required: ['session_id', 'artifact_id'], additionalProperties: false } },
+]
 export const BROWSER_NATIVE_HOST = 'com.chaitin.monkeyai.browser'
 export const BROWSER_FRAME_LIMIT = 256 * 1024
 export const BROWSER_MESSAGE_LIMIT = 8 * 1024 * 1024
@@ -20,18 +30,6 @@ export interface BrowserSessionRegistration {
   tools: string[]
   supportsImages: boolean
   stopped?: boolean
-}
-export type BrowserHostRequest =
-  | { action: 'register'; registration: BrowserSessionRegistration }
-  | { action: 'revoke'; sessionId: string; remove?: boolean }
-  | { action: 'reset' }
-  | { action: 'state'; sessionId: string }
-  | { action: 'operation'; sessionId: string; toolCallId: string }
-  | { action: 'artifact'; sessionId: string; artifactId: string }
-export interface BrowserRuntimeHost {
-  descriptor(): BrowserHostDescriptor | null
-  request<T = unknown>(request: BrowserHostRequest): Promise<T>
-  onChanged(listener: (sessionId?: string) => void): () => void
 }
 export interface BrowserConnection {
   id: string
@@ -187,7 +185,7 @@ export function browserToolAccess(name: BrowserToolName): BrowserAccess { return
 export const BROWSER_TOOLS = BROWSER_TOOL_NAMES.map(name => {
   const spec = toolSpecs[name]
   const fields: Record<string, Field> = spec.fields
-  return { name, description: spec.description, inputSchema: { type: 'object' as const, properties: Object.fromEntries(Object.entries(fields).map(([key, { optional: _optional, ...schema }]) => [key, schema])), required: Object.keys(fields).filter(key => !fields[key].optional), additionalProperties: false }, annotations: { readOnlyHint: spec.access === 'observe', destructiveHint: spec.access === 'interact', openWorldHint: true } }
+  return { name, description: spec.description, inputSchema: { type: 'object', properties: Object.fromEntries(Object.entries(fields).map(([key, { optional: _optional, ...schema }]) => [key, schema])), required: Object.keys(fields).filter(key => !fields[key].optional), additionalProperties: false }, annotations: { readOnlyHint: spec.access === 'observe', destructiveHint: spec.access === 'interact', openWorldHint: true } }
 })
 
 export function parseBrowserTool(name: string, value: unknown): { name: BrowserToolName; args: BrowserToolArguments } {

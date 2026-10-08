@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { BROWSER_ID, BROWSER_TOOL_NAMES, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
+import { BROWSER_ID, BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_TOOLS, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge.ts'
 import type { BrowserResearchResult } from './research.ts'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
+import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
 import type { BrowserUploadLease } from './uploads.ts'
 
 type Target = { scope: BrowserScope; tab: BrowserTab; rawTabId: number; grantedAt: number; controlVersion: number; active?: AbortController; activeTool?: BrowserToolName; tail: Promise<void>; queued: number }
@@ -42,12 +43,16 @@ export class BrowserService extends EventEmitter {
   private accountId: string | null = null
   private revision = 0
   private mcp: BrowserMcpServer
+  private ui: UiMcpEndpoint
   private expiry: ReturnType<typeof setInterval>
   private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
 
   constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) {
     super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
+    // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
+    this.ui = new UiMcpEndpoint({ name: 'monkeyai-browser-ui', version: '1.0.0', tools: BROWSER_UI_TOOLS, call: async (name, args) => this.uiCall(name, args) })
+    this.mcp.attachUi(this.ui)
     bridge.on('event', (connectionId, event) => { void this.onEvent(connectionId, event).catch(error => {
       const reason = error instanceof BrowserControlError ? error.code : 'invalid_bridge_message'
       try { this.bridge.reject?.(connectionId, reason) } catch { /* A closed connection already revokes its targets. */ }
@@ -124,6 +129,15 @@ export class BrowserService extends EventEmitter {
     }
   }
   get hostDescriptor(): BrowserHostDescriptor | null { return this.descriptor && { ...this.descriptor } }
+  get uiEndpoint(): string { return this.mcp.uiEndpoint }
+  private uiCall(name: string, args: Record<string, unknown>): CallToolResult {
+    const scope = { accountId: this.accountId ?? '', sessionId: id(args.session_id) }
+    if (name === 'browser_state') return structuredResult(this.state(scope))
+    if (!this.accountId) throw new BrowserControlError('session_not_registered')
+    if (name === 'browser_operation') return structuredResult(this.operation(scope, id(args.tool_call_id)))
+    if (name === 'browser_artifact') return structuredResult(this.artifact(scope, id(args.artifact_id)))
+    throw new BrowserControlError('unsupported_capability')
+  }
   listConnections(): BrowserConnection[] { return structuredClone([...this.connections.values()]) }
   get stateVersion(): number { return this.revision }
   get instance(): string { return this.descriptor?.runtimeEpoch ?? '' }
@@ -329,7 +343,11 @@ export class BrowserService extends EventEmitter {
     for (const target of this.targets.values()) if (target.tab.connectionId === connectionId && target.tab.state !== 'revoked') { target.controlVersion++; target.tab.state = 'needs_rebind'; target.tab.reason = 'browser_disconnected'; target.active?.abort(); this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id); target.tab.uploads = [] }
     this.changed()
   }
-  private changed(sessionId?: string): void { this.revision++; this.emit('changed', sessionId) }
+  private changed(sessionId?: string): void {
+    this.revision++
+    this.emit('changed', sessionId)
+    this.ui.notify(BROWSER_UI_CHANGED, sessionId ? { sessionId } : {})
+  }
   private assertRunnable(scope: BrowserScope, target: Target | undefined, name: BrowserToolName): BrowserSessionRegistration {
     const registration = this.registered(scope)
     if (!registration.enabled || registration.mode === 'plan' || name !== 'browser_research' && !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')

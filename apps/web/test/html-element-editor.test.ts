@@ -30,8 +30,7 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, DOMParser: dom.window.DOMParser, OffscreenCanvas: TestOffscreenCanvas, IS_REACT_ACT_ENVIRONMENT: true })
   const requests: any[] = []
   const loader = createSourceLoader({
-    '@monkeyai/protocol/methods': { MONKEYAI_METHODS: { designCanvasHtmlUpdate: { name: 'html/update' }, designCanvasHtmlImageMedia: { name: 'html/media' } } },
-    '@/services/acp': { connect: async () => ({ request: async (name: string, params: unknown) => { requests.push({ name, params }); return {} } }) },
+    '@/services/design': { designCall: async (name: string, params: unknown) => { requests.push({ name, params }); return {} }, DESIGN_MEDIA_TIMEOUT_MS: 600_000 },
     '@/services/host': { host: { kind: 'electron', listFonts: async () => ['PingFang SC', '.Hidden UI Font', 'Bradley Hand', 'Songti SC'] } },
     '@/shared/notify-error': { notifyError: () => {} },
   })
@@ -91,7 +90,7 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
       panel.querySelector<HTMLButtonElement>('button.is-primary')!.click()
       await Promise.resolve()
     })
-    const update = requests.find(request => request.name === 'html/update')
+    const update = requests.find(request => request.name === 'canvas_update_html')
     assert.ok(update, '保存字体后应更新 HTML')
     assert.match(update.params.content, /font-family:\s*(?:&quot;|")Songti SC(?:&quot;|")/, '保存内容应使用所选字体')
     assert.equal(span.style.getPropertyValue('font-family'), '"Songti SC"', '当前元素应立即显示所选字体')

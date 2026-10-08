@@ -20,6 +20,10 @@ git submodule update --init --recursive
 
 默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发布构建不要使用这种覆盖。
 
+运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。需要 Go 1.24 及以上。
+
+仓库里的几个进程各自独立：`apps/runtime` 是运行时（Go 二进制，main 用 `child_process` 拉起），`apps/design-provider` 是设计能力进程，`packages/capability-kit` 是 main 与设计能力共用的能力连接与 MCP 服务端，后两者由 `apps/desktop` 的 electron-vite 构建打进 `out/main`（`turbo.json` 把这些源码算进桌面构建的缓存依据，改了它们会重新构建）。`packages/contract` 是对运行时的黑盒契约套件：`pnpm contract` 先编 Go 内核再用假引擎跑 26 个场景，`pnpm contract:engine` 跑 `engine/` 下真引擎的场景（引擎没编出来就跳过，CI 用 `MONKEYAI_REQUIRE_ENGINE=1` 要求必须跑）。设计能力的测试（`pnpm --filter @monkeyai/design-provider test`）与桌面端的能力进程测试起的也是 Go 内核，先 `pnpm runtime:go` 编出二进制。`pnpm contract:race` 用 `-race` 编一个运行时，让契约场景与设计能力测试（加 `--engine` 再带上真引擎场景）对着它跑，运行时报出数据竞争就失败；CI 的 Linux job 带 `--engine` 跑它。
+
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
 ## 更新引擎版本
@@ -29,11 +33,11 @@ git -C vendor/ohmyagent fetch origin
 git -C vendor/ohmyagent checkout --detach <经过验证的commit>
 git add vendor/ohmyagent
 pnpm engine
-git add packages/protocol/src/engine-models.json
+git add packages/protocol/src/engine-models.json apps/runtime/internal/models/engine-models.json
 git commit -m "chore: 更新内置 Agent"
 ```
 
-`pnpm engine` 同步桌面的模型能力表（思考档位、上下文、输出上限、图片输入）。子模块指针及该能力表应在同一次提交中更新。
+`pnpm engine` 同步模型能力表（思考档位、上下文、输出上限、图片输入），两份副本一起写：前端用的 `packages/protocol/src/engine-models.json` 和 Go 内核嵌入的 `apps/runtime/internal/models/engine-models.json`。子模块指针及这两份能力表应在同一次提交中更新；两份不一致时 `pnpm test:runtime-go` 直接失败。
 
 ## 更新模型品牌图标
 
@@ -62,7 +66,9 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
-主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。
+主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎）。
+
+Windows 的 `WIN_CSC_LINK` 配好后，`Resources/bin` 下的三个 Go 二进制由 `apps/desktop/scripts/after-pack.cjs` 在 afterPack 里补签（electron-builder 自己只签顶层 exe/dll）；发布流程随后用 `Get-AuthenticodeSignature` 核验主程序、这三个二进制和安装包都带有效签名，缺一个就失败。没配证书时跳过核验。
 
 ## macOS 签名与公证
 

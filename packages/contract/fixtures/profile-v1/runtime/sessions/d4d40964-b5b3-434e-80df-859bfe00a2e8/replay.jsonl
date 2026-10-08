@@ -1,0 +1,4 @@
+{"version":11,"from_seq":3,"to_seq":11,"message":{"id":"u-turn-3","role":"user","at":1791369529411,"parts":[{"type":"text","text":"echo:第一轮 👋"}]},"toolCalls":{}}
+{"version":11,"from_seq":3,"to_seq":11,"message":{"id":"a-turn-3","role":"assistant","at":1791369529422,"parts":[{"type":"text","text":"第一轮 👋"}]},"toolCalls":{}}
+{"version":11,"from_seq":12,"to_seq":28,"message":{"id":"u-turn-12","role":"user","at":1791369529440,"parts":[{"type":"text","text":"tool:Read:文件内容"}]},"toolCalls":{}}
+{"version":11,"from_seq":12,"to_seq":28,"message":{"id":"a-turn-12","role":"assistant","at":1791369529475,"parts":[{"type":"tool_call","toolCallId":"tc-f20ec306"},{"type":"text","text":"tool finished"}]},"toolCalls":{"tc-f20ec306":{"id":"tc-f20ec306","name":"Read","title":"Read fake Read","kind":"read","status":"completed","input":{"command":"fake Read"},"startedAt":1791369529452,"isError":false,"output":"文件内容","endedAt":1791369529474}}}

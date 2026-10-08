@@ -21,36 +21,61 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-// 用替身 utilityProcess 驱动真实的 runtime.ts：崩溃、ready、SIGTERM 与强杀都由测试触发。
-function fixture(t, { killExits = true } = {}) {
+// 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
+// 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
+function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtime' } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
-  const children = [], handlers = new Map(), sent = []
+  const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
+  let logoutHook = async () => false
+  let reloadHook = async () => false
+  let legacy = null
+  const dropped = []
   class Child extends EventEmitter {
     stdout = new EventEmitter()
     stderr = new EventEmitter()
-    messages = []
-    killed = false
+    stdin = { lines: [], ended: false, write(data) { this.lines.push(String(data)); return true }, end() { this.ended = true }, on() {} }
+    killed = []
+    exitCode = null
+    signalCode = null
     pid = 4000 + children.length
-    postMessage(value) { this.messages.push(value) }
-    kill() { this.killed = true; if (killExits) queueMicrotask(() => this.emit('exit', 0)); return true }
-    ready() { this.emit('message', { type: 'ready' }) }
-    crash(code = 1) { this.emit('exit', code) }
+    kill(signal) {
+      this.killed.push(signal)
+      if (killExits && signal !== 'SIGKILL') queueMicrotask(() => this.crash(0))
+      return true
+    }
+    /** stdout 上的 ready 状态行；port 为 null 时不带端口 */
+    ready(port = 52011, extra = {}) { this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', version: '0.1.0', ...(port === null ? {} : { port }), ...extra }) + '\n')) }
+    crash(code = 1) { if (this.exitCode !== null) return; this.exitCode = code; this.emit('exit', code) }
+    get init() { return JSON.parse(this.stdin.lines[0]) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: channel => sent.push(channel) }
+  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
+  const appEvents = new Map(), quits = []
   const electron = {
-    app: { isPackaged: false, getAppPath: () => '/app', on: () => {} },
+    app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: (name, handler) => appEvents.set(name, handler), quit: () => quits.push(true) },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
-    utilityProcess: { fork: (_entry, args) => { const child = new Child(); child.args = args; children.push(child); return child } },
-    MessageChannelMain: class { port1 = {}; port2 = {} },
   }
-  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', getGatewayKey: () => null, setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, '@monkeyai/runtime?modulePath': { default: 'runtime-entry' }, './accounts': accounts, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, handleBrowserHostRequest() {}, setBrowserRuntimeNotifier() {} }, './paths': { resourcesDir: '/unused' }, './runtime-debug': { runtimeDebugArguments: () => [] }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
-  runtime.setupRuntime()
-  const connect = () => handlers.get('acp:connect')({ sender: webContents, senderFrame: webContents.mainFrame }, 'request-1')
-  return { runtime, children, sent, connect, logout: () => { account = null } }
+  const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
+  const accounts = {
+    currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
+    legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
+    setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
+  }
+  // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
+  class CapabilityHost {
+    constructor(options) { capability.options = options }
+    connect(endpoint) { capability.endpoint = endpoint; capability.connects.push(endpoint) }
+    disconnect() { capability.endpoint = null }
+    refresh() {}
+    request(method, params) { capability.requests.push({ method, params }); return capability.answer(method, params) }
+  }
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
+  const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
+  const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
+  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, dropped, setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async t => {
@@ -58,11 +83,10 @@ test('unexpected exits back off exponentially, ready resets the schedule, and wa
   const f = fixture(t)
   await f.runtime.syncRuntimeToAccount()
   assert.equal(f.children.length, 1)
-  const waiting = f.connect()
+  const waiting = f.endpoint()
   await settle()
   f.children[0].crash()
   await assert.rejects(waiting, error => error.message === 'runtime_exited')
-  assert.deepEqual(f.sent, ['acp:closed'])
   assert.equal(f.runtime.runtimeStatus(), 'exited')
   // 第一次失败：等 1s 再拉起
   const second = f.runtime.syncRuntimeToAccount()
@@ -108,40 +132,36 @@ test('five consecutive failures trip the circuit: connections fail with runtime_
     f.children[i].crash()
   }
   assert.equal(f.runtime.runtimeFailed(), true)
-  await assert.rejects(f.connect(), error => error.message === 'runtime_failed')
-  await assert.rejects(f.connect(), error => error.message === 'runtime_failed')
+  await assert.rejects(f.endpoint(), error => error.message === 'runtime_failed')
+  await assert.rejects(f.endpoint(), error => error.message === 'runtime_failed')
   assert.equal(f.children.length, RESTART_FAILURE_LIMIT, 'the circuit does not spawn anything')
   t.mock.timers.tick(RESTART_COOLDOWN_MS)
   assert.equal(f.runtime.runtimeFailed(), false)
-  const pending = f.connect()
+  const pending = f.endpoint()
   await settle()
   assert.equal(f.children.length, RESTART_FAILURE_LIMIT + 1, 'one attempt is allowed after the cooldown')
   f.children.at(-1).ready()
-  await pending
-  assert.deepEqual(f.children.at(-1).messages.at(-1), { type: 'acp' })
+  assert.deepEqual(await pending, { httpBase: 'http://127.0.0.1:52011', token: f.children.at(-1).init.token })
 })
 
-test('a runtime that ignores SIGTERM is killed after the grace period, and stop resolves even without an exit event', async t => {
+test('a runtime that ignores the stop request is killed after the grace period, and stop resolves even without an exit event', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(t, { killExits: false })
-  const killed = []
-  const original = process.kill
-  process.kill = (pid, signal) => { killed.push([pid, signal]); return true }
-  t.after(() => { process.kill = original })
   await f.runtime.syncRuntimeToAccount()
   f.children[0].ready()
   f.logout()
   const stopping = f.runtime.syncRuntimeToAccount()
   await settle()
-  assert.equal(f.children[0].killed, true, 'SIGTERM goes first')
-  assert.deepEqual(killed, [])
+  // 先关 stdin（运行时视同宿主离开）并发 SIGTERM，不强杀
+  assert.equal(f.children[0].stdin.ended, true)
+  assert.deepEqual(f.children[0].killed, process.platform === 'win32' ? [] : ['SIGTERM'])
   assert.equal(f.runtime.runtimeStatus(), 'stopped')
   t.mock.timers.tick(9_999)
   await settle()
-  assert.deepEqual(killed, [], 'the grace period is honoured')
+  assert.equal(f.children[0].killed.includes('SIGKILL'), false, 'the grace period is honoured')
   t.mock.timers.tick(1)
   await settle()
-  assert.deepEqual(killed, [[f.children[0].pid, 'SIGKILL']])
+  assert.equal(f.children[0].killed.at(-1), 'SIGKILL')
   let resolved = false
   void stopping.then(() => { resolved = true })
   await settle()
@@ -154,10 +174,244 @@ test('a runtime that ignores SIGTERM is killed after the grace period, and stop 
 test('a planned stop while a connection waits for ready rejects that connection instead of leaking it', async t => {
   const f = fixture(t)
   await f.runtime.syncRuntimeToAccount()
-  const waiting = f.connect()
+  const waiting = f.endpoint()
   await settle()
   f.logout()
   await f.runtime.syncRuntimeToAccount()
   await assert.rejects(waiting, error => error.message === 'runtime_stopped')
-  assert.equal(f.children[0].killed, true)
+  assert.equal(f.children[0].stdin.ended, true)
+})
+
+test('the runtime is launched as `monkeyai-runtime serve` with the init line on stdin: profile, engine, data key, token and page origin', async t => {
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  const child = f.children[0]
+  assert.equal(child.bin, '/bin/monkeyai-runtime')
+  assert.deepEqual(child.args, ['serve', '--profile-dir', `/profiles/${userId}`, '--engine-bin', '/bin/ohmyagent'])
+  assert.deepEqual(child.options.stdio, ['pipe', 'pipe', 'pipe'])
+  const init = child.init
+  assert.equal(init.type, 'init')
+  assert.equal(init.serverUrl, 'https://server.invalid')
+  assert.equal(init.userId, userId)
+  assert.equal(init.dataKey, 'synthetic-key', 'the data key travels on stdin, never in the environment or arguments')
+  assert.equal(init.webOrigin, 'app://monkeyai', 'the runtime learns which page origin to admit')
+  assert.match(init.token, /^[A-Za-z0-9_-]{43}$/, 'the local connection token is generated here')
+  assert.equal(init.platform, 'desktop')
+  assert.equal(init.clientVersion, 'dev')
+  assert.equal('credentials' in init, false, 'tokens are the runtime\'s own business now')
+  assert.equal(child.options.env, undefined, 'no custom environment: the data key must not leak into child processes')
+  assert.equal(child.stdin.lines.length, 1)
+})
+
+test('the page gets the HTTP surface of the ready runtime only, never a stale or malformed one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  const waiting = f.endpoint()
+  await settle()
+  f.children[0].ready(52011)
+  const endpoint = { httpBase: 'http://127.0.0.1:52011', token: f.children[0].init.token }
+  assert.deepEqual(await waiting, endpoint)
+  assert.deepEqual(await f.endpoint(), endpoint)
+  assert.deepEqual(f.capability.endpoint, endpoint, 'main connects to it as a capability client')
+  // 崩溃后的替代进程给出新地址；旧进程迟到的 ready 不算数
+  f.children[0].crash()
+  assert.equal(f.capability.endpoint, null)
+  const replaced = f.endpoint()
+  await settle()
+  t.mock.timers.tick(1000)
+  await settle()
+  f.children[0].ready(52012)
+  f.children[1].ready(52013)
+  assert.deepEqual(await replaced, { httpBase: 'http://127.0.0.1:52013', token: f.children[1].init.token })
+  assert.notEqual(f.children[1].init.token, f.children[0].init.token, 'every launch gets a fresh token')
+  f.logout()
+  await f.runtime.syncRuntimeToAccount()
+  await assert.rejects(f.endpoint(), error => error.message === 'no_active_account')
+})
+
+test('a runtime that reports no usable port is killed and treated as a crash', async t => {
+  t.mock.method(console, 'error', () => {})
+  for (const port of [null, 0, 65536, 52011.5, '52011']) {
+    const f = fixture(t)
+    await f.runtime.syncRuntimeToAccount()
+    const pending = f.endpoint()
+    await settle()
+    f.children[0].ready(port)
+    assert.deepEqual(f.children[0].killed, ['SIGKILL'], JSON.stringify(port))
+    assert.notEqual(f.runtime.runtimeStatus(), 'ready')
+    f.children[0].crash(null)
+    await assert.rejects(pending, error => error.message === 'runtime_exited')
+    assert.deepEqual(f.capability.connects, [], 'main never connects to it')
+  }
+})
+
+test('stdout lines that are not status lines go to the log, split on newlines across chunks, and the token never appears there', async t => {
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  const child = f.children[0]
+  child.stdout.emit('data', Buffer.from('plain output\n{"event":"other"}\npartial'))
+  child.stdout.emit('data', Buffer.from(' line\n'))
+  child.ready()
+  assert.deepEqual(f.logged, [['stdout', 'plain output\n'], ['stdout', '{"event":"other"}\n'], ['stdout', 'partial line\n']])
+  assert.equal(f.runtime.runtimeStatus(), 'ready')
+  assert.equal(JSON.stringify(f.logged).includes(child.init.token), false)
+})
+
+test('a runtime that cannot be spawned counts as an exit, and a missing binary is reported to the page', async t => {
+  t.mock.method(console, 'error', () => {})
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  const pending = f.endpoint()
+  await settle()
+  f.children[0].emit('error', new Error('spawn ENOENT'))
+  await assert.rejects(pending, error => error.message === 'runtime_exited')
+  assert.equal(f.runtime.runtimeStatus(), 'exited')
+  const missing = fixture(t, { runtimeBin: () => { throw new Error('runtime binary is missing: /bin/monkeyai-runtime (run pnpm runtime:go)') } })
+  await assert.rejects(missing.endpoint(), /runtime binary is missing/)
+  assert.equal(missing.children.length, 0)
+})
+
+test('logout asks the ready runtime to revoke its credentials over ACP, stops one that is not ready, and never hangs on it', async t => {
+  const f = fixture(t)
+  assert.equal(await f.logoutHook(), false, 'no runtime, nothing to ask')
+  assert.deepEqual(f.capability.requests, [])
+  await f.runtime.syncRuntimeToAccount()
+  // 还在启动：停掉它，让 main 自己撤销；它起来后不能再把凭据写回去
+  assert.equal(await f.logoutHook(), false)
+  assert.equal(f.children[0].stdin.ended, true)
+  assert.equal(f.runtime.runtimeStatus(), 'stopped')
+  await f.runtime.syncRuntimeToAccount()
+  f.children[1].ready()
+  assert.equal(await f.logoutHook(), true)
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/logout', params: {} }])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(console, 'warn', () => {})
+  f.capability.answer = () => new Promise(() => {})
+  const stuck = f.logoutHook()
+  await settle()
+  t.mock.timers.tick(10_000)
+  assert.equal(await stuck, false, 'a timeout is not a confirmation')
+  f.capability.answer = async () => { throw new Error('runtime gone') }
+  assert.equal(await f.logoutHook(), false)
+})
+
+test('a re-login at the same address makes the ready runtime of that account re-read its credentials file without a restart', async t => {
+  const f = fixture(t)
+  const server = 'https://server.invalid'
+  assert.equal(await f.reloadHook(userId, server), false, 'no runtime yet')
+  await f.runtime.syncRuntimeToAccount()
+  // 还在启动：它读到的可能是登录前的旧文件，就绪后补一次重读
+  assert.equal(await f.reloadHook(userId, server), true, 'queued until ready')
+  assert.deepEqual(f.capability.requests, [])
+  f.children[0].ready()
+  await settle()
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/credentials', params: { server } }], 'the queued reload is sent once the runtime is ready')
+  assert.equal(await f.reloadHook(userId, server), true)
+  assert.equal(f.capability.requests.length, 2)
+  assert.equal(await f.reloadHook('someone-else', server), false, 'another account cannot use this runtime')
+  assert.equal(await f.reloadHook(userId, 'https://elsewhere.invalid'), false, 'a runtime bound to another address is restarted by the account change instead')
+  t.mock.method(console, 'warn', () => {})
+  f.capability.answer = async () => { throw new Error('credentials_unavailable') }
+  assert.equal(await f.reloadHook(userId, server), false)
+  assert.equal(f.children.length, 1, 'no restart happened here')
+  // 运行时不应答也不能把登录卡住
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  f.capability.answer = () => new Promise(() => {})
+  const stuck = f.reloadHook(userId, server)
+  await settle()
+  t.mock.timers.tick(15_000)
+  assert.equal(await stuck, false)
+})
+
+test('logout during a restart backoff cancels the pending restart instead of spawning a runtime for the account being signed out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].crash()
+  const restarting = f.runtime.syncRuntimeToAccount()
+  await settle()
+  assert.equal(f.children.length, 1, 'waiting for the backoff')
+  assert.equal(await f.logoutHook(), false)
+  assert.equal(f.runtime.runtimeStatus(), 'stopped')
+  t.mock.timers.tick(30_000)
+  await restarting
+  await settle()
+  assert.equal(f.children.length, 1, 'the backed-off restart was cancelled')
+})
+
+test('a start that fails before spawning leaves the supervisor stopped', async t => {
+  t.mock.method(console, 'error', () => {})
+  const f = fixture(t, { runtimeBin: () => { throw new Error('runtime binary is missing') } })
+  await assert.rejects(f.runtime.syncRuntimeToAccount(), /runtime binary is missing/)
+  assert.equal(f.runtime.runtimeStatus(), 'stopped')
+  assert.equal(f.children.length, 0)
+})
+
+test('quitting waits for the runtime to exit before letting the app go', async t => {
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const first = f.beforeQuit()
+  assert.equal(first.prevented, true, 'the first quit is held back while the runtime stops')
+  assert.equal(f.children[0].stdin.ended, true)
+  await settle()
+  assert.deepEqual(f.quits, [true], 'the app is asked to quit again once the runtime is gone')
+  const second = f.beforeQuit()
+  assert.equal(second.prevented, false, 'the second quit goes through')
+  // 没有运行时在跑时直接放行
+  const idle = fixture(t)
+  assert.equal(idle.beforeQuit().prevented, false)
+})
+
+test('sessions deleted in the runtime are reported with the account they belong to', async t => {
+  const f = fixture(t)
+  const deleted = []
+  f.runtime.setSessionDeletedListener((accountId, sessionId) => deleted.push([accountId, sessionId]))
+  f.capability.options.onSessionDeleted('before-start')
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  f.capability.options.onSessionDeleted('session-1')
+  f.logout()
+  await f.runtime.syncRuntimeToAccount()
+  f.capability.options.onSessionDeleted('after-stop')
+  assert.deepEqual(deleted, [[userId, 'session-1']])
+})
+
+test('credentials the old main kept in auth.json go over in the init line and are dropped only once the runtime confirms it saved them', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  const legacy = { tokens: { accessToken: 'old-access', refreshToken: 'old-refresh', expiresAt: '2030-01-01T00:00:00.000Z' }, gatewayKey: { id: 'key-1', api_key: 'old-gateway' } }
+  f.setLegacy(legacy)
+  await f.runtime.syncRuntimeToAccount()
+  assert.deepEqual(f.children[0].init.credentials, { server: 'https://server.invalid', ...legacy })
+  assert.deepEqual(f.dropped, [], 'not dropped before the runtime took them over')
+  // 没就绪就崩了：下次拉起再交一遍
+  f.children[0].crash()
+  const second = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await second
+  assert.deepEqual(f.children[1].init.credentials, { server: 'https://server.invalid', ...legacy })
+  assert.deepEqual(f.dropped, [])
+  // 就绪了但没写进凭据文件：旧副本留着，下次拉起再交
+  f.children[1].ready(52011, { credentials: 'unsaved' })
+  assert.deepEqual(f.dropped, [], 'credentials the runtime could not save are kept')
+  f.children[1].crash()
+  const retry = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await retry
+  assert.deepEqual(f.children[2].init.credentials, { server: 'https://server.invalid', ...legacy })
+  f.children[2].ready(52011, { credentials: 'saved' })
+  assert.deepEqual(f.dropped, [userId], 'only a confirmed save lets the old copy go')
+  // 之后的拉起不再交接；旧凭据只走 stdin，不进日志
+  f.setLegacy(null)
+  f.children[2].crash()
+  const third = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await third
+  assert.equal('credentials' in f.children[3].init, false)
+  assert.equal(JSON.stringify(f.logged).includes('old-access'), false)
 })

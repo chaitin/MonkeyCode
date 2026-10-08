@@ -1,0 +1,429 @@
+// Package controlplane 是对控制面（MonkeyAI 服务端）的 HTTP 客户端：OAuth access token 做鉴权，
+// 目录按页拉取并带 ETag 缓存。模型调用的网关鉴权不在这里。
+package controlplane
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Error 是控制面请求的失败：Status 0 表示网络层失败。
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// IsStatus 判断错误是否是给定状态码的控制面错误。
+func IsStatus(err error, status int) bool {
+	var apiErr *Error
+	return errors.As(err, &apiErr) && apiErr.Status == status
+}
+
+// DiagnosticURL 只展示地址与路径，不包含用户名、密码或查询参数里的凭证。
+func DiagnosticURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return value
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+// API 是一台服务器的客户端。
+type API struct {
+	ServerURL string
+	token     func(ctx context.Context) (string, error)
+	client    *http.Client
+	ctx       context.Context
+	cancel    context.CancelFunc
+	// Rejected 在服务端以 401 拒掉 token 时调用：给出一把新的就用它把请求重发一次，给不出就把 401 报给调用方
+	Rejected func(ctx context.Context, token string) (string, error)
+}
+
+// New 建客户端；token 每次请求时取（会在到期前续期）。
+func New(serverURL string, token func(ctx context.Context) (string, error)) *API {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &API{ServerURL: serverURL, token: token, client: &http.Client{}, ctx: ctx, cancel: cancel}
+}
+
+// Stop 取消所有在途请求。
+func (a *API) Stop() { a.cancel() }
+
+// RequestOptions 是 Fetch 的可选项。
+type RequestOptions struct {
+	Method  string
+	Body    []byte
+	Headers http.Header
+	Timeout time.Duration
+	// retried：401 之后换 token 重发过一次，不再重发
+	retried bool
+}
+
+// Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
+func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
+	parent := ctx
+	token, err := a.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if token == "" {
+		return nil, &Error{Status: 401, Message: "需要重新登录"}
+	}
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return nil, errors.New("Invalid API path")
+	}
+	method := strings.ToUpper(options.Method)
+	if method == "" {
+		method = http.MethodGet
+	}
+	target := strings.TrimRight(a.ServerURL, "/") + path
+	timeout := options.Timeout
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+	// 超时与 Stop 覆盖整个请求，包括之后读正文的那段：正文读完（Close）才撤掉
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	stop := context.AfterFunc(a.ctx, cancel)
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { stop(); cancel() }) }
+	var body io.Reader
+	if options.Body != nil {
+		body = bytes.NewReader(options.Body)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	for key, values := range options.Headers {
+		for _, value := range values {
+			request.Header.Add(key, value)
+		}
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
+	if options.Body != nil && request.Header.Get("Content-Type") == "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	safe := DiagnosticURL(target)
+	response, err := a.client.Do(request)
+	if err != nil {
+		release()
+		return nil, &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
+	}
+	if response.StatusCode == http.StatusUnauthorized && a.Rejected != nil && !options.retried {
+		// 服务端不认这把 token：重新登录换过、或被服务端撤销。让身份保管换一把（看文件、续期），换到了就重发一次
+		response.Body.Close()
+		release()
+		next, err := a.Rejected(parent, token)
+		if err != nil {
+			return nil, err
+		}
+		if next != "" && next != token {
+			options.retried = true
+			return a.Fetch(parent, path, options)
+		}
+		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
+	}
+	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
+		response.Body.Close()
+		release()
+		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
+	}
+	response.Body = &releasingBody{ReadCloser: response.Body, release: release}
+	return response, nil
+}
+
+// releasingBody 在正文关闭时才撤销请求的超时上下文。
+type releasingBody struct {
+	io.ReadCloser
+	release func()
+}
+
+func (b *releasingBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.release()
+	return err
+}
+
+// Request 发 JSON 请求并解析 JSON 应答；204 时 out 不动。
+func (a *API) Request(ctx context.Context, path, method string, body any, out any) error {
+	var encoded []byte
+	if body != nil {
+		var err error
+		if encoded, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	response, err := a.Fetch(ctx, path, RequestOptions{Method: method, Body: encoded})
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNoContent || out == nil {
+		_, _ = io.Copy(io.Discard, response.Body)
+		return nil
+	}
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+// Document 是一份带版本的目录文档。
+type Document = map[string]any
+
+type page struct {
+	value Document
+	etag  string
+}
+
+// Catalog 是按页拉取的目录；ETag 与正文一起驻留内存，冷启动始终获取完整正文。
+type Catalog struct {
+	mu        sync.Mutex
+	Value     Document
+	FetchedAt string
+	pages     map[int]page
+	etag      string
+}
+
+// Validate 校验并归一化一份目录文档（含 version 与 key 对应的数组）。
+type Validate func(value Document) (Document, error)
+
+// RefreshList 拉取整个目录（可能分页），校验通过后原子发布；返回版本是否变化。
+func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, validate Validate) (bool, error) {
+	c.mu.Lock()
+	previousPages := c.pages
+	c.mu.Unlock()
+	pending := map[int]page{}
+	read := func(number int) (Document, error) {
+		separator := "?"
+		if strings.Contains(path, "?") {
+			separator = "&"
+		}
+		headers := http.Header{}
+		cached, hasCached := previousPages[number]
+		if hasCached && cached.etag != "" {
+			headers.Set("If-None-Match", cached.etag)
+		}
+		response, err := api.Fetch(ctx, fmt.Sprintf("%s%spage=%d&page_size=100", path, separator, number), RequestOptions{Headers: headers})
+		if err != nil {
+			return nil, err
+		}
+		defer response.Body.Close()
+		var entry page
+		if response.StatusCode == http.StatusNotModified {
+			if !hasCached {
+				return nil, errors.New("Catalog page has no cached response")
+			}
+			entry = cached
+		} else {
+			data, err := io.ReadAll(response.Body)
+			if err != nil {
+				return nil, err
+			}
+			var raw Document
+			if err := json.Unmarshal(data, &raw); err != nil {
+				return nil, fmt.Errorf("Invalid catalog document: %w", err)
+			}
+			value, err := validate(raw)
+			if err != nil {
+				return nil, err
+			}
+			entry = page{value: value, etag: response.Header.Get("ETag")}
+		}
+		if _, ok := entry.value[key].([]any); !ok {
+			return nil, errors.New("Invalid catalog collection")
+		}
+		pending[number] = entry
+		return entry.value, nil
+	}
+	first, err := read(1)
+	if err != nil {
+		return false, err
+	}
+	_, hasTotal := first["total_count"]
+	_, hasPage := first["page"]
+	_, hasSize := first["page_size"]
+	paged := hasTotal || hasPage || hasSize
+	var items []any
+	if paged {
+		total, totalOK := integer(first["total_count"])
+		size, sizeOK := integer(first["page_size"])
+		pageNumber, pageOK := integer(first["page"])
+		if !totalOK || total < 0 || !sizeOK || size < 1 || size > 100 || !pageOK || pageNumber != 1 {
+			return false, errors.New("Invalid catalog pagination")
+		}
+		if size != 100 {
+			return false, errors.New("Unexpected catalog page size")
+		}
+		count := (total + size - 1) / size
+		if count < 1 {
+			count = 1
+		}
+		if count > 10000 {
+			return false, errors.New("Catalog exceeds supported size")
+		}
+		for number := 2; number <= count; number++ {
+			if _, err := read(number); err != nil {
+				return false, err
+			}
+		}
+		ids := map[string]bool{}
+		for number := 1; number <= count; number++ {
+			value := pending[number].value
+			rows, _ := value[key].([]any)
+			pageValue, _ := integer(value["page"])
+			pageSize, _ := integer(value["page_size"])
+			pageTotal, _ := integer(value["total_count"])
+			expected := size
+			if remaining := total - (number-1)*size; remaining < expected {
+				expected = remaining
+			}
+			if pageValue != number || pageSize != size || pageTotal != total || len(rows) != expected {
+				return false, errors.New("Catalog changed during pagination; retry refresh")
+			}
+			for _, row := range rows {
+				object, _ := row.(map[string]any)
+				id, _ := object["id"].(string)
+				if object == nil || id == "" || ids[id] {
+					return false, errors.New("Invalid or duplicate catalog identity")
+				}
+				ids[id] = true
+				items = append(items, row)
+			}
+		}
+	} else {
+		items, _ = first[key].([]any)
+	}
+	if items == nil {
+		items = []any{}
+	}
+	var version string
+	if paged {
+		var versions []string
+		for number := 1; number <= len(pending); number++ {
+			v, _ := pending[number].value["version"].(string)
+			versions = append(versions, v)
+		}
+		encoded, _ := json.Marshal(versions)
+		sum := sha256.Sum256(encoded)
+		version = "sha256:" + hex.EncodeToString(sum[:])
+	} else {
+		version, _ = first["version"].(string)
+	}
+	document := Document{}
+	for k, v := range first {
+		if k == "total_count" || k == "page" || k == "page_size" {
+			continue
+		}
+		document[k] = v
+	}
+	document[key] = items
+	document["version"] = version
+	value, err := validate(document)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	previousVersion, _ := c.Value["version"].(string)
+	changed := c.Value == nil || previousVersion != version
+	c.pages = pending
+	c.Value = value
+	c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	return changed, nil
+}
+
+// Seed 是冷启动种子：用上次成功拉取的正文垫底，服务端暂时不可达时不至于变成"什么都不知道"。
+// 不带 ETag，所以下一次刷新照样是完整 GET；拉到就被覆盖，只在失败时才留着用。
+func (c *Catalog) Seed(value Document) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Value == nil {
+		c.Value = value
+	}
+}
+
+// Refresh 拉取一份单文档目录（带 ETag 协商）；返回内容是否变化。
+func (c *Catalog) Refresh(ctx context.Context, api *API, path string, validate Validate) (bool, error) {
+	c.mu.Lock()
+	headers := http.Header{}
+	if c.Value != nil && c.etag != "" {
+		headers.Set("If-None-Match", c.etag)
+	}
+	c.mu.Unlock()
+	response, err := api.Fetch(ctx, path, RequestOptions{Headers: headers})
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotModified {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.Value == nil {
+			return false, fmt.Errorf("%s: 304 without a cached response", path)
+		}
+		c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		return false, nil
+	}
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return false, err
+	}
+	var raw Document
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return false, fmt.Errorf("Invalid catalog document: %w", err)
+	}
+	next, err := validate(raw)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	previous, _ := json.Marshal(c.Value)
+	current, _ := json.Marshal(next)
+	changed := c.Value == nil || string(previous) != string(current)
+	c.Value = next
+	c.etag = response.Header.Get("ETag")
+	c.FetchedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	return changed, nil
+}
+
+// LastFetched 是最近一次成功拉取的时刻（ISO），没拉过为空。
+func (c *Catalog) LastFetched() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.FetchedAt
+}
+
+// Current 返回当前目录（可能为 nil）。
+func (c *Catalog) Current() Document {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Value
+}
+
+func integer(value any) (int, bool) {
+	f, ok := value.(float64)
+	if !ok || f != float64(int(f)) {
+		return 0, false
+	}
+	return int(f), true
+}

@@ -1,0 +1,382 @@
+package httpserver
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// /files/<grant>/<path>（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：会话工作区内的文件，以及界面发布的 HTML 页面。
+// 这些地址要放进 <img>、内置浏览器或预览窗口，带不了请求头，所以授权在路径里：grant 是"会话 ID.过期时间.签名"，
+// 签名用本进程启动时生成的密钥，runtime 重启后旧地址全部失效。主 token 从不出现在 URL 里。
+
+const (
+	defaultTTL   = 12 * time.Hour
+	maxTTL       = 24 * time.Hour
+	maxFileBytes = 64 * 1024 * 1024
+	maxPageBytes = 2 * 1024 * 1024
+	maxPages     = 64
+	// 网页能跑脚本，但不能联网、提交表单或嵌入别的页面
+	htmlPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+)
+
+var (
+	sessionIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+	pathSeparators   = regexp.MustCompile(`[\\/]+`)
+	byteRange        = regexp.MustCompile(`^bytes=(\d+)-(\d*)$`)
+	videoOpening     = regexp.MustCompile(`(?i)<video\b`)
+)
+
+var fileTypes = map[string]string{
+	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+	".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif",
+	".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+	".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
+	".pdf": "application/pdf",
+}
+
+// WorkspaceFiles 签发并校验 /files 地址。
+type WorkspaceFiles struct {
+	secret []byte
+	mu     sync.Mutex
+	pages  map[string]string
+	order  []string
+	cwdOf  func(sessionID string) string
+}
+
+// NewWorkspaceFiles 建签发器；cwdOf 给出会话的工作目录（没有时为空）。
+func NewWorkspaceFiles(cwdOf func(sessionID string) string) *WorkspaceFiles {
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	return &WorkspaceFiles{secret: secret, pages: map[string]string{}, cwdOf: cwdOf}
+}
+
+// segments 把路径拆成段：不许空段、. 与 ..，长度 4096 以内。
+func segments(path string) []string {
+	if len(path) > 4096 || strings.ContainsRune(path, 0) {
+		return nil
+	}
+	var parts []string
+	for _, part := range pathSeparators.Split(path, -1) {
+		if part == "" {
+			continue
+		}
+		if part == "." || part == ".." {
+			return nil
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return parts
+}
+
+func (f *WorkspaceFiles) sign(sessionID string, expires int64) string {
+	mac := hmac.New(sha256.New, f.secret)
+	mac.Write([]byte(sessionID + "\n" + strconv.FormatInt(expires, 10)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// Link 是会话工作区内一个文件的地址（不含 httpBase）；没给 ttl 时默认 12 小时，给了就夹在 1 秒到 24 小时之间。
+func (f *WorkspaceFiles) Link(sessionID, path string, ttl time.Duration, hasTTL bool) (string, error) {
+	parts := segments(path)
+	if !sessionIDPattern.MatchString(sessionID) || parts == nil {
+		return "", errors.New("invalid_workspace_path")
+	}
+	if !hasTTL {
+		ttl = defaultTTL
+	}
+	if ttl < time.Second {
+		ttl = time.Second
+	}
+	if ttl > maxTTL {
+		ttl = maxTTL
+	}
+	expires := time.Now().Add(ttl).Unix()
+	escaped := make([]string, len(parts))
+	for i, part := range parts {
+		escaped[i] = url.PathEscape(part)
+	}
+	return fmt.Sprintf("/files/%s.%d.%s/%s", sessionID, expires, f.sign(sessionID, expires), strings.Join(escaped, "/")), nil
+}
+
+// Publish 把一页 HTML 挂到会话下的这个路径上，返回它的地址。
+func (f *WorkspaceFiles) Publish(sessionID, path, content string) (string, error) {
+	parts := segments(path)
+	if parts == nil || len(content) > maxPageBytes {
+		return "", errors.New("invalid_html_preview")
+	}
+	key := sessionID + "\x00" + strings.Join(parts, "/")
+	f.mu.Lock()
+	if _, exists := f.pages[key]; exists {
+		for i, item := range f.order {
+			if item == key {
+				f.order = append(f.order[:i], f.order[i+1:]...)
+				break
+			}
+		}
+	}
+	f.pages[key] = PresentPublishedMedia(content)
+	f.order = append(f.order, key)
+	for len(f.order) > maxPages {
+		delete(f.pages, f.order[0])
+		f.order = f.order[1:]
+	}
+	f.mu.Unlock()
+	return f.Link(sessionID, strings.Join(parts, "/"), 0, false)
+}
+
+// Forget：会话删除，它发布过的页面一并丢掉。
+func (f *WorkspaceFiles) Forget(sessionID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	kept := f.order[:0]
+	for _, key := range f.order {
+		if strings.HasPrefix(key, sessionID+"\x00") {
+			delete(f.pages, key)
+		} else {
+			kept = append(kept, key)
+		}
+	}
+	f.order = kept
+}
+
+func (f *WorkspaceFiles) verify(grant string) string {
+	parts := strings.Split(grant, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	sessionID, expiresText, signature := parts[0], parts[1], parts[2]
+	expires, err := strconv.ParseInt(expiresText, 10, 64)
+	if err != nil || !sessionIDPattern.MatchString(sessionID) || expires*1000 < time.Now().UnixMilli() {
+		return ""
+	}
+	expected := f.sign(sessionID, expires)
+	if len(signature) != len(expected) || subtle.ConstantTimeCompare([]byte(signature), []byte(expected)) != 1 {
+		return ""
+	}
+	return sessionID
+}
+
+func plain(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
+}
+
+// Serve 处理 /files/<grant>/<path>。
+func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, rawPath string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		plain(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	sessionID := f.verify(grant)
+	if sessionID == "" {
+		plain(w, http.StatusForbidden, "Link expired")
+		return
+	}
+	var decoded []string
+	for _, part := range strings.Split(rawPath, "/") {
+		value, err := url.PathUnescape(part)
+		if err != nil {
+			plain(w, http.StatusNotFound, "Not found")
+			return
+		}
+		decoded = append(decoded, value)
+	}
+	parts := segments(strings.Join(decoded, "/"))
+	if parts == nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	f.mu.Lock()
+	page, isPage := f.pages[sessionID+"\x00"+strings.Join(parts, "/")]
+	f.mu.Unlock()
+	if isPage {
+		w.Header().Set("Content-Type", fileTypes[".html"])
+		w.Header().Set("Content-Security-Policy", htmlPolicy)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = io.WriteString(w, page)
+		}
+		return
+	}
+	cwd := f.cwdOf(sessionID)
+	contentType := fileTypes[strings.ToLower(filepath.Ext(parts[len(parts)-1]))]
+	if cwd == "" || !filepath.IsAbs(cwd) || contentType == "" {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	target := filepath.Join(append([]string{cwd}, parts...)...)
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFileBytes {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	real, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	root, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	rel, err := filepath.Rel(root, real)
+	if err != nil || rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	sendFile(w, r, real, info, contentType)
+}
+
+func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileInfo, contentType string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.HasPrefix(contentType, "text/html") {
+		w.Header().Set("Content-Security-Policy", htmlPolicy)
+		w.Header().Set("Referrer-Policy", "no-referrer")
+	}
+	size := info.Size()
+	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+		match := byteRange.FindStringSubmatch(rangeHeader)
+		var start, end int64 = -1, size - 1
+		if match != nil {
+			start, _ = strconv.ParseInt(match[1], 10, 64)
+			if match[2] != "" {
+				// 结束位置超过文件末尾按到末尾（RFC 7233 2.1）
+				if parsed, err := strconv.ParseInt(match[2], 10, 64); err == nil && parsed < end {
+					end = parsed
+				}
+			}
+		}
+		if match == nil || start < 0 || start > end || start >= size {
+			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		if r.Method == http.MethodHead {
+			return
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		defer file.Close()
+		_, _ = io.Copy(w, io.NewSectionReader(file, start, end-start+1))
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	_, _ = io.Copy(w, file)
+}
+
+var videoTag = regexp.MustCompile(`(?i)<video\b([^>]*)>`)
+var controlsAttr = regexp.MustCompile(`(?i)\scontrols(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>` + "`" + `]+))?`)
+var headTag = regexp.MustCompile(`(?i)<head([^>]*)>`)
+
+// PresentPublishedMedia：模板主视觉经常是装饰视频，预览不能把它画成带播放条的播放器。
+func PresentPublishedMedia(content string) string {
+	if !videoOpening.MatchString(content) {
+		return content
+	}
+	rewritten := videoTag.ReplaceAllStringFunc(content, func(tag string) string {
+		attrs := videoTag.FindStringSubmatch(tag)[1]
+		return "<video" + controlsAttr.ReplaceAllString(attrs, "") + ">"
+	})
+	if strings.Contains(rewritten, "data-prototype-media") {
+		return rewritten
+	}
+	patch := `<style data-prototype-media>video::-webkit-media-controls,video::-webkit-media-controls-enclosure,video::-webkit-media-controls-start-playback-button{display:none!important}</style>`
+	if headTag.MatchString(rewritten) {
+		return headTag.ReplaceAllStringFunc(rewritten, func(tag string) string { return tag + patch })
+	}
+	return patch + rewritten
+}
+
+// CapabilityTarget 是 /cap/<server>/mcp 的转发目标。
+type CapabilityTarget struct {
+	URL     string
+	Headers map[string]string
+}
+
+var forwardedRequest = []string{"accept", "content-type", "content-length", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
+var hopByHop = map[string]bool{"connection": true, "keep-alive": true, "transfer-encoding": true, "upgrade": true, "proxy-authenticate": true, "proxy-authorization": true, "te": true, "trailer": true, "set-cookie": true}
+
+// ProxyCapability 把本机客户端的 MCP 请求转给已注册能力的服务：请求头只转 MCP 需要的几项，换上能力登记的 headers；响应按流转发。
+func ProxyCapability(target CapabilityTarget) http.Handler {
+	upstream, err := url.Parse(target.URL)
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reply(w, http.StatusBadGateway, map[string]any{"error": "capability_unreachable"})
+		})
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(request *httputil.ProxyRequest) {
+			request.Out.URL.Scheme = upstream.Scheme
+			request.Out.URL.Host = upstream.Host
+			request.Out.URL.Path = upstream.Path
+			request.Out.URL.RawPath = upstream.RawPath
+			request.Out.URL.RawQuery = upstream.RawQuery
+			request.Out.Host = upstream.Host
+			headers := http.Header{}
+			for _, name := range forwardedRequest {
+				if values := request.In.Header.Values(name); len(values) > 0 {
+					headers[http.CanonicalHeaderKey(name)] = values
+				}
+			}
+			for name, value := range target.Headers {
+				headers.Set(name, value)
+			}
+			request.Out.Header = headers
+		},
+		ModifyResponse: func(response *http.Response) error {
+			for name := range response.Header {
+				if hopByHop[strings.ToLower(name)] {
+					response.Header.Del(name)
+				}
+			}
+			return nil
+		},
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			reply(w, http.StatusBadGateway, map[string]any{"error": "capability_unreachable"})
+		},
+	}
+	return proxy
+}

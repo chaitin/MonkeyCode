@@ -1,0 +1,179 @@
+import { pathToFileURL } from 'node:url'
+import { RequestError } from '@agentclientprotocol/sdk'
+import { structuredResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
+import type { Tool } from '@modelcontextprotocol/sdk/types.js'
+import { DESIGN_CANVAS_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type CanvasDocument, type CanvasMediaRequest, type CanvasOperation, type DesignCatalogRequest } from '@monkeyai/protocol'
+import type { DesignCanvasService } from './canvas/service.ts'
+import { errorReason } from './canvas/tools.ts'
+import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } from './catalog/catalog.ts'
+import { runLayerAgent, type RuntimeRequest } from './layers.ts'
+import type { MediaService } from './media/media-service.ts'
+import type { DesignSessions } from './sessions.ts'
+import { designState, persistDesignStyleDecision, resourceRef } from './task/task.ts'
+
+// 给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）：替代原来的 _monkeyai/design/* ACP 方法，参数同形。
+// 画布改动、设计状态变化经通知推给所有界面；分层这类长操作经 MCP 进度通知报告阶段。
+
+const session = { sessionId: { type: 'string' } }
+const object = (properties: Record<string, object>, required: string[]): Tool['inputSchema'] => ({ type: 'object', properties, required })
+export const UI_TOOLS: Tool[] = [
+  { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
+  { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
+  { name: 'design_state', description: '设计会话的状态：创建时的选择与之后的风格选择', inputSchema: object(session, ['sessionId']) },
+  { name: 'design_style_decision', description: '首次生成网页原型或 PPTX 前记录用户的风格选择或明确跳过', inputSchema: object({ ...session, decision: { type: 'string', enum: ['selected', 'skipped'] }, styleRef: { type: 'object' } }, ['sessionId', 'decision']) },
+  { name: 'canvas_get', description: '读取会话的画布', inputSchema: object(session, ['sessionId']) },
+  { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' } }, ['sessionId', 'operation']) },
+  { name: 'canvas_select', description: '更新画布选区', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } }, focusedNodeId: { type: 'string' } }, ['sessionId', 'nodeIds']) },
+  { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object(session, ['sessionId']) },
+  { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点', inputSchema: object({ ...session, name: { type: 'string' }, dataUrl: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'name', 'dataUrl', 'x', 'y']) },
+  { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
+  { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
+  { name: 'canvas_media', description: '对画布图片执行抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'grid_slice', 'erase'] } }, ['sessionId', 'nodeId', 'action']) },
+]
+if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
+
+export interface UiToolOptions {
+  canvas: DesignCanvasService
+  media: MediaService
+  sessions: DesignSessions
+  request: RuntimeRequest
+  notify(method: string, params: Record<string, unknown>): void
+  /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
+  mcpServers(): Promise<McpServerSummary[]>
+}
+
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const text = (value: unknown, reason: string): string => {
+  if (typeof value !== 'string' || !value) throw RequestError.invalidParams({ reason })
+  return value
+}
+
+export function uiTools(options: UiToolOptions): ToolHandler {
+  const { canvas, media, sessions } = options
+  const changed = (sessionId: string, result: { document: CanvasDocument; operation: CanvasOperation }) =>
+    options.notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
+
+  async function mediaAction(args: Record<string, unknown>, context: ToolContext) {
+    const params = args as unknown as CanvasMediaRequest
+    const sessionId = text(params.sessionId, 'invalid_session_id'), nodeId = text(params.nodeId, 'invalid_canvas_node_id')
+    if (params.action === 'crop') {
+      const result = await canvas.cropImage(sessionId, nodeId, { crop: params.crop, mask: params.mask })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: [result.node.id] }
+    }
+    if (params.action === 'grid_slice') {
+      const result = await canvas.sliceImage(sessionId, nodeId, params.columns, params.rows)
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: result.nodes.map(node => node.id) }
+    }
+    if (params.action === 'erase') {
+      const target = await canvas.imageTarget(sessionId, nodeId, true)
+      const generated = await media.eraseRegion(sessionId, { source_path: target.sourcePath, points: params.points ?? [], radius: params.radius ?? 0 })
+      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, title: `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      changed(sessionId, created)
+      return { document: created.document, nodeIds: [created.node.id] }
+    }
+    if (params.replaceNodeId && params.replaceNodeId !== nodeId) throw RequestError.invalidParams({ reason: 'invalid_canvas_layer_target' })
+    const target = await canvas.imageTarget(sessionId, nodeId, true)
+    if (params.action === 'extract_layers') {
+      const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
+      if (!params.layers) {
+        // 没给图层清单：让 Agent 看图规划，它自己调分层与写回画布
+        await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height }, progress })
+        const completed = await canvas.get(sessionId)
+        const layerNodes = completed.document.nodes.filter(node => node.type === 'image' && node.layerGroupId === nodeId)
+        if (!layerNodes.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
+        return { document: completed.document, nodeIds: layerNodes.map(node => node.id) }
+      }
+      const extracted = await media.extractLayers(sessionId, { source_path: target.sourcePath, layers: params.layers }, progress)
+      const layers = extracted.layers.flatMap(layer => 'source_path' in layer && typeof layer.source_path === 'string' ? [{ sourcePath: layer.source_path, title: layer.name, kind: layer.kind }] : [])
+      if (!layers.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
+      progress({ stage: 'compositing' })
+      const created = await canvas.createLayerGroup(sessionId, { layers, replaceNodeId: params.replaceNodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      changed(sessionId, created)
+      return { document: created.document, nodeIds: created.nodes.map(node => node.id) }
+    }
+    const prompt = params.prompt ? { prompt: params.prompt } : {}
+    const generated = params.action === 'remove_background'
+      ? await media.removeBackground(sessionId, { source_path: target.sourcePath, ...prompt })
+      : params.action === 'repair'
+        ? await media.repair(sessionId, { source_path: target.sourcePath, ...prompt })
+        : params.action === 'upscale'
+          ? await media.upscale(sessionId, { source_path: target.sourcePath, scale: 2, ...prompt })
+          : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
+    const actionTitle = params.action === 'remove_background' ? '抠图' : params.action === 'repair' ? '修复' : '高清'
+    const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
+    changed(sessionId, created)
+    return { document: created.document, nodeIds: [created.node.id] }
+  }
+
+  const handlers: Record<string, (args: Record<string, unknown>, context: ToolContext) => Promise<unknown>> = {
+    design_catalog: async args => loadDesignCatalog(await options.mcpServers().catch(() => []), args as DesignCatalogRequest),
+    design_catalog_detail: async args => loadDesignCatalogDetail(text(args.id, 'invalid_design_catalog_id')),
+    design_state: async args => designState(await sessions.context(text(args.sessionId, 'invalid_session_id'))),
+    design_style_decision: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const context = await sessions.context(sessionId)
+      const current = designState(context)
+      if (current.designType !== 'prototype' && current.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
+      if (args.decision !== 'selected' && args.decision !== 'skipped') throw RequestError.invalidParams({ reason: 'invalid_decision' })
+      if (args.decision === 'selected' && (args.styleRef === undefined || args.styleRef === null)) throw RequestError.invalidParams({ reason: 'style_ref_required' })
+      const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
+      if (args.decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
+      persistDesignStyleDecision(context.cwd, current, args.decision, styleRef)
+      const design = designState(context)
+      options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
+      return design
+    },
+    canvas_get: async args => canvas.get(text(args.sessionId, 'invalid_session_id')),
+    canvas_apply: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const result = await canvas.apply(sessionId, args.operation)
+      changed(sessionId, result)
+      return { document: result.document }
+    },
+    canvas_select: async args => {
+      const nodeIds = args.nodeIds as string[]
+      return { selection: await canvas.setSelection(text(args.sessionId, 'invalid_session_id'), { nodeIds, ...(typeof args.focusedNodeId === 'string' && args.focusedNodeId ? { focusedNodeId: args.focusedNodeId } : {}) }) }
+    },
+    // 界面直接把它们当附件交给 session/queue；canvasNodeId 让消息里的画布节点对上附件
+    canvas_selected_sources: async args => (await canvas.selectedAttachmentSources(text(args.sessionId, 'invalid_session_id'))).map(source => ({ name: source.name, uri: pathToFileURL(source.path).href, canvasNodeId: source.canvasNodeId })),
+    canvas_import_image: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const result = await canvas.importImage(sessionId, { name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), x: Number(args.x), y: Number(args.y) })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: [result.node.id] }
+    },
+    canvas_update_html: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const result = await canvas.updateHtml(sessionId, text(args.nodeId, 'invalid_canvas_node_id'), args.content as string)
+      changed(sessionId, result)
+      return { document: result.document }
+    },
+    canvas_html_image_media: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id'), nodeId = text(args.nodeId, 'invalid_canvas_node_id')
+      const sourcePath = await canvas.htmlImageTarget(sessionId, nodeId, text(args.assetPath, 'invalid_asset_path'))
+      const generated = args.action === 'remove_background'
+        ? await media.removeBackground(sessionId, { source_path: sourcePath })
+        : args.action === 'repair'
+          ? await media.repair(sessionId, { source_path: sourcePath })
+          : args.action === 'upscale'
+            ? await media.upscale(sessionId, { source_path: sourcePath, scale: 2 })
+            : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
+      const result = await canvas.replaceHtmlImage(sessionId, nodeId, args.assetPath as string, generated.source_path)
+      changed(sessionId, result)
+      return { document: result.document }
+    },
+    canvas_media: mediaAction,
+  }
+
+  return async (name, args, context) => {
+    const handler = handlers[name]
+    if (!handler || !record(args)) return { content: [{ type: 'text', text: 'unknown_design_tool' }], isError: true }
+    try {
+      return structuredResult(await handler(args, context))
+    } catch (error) {
+      return { content: [{ type: 'text', text: errorReason(error) }], isError: true }
+    }
+  }
+}

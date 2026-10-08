@@ -1,0 +1,199 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
+)
+
+// 会话的读路径：列表、历史分页、大纲、工具输出全文；项目与草稿。
+
+func (a *App) registerSessionReads() {
+	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		sessions := []any{}
+		for _, s := range a.store.List() {
+			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt}
+			if s.ProjectID != "" {
+				meta["projectId"] = s.ProjectID
+			}
+			if s.IsDefaultWorkspace != nil && *s.IsDefaultWorkspace {
+				meta["isDefaultWorkspace"] = true
+			}
+			if s.TitleSource != "" {
+				meta["titleSource"] = s.TitleSource
+			}
+			if s.Pinned {
+				meta["pinned"] = true
+			}
+			if s.ArchivedAt != "" {
+				meta["archivedAt"] = s.ArchivedAt
+			}
+			if s.Parent != nil {
+				meta["parent"] = s.Parent
+			}
+			if s.Agent != nil {
+				meta["agent"] = s.Agent
+			}
+			if s.Capabilities != nil {
+				meta["capabilities"] = *s.Capabilities
+			}
+			var title any
+			if s.Title != nil {
+				title = *s.Title
+			}
+			sessions = append(sessions, map[string]any{"sessionId": s.ID, "cwd": s.Cwd, "title": title, "updatedAt": s.UpdatedAt, "_meta": meta})
+		}
+		return map[string]any{"sessions": sessions}, nil
+	})
+	a.router.Handle("_monkeyai/session/messages", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		p, err := parseParams(raw)
+		if err != nil {
+			return nil, err
+		}
+		sessionID, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		limit, err := p.optionalNumber("limit")
+		if err != nil {
+			return nil, err
+		}
+		cursor, err := p.optionalString("cursor")
+		if err != nil {
+			return nil, err
+		}
+		direction, err := p.optionalString("direction")
+		if err != nil {
+			return nil, err
+		}
+		info, err := a.store.Get(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
+			return nil, jsonrpc.ResourceNotFound(sessionID)
+		}
+		options := store.PageOptions{Limit: limit}
+		if cursor != nil {
+			options.Cursor = *cursor
+		}
+		if direction != nil {
+			if *direction != "older" && *direction != "newer" {
+				return nil, jsonrpc.InvalidParams("invalid_direction")
+			}
+			options.Direction = *direction
+		}
+		return a.store.Page(sessionID, options)
+	})
+	a.router.Handle("_monkeyai/session/outline", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		p, err := parseParams(raw)
+		if err != nil {
+			return nil, err
+		}
+		sessionID, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		info, err := a.store.Get(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
+			return nil, jsonrpc.ResourceNotFound(sessionID)
+		}
+		return a.store.Outline(sessionID)
+	})
+	a.router.Handle("_monkeyai/session/tool_output", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		p, err := parseParams(raw)
+		if err != nil {
+			return nil, err
+		}
+		sessionID, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		toolCallID, err := p.requireString("toolCallId")
+		if err != nil {
+			return nil, err
+		}
+		info, err := a.store.Get(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
+			return nil, jsonrpc.ResourceNotFound(sessionID)
+		}
+		tool, err := a.store.ToolCall(sessionID, toolCallID)
+		if err != nil {
+			return nil, err
+		}
+		if tool == nil {
+			return nil, jsonrpc.ResourceNotFound(toolCallID)
+		}
+		output := ""
+		if tool.Output != nil {
+			output = *tool.Output
+		}
+		return map[string]any{"output": output, "length": text.CodePointLength(output)}, nil
+	})
+	a.router.Handle("_monkeyai/projects/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		if _, err := parseParams(raw); err != nil {
+			return nil, err
+		}
+		return store.Projects(a.opts.ProfileDir)
+	})
+	// 预览会话改动过的文件：路径授权是"它在会话的改动列表里"
+	a.withParams("_monkeyai/session/files/preview", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		path := p["path"].(string)
+		if path == "" {
+			return nil, errors.New("Invalid file preview request")
+		}
+		toolCallID, _ := p["toolCallId"].(string)
+		messageID, _ := p["messageId"].(string)
+		tool, err := a.store.FileTool(p["sessionId"].(string), path, toolCallID, messageID)
+		if err != nil {
+			return nil, err
+		}
+		preview, err := workspace.PreviewFile(path)
+		if err != nil {
+			return nil, err
+		}
+		out := toMap(preview)
+		out["tool"] = tool
+		return out, nil
+	})
+	// 存储抛出的原因码放进错误的结构化字段，界面按它显示具体提示
+	projectRequest := func(run func() (any, error)) (any, error) {
+		result, err := run()
+		if err != nil && store.ProjectErrors[err.Error()] {
+			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		return result, err
+	}
+	a.withParams("_monkeyai/projects/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.CreateProject(a.opts.ProfileDir, p["name"], p["cwd"]) })
+	})
+	a.withParams("_monkeyai/projects/update", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.UpdateProject(a.opts.ProfileDir, p) })
+	})
+	a.withParams("_monkeyai/projects/move", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		beforeID, _ := p["beforeId"].(string)
+		return projectRequest(func() (any, error) {
+			return store.MoveProject(a.opts.ProfileDir, p["id"].(string), beforeID, p["beforeId"] == nil)
+		})
+	})
+	a.withParams("_monkeyai/projects/remove", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		return projectRequest(func() (any, error) { return store.RemoveProject(a.opts.ProfileDir, p["id"].(string)) })
+	})
+	a.router.Handle("_monkeyai/drafts", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+		if _, err := parseParams(raw); err != nil {
+			return nil, err
+		}
+		return store.Drafts(a.opts.ProfileDir)
+	})
+}

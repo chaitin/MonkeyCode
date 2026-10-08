@@ -1,5 +1,5 @@
 {
-  "revision": "5012cc187a6bd98343761caf02460e247524c333",
+  "revision": "f833fb24943bec2a2264ff882bb87a4557eecd95",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -66,7 +66,8 @@
         "low",
         "medium",
         "high",
-        "xhigh"
+        "xhigh",
+        "max"
       ]
     },
     "deepseek-coder": {
@@ -79,7 +80,8 @@
         "low",
         "medium",
         "high",
-        "xhigh"
+        "xhigh",
+        "max"
       ]
     },
     "deepseek-reasoner": {
@@ -92,7 +94,8 @@
         "low",
         "medium",
         "high",
-        "xhigh"
+        "xhigh",
+        "max"
       ]
     },
     "model:*deepseek*": {
@@ -102,7 +105,8 @@
         "low",
         "medium",
         "high",
-        "xhigh"
+        "xhigh",
+        "max"
       ]
     },
     "host:api.deepseek.com": {
@@ -112,7 +116,8 @@
         "low",
         "medium",
         "high",
-        "xhigh"
+        "xhigh",
+        "max"
       ]
     },
     "model:*kimi-k3*": {
@@ -170,9 +175,12 @@
       "max_output": 131072,
       "supports_images": true,
       "thinking_efforts": [
+        "minimal",
         "low",
         "medium",
-        "xhigh"
+        "high",
+        "xhigh",
+        "max"
       ]
     },
     "model:*qwen3.8-27b*": {
@@ -180,13 +188,48 @@
       "max_output": 131072,
       "supports_images": true,
       "thinking_efforts": [
+        "minimal",
         "low",
         "medium",
-        "xhigh"
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "model:*qwen3.8*": {
+      "context_window": 1000000,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
       ]
     },
     "model:*qwen3.5*": {
       "thinking_control": "binary"
+    },
+    "model:*glm-5.3*": {
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "model:*glm-5.2*": {
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "model:*glm-5*": {
       "thinking_control": "binary"

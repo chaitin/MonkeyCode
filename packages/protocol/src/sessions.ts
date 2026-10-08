@@ -1,6 +1,5 @@
 import type { ModelThinking } from './models'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
-import type { DesignTaskSelection, DesignTaskState } from './design'
 
 export interface NewSessionOptions {
   projectId?: string
@@ -10,8 +9,8 @@ export interface NewSessionOptions {
   mode?: SessionPermissionMode
   /** Choices made before the first message, applied to this session's defaults. */
   resourceChanges?: ResourcePreferenceChange[]
-  /** Explicit client selection. Omit this field for an ordinary conversation. */
-  design?: DesignTaskSelection
+  /** 点名装进这个会话的能力及各自的负载（例如设计能力：{ design: { designType, templateRef, … } }）；普通对话省略 */
+  capabilities?: Record<string, Record<string, unknown>>
 }
 
 export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermissions'
@@ -48,7 +47,8 @@ export interface SessionQueueSnapshot extends SessionQueue {
   /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */
   editingIds?: string[]
 }
-export interface QueueInputAttachment { uri: string; name: string }
+/** canvasNodeId：附件来自画布选区的哪个节点（界面经设计能力的 canvas_selected_sources 拿到） */
+export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?: string }
 export type SessionQueueRequest = { sessionId: string } & (
   | { action: 'get' }
   | { action: 'resume' }
@@ -107,7 +107,7 @@ export interface StoredToolCall {
   kind: string
   status: ToolStatus
   input?: unknown
-  /** 客户端拿到的可能是前 TOOL_OUTPUT_PREVIEW_CHARS 个字符；完整内容见 outputLength 与 tool_output 请求 */
+  /** 客户端拿到的可能是前 TOOL_OUTPUT_PREVIEW_CHARS 个码点；完整内容见 outputLength（码点数）与 tool_output 请求 */
   output?: string
   outputTruncated?: boolean
   outputLength?: number
@@ -287,7 +287,8 @@ export interface SessionInfo {
   parent?: SessionParent
   agent?: SessionAgent
   tasks?: SessionTask[]
-  design?: DesignTaskState
+  /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
+  capabilities?: Record<string, Record<string, unknown>>
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */
@@ -355,7 +356,7 @@ export interface SessionOutlineEntry {
   /** 用户消息 id，与历史页里的消息一致 */
   id: string
   at: number
-  /** 正文开头，空白折叠后最多 OUTLINE_TEXT_CHARS 个字符 */
+  /** 正文开头，空白折叠后最多 OUTLINE_TEXT_CHARS 个码点 */
   text: string
   attachments: number
   /** 这一轮用户消息记录的起点游标：从它往后读得到这一轮及其后续。进行中的轮次还没写进 replay，为 null，用最新页 */

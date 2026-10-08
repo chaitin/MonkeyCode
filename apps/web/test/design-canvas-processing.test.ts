@@ -2,6 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
 
+/** 设计能力的调用经 services/design；测试里转给同一个 agent 替身，工具名当方法名 */
+const designVia = (connect: () => Promise<any>) => ({ designCall: async (tool: string, params: any) => (await connect()).request(tool, params), DESIGN_MEDIA_TIMEOUT_MS: 600_000 })
+
+
 test('selection sync preserves multi-select ordering before a prompt is sent', async () => {
   const requests: any[] = []
   let releaseFirst!: () => void
@@ -14,7 +18,7 @@ test('selection sync preserves multi-select ordering before a prompt is sent', a
     },
   }
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => agent },
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -44,7 +48,11 @@ test('sending after deleting a selected canvas node drops its stale selection', 
       requests.push(params.nodeIds)
       if (params.nodeIds.includes('deleted')) throw new Error('canvas_node_not_found')
       return { selection: { nodeIds: params.nodeIds } }
-    } }) },
+    } }) }, '@/services/design': designVia(async () => ({ request: async (_method: string, params: any) => {
+      requests.push(params.nodeIds)
+      if (params.nodeIds.includes('deleted')) throw new Error('canvas_node_not_found')
+      return { selection: { nodeIds: params.nodeIds } }
+    } })),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -87,7 +95,7 @@ test('upscale creates and processes an independent image copy', async () => {
     },
   }
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => agent },
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -136,7 +144,7 @@ test('repair creates and processes an independent image copy', async () => {
     },
   }
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => agent },
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -160,7 +168,7 @@ test('repair creates and processes an independent image copy', async () => {
 
 test('layer extraction stores real backend progress for its processing copy', () => {
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp': { connect: async () => ({}) }, '@/services/design': designVia(async () => ({})),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -176,7 +184,7 @@ test('layer extraction stores real backend progress for its processing copy', ()
 
 test('failed image processing can be dismissed without blocking the canvas', () => {
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp': { connect: async () => ({}) }, '@/services/design': designVia(async () => ({})),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -218,7 +226,7 @@ test('erase creates and processes an independent image copy', async () => {
     },
   }
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => agent },
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })
@@ -257,7 +265,7 @@ test('concurrent media responses keep both node results', async () => {
     request: async (_method: string, params: any) => new Promise(resolve => pending.set(params.nodeId, resolve)),
   }
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => agent },
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
     '@/services/host': { host: {} },
     '@/entities/account/store': { useAuth: { getState: () => ({}) } },
   })

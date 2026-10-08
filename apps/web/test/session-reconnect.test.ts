@@ -122,7 +122,7 @@ test('a runtime that keeps crashing is reported as runtime_failed and still retr
   const timers = fakeTimers(t)
   const f = fixture()
   t.after(() => f.store.getState().reset())
-  f.failWith("Error invoking remote method 'acp:connect': Error: runtime_failed")
+  f.failWith("Error invoking remote method 'runtime:endpoint': Error: runtime_failed")
   await f.store.getState().init()
   assert.equal(f.store.getState().connectError, 'runtime_failed', 'the IPC prefix is stripped so the banner can recognise the code')
   assert.deepEqual(timers.delays(), [3000])

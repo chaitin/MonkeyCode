@@ -9,10 +9,13 @@ interface Preview extends WorkspaceScope {
   owner: BrowserWindow
   view: WebContentsView
   visible: boolean
+  pageTurns: boolean
 }
 
 /** 每个窗口最多保留的预览视图数；每个视图是一个独立渲染进程，页面忘记 revoke 也不能无限堆 */
 export const MAX_PREVIEWS_PER_OWNER = 4
+/** 截图前最多等页面加载、字体和图片就绪这么久 */
+const RENDER_DEADLINE_MS = 20_000
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
 export class HtmlPreviewHost {
@@ -46,13 +49,14 @@ export class HtmlPreviewHost {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content)
     const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    this.views.set(url, { ...scope, owner, view, visible: false })
+    const preview: Preview = { ...scope, owner, view, visible: false, pageTurns: false }
+    this.views.set(url, preview)
     owner.contentView.addChildView(view)
     view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
-      const turn = consumePreviewPageTurn(input)
+      const turn = preview.visible && preview.pageTurns ? consumePreviewPageTurn(input) : null
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
@@ -72,7 +76,7 @@ export class HtmlPreviewHost {
     }
   }
 
-  show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
+  show(owner: BrowserWindow, url: string, bounds: BrowserBounds, pageTurns = false): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
@@ -87,6 +91,7 @@ export class HtmlPreviewHost {
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
     preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     preview.visible = bounds.width > 0 && bounds.height > 0
+    preview.pageTurns = pageTurns
     preview.view.setVisible(preview.visible)
     if (preview.visible) preview.view.webContents.focus()
   }
@@ -107,9 +112,10 @@ export class HtmlPreviewHost {
     return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
   }
 
-  async render(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
+  /** 隐藏窗口里渲染一页 HTML 并截图；ownerId 只用来归属临时文档（窗口 ID，或能力调用方的固定 ID） */
+  async render(ownerId: number, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
     if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
-    const url = this.documents.create(owner.id, scope, path, content)
+    const url = this.documents.create(ownerId, scope, path, content)
     const renderer = new BrowserWindow({
       show: false,
       frame: false,
@@ -131,17 +137,27 @@ export class HtmlPreviewHost {
     renderer.webContents.on('will-frame-navigate', event => event.preventDefault())
     renderer.webContents.on('will-redirect', event => event.preventDefault())
     try {
-      await renderer.loadURL(url)
-      await renderer.webContents.executeJavaScript(`Promise.all([
-        document.fonts ? document.fonts.ready : true,
-        ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
-        ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
-      ]).then(() => true)`)
+      // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
+      const settled = (async () => {
+        await renderer.loadURL(url)
+        await renderer.webContents.executeJavaScript(`Promise.all([
+          document.fonts ? document.fonts.ready : true,
+          ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
+          ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
+        ]).then(() => true)`)
+      })()
+      let deadline: ReturnType<typeof setTimeout> | undefined
+      const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })
+      try {
+        if (await Promise.race([settled.then(() => 'settled' as const), expired]) === 'expired') console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
+      } finally { clearTimeout(deadline) }
+      settled.catch(() => {})
+      if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
       if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
     } finally {
-      this.documents.revoke(owner.id, url)
+      this.documents.revoke(ownerId, url)
       if (!renderer.isDestroyed()) renderer.destroy()
     }
   }

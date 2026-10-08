@@ -1,6 +1,5 @@
 import { create } from 'zustand'
-import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskState, DesignHostAction, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -11,7 +10,9 @@ import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
 import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
-import { renderCanvasPreview, useDesignCanvas } from '@/entities/design-canvas/store'
+import { useDesignCanvas } from '@/entities/design-canvas/store'
+import { designCall } from '@/services/design'
+import { designFromPayload } from '@/entities/design-canvas/design-state'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -59,7 +60,8 @@ interface SessionsState {
   clearScrollTarget(id: string): void
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
-  create(cwd: string, text: string, options?: NewSessionOptions, attachments?: FileAttachment[]): Promise<string>
+  /** design 不为空时建设计会话：选择点名交给设计能力（_meta.capabilities.design） */
+  create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[]): Promise<string>
   send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[]): Promise<void>
   queue(request: SessionQueueRequest): Promise<void>
   cancel(id: string): Promise<void>
@@ -77,8 +79,11 @@ interface SessionsState {
   setPinned(id: string, pinned: boolean): Promise<void>
   /** 归档或取消归档；归档同时取消置顶 */
   setArchived(id: string, archived: boolean): Promise<void>
-  designAction(id: string, action: DesignHostAction): Promise<void>
   designStyleDecision(id: string, decision: 'selected' | 'skipped', styleRef?: DesignResourceRef): Promise<void>
+  /** 设计能力推来的设计状态（别的窗口做了风格选择） */
+  applyDesign(id: string, design: DesignTaskState): void
+  /** 重新向设计能力要一次设计状态：通知流断过，断开期间的变化没推过来 */
+  reloadDesign(id: string): void
   designCatalog(params?: DesignCatalogRequest): Promise<DesignCatalog>
   designCatalogDetail(id: string): Promise<DesignCatalogItem>
   /** 删除一个会话；普通对话的工作区默认保留，`deleteWorkspace` 为真时一起删 */
@@ -235,9 +240,6 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (finish && view && !replay) {
       if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
       else void loadHistory(sessionId, 'refresh', null)
-      if (view.design?.provider.status === 'ready' && view.design.phase !== 'APPLICATION') {
-        void get().designAction(sessionId, 'sync_snapshot').then(() => get().designAction(sessionId, 'submit_checkpoint')).catch(() => {})
-      }
     }
   }
 
@@ -316,11 +318,16 @@ export const useSessions = create<SessionsState>((set, get) => {
     onConfigChanged: () => sessionsHooks.onConfigChanged(),
     onResourcesChanged: (value) => sessionsHooks.onResourcesChanged(value),
     onSkillPackagesChanged: value => sessionsHooks.onSkillPackagesChanged(value),
-    onCanvasChanged: (value) => useDesignCanvas.getState().changed(value),
-    onCanvasMediaProgress: (value) => useDesignCanvas.getState().mediaProgress(value),
-    onCanvasPreviewRequested: (value) => { void renderCanvasPreview(value) },
-    onCanvasJuryChanged: (value) => useDesignCanvas.getState().juryChanged(value),
   })
+
+  /** 设计会话的风格选择等状态在设计能力那边：打开会话时要一次。不管结果如何，等待标记都要清掉，页面才会按手头的状态继续 */
+  const refreshDesign = (id: string) => {
+    const current = connection.epoch()
+    void designCall<DesignTaskState>('design_state', { sessionId: id }).then(design => {
+      // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新；连接换过代的应答不用
+      if (connection.current(current) && get().views[id]) patchView(id, view => ({ ...view, design: view.design?.styleDecision && !design.styleDecision ? { ...design, styleDecision: view.design.styleDecision, styleRef: view.design.styleRef } : design }))
+    }).catch(() => {}).finally(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
+  }
 
   const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
     const current = connection.epoch()
@@ -519,6 +526,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       await loadHistory(id, view?.messages.length && view.newerCursor === null ? 'refresh' : 'latest', null)
       // 子会话不算“最近打开”，不参与淘汰顺序；它的投影跟着父会话走
       const loaded = get().views[id]
+      if (loaded?.design) refreshDesign(id)
       if (loaded && !loaded.parent) pruneViews(id)
     },
     loadOlder: async (id) => {
@@ -540,33 +548,25 @@ export const useSessions = create<SessionsState>((set, get) => {
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
     loadOutline,
 
-    designAction: async (id, action) => {
-      const agent = await connect()
-      const response = await agent.request<{ design: DesignTaskState }>(M.sessionDesignAction.name, { sessionId: id, action })
-      patchView(id, view => ({ ...view, design: response.design }))
-    },
     designStyleDecision: async (id, decision, styleRef) => {
-      const agent = await connect()
-      const response = await agent.request<{ design: DesignTaskState }>(M.sessionDesignStyleDecision.name, { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
-      patchView(id, view => ({ ...view, design: response.design }))
+      const design = await designCall<DesignTaskState>('design_style_decision', { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
+      patchView(id, view => ({ ...view, design }))
     },
-    designCatalog: async (params = {}) => {
-      const agent = await connect()
-      return await agent.request<DesignCatalog>(M.designCatalog.name, params)
-    },
-    designCatalogDetail: async (id) => {
-      const agent = await connect()
-      return await agent.request<DesignCatalogItem>(M.designCatalogDetail.name, { id })
-    },
+    applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design, designPending: false })) },
+    reloadDesign: (id) => { if (get().views[id]?.design) refreshDesign(id) },
+    designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
+    designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
     create: async (cwd, text, options = {}, attachments = []) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
-      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...options } })
+      // 设计会话：选择点名交给设计能力，它在会话建好前准备画布和任务说明
+      const { design: selection, ...rest } = options
+      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, ...(selection ? { capabilities: { design: { ...selection } } } : {}) } })
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; design?: DesignTaskState }
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>> }
       const workspace = meta.cwd ?? cwd
       set((st) => ({
         views: {
@@ -578,7 +578,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             model: meta.model,
             expertId: meta.expertId,
             thinking: meta.thinking ?? null,
-            design: meta.design,
+            design: designFromPayload(meta.capabilities?.design, id),
             mode: r.modes?.currentModeId ?? 'auto',
           },
         },
@@ -611,7 +611,9 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (get().views[id].historyError) throw new Error(get().views[id].historyError)
       patchView(id, v => ({ ...v, sending: true }))
       try {
-        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri })), ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true })
+        // 设计会话：画布上选中的图片跟着这条消息一起发给模型（设计能力给出文件，节点 ID 让消息里的画布节点对上附件）
+        const selected = get().views[id]?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
+        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: [...attachments.map(file => ({ name: file.name, uri: file.uri })), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true })
       } finally {
         if (connection.current(current)) patchView(id, v => ({ ...v, sending: false }))
       }

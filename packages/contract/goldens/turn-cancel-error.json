@@ -1,0 +1,183 @@
+[
+  {
+    "send": "session/prompt",
+    "id": 3,
+    "params": {
+      "sessionId": "<id:1>",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "hang"
+        }
+      ]
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "running"
+      },
+      "finish": false,
+      "eventSeq": 1
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "user_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "hang"
+        }
+      },
+      "_meta": {
+        "eventSeq": 3,
+        "updateIndex": 0,
+        "messageId": "u-turn-1",
+        "messageAt": "<ms>",
+        "messageCanvasNodes": []
+      }
+    }
+  },
+  {
+    "send": "session/cancel",
+    "params": {
+      "sessionId": "<id:1>"
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "queue": {
+        "paused": true,
+        "messages": [],
+        "editingIds": []
+      },
+      "eventSeq": "<seq>",
+      "state": {},
+      "finish": false
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "interrupted"
+      },
+      "finish": true,
+      "eventSeq": 8,
+      "queueContinues": false
+    }
+  },
+  {
+    "reply": 3,
+    "result": {
+      "stopReason": "cancelled",
+      "usage": null
+    }
+  },
+  {
+    "send": "session/prompt",
+    "id": 4,
+    "params": {
+      "sessionId": "<id:1>",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "error:模型服务不可用"
+        }
+      ]
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "running"
+      },
+      "finish": false,
+      "eventSeq": 10
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "user_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "error:模型服务不可用"
+        }
+      },
+      "_meta": {
+        "eventSeq": 12,
+        "updateIndex": 0,
+        "messageId": "u-turn-7",
+        "messageAt": "<ms>",
+        "messageCanvasNodes": []
+      }
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "lastError": "模型服务不可用",
+        "lastErrorInTranscript": true
+      },
+      "finish": false,
+      "eventSeq": 16
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "sessionId": "<id:1>",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "\n\n⚠️ 模型服务不可用"
+        },
+        "_meta": {
+          "reason": "模型服务不可用"
+        }
+      },
+      "_meta": {
+        "eventSeq": 15,
+        "updateIndex": 0,
+        "messageId": "a-turn-7",
+        "messageAt": "<ms>"
+      }
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "sessionId": "<id:1>",
+      "state": {
+        "status": "error",
+        "lastError": "模型服务不可用",
+        "lastErrorInTranscript": true
+      },
+      "finish": true,
+      "eventSeq": 18,
+      "queueContinues": false
+    }
+  },
+  {
+    "reply": 4,
+    "error": {
+      "code": -32603
+    }
+  }
+]

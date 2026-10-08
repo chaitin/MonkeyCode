@@ -1,0 +1,51 @@
+// 把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
+// 与引擎同一个目录，electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。纯 Go、CGO 关闭，任何机器都能交叉编译。
+//
+//   node scripts/runtime-go.mjs                      当前平台
+//   node scripts/runtime-go.mjs --os win --arch x64  交叉编译
+//
+// 版本号取 apps/desktop/package.json 的版本注入进二进制（runtime/status 与 ready 行里报的就是它）。
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** 目标平台的二进制路径；desktop 开发时与打包时都从这里取 */
+export function runtimeBinaryPath(project, { os, arch }) {
+  return join(project, 'apps/desktop/resources/bin', `${os}-${arch}`, os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
+}
+
+export function buildRuntime(project, { os, arch }) {
+  const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux' }[os]
+  const GOARCH = { x64: 'amd64', arm64: 'arm64' }[arch]
+  if (!GOOS || !GOARCH) throw new Error(`unsupported target ${os}-${arch}`)
+  const out = runtimeBinaryPath(project, { os, arch })
+  mkdirSync(dirname(out), { recursive: true })
+  const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  console.log(`building monkeyai-runtime ${version} for ${GOOS}/${GOARCH} → ${out}`)
+  try {
+    execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/MonkeyAI/runtime/internal/app.Version=${version}`, '-o', out, './cmd/monkeyai-runtime'], {
+      cwd: join(project, 'apps/runtime'),
+      stdio: 'inherit',
+      env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
+    })
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('找不到 go：运行时是 Go 程序，请安装 Go 1.24 及以上（docs/BUILDING.md）', { cause: error })
+    throw error
+  }
+  console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
+  return out
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const { values } = parseArgs({
+    options: {
+      os: { type: 'string', default: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] },
+      arch: { type: 'string', default: process.arch === 'arm64' ? 'arm64' : 'x64' },
+    },
+  })
+  buildRuntime(root, values)
+}

@@ -1,0 +1,72 @@
+{
+  "startup": [
+    {
+      "request": "GET /api/v1/connectors?page=1&page_size=100",
+      "authorization": "Bearer contract-access-refreshed"
+    },
+    {
+      "request": "GET /api/v1/experts?page=1&page_size=100",
+      "authorization": "Bearer contract-access-refreshed"
+    },
+    {
+      "request": "GET /api/v1/models?page=1&page_size=100",
+      "authorization": "Bearer contract-access-refreshed"
+    },
+    {
+      "request": "GET /api/v1/rules?page=1&page_size=100",
+      "authorization": "Bearer contract-access-refreshed"
+    },
+    {
+      "request": "GET /api/v1/skills?page=1&page_size=100",
+      "authorization": "Bearer contract-access-refreshed"
+    },
+    {
+      "request": "POST /api/v1/api-keys",
+      "authorization": "Bearer contract-access-refreshed",
+      "json": {
+        "name": "MonkeyAI Desktop · contract",
+        "scopes": [
+          "model:invoke",
+          "mcp:invoke"
+        ],
+        "expires_in_days": 365
+      }
+    },
+    {
+      "request": "POST /oauth/token",
+      "authorization": null,
+      "form": {
+        "grant_type": "refresh_token",
+        "client_id": "monkeyai-desktop",
+        "refresh_token": "contract-refresh"
+      }
+    }
+  ],
+  "logout": [
+    [
+      {
+        "request": "DELETE /api/v1/api-keys/device-key-1",
+        "authorization": "Bearer relogin-access"
+      }
+    ],
+    [
+      {
+        "request": "POST /oauth/revoke",
+        "authorization": null,
+        "form": {
+          "token": "relogin-access",
+          "client_id": "monkeyai-desktop"
+        }
+      },
+      {
+        "request": "POST /oauth/revoke",
+        "authorization": null,
+        "form": {
+          "token": "relogin-refresh",
+          "client_id": "monkeyai-desktop"
+        }
+      }
+    ]
+  ],
+  "afterLogout": []
+}

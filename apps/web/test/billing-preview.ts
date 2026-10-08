@@ -4,9 +4,10 @@ import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { ACP_PORT_MESSAGE, createBrowserHost } from '@monkeyai/host-bridge'
+import { createBrowserHost } from '@monkeyai/host-bridge'
 import type { BillingOverview, CreditEntry, CreditEntriesQuery } from '@monkeyai/protocol'
 import '../src/app/styles.css'
+import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 
 const params = new URLSearchParams(location.search)
 const scenario = params.get('scenario') ?? 'normal'
@@ -19,26 +20,18 @@ const entries: CreditEntry[] = Array.from({ length: 23 }, (_, index) => ({ id: `
   item_name: index === 0 ? '团队通用模型' : index % 2 ? '文档检索' : '团队推理模型', category: index % 2 ? 'tool' : 'model', entry_type: index === 2 ? 'refund' : 'charge',
   credit_delta: index === 2 ? '0.48' : index === 1 ? '-0.000125' : '-1.48', balance_after: '12480.52', mode: 'local', occurred_at: new Date(now.getTime() - index * 3600000).toISOString(),
 }))
-window.monkeyai = {
-  ...createBrowserHost(), kind: 'electron', platform: 'darwin',
-  connectAcp: async requestId => {
-    const { port1, port2 } = new MessageChannel()
-    port1.onmessage = ({ data: request }) => {
-      if (request.id === undefined || request.id === null) return
-      let result: unknown = {}
-      if (request.method === 'initialize') result = { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
-      else if (request.method === '_monkeyai/projects/list') result = []
-      else if (request.method === '_monkeyai/billing/account') result = ['unauthorized', 'unsupported', 'unavailable'].includes(scenario) ? { data: null, error: scenario } : { data: { ...data, fetchedAt: new Date().toISOString() }, error: null }
-      else if (request.method === '_monkeyai/billing/entries') {
-        const query = request.params as CreditEntriesQuery
-        const rows = entries.filter(entry => (!query.content || entry.item_name.includes(query.content)) && (!query.category || query.category === entry.category) && (!query.entry_type || query.entry_type === entry.entry_type) && (!query.from || entry.occurred_at >= query.from) && (!query.until || entry.occurred_at < query.until))
-        result = { data: { items: rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: rows.length, page: query.page ?? 1, page_size: 20 }, error: null }
-      }
-      port1.postMessage({ jsonrpc: '2.0', id: request.id, result })
-    }
-    window.postMessage({ type: ACP_PORT_MESSAGE, requestId }, '*', [port2])
-  },
-}
+installPreviewRuntime(request => {
+  if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
+  if (request.method === '_monkeyai/projects/list') return []
+  if (request.method === '_monkeyai/billing/account') return ['unauthorized', 'unsupported', 'unavailable'].includes(scenario) ? { data: null, error: scenario } : { data: { ...data, fetchedAt: new Date().toISOString() }, error: null }
+  if (request.method === '_monkeyai/billing/entries') {
+    const query = request.params as CreditEntriesQuery
+    const rows = entries.filter(entry => (!query.content || entry.item_name.includes(query.content)) && (!query.category || query.category === entry.category) && (!query.entry_type || query.entry_type === entry.entry_type) && (!query.from || entry.occurred_at >= query.from) && (!query.until || entry.occurred_at < query.until))
+    return { data: { items: rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: rows.length, page: query.page ?? 1, page_size: 20 }, error: null }
+  }
+  return {}
+})
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')

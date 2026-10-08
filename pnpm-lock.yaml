@@ -58,6 +58,40 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  apps/design-provider:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^1.4.0
+        version: 1.4.0(zod@3.25.76)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@3.25.76)
+      '@monkeyai/capability-kit':
+        specifier: workspace:*
+        version: link:../../packages/capability-kit
+      '@monkeyai/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@neplex/vectorizer':
+        specifier: 0.1.0
+        version: 0.1.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+      sharp:
+        specifier: ^0.35.4
+        version: 0.35.4(@types/node@24.13.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.13.3
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      ws:
+        specifier: ^8.21.3
+        version: 8.21.3
+
   apps/desktop:
     dependencies:
       '@modelcontextprotocol/sdk':
@@ -82,18 +116,24 @@ importers:
         specifier: ^0.35.4
         version: 0.35.4(@types/node@24.13.3)
     devDependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^1.4.0
+        version: 1.4.0(zod@3.25.76)
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0
+      '@monkeyai/capability-kit':
+        specifier: workspace:*
+        version: link:../../packages/capability-kit
+      '@monkeyai/design-provider':
+        specifier: workspace:*
+        version: link:../design-provider
       '@monkeyai/host-bridge':
         specifier: workspace:*
         version: link:../../packages/host-bridge
       '@monkeyai/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@monkeyai/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
@@ -130,6 +170,9 @@ importers:
       '@hugeicons/react':
         specifier: ^1.1.10
         version: 1.1.10(react@19.2.8)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@3.25.76)
       '@monkeyai/host-bridge':
         specifier: workspace:*
         version: link:../../packages/host-bridge
@@ -219,6 +262,47 @@ importers:
         specifier: ^7.3.6
         version: 7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)
 
+  packages/capability-kit:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: ^1.4.0
+        version: 1.4.0(zod@3.25.76)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@3.25.76)
+      '@monkeyai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.13.3
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+
+  packages/contract:
+    dependencies:
+      '@monkeyai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.13.3
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      ws:
+        specifier: ^8.21.3
+        version: 8.21.3
+
   packages/design-expert: {}
 
   packages/host-bridge:
@@ -233,37 +317,6 @@ importers:
 
   packages/protocol:
     devDependencies:
-      typescript:
-        specifier: ~6.0.3
-        version: 6.0.3
-
-  packages/runtime:
-    dependencies:
-      '@agentclientprotocol/sdk':
-        specifier: ^1.4.0
-        version: 1.4.0(zod@3.25.76)
-      '@modelcontextprotocol/sdk':
-        specifier: ^1.30.0
-        version: 1.30.0(zod@3.25.76)
-      '@neplex/vectorizer':
-        specifier: 0.1.0
-        version: 0.1.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
-      js-yaml:
-        specifier: ^4.3.2
-        version: 4.3.2
-      sharp:
-        specifier: ^0.35.4
-        version: 0.35.4(@types/node@24.13.3)
-    devDependencies:
-      '@monkeyai/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
-      '@types/node':
-        specifier: ^24
-        version: 24.13.3
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -2091,6 +2144,9 @@ packages:
 
   '@types/validate-npm-package-name@4.0.2':
     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript-eslint/eslint-plugin@8.70.0':
     resolution: {integrity: sha512-/v8HZt6RlyIZxB3ntehELOcUcfxKPVGWXnQdJuHRmzrqgF8nQypcC/oxGW+Ot4VGKDq81XugPKxx0n5PBtf9PA==}
@@ -6602,6 +6658,10 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/validate-npm-package-name@4.0.2': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 24.13.3
 
   '@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@10.10.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.10.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:

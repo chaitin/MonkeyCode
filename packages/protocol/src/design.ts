@@ -99,26 +99,9 @@ export interface DesignTaskState extends DesignTaskSelection {
   provider: { status: 'unavailable' | 'connecting' | 'ready' | 'error'; message?: string }
 }
 
-export type DesignHostAction = 'sync_snapshot' | 'submit_checkpoint' | 'generate_application'
-export interface DesignHostActionRequest { sessionId: string; action: DesignHostAction }
-export interface DesignHostActionResponse { design: DesignTaskState }
-
 export const DESIGN_AGENT_TOOL_ALLOWLIST = [
   'get_design_brief_schema',
   'validate_design_brief',
   'prepare_design_pipeline',
   'get_next_design_step',
 ] as const
-
-export const DESIGN_PHASE_TRANSITIONS: Record<DesignTaskPhase, readonly DesignTaskPhase[]> = {
-  BRIEFING: ['DESIGNING'],
-  DESIGNING: ['DESIGN_REVIEW'],
-  DESIGN_REVIEW: ['DESIGNING', 'READY_TO_GENERATE'],
-  READY_TO_GENERATE: ['DESIGNING', 'GENERATING_APPLICATION'],
-  GENERATING_APPLICATION: ['READY_TO_GENERATE', 'APPLICATION'],
-  APPLICATION: [],
-}
-
-export function canTransitionDesign(from: DesignTaskPhase, to: DesignTaskPhase): boolean {
-  return DESIGN_PHASE_TRANSITIONS[from].includes(to)
-}

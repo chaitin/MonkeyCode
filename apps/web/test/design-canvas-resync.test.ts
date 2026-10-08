@@ -1,0 +1,158 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, createElement } from 'react'
+import * as protocol from '@monkeyai/protocol'
+import type { CanvasDocument, CanvasNode } from '@monkeyai/protocol'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+// 通知流断开又接上之后的补读：断开期间 Agent 改了画布、设计能力重启丢了选区，接上后界面自己读回最新画布并把选区交回去。
+
+const node = (id: string): CanvasNode => ({ id, type: 'image', source: `${id}.png`, x: 0, y: 0, width: 10, height: 10, zIndex: 0 })
+const canvas = (ids: string[], updatedAt: number): CanvasDocument => ({ schemaVersion: 1, id: 'canvas-1', title: 'Canvas', nodes: ids.map(node), createdAt: 1, updatedAt })
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)) }
+
+/** 设计能力替身：一份画布、一个选区；只有连着的客户端收得到通知（断开期间的改动推不过来） */
+function designCapability() {
+  let document = canvas(['a'], 1)
+  let selection: { nodeIds: string[]; focusedNodeId?: string } = { nodeIds: [] }
+  const live = new Set<FakeClient>()
+  const calls: string[] = []
+  class FakeClient {
+    fallbackNotificationHandler?: (notification: { method: string; params?: Record<string, unknown> }) => Promise<void>
+    onerror?: () => void
+    async connect() { live.add(this) }
+    async close() { live.delete(this) }
+    async callTool(request: { name: string; arguments: Record<string, unknown> }) {
+      calls.push(request.name)
+      if (request.name === 'canvas_get') return { structuredContent: { result: { document } } }
+      if (request.name === 'canvas_select') {
+        const args = request.arguments as { nodeIds: string[]; focusedNodeId?: string }
+        selection = { nodeIds: args.nodeIds, ...(args.focusedNodeId ? { focusedNodeId: args.focusedNodeId } : {}) }
+        return { structuredContent: { result: { selection } } }
+      }
+      throw new Error('unexpected tool ' + request.name)
+    }
+  }
+  return {
+    Client: FakeClient,
+    calls,
+    get selection() { return selection },
+    /** Agent 经引擎工具改了画布：推给此刻连着的界面 */
+    agentAdds(id: string, updatedAt: number) {
+      const created = node(id)
+      document = { ...document, nodes: [...document.nodes, created], updatedAt }
+      for (const client of live) void client.fallbackNotificationHandler?.({ method: protocol.DESIGN_CANVAS_CHANGED, params: { sessionId: 's', canvasId: document.id, operation: { type: 'node.create', node: created }, document } })
+    },
+    /** 能力进程重启：内存里的选区没了 */
+    restart() { selection = { nodeIds: [] } },
+  }
+}
+
+test('after the notification stream comes back the page reads the canvas the agent changed meanwhile and hands the selection back', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const capability = designCapability()
+  const connection = new Set<(connected: boolean) => void>()
+  const reloads: string[] = []
+  const loader = createSourceLoader({
+    '@modelcontextprotocol/sdk/client/index.js': { Client: capability.Client },
+    '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: class {} },
+    '@monkeyai/protocol': protocol,
+    '@/services/acp': { onConnection: (listener: (connected: boolean) => void) => { connection.add(listener); return () => connection.delete(listener) } },
+    '@/services/host': { host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'token' }), browser: {} } },
+    '@/features/sessions/store': { useSessions: { getState: () => ({ applyDesign() {}, reloadDesign: (id: string) => reloads.push(id) }) } },
+    '@/features/workspace/BrowserPane': { BrowserPane: () => null },
+    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
+  })
+  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  const connected = async (value: boolean) => { for (const listener of connection) listener(value); await settle() }
+  const nodes = () => useDesignCanvas.getState().documents.s?.nodes.map((item: CanvasNode) => item.id)
+
+  await act(async () => root.render(createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, children: createElement('div', null, 'canvas') })))
+  await settle()
+  await useDesignCanvas.getState().load('s')
+  useDesignCanvas.getState().select('s', ['a'], 'a')
+  await settle()
+  assert.deepEqual(capability.selection, { nodeIds: ['a'], focusedNodeId: 'a' })
+  capability.agentAdds('b', 2)
+  await settle()
+  assert.deepEqual(nodes(), ['a', 'b'], 'live changes arrive as notifications')
+  const reloadsBefore = reloads.length
+
+  // 运行时重启：通知流断了；这期间 Agent 又改了画布（推不过来），设计能力也重启过（选区丢了）
+  await connected(false)
+  capability.agentAdds('c', 3)
+  capability.restart()
+  await settle()
+  assert.deepEqual(nodes(), ['a', 'b'], 'the change made while disconnected never arrived')
+
+  await connected(true)
+  assert.deepEqual(nodes(), ['a', 'b', 'c'], 'the page reads the canvas back once the stream is up again')
+  assert.deepEqual(capability.selection, { nodeIds: ['a'], focusedNodeId: 'a' }, 'the selection the page shows is handed back to the restarted capability')
+  assert.deepEqual(reloads.slice(reloadsBefore), ['s'], 'the design state is read again too')
+
+  // 接上之后照常收通知
+  capability.agentAdds('d', 4)
+  await settle()
+  assert.deepEqual(nodes(), ['a', 'b', 'c', 'd'])
+})
+
+/** 画布 store 单独测：designCall 由测试控制 */
+function canvasStore(designCall: (tool: string, args: any) => Promise<any>) {
+  const loader = createSourceLoader({
+    '@/services/design': { designCall, DESIGN_MEDIA_TIMEOUT_MS: 600_000 },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  return useDesignCanvas
+}
+
+test('a resync does not replace a newer canvas that arrived while it was reading', async () => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const selections: unknown[] = []
+  const store = canvasStore(async (tool, args) => {
+    if (tool === 'canvas_get') { await held; return { document: canvas(['a', 'b'], 2) } }
+    if (tool === 'canvas_select') { selections.push(args.nodeIds); return {} }
+    throw new Error('unexpected ' + tool)
+  })
+  store.getState().changed({ sessionId: 's', canvasId: 'canvas-1', operation: { type: 'node.create', node: node('a') }, document: canvas(['a'], 1) })
+  const resync = store.getState().resync('s')
+  // 读的同时推来了更新的画布
+  store.getState().changed({ sessionId: 's', canvasId: 'canvas-1', operation: { type: 'node.create', node: node('c') }, document: canvas(['a', 'b', 'c'], 3) })
+  release()
+  await resync
+  assert.deepEqual(store.getState().documents.s.nodes.map((item: CanvasNode) => item.id), ['a', 'b', 'c'])
+  assert.equal(selections.length, 1, 'the selection is handed back after the read')
+})
+
+test('a resync retries a canvas that failed to load and leaves unread canvases to the page', async () => {
+  const calls: string[] = []
+  let failing = true
+  const store = canvasStore(async (tool) => {
+    calls.push(tool)
+    if (tool === 'canvas_get') {
+      if (failing) throw new Error('capability_unavailable')
+      return { document: canvas(['a'], 1) }
+    }
+    return {}
+  })
+  await store.getState().resync('never-opened')
+  assert.deepEqual(calls, [], 'a canvas nobody asked for is not read')
+  await store.getState().load('s')
+  assert.equal(store.getState().errors.s, 'capability_unavailable')
+  failing = false
+  await store.getState().resync('s')
+  assert.deepEqual(store.getState().documents.s.nodes.map((item: CanvasNode) => item.id), ['a'])
+  assert.equal(store.getState().errors.s, undefined)
+})

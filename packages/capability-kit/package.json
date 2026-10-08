@@ -1,0 +1,22 @@
+{
+  "name": "@monkeyai/capability-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Capability process toolkit: connect to the runtime as an ACP client, register a manifest, serve MCP on loopback",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^1.4.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@monkeyai/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "~6.0.3"
+  }
+}

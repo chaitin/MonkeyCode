@@ -5,6 +5,11 @@
       "dependsOn": [
         "^build"
       ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json"
+      ],
       "outputs": [
         "out/**",
         "dist/**"
@@ -22,6 +27,13 @@
     "@monkeyai/desktop#build": {
       "dependsOn": [
         "@monkeyai/web#build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/apps/design-provider/src/**",
+        "$TURBO_ROOT$/apps/design-provider/package.json"
       ],
       "outputs": [
         "out/**"

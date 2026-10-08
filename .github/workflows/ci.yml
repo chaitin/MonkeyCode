@@ -17,7 +17,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -46,7 +46,11 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: vendor/ohmyagent/go.mod
-          cache-dependency-path: vendor/ohmyagent/go.sum
+          # 引擎、Go 运行时与浏览器连接组件的模块缓存都要进 key，否则运行时的构建和测试每次都冷启动
+          cache-dependency-path: |
+            vendor/ohmyagent/go.sum
+            apps/runtime/go.sum
+            apps/browser-native-host/go.sum
 
       - name: Typecheck
         run: pnpm typecheck
@@ -63,14 +67,30 @@ jobs:
       - name: Test notarization credentials
         run: node --test scripts/package-ci.test.mjs
 
-      # 和发布流程一样先编译引擎，让依赖真实引擎的运行时集成测试在合并前就跑，而不是等到打 tag。
-      - name: Build engine and test runtime
+      # Go 自己的单测、方法表核对，再让契约套件（假引擎）对 Go 内核跑一遍
+      - name: Build and test the Go runtime
+        run: |
+          pnpm test:runtime-go
+          pnpm contract
+
+      # 和发布流程一样先编译引擎，让真引擎的场景（契约包 engine/ 下的工具、专家、附件）在合并前就跑，而不是等到打 tag。
+      - name: Build engine and run real-engine scenarios
         env:
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
           MONKEYAI_REQUIRE_ENGINE: '1'
         run: |
           pnpm engine
-          pnpm --filter @monkeyai/runtime test
+          pnpm contract:engine
+
+      # 起真运行时的测试再对 -race 编的运行时跑一遍：跨请求的数据竞争（取消与恢复交错、状态写入与引擎调用交错）单元测试管不到
+      - name: Race-check the runtime under the contract and capability suites
+        env:
+          MONKEYAI_REQUIRE_ENGINE: '1'
+        run: node scripts/contract-race.mjs --engine
+
+      # 设计能力的集成测试起上一步编出来的 Go 内核（真 runtime + 假引擎 + 控制面替身）
+      - name: Test design capability
+        run: pnpm --filter @monkeyai/design-provider test
 
       - name: Test web
         run: pnpm --filter @monkeyai/web test
@@ -107,3 +127,46 @@ jobs:
           name: browser-control-screenshots
           path: .cache/browser-tests/
           if-no-files-found: ignore
+
+  # Go 运行时与桌面主进程里有 Windows 专属的分支（文件地址、停进程不发 SIGTERM、.exe 路径、cmd.exe 起假引擎），只在 Linux 上跑测不到；
+  # 这里在 Windows 上跑 Go 的单测、方法表核对、浏览器连接组件的单测，再编出 Go 内核让桌面端测试（含起真 runtime 的能力进程测试）对着它跑。
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: true
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: vendor/ohmyagent/go.mod
+          cache-dependency-path: |
+            vendor/ohmyagent/go.sum
+            apps/runtime/go.sum
+            apps/browser-native-host/go.sum
+
+      - name: Test the Go runtime
+        run: pnpm test:runtime-go
+
+      - name: Test browser native host
+        run: go -C apps/browser-native-host test ./...
+
+      - name: Build the Go runtime
+        run: pnpm runtime:go
+
+      - name: Test desktop
+        run: pnpm --filter @monkeyai/desktop test

@@ -20,12 +20,12 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 
 | 不变量 | 状态 | 说明 |
 |---|---|---|
-| 1 | 目标 | 运行时有 `--stdio` 入口可脱离壳运行，但模型目录与资源都来自服务端，离线或无服务端时不能创建或继续会话 |
+| 1 | 目标 | 运行时是独立的 Go 二进制（`monkeyai-runtime serve`），不依赖 Electron 就能起，但还没有 stdio/CLI 入口（S5），且模型目录与资源都来自服务端，离线或无服务端时不能创建或继续会话 |
 | 2 | 目标 | 策略在引擎 OhMyAgent 的 permission 模块里；运行时只转发审批并把原始 RPC 记入事件日志，没有组织策略输入，也没有独立的决策事件 |
 | 3 | 现状 | renderer 只有内存投影；偏好经 IPC 由 main 落盘 |
 | 4 | 现状 | 生效配置由服务端计算，运行时按 ETag 轮询并热应用 |
-| 5 | 现状 | 数据密钥与网关密钥不进 renderer，也不进引擎环境；本机 MCP 的 headers 和 env 只回传键名，编辑时留空表示保留已保存的值 |
-| 6 | 现状 | 运行时不 import Electron，`scripts/check-layers.mjs` 在 CI 里守着；外部浏览器控制经本地 MCP，凭据、生命周期与历史查询经 parentPort 上的 HostLink |
+| 5 | 现状 | 数据密钥、OAuth token 与网关密钥不进 renderer，也不进引擎环境；token 从登录起就只在运行时手里，main 不经手；本机 MCP 的 headers 和 env 只回传键名，编辑时留空表示保留已保存的值 |
+| 6 | 现状 | 运行时是 Go 子进程，与 Electron 只有 stdin 的一行 init 和 stdout 的一行 ready；宿主能力（外部浏览器、HTML 渲染）由 main 以能力进程身份注册、经 MCP 暴露，设计能力是独立进程 `apps/design-provider`；`scripts/check-layers.mjs` 在 CI 里守着 TS 包的依赖方向 |
 
 本文其余各节凡与代码不符的地方都标了【目标】，未标注的按现状描述；差异汇总见第 12 节。
 
@@ -42,7 +42,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
        │ OpenAPI（轮询）       │ HTTPS                │ MCP streamable HTTP
 ┌──────▼─────────────────────▼─────────────────────▼──────────────┐
 │ 桌面                                                              │
-│  Electron 宿主 ── Agent 运行时（utilityProcess）── 客户端           │
+│  Electron 宿主 ── Agent 运行时（Go 子进程，本机 HTTP 面）── 客户端    │
 └──────────────────────────────────────────────────────────────────┘
        以后：Web / 手机经中继连到用户的运行时；或运行时以容器宿主跑在服务端
 ```
@@ -51,38 +51,41 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 
 | 边界 | 协议 | 说明 |
 |---|---|---|
-| 客户端 ↔ 运行时 | ACP（JSON-RPC） | 官方 TS SDK 两侧共用；renderer 经 MessagePort、Web 经 WebSocket、main 另开一条做宿主事务；运行时支持多客户端 |
-| 运行时 ↔ 能力 | MCP | 团队 Hub、本地 server、宿主能力（浏览器/密钥库/通知）一视同仁 |
+| 客户端 ↔ 运行时 | ACP（JSON-RPC） | 运行时是 Go 的 JSON-RPC 实现，客户端用官方 TS SDK；renderer、Web、main 都经运行时本机 HTTP 面的 WebSocket `/acp`（连接 token 作子协议，检查 Origin），main 的那条以能力进程身份注册宿主能力；运行时支持多客户端 |
+| 运行时 ↔ 能力 | MCP | 团队 Hub、本地 server、宿主与设计能力一视同仁；宿主与设计能力经能力协议注册清单，运行时在 `/cap/<server>/mcp` 代理它们的 MCP（[运行时架构](RUNTIME-ARCHITECTURE.md) 第 4 节） |
 | 运行时 ↔ 控制面 | OpenAPI，配置按 ETag 轮询 | 类型从 schema 生成，不手写 |
 
 ## 2. 桌面进程模型
 
 ```
-┌─ main（宿主，只做宿主的事）──────────────────────────────────────┐
-│ 窗口 / 托盘 / 快捷键 / 深链 / 单实例 / 更新器                        │
-│ RuntimeSupervisor：拉起、守护、退避重启运行时；把 MessagePort 递给 renderer │
-│ 自己也是一个 ACP client，只管托盘状态、系统通知、窗口不在时接住审批       │
-│ BrowserController：WebContentsView 标签页 + CDP                    │
-│ 本地 MCP server "host"：browser_*、secrets_*、notify（loopback + token）│
-│ IPC Router：Zod 校验的 invoke / event，对 renderer 的唯一出口         │
-└──────┬────────────────────────┬─────────────────────┬─────────────┘
-       │ 宿主 IPC                │ ACP（main 的连接）     │ MCP loopback
-┌──────▼──────────┐   ┌─────────▼────────────┐   ┌──────▼───────────┐
-│ renderer        │   │ utilityProcess        │   │ WebContentsView  │
-│ React，无 Node  │══▶│ Agent 运行时（独立入口）│──▶│ 内嵌浏览器        │
-│ ACP client，经  │   │ 多客户端；同一文件可做  │   │ 独立 partition   │
-│ MessagePort 直连│   │ CLI / 容器            │   └──────────────────┘
-└─────────────────┘   └──────────────────────┘
+┌─ main（宿主，只做宿主的事）────────────────────────────────────────────┐
+│ 窗口 / 托盘 / 快捷键 / 深链 / 单实例 / 更新器                              │
+│ RuntimeSupervisor：拉起、守护、退避重启 Go 运行时；把它本机 HTTP 面的地址与   │
+│   连接 token 交给 renderer（runtime:endpoint）                             │
+│ 自己也是一个 ACP 客户端（能力进程）：注册浏览器与渲染能力，收会话删除广播      │
+│ 账号与数据密钥：accounts.json、auth.json（safeStorage）；登录登出交给运行时子命令 │
+│ BrowserService：外部 Chrome / Edge 经扩展与 Native Messaging               │
+│ IPC：main/ipc.ts 的 sender 与参数校验，对 renderer 的唯一出口               │
+└──────┬────────────────────────┬──────────────────────────┬────────────┘
+       │ 宿主 IPC                │ WebSocket /acp（能力进程） │ stdin init → stdout ready
+┌──────▼──────────┐   ┌─────────▼──────────────┐   ┌──────▼───────────────┐
+│ renderer        │   │ monkeyai-runtime serve  │   │ design-provider      │
+│ React，无 Node  │══▶│ Go 子进程，本机 HTTP 面： │◀──│ utilityProcess，设计   │
+│ ACP client，经  │   │ /acp /files /cap /health │   │ 能力（画布、媒体，MCP）│
+│ WebSocket 直连  │   │ 拉起 OhMyAgent 引擎      │   └──────────────────────┘
+└─────────────────┘   └────────────────────────┘
 ```
 
-renderer 自己是 ACP client，经 main 递过来的 MessagePort 直连运行时，Web 版换成 WebSocket，协议不变。
-main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做宿主的事：托盘状态、系统通知、窗口不在时接住审批请求。现状是 main 与运行时之间只有 parentPort 上的 HostLink（init、token、gateway key、logout、session/deleted），系统通知由 renderer 经 IPC 请求 main 弹出。
+renderer 自己是 ACP client：经 `runtime:endpoint` IPC 拿到运行时本机 HTTP 面的地址与连接 token，用 WebSocket 直连 `/acp`；Web 版走同一条路，协议不变。
+main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程身份注册浏览器与渲染能力、收 `_monkeyai/session/deleted` 广播、发退出登录与重读凭据这两个宿主请求；与运行时的启动握手只有 stdin 的一行 init（参数、数据密钥、连接 token）和 stdout 的一行 ready（端口），停止时关 stdin。【目标】托盘状态、系统通知、窗口不在时接住审批请求也走这条连接；现状系统通知由 renderer 经 IPC 请求 main 弹出。
 运行时支持多客户端：会话更新发给所有打开过该会话的在线连接；审批与提问发给该会话最近活跃的连接，没有在线客户端时排队等待，客户端重连并打开会话后重新投递。
-上图里的内嵌 BrowserController + CDP、统一 MCP server "host"、Zod 校验的 IPC Router 仍是【目标】。外部 Chrome / Edge 已增加 `BrowserService` 和本地 MCP `monkeyai_browser`，通过扩展与 Native Messaging 操作共享标签页。其余宿主仍使用用户手动操作的 WebContentsView、`main/ipc.ts` 的 sender/参数校验，以及带指数退避与熔断的 RuntimeSupervisor。
+内嵌 BrowserController + CDP、Zod 校验的 IPC Router 仍是【目标】。外部 Chrome / Edge 已有 `BrowserService`，经扩展与 Native Messaging 操作共享标签页，以能力 `browser` 注册给运行时；HTML 渲染能力同样由 main 注册；设计能力是独立的 utilityProcess `apps/design-provider`。内嵌 WebContentsView 仍由用户手动操作。进程边界、能力协议与身份的细节见 [运行时架构](RUNTIME-ARCHITECTURE.md)。
+
+各边界的故障契约、统一能力模型、监督与恢复策略、发布安全见 [可靠性架构](RELIABILITY.md)。
 
 ## 3. 运行时内部
 
-运行时分两层：真正的 agent 是 Go 写的 OhMyAgent（`vendor/ohmyagent` 子模块，编译成内置二进制），TS 运行时（`packages/runtime`）以 NDJSON JSON-RPC 驱动它，自己只做会话代理。
+运行时分两层：真正的 agent 是 Go 写的 OhMyAgent（`vendor/ohmyagent` 子模块，编译成内置二进制），运行时内核 `monkeyai-runtime`（`apps/runtime`，同样是 Go）以 NDJSON JSON-RPC 驱动它，自己只做会话代理、资源同步与身份。移植前的 TS 内核已删除，契约套件与能力进程的集成测试都对 Go 内核跑。
 
 引擎内（OhMyAgent，运行时不复刻）：
 
@@ -94,15 +97,17 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | Context | 分层 system prompt、技能渐进加载、专家包、规则 |
 | Provider | anthropic / openai-chat / openai-responses 三种协议、团队网关、Prompt 签名、用量 |
 
-运行时内（`packages/runtime`）：
+运行时内（`apps/runtime/internal`）：
 
 | 模块 | 职责 | 关键规则 |
 |---|---|---|
-| Session | 原始引擎消息 → 展示投影 → 恢复；三文件存储与倒读分页 | 原始消息不改写；本机配置由 meta 保存 |
-| Clients | 在线连接表、每个会话的 watchers、审批与提问的待投递队列 | 断线不丢审批，重连后重投 |
-| Engine client | 拉起引擎、按方法分级超时、就绪超时 kill、关停预算 | 引擎假死不能拖住宿主的强杀时限 |
-| Config / Sync | 身份、服务端资源目录、内存 ETag 缓存、资源包物化、热应用 | 用户选择只是一组 ID |
-| Credentials | 数据密钥与网关密钥经 HostLink 取得，只在内存 | 不进引擎环境，不进任何 JSON |
+| Session（`store`、`session`） | 原始引擎消息 → 展示投影 → 恢复；三文件存储与倒读分页；待发送列表 | 原始消息不改写；本机配置由 meta 保存；磁盘字节与 TS 内核一致（契约金样） |
+| Clients（`session`） | 在线连接表、每个会话的 watchers、审批与提问的待投递队列 | 断线不丢审批，重连后重投 |
+| Engine client（`engine`） | 拉起引擎、按方法分级超时、就绪超时 kill、关停预算 | 引擎假死不能拖住宿主的强杀时限；自己的凭据环境变量不进引擎 |
+| HTTP 面（`httpserver`、`jsonrpc`） | `/acp` WebSocket、`/files` 签名地址、`/cap` 能力代理、`/health`；连接 token 与 Origin 检查 | 出口把 nil 切片补成 `[]`，发给客户端的 JSON 与 TS 内核同形 |
+| Capabilities（`capability`、`session`） | 能力注册表、清单校验、会话生命周期编排、能力专家包 | 见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 4 节 |
+| Config / Sync（`sync`、`controlplane`、`models`） | 服务端资源目录、内存 ETag 缓存、技能包下载校验、资源包物化、热应用 | 用户选择只是一组 ID |
+| Identity（`identity`） | `login` 子命令的授权码流程与落盘；`serve` 的续期、401 后换 token、撤销；数据密钥经 stdin 取得 | token 与密钥不进引擎环境，不进任何 JSON，不进日志；凭据文件用数据密钥封装并记着服务器与用户 |
 
 【目标】Scheduler（定时与后台任务）、组织策略作为数据下发给引擎的 Permission 模块、独立的决策事件。
 
@@ -117,7 +122,7 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 
 ### 3.2 ACP 扩展方法（`_monkeyai/` 前缀）
 
-完整方法表与参数校验在 `packages/protocol/src/methods.ts`，运行时有测试保证注册的方法与表一致；本节只列族别。
+完整方法表与参数校验在 `packages/protocol/src/methods.ts`；Go 内核的方法表由 `scripts/gen-go-methods.mjs` 从导出的 `packages/contract/generated/methods.json` 生成，`pnpm test:runtime-go` 核对两者一致；本节只列族别。
 
 | 方向 | 方法族 | 用途 |
 |---|---|---|
@@ -131,15 +136,15 @@ main 不在会话数据路径上。【目标】它另开一条 ACP 连接只做�
 | client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
 | runtime → client | `_monkeyai/session/tool_progress` `_monkeyai/session/tool_summary` | 引擎的工具摘要。进度快照按 sequence 原地替换、轮次结束清除，不持久化；批次小结随工具记录落盘，实时补挂到已发出的工具卡。两者都受 `_monkeyai/config/display/set` 的 `tool_summaries` 开关控制 |
-| runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主同时经 HostLink 释放该会话的浏览器、终端与预览 |
+| runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主经自己的能力连接收到后释放该会话的浏览器、终端与预览 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
 | runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |
 
-宿主凭据（access token、网关密钥）不走 ACP，走 main 与运行时之间的 HostLink。【目标】`_monkeyai/schedule/*` 定时任务。
+宿主凭据（access token、网关密钥）不走 ACP：由运行时自己的 `login` 子命令写进凭据文件、`serve` 保管；main 只经能力连接发 `_monkeyai/auth/logout` 与 `_monkeyai/auth/credentials`（重新登录后让它重读文件）。【目标】`_monkeyai/schedule/*` 定时任务。
 
 积分的权威在服务端。`BillingClient` 只查询 `/api/v1/billing/account`、`/api/v1/billing/entries` 与设置中的计费开关、方式，按当前 runtime 身份工作，不接受调用方指定用户或服务器。账户短缓存与计费设置 ETag 独立于资源配置同步，关停时终止请求。ACP 返回 `{data, error}`，只公开校验后的字段和明确的错误类别；renderer 不接触凭据、不自行计算扣费、不按缓存余额拦截会话。详见 [积分接入方案](CREDITS-INTEGRATION-PLAN.md)。
 
-用户反馈同样走 runtime：`FeedbackClient` 以当前身份提交 `/api/v1/feedback`，客户端版本与平台由宿主在 `HostInit` 里给定（未打包为 `dev`，stdio 为 `stdio`），调用方不能指定。图片以 dataUrl 跨 ACP，协议层与 runtime 都按服务端的上限（4 类分类、正文 5000 字、评分 1–5、3 张图、单张 5 MiB、合计 15 MiB）先行拦截；幂等键由 renderer 生成，同一份内容的重试沿用同一个键，内容一变就换新。错误只映射为 `unsupported`（旧服务端没有接口）、`unauthorized`、`invalid`、`conflict`、`unavailable`、`invalid_response` 六类，不透传服务端正文。入口在侧栏底部与设计画布的帮助菜单。入口只是"请求打开"：草稿里还没有截图时，弹窗组件先经主进程 `webContents.capturePage()` 抓一张发起请求窗口的当前画面（PNG 超过单张上限时改 JPEG），挂到草稿上再真正弹出；已有截图的草稿是接着写，不再抓。草稿放在 store 里，关闭不丢，提交成功或用户清空才清。
+用户反馈同样走 runtime：`FeedbackClient` 以当前身份提交 `/api/v1/feedback`，客户端版本与平台由宿主在 init 行里给定（未打包为 `dev`），调用方不能指定。图片以 dataUrl 跨 ACP，协议层与 runtime 都按服务端的上限（4 类分类、正文 5000 字、评分 1–5、3 张图、单张 5 MiB、合计 15 MiB）先行拦截；幂等键由 renderer 生成，同一份内容的重试沿用同一个键，内容一变就换新。错误只映射为 `unsupported`（旧服务端没有接口）、`unauthorized`、`invalid`、`conflict`、`unavailable`、`invalid_response` 六类，不透传服务端正文。入口在侧栏底部与设计画布的帮助菜单。入口只是"请求打开"：草稿里还没有截图时，弹窗组件先经主进程 `webContents.capturePage()` 抓一张发起请求窗口的当前画面（PNG 超过单张上限时改 JPEG），挂到草稿上再真正弹出；已有截图的草稿是接着写，不再抓。草稿放在 store 里，关闭不丢，提交成功或用户清空才清。
 
 专家选择在 `session/new` 的 `_meta.profile` 中传。runtime 把资源目录、本机选择和 Connector 实例组合为 OhMyAgent 的统一 `resource_config`，创建和恢复会话均显式下发。专家使用 schema_version 1 的资源包；空工具白名单沿用新版的宿主工具继承语义。
 
@@ -196,7 +201,8 @@ userData/
   prefs.json              设备级界面偏好（主题、语言、窗口、快捷键），不隔离
   accounts.json           账号索引：登录过的账号、当前账号、上次服务器
   profiles/<accountId>/   按账号隔离的一切
-    auth.json               主进程保存的登录凭证、网关调用凭证密文
+    auth.json               主进程的登录态与数据密钥密文（safeStorage）
+    credentials.enc.json    运行时保管的 OAuth token 与网关调用密钥，用数据密钥加密
     prefs.json              模型/目录偏好、新会话资源默认值
     drafts.json             各输入框里没发出去的文字和附件
     runtime/sessions/       每个会话的元数据、选择与消息
@@ -215,7 +221,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 | 数据 | 主人 | 形式 / 使用方式 |
 |---|---|---|
 | 会话、消息、工具调用投影 | 运行时 | 每会话 meta.json + events.jsonl + replay.jsonl；UI 只保留一页内存投影 |
-| 登录与网关调用凭证 | 主进程 | auth.json 加密保存，经消息交给运行时 |
+| OAuth token 与网关调用凭证 | 运行时 | credentials.enc.json，用数据密钥封装；数据密钥由 main 生成、safeStorage 保管、经 stdin 交给运行时；登录由 `monkeyai-runtime login` 完成，main 不经手 token |
 | 服务端模型与资源目录 | 运行时 | 内存正文与 ETag；磁盘仅保存不含正文和凭据的统一清单，冷启动重新获取 |
 | 默认模型 ID、本机工作目录 | 运行时 | profile 的 prefs.json |
 | 输入框里没发出去的草稿 | 运行时 | profile 的 drafts.json；前端只做缓存，打字时防抖写回 |
@@ -228,15 +234,16 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 ## 5. 六条数据流
 
 ```
-登录     壳在 127.0.0.1 起临时端口接收回调（备选自定义 scheme）→ 系统浏览器打开 {server}/oauth2/authorize（PKCE S256）
-         → 回调带 code → 壳换 token → refresh token 进密钥库 → access token 过期前主动刷新
+登录     壳运行 monkeyai-runtime login：运行时在 127.0.0.1 起临时端口接收回调 → 壳用系统浏览器打开它报出的 {server}/oauth/authorize（PKCE S256）
+         → 回调带 code → 运行时换 token、报出用户 → 壳定下 profile 与数据密钥 → 运行时把 token 封进 credentials.enc.json
+         → serve 到期前主动刷新，被 401 拒掉时先看文件再续期一次；壳从头到尾不经手 token
 配置     运行时分别轮询 GET /api/v1/models、rules、skills、experts、connectors（启动后一次，之后约 5 分钟一次，支持手动刷新）
          → 各目录独立保留内存正文与 ETag → 客户端经 ACP 获取视图；不保存本地模型或上传队列
 模型凭证 系统、自有、分享模型统一走 model_gateway，鉴权用客户端替用户创建的调用密钥（POST /api/v1/api-keys，一台设备一把，到期前 rotate，退出登录时撤销）；不用 access token 调模型。本地存储见 docs/LOCAL-STORAGE.md
 设备上报 壳在登录后、启动时和定期 PUT /api/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
-会话     renderer ─ACP over MessagePort→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
+会话     renderer ─ACP over WebSocket（运行时本机 HTTP 面）→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
 审批     运行时 session/request_permission → 该会话最近活跃的客户端；没有在线客户端时排队，重连后重投（落到 main 发系统通知是【目标】）
-浏览器   OhMyAgent ─MCP loopback→ main BrowserService ─Native Messaging→ 扩展/CDP；内嵌浏览器仍由用户操作
+浏览器   OhMyAgent ─MCP（运行时 /cap 代理到 main 注册的浏览器能力）→ BrowserService ─Native Messaging→ 扩展/CDP；内嵌浏览器仍由用户操作
 上报     运行时 → 控制面：元数据 + 用量；本地文件内容不出机器，管理员有开关
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
@@ -254,7 +261,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 【目标】本节描述的是让 agent 驱动浏览器的设计。现状是按会话归属、由用户手动操作的 WebContentsView（`main/browser-host.ts`），有独立 partition 和默认拒绝的权限处理，但没有 MCP、CDP 与域名白名单，运行时看不到它。
 
-外部 Chrome / Edge 控制已通过扩展与 Native Messaging 接入 MCP。使用、实现和验证见 [浏览器控制](BROWSER-CONTROL.md)，设计基线与后续内嵌适配路线见 [技术方案](BROWSER-CONTROL-PLAN.md)。标签页控制绑定账号、Runtime/引擎代次与会话；重启和切换账号后重新接管。HostLink 负责可信会话登记及产物查询，模型工具只走 MCP。
+外部 Chrome / Edge 控制已通过扩展与 Native Messaging 接入 MCP。使用、实现和验证见 [浏览器控制](BROWSER-CONTROL.md)，设计基线与后续内嵌适配路线见 [技术方案](BROWSER-CONTROL-PLAN.md)。标签页控制绑定账号、Runtime/引擎代次与会话；重启和切换账号后重新接管。可信会话登记与产物查询经能力协议的会话生命周期（`_monkeyai/capability/session`），模型工具只走 MCP。
 
 浏览器是宿主提供的能力，运行时看到的只是一组 MCP 工具：
 `browser_navigate` `browser_snapshot`（带引用编号的无障碍树，不返回整页 HTML）`browser_click` `browser_type` `browser_scroll` `browser_wait` `browser_screenshot` `browser_tabs` `browser_download`。
@@ -270,8 +277,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 - renderer：contextIsolation、sandbox 开，nodeIntegration 关；preload 只暴露一个 HostApi 对象，main 侧 `ipcMain.handle` 统一做 sender 与参数的手写校验；CSP 为 `script-src 'self'`，内联样式与本地开发地址放行。
 - 壳：不用 remote、webview 标签、BrowserView。打包产物由 electron-builder 改写 Electron fuses：关 RunAsNode、NODE_OPTIONS 与 `--inspect`，开 asar 完整性校验与 OnlyLoadAppFromAsar；打包脚本读回产物核对，不符即失败。
-- loopback 服务：OAuth 回调只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。【目标】本地 MCP server 的每次启动换 token。
-- 密钥：只在宿主密钥库（safeStorage）和运行时内存；不进 renderer、不进模型上下文、不进引擎环境、不进任何 JSON。本机 MCP 的 headers 与 env 经 `_monkeyai/config/get` 只回传键名（`maskedKeys`），保存时空值表示保留。
+- loopback 服务：运行时的本机 HTTP 面只绑 127.0.0.1，每次启动换连接 token（经 stdin 交给壳，壳经 IPC 只交给主窗口的主 frame），WebSocket 以子协议带 token 并检查 Origin，`/files` 用签名地址；OAuth 回调同样只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。
+- 密钥：数据密钥在宿主密钥库（safeStorage），OAuth token 与网关密钥在运行时的凭据文件（用数据密钥封装）与内存；密钥经 stdin 交给运行时，不走环境变量与命令行参数，运行时拉起引擎与 MCP 探测时剥掉自己的凭据环境变量；不进 renderer、不进模型上下文、不进任何 JSON。`MONKEYAI_RUNTIME_BIN`、`MONKEYAI_OHMYAGENT_BIN` 这类换二进制的覆盖只在未打包的开发版生效。本机 MCP 的 headers 与 env 经 `_monkeyai/config/get` 只回传键名（`maskedKeys`），保存时空值表示保留。
 - 内嵌浏览器：禁 file 协议；setPermissionRequestHandler 默认拒绝。
 - 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。
 - 审计：工具调用与审批的原始 RPC 进事件日志。【目标】独立的决策事件；上报只含元数据与用量。
@@ -282,20 +289,26 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 |---|---|---|
 | 壳 | Electron 44，electron-vite，electron-builder，electron-updater（generic provider），node-pty | @electron/fuses，staged rollout |
 | UI | React 19，Vite，Tailwind 4，shadcn，Zustand，react-router 8，i18next，markstream-react + KaTeX + Mermaid，@xterm/xterm | TanStack Query（团队只读数据） |
-| 运行时 | @agentclientprotocol/sdk，js-yaml；引擎为 Go 写的 OhMyAgent，经 NDJSON JSON-RPC 驱动，命令沙箱、ripgrep、MCP 客户端都在引擎里 | 无 |
+| 运行时 | Go 1.24（`coder/websocket`、`google/uuid`、`gopkg.in/yaml.v3`），自建 JSON-RPC 与 WebSocket 传输；引擎为 Go 写的 OhMyAgent，经 NDJSON JSON-RPC 驱动，命令沙箱、ripgrep、MCP 客户端都在引擎里 | stdio/CLI 入口（S5） |
 | 契约 | `packages/protocol` 里的 TS 类型与手写校验函数，不用 zod | OpenAPI 生成 api-client |
 | 控制面 | 服务端另仓（MonkeyCode），经 HTTP JSON 与 ETag 轮询 | 从 OpenAPI 生成类型 |
 | 日志 | 主进程写数据目录下 `logs/main.log`（目录 700、文件 600，不进系统日志收集范围），按大小轮转（5 MB，保留 3 份），收集 main、运行时、引擎三个来源；设置页诊断分区可打开日志目录 | renderer 的 console 汇入同一日志；默认只记生命周期与错误、详细日志按需开启 |
-| 测试 | Node.js test runner；JSDOM 组件测试；真实引擎的集成测试；原生 Electron 冒烟脚本；PR 与 main 跑全量检查，tag 触发四个平台与架构的构建 | 无 |
+| 测试 | Node.js test runner；JSDOM 组件测试；黑盒契约套件 `packages/contract`（假引擎金样，`engine/` 下是真引擎场景）；Go 单测与 `login`/`logout` 子命令的进程内测试；真实引擎的集成测试；原生 Electron 冒烟脚本；PR 与 main 跑全量检查，tag 触发四个平台与架构的构建 | 无 |
 
 ## 9. 仓库结构与依赖方向
 
 ```
 apps/web                 前端：独立的 Vite + React 应用，浏览器里能单独跑；桌面只是它的一个宿主
 apps/desktop             Electron 宿主：只有 main 与 preload，没有 React 代码；开发时加载 web 的 dev server，打包时把 web 的产物装进 Resources/web
-packages/runtime         Agent 运行时，独立进程
-packages/protocol        ACP 扩展方法的类型、方法表与参数校验：运行时与前端共用
+apps/runtime             Agent 运行时（Go 内核）：serve / login / logout 子命令，scripts/runtime-go.mjs 编进 Resources/bin
+apps/design-provider     设计能力进程（TS，utilityProcess）：画布、媒体，经能力协议接入运行时
+apps/browser-extension   Chrome / Edge 控制扩展（MV3）
+apps/browser-native-host 浏览器与 desktop 的本地连接程序（Go）
+packages/protocol        ACP 扩展方法的类型、方法表与参数校验：前端与宿主共用；Go 内核的方法表由导出的 methods.json 生成
 packages/host-bridge     宿主能力接口（窗口、偏好、浏览器矩形、更新、登录唤起）：前端依赖接口，desktop 的 preload 实现，浏览器版降级实现
+packages/capability-kit  能力进程共用的能力连接与 MCP 服务端：main 与 design-provider 使用
+packages/contract        对运行时的黑盒契约套件：起 Go 内核进程、经 /acp 测（假引擎），engine/ 下是真引擎的场景；假引擎与起进程的零件也给能力进程的集成测试用
+packages/design-expert   内置设计专家包（bundle.json、expert.json、技能与规则）：设计能力经清单交给运行时发布
 packages/ui              组件、主题：前端使用
 vendor/ohmyagent         引擎子模块（Go），scripts/engine.mjs 编译进安装包
 ```
@@ -305,11 +318,13 @@ vendor/ohmyagent         引擎子模块（Go），scripts/engine.mjs 编译进�
 依赖只能向下，横向不许，由 `scripts/check-layers.mjs` 在 CI 里强制：
 
 ```
-apps/web      → protocol, host-bridge, ui
-apps/desktop  → runtime, host-bridge, protocol
-runtime       → protocol
-host-bridge   → protocol
-ui, protocol  → 无
+apps/web               → protocol, host-bridge, ui
+apps/desktop           → design-provider, host-bridge, protocol, capability-kit
+apps/design-provider   → protocol, capability-kit
+apps/browser-extension → protocol
+apps/runtime           → 无（Go，协议由导出的方法表与清单 schema 约束）
+host-bridge, capability-kit, contract → protocol
+ui, protocol           → 无
 ```
 
 前端与 desktop 互不 import；前端永远不知道 Electron 的存在，它看到的宿主只是 `HostApi` 接口。前端内部的六层规则见 [UI-ARCHITECTURE.md](UI-ARCHITECTURE.md) 第 6 节。
@@ -327,6 +342,7 @@ ui, protocol  → 无
 - 国产模型 tool-call 质量参差，Provider 层的修复与降级是持续投入项，必须有评测集。
 - WebContentsView 的布局遮挡是工程上最别扭的点，早封装。
 - node-pty 随 Electron ABI 重编译，交给 electron-builder，不手动管。
+- 原生模块（node-pty、sharp、vectorizer）在用户机器上可能加载失败或崩溃，发版前无法完全保证；隔离方案见 [可靠性架构](RELIABILITY.md)。
 - Windows 上命令沙箱只有策略引擎，OS 级隔离要等 WSL 或容器方案。
 - 技能包是供应链入口，管理端上传要做静态扫描。
 - 运行时崩溃后的本地和解（未闭合工具补失败、会话落 interrupted）是必做项，否则会话永久卡"执行中"。已实现：重启后重做未提交事件，未完成轮次标为中断。
@@ -337,12 +353,14 @@ ui, protocol  → 无
 
 | 章节 | 目标 | 现状 |
 |---|---|---|
-| 0 | 不变量 1：无壳 CLI 完整运行 | 无壳可跑，但必须有服务端 |
+| 0 | 不变量 1：无壳 CLI 完整运行 | Go 二进制不依赖壳，但还没有 stdio/CLI 入口（S5），且必须有服务端 |
 | 0 / 3.3 | 不变量 2：策略引擎与决策事件 | 策略在引擎，运行时只转发；无组织策略、无决策事件、模式切换无管控 |
-| 2 / 5 | main 作为 ACP client 接住审批与托盘状态 | main 只有 HostLink；无客户端时审批排队 |
+| 2 / 5 | main 作为 ACP client 接住审批与托盘状态 | main 已是 ACP 客户端（能力进程），但只注册能力、收删除广播、发退出登录与重读凭据；审批与托盘状态还没走它，无客户端时审批排队 |
 | 2 / 6 | 内嵌 BrowserController + CDP、组织域名策略 | 外部浏览器 MCP 已实现；内嵌浏览器仍由用户操作，外部浏览器在装上扩展后整体可用，边界只有 http(s) |
 | 2 / 7 | Zod 校验的 IPC | 手写校验 |
 | 3 | Scheduler | 无 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |
+| 2 / 9 | 独立运行的密钥来源（stdio / 环境变量入口） | Go 内核只有 `serve`（stdin 交钥匙）；`packages/runtime` 已删除，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
+| 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | sharp、引擎二进制、内置专家在 runtime 启动路径上，任一失败则对话全部不可用 |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |

@@ -1,0 +1,85 @@
+{
+  "id": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
+  "cwd": "/nonexistent/monkeyai-projector/workspace",
+  "title": "投影金样",
+  "titleSource": "user",
+  "pinned": true,
+  "model": "model",
+  "resourceRevision": 1,
+  "resourceIds": [],
+  "resourcePreferences": {
+    "enabled": {},
+    "tool_states": {},
+    "builtin_tools": {
+      "whitelist": [],
+      "blacklist": []
+    },
+    "connector_bindings": {}
+  },
+  "resourcePreferencesRevision": 1,
+  "skillSelectionVersion": 2,
+  "thinking": {
+    "enabled": true,
+    "effort": "medium"
+  },
+  "mode": "plan",
+  "status": "interrupted",
+  "createdAt": "2026-10-07T15:21:32.758Z",
+  "updatedAt": "2026-10-07T15:21:33.650Z",
+  "context": {
+    "used": 312,
+    "window": 2000
+  },
+  "files": [],
+  "tasks": [
+    {
+      "id": "tc-61605363",
+      "type": "agent",
+      "status": "completed",
+      "subject": "探索",
+      "agentType": "explore",
+      "background": false,
+      "toolCallId": "tc-61605363",
+      "startedAt": 1791386493053,
+      "sessionId": "sub-8e8dd9ec",
+      "finishedAt": 1791386493088,
+      "agentId": "agent-1e0fe112"
+    },
+    {
+      "id": "tc-b4091530",
+      "type": "agent",
+      "status": "completed",
+      "subject": "后台探索",
+      "agentType": "explore",
+      "background": true,
+      "toolCallId": "tc-b4091530",
+      "startedAt": 1791386493153,
+      "sessionId": "sub-99614847",
+      "agentId": "agent-e82bd065",
+      "finishedAt": 1791386493237
+    },
+    {
+      "id": "proc-27ee3017",
+      "type": "process",
+      "status": "completed",
+      "subject": "构建",
+      "command": "sleep 1",
+      "background": true,
+      "toolCallId": "tc-f6fe09ec",
+      "startedAt": 1791386493341,
+      "finishedAt": 1791386493425,
+      "exitCode": 0
+    }
+  ],
+  "schema_version": 1,
+  "replay_version": 11,
+  "engine": "ohmyagent",
+  "engine_session_id": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
+  "replay_generation": "4aa8a2b0-dab6-48f3-83db-05a8e821f368",
+  "last_event_seq": 159,
+  "replay_applied_seq": 159,
+  "events_offset": 50374,
+  "replay_bytes": 7211,
+  "message_count": 24,
+  "view_seq": 201
+}

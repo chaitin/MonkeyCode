@@ -1,0 +1,78 @@
+import { app, utilityProcess, type UtilityProcess } from 'electron'
+import designProviderEntry from '@monkeyai/design-provider?modulePath'
+import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import { runtimeOutputLogger } from './logging'
+import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS, type RestartState } from './restart-policy'
+
+// 设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
+// main 只负责拉起它、把 runtime 的本机 HTTP 面交给它（每次 runtime 就绪都给新的），崩了按和 runtime 一样的退避重启，
+// 连续起不来就熔断，冷却后再试。它不在线时普通对话不受影响；设计会话还能对话（专家包 runtime 记着），只是没有画布与媒体工具，
+// 新的设计会话建不了，它回来后工具再装上。地址和 token 经 postMessage 交过去，不走环境变量，不进日志。
+
+const STOP_GRACE_MS = 3_000
+
+let child: UtilityProcess | null = null
+let options: { version: string; expertDir: string } | null = null
+let endpoint: RuntimeEndpoint | null = null
+let restart: RestartState = initialRestartState()
+let timer: ReturnType<typeof setTimeout> | null = null
+let stopping = false
+
+function start(): void {
+  if (!options || child || stopping) return
+  const proc = utilityProcess.fork(designProviderEntry, [], { serviceName: 'monkeyai-design', stdio: ['ignore', 'pipe', 'pipe'] })
+  child = proc
+  const stdout = runtimeOutputLogger('stdout', 'design')
+  const stderr = runtimeOutputLogger('stderr', 'design')
+  proc.stdout?.on('data', (data: Buffer) => stdout.write(data))
+  proc.stderr?.on('data', (data: Buffer) => stderr.write(data))
+  proc.postMessage({ type: 'init', version: options.version, expertDir: options.expertDir })
+  proc.postMessage({ type: 'runtime', endpoint })
+  // 起来一阵没崩就算稳定，之后的崩溃从第一级退避重新算
+  const settled = setTimeout(() => { restart = recordReady() }, RESTART_BACKOFF_MAX_MS)
+  proc.on('exit', code => {
+    clearTimeout(settled)
+    stdout.flush()
+    stderr.flush()
+    if (child !== proc) return
+    child = null
+    if (stopping) return
+    restart = recordUnexpectedExit(restart, Date.now())
+    const delay = restartDelayMs(restart, Date.now())
+    if (delay === null) {
+      // 启动即崩（原生模块加载失败之类）：不再每隔几十秒拉一次刷日志，冷却后再试一回
+      console.error(`[main] design provider exited ${restart.failures} times in a row (last code ${code}); design is unavailable, retrying in ${RESTART_COOLDOWN_MS}ms`)
+      timer = setTimeout(() => { timer = null; start() }, RESTART_COOLDOWN_MS)
+      return
+    }
+    console.warn(`[main] design provider exited with code ${code}; restarting in ${delay}ms`)
+    timer = setTimeout(() => { timer = null; start() }, delay)
+  })
+}
+
+/** 应用启动时调用一次 */
+export function setupDesignProvider(next: { version: string; expertDir: string }): void {
+  options = next
+  start()
+  app.on('before-quit', () => void stopDesignProvider())
+}
+
+/** runtime 就绪（给出地址）或停了（null）：转告设计能力进程 */
+export function setDesignRuntime(next: RuntimeEndpoint | null): void {
+  endpoint = next
+  child?.postMessage({ type: 'runtime', endpoint })
+}
+
+export function stopDesignProvider(): Promise<void> {
+  stopping = true
+  if (timer) clearTimeout(timer)
+  timer = null
+  const proc = child
+  child = null
+  if (!proc) return Promise.resolve()
+  return new Promise(resolve => {
+    const kill = setTimeout(() => { try { if (proc.pid) process.kill(proc.pid, 'SIGKILL') } catch {} resolve() }, STOP_GRACE_MS)
+    proc.once('exit', () => { clearTimeout(kill); resolve() })
+    proc.kill()
+  })
+}

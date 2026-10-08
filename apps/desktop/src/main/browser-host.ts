@@ -16,6 +16,7 @@ interface Page {
   view: WebContentsView
   state: BrowserState
   visible: boolean
+  pageTurnUrl?: string
 }
 
 /** 缺省标签和显式 main 是同一个页面，避免工作区浏览器和设计浏览器第一页各开一份。 */
@@ -173,7 +174,8 @@ export class BrowserHost {
         return
       }
       // 页面里的全局快捷键：焦点在这个原生视图里时由宿主转交，不然按了没反应
-      const turn = consumePreviewPageTurn(input)
+      // 只在界面指定的幻灯片地址翻页；导航到检索网站或交互网页后让页面自己处理按键。
+      const turn = page.visible && page.pageTurnUrl === contents.getURL() ? consumePreviewPageTurn(input) : null
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
@@ -184,9 +186,10 @@ export class BrowserHost {
     return page
   }
 
-  show(owner: BrowserWindow, scope: BrowserTarget, bounds: BrowserBounds): BrowserState {
+  show(owner: BrowserWindow, scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): BrowserState {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidBrowserBounds)
     const page = this.ensure(owner, scope)
+    page.pageTurnUrl = pageTurnUrl
     for (const other of this.pages.values())
       if (other.owner === owner && other !== page) {
         other.visible = false

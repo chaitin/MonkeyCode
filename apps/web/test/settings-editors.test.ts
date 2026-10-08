@@ -570,6 +570,11 @@ test('existing conversation menus omit expert selection while keeping rules, ski
   for (const section of ['rules', 'skills', 'tools']) assert.ok(button('capabilities.' + section + '.label', menu))
 })
 
+/**
+ * 等菜单把挂在动画帧上的事做完：Base UI 在打开后的下一帧才落焦点、清掉 data-starting-style，
+ * 选择器也在下一帧里恢复焦点。jsdom 的帧是 16ms 的定时器，落在哪一步之间全看运气；
+ * 不等这一帧就点下一项，焦点会在半路落到已经卸掉的项上，整个菜单随之关闭
+ */
 async function settlePickerView() {
   await React.act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); await tick() })
 }
@@ -577,6 +582,7 @@ async function settlePickerView() {
 async function openCapabilities(view: ParentNode, section: string) {
   await click(button('composer.actions', view))
   await click(button('capabilities.' + section + '.label', document.querySelector('.composer-options-menu')!))
+  await settlePickerView()
 }
 
 function activeSubmenu(): HTMLElement | null {

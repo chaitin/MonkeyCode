@@ -15,7 +15,11 @@
     "./design-canvas": "./src/design-canvas.ts",
     "./sessions": "./src/sessions.ts",
     "./errors": "./src/errors.ts",
-    "./browser": "./src/browser.ts"
+    "./browser": "./src/browser.ts",
+    "./capabilities": "./src/capabilities.ts",
+    "./html-artifact": "./src/html-artifact.ts",
+    "./design": "./src/design.ts",
+    "./text": "./src/text.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

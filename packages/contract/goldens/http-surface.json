@@ -1,0 +1,58 @@
+{
+  "health": {
+    "status": 200,
+    "body": {
+      "status": "ok"
+    }
+  },
+  "health without token": {
+    "status": 401,
+    "body": {
+      "error": "unauthorized"
+    }
+  },
+  "health with a wrong token": {
+    "status": 401,
+    "body": {
+      "error": "unauthorized"
+    }
+  },
+  "health from a foreign origin": {
+    "status": 403,
+    "body": {
+      "error": "forbidden"
+    }
+  },
+  "health from the page origin": {
+    "status": 200,
+    "body": {
+      "status": "ok"
+    }
+  },
+  "health under another host name": {
+    "status": 403,
+    "body": {
+      "error": "forbidden"
+    }
+  },
+  "unknown path": {
+    "status": 404,
+    "body": {
+      "error": "not_found"
+    }
+  },
+  "unknown capability": {
+    "status": 404,
+    "body": {
+      "error": "not_found"
+    }
+  },
+  "forged file link": {
+    "status": 403
+  },
+  "acp upgrade": 101,
+  "acp upgrade without token": 401,
+  "acp upgrade from a foreign origin": 403,
+  "acp upgrade from the page origin": 101,
+  "upgrade on another path": 404
+}

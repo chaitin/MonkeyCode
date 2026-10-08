@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { safeStorage } from 'electron'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
-import type { TokenSet } from './oauth'
 
-// 凭据只使用系统安全存储；旧格式在安全存储可用时原子迁移，保留原有数据密钥。
+// main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
+// 旧格式在安全存储可用时原子迁移，保留原有数据密钥；旧版本暂存在 auth.json 里、还没交给运行时的 token 一并丢掉。
 
-export interface SealedTokens {
+export interface Sealed {
   cipher: 'safeStorage' | 'none'
   data: string
   version?: 1
@@ -28,28 +28,12 @@ export function requireSecureStorage(): void {
     : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启 MonkeyAI。')
 }
 
-export function sealTokens(tokens: TokenSet): SealedTokens {
-  return sealString(JSON.stringify(tokens))
-}
-
-export function openTokens(sealed: SealedTokens | undefined): TokenSet | null {
-  if (!sealed) return null
-  try {
-    const json = openString(sealed)
-    if (json === null) return null
-    const t = JSON.parse(json) as TokenSet
-    return typeof t.accessToken === 'string' && typeof t.refreshToken === 'string' ? t : null
-  } catch {
-    return null
-  }
-}
-
-export function sealString(value: string): SealedTokens {
+export function sealString(value: string): Sealed {
   requireSecureStorage()
   return { cipher: 'safeStorage', version: 1, data: safeStorage.encryptString(value).toString('base64') }
 }
 
-export function openString(sealed: SealedTokens | undefined): string | null {
+export function openString(sealed: Sealed | undefined): string | null {
   if (!sealed || !isSecureStorageAvailable()) return null
   try {
     const raw = Buffer.from(sealed.data, 'base64')
@@ -66,36 +50,53 @@ export interface AuthFile {
   loggedIn: boolean
   user: unknown
   server: unknown
-  tokens?: SealedTokens
-  /** 本 profile 的数据密钥（base64 的 32 字节），用于本地 MCP；退出登录不删 */
-  dataKey?: SealedTokens
-  /** 网关调用密钥的 JSON，由 main 使用 safeStorage 加密，renderer 不可读取。 */
-  gatewayKey?: SealedTokens
+  /** 本 profile 的数据密钥（base64 的 32 字节）：运行时用它封凭据文件与本机 MCP 配置；退出登录不删 */
+  dataKey?: Sealed
+}
+
+/** 旧版本 main 自己登录时存在 auth.json 里的字段；运行时接手登录后不再写，升级后第一次拉起运行时时交接给它，就绪后去掉 */
+const LEGACY_KEYS = ['tokens', 'gatewayKey'] as const
+type LegacyFields = Partial<Record<(typeof LEGACY_KEYS)[number], Sealed>>
+
+/** 交接给运行时的旧凭据（解开后的 JSON，形状已核过） */
+export interface LegacyCredentials {
+  tokens?: { accessToken: string; refreshToken: string; expiresAt: string }
+  gatewayKey?: Record<string, unknown>
+}
+
+function writeJsonAtomic(path: string, value: unknown): void {
+  const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600, flag: 'wx' })
+    renameSync(temporary, path)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
 }
 
 export function readAuthFile(path: string, migrate = true): AuthFile | null {
   try {
-    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile
+    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile & LegacyFields
     if (!migrate || !isSecureStorageAvailable()) return file
     const upgraded = { ...file }
     let changed = false
-    for (const key of ['tokens', 'dataKey', 'gatewayKey'] as const) {
-      const value = file[key]
-      if (!value || (value.cipher === 'safeStorage' && value.version === 1)) continue
+    const value = file.dataKey
+    if (value && !(value.cipher === 'safeStorage' && value.version === 1)) {
       const plaintext = openString(value)
       if (plaintext === null) throw new CodedError(ErrorCode.credentialsLocked)
-      upgraded[key] = sealString(plaintext)
+      upgraded.dataKey = sealString(plaintext)
       changed = true
     }
-    if (changed) {
-      const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
-      try {
-        writeFileSync(temporary, JSON.stringify(upgraded, null, 2), { mode: 0o600, flag: 'wx' })
-        renameSync(temporary, path)
-      } finally {
-        rmSync(temporary, { force: true })
-      }
+    for (const key of LEGACY_KEYS) {
+      const sealed = upgraded[key]
+      if (!sealed || (sealed.cipher === 'safeStorage' && sealed.version === 1)) continue
+      // 旧凭据留着等运行时接手（见 readLegacyCredentials），但不能以明文或旧格式放在盘上；解不开的交接不了，丢掉
+      const plaintext = openString(sealed)
+      if (plaintext === null) delete upgraded[key]
+      else upgraded[key] = sealString(plaintext)
+      changed = true
     }
+    if (changed) writeJsonAtomic(path, upgraded)
     return upgraded
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
@@ -103,4 +104,41 @@ export function readAuthFile(path: string, migrate = true): AuthFile | null {
     if (error instanceof CodedError) throw error
     throw new CodedError(ErrorCode.credentialsUnreadable, error)
   }
+}
+
+function parseLegacy(sealed: Sealed | undefined): Record<string, unknown> | null {
+  const text = openString(sealed)
+  if (text === null) return null
+  try {
+    const value: unknown = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 旧版本 main 自己登录时存在 auth.json 里、还没交给运行时的 token 与网关密钥：升级后第一次拉起运行时时随 init 行交给它，
+ * 它封进自己的凭据文件。形状不对的略过；一样都没有就 null
+ */
+export function readLegacyCredentials(path: string): LegacyCredentials | null {
+  let file: LegacyFields
+  try { file = JSON.parse(readFileSync(path, 'utf8')) as LegacyFields } catch { return null }
+  const out: LegacyCredentials = {}
+  const tokens = parseLegacy(file.tokens)
+  if (tokens && typeof tokens.accessToken === 'string' && typeof tokens.refreshToken === 'string' && typeof tokens.expiresAt === 'string') {
+    out.tokens = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresAt }
+  }
+  const gatewayKey = parseLegacy(file.gatewayKey)
+  if (gatewayKey && typeof gatewayKey.id === 'string' && typeof gatewayKey.api_key === 'string') out.gatewayKey = gatewayKey
+  return out.tokens || out.gatewayKey ? out : null
+}
+
+/** 运行时已经接手（就绪）：把旧字段从 auth.json 去掉；没有这些字段就不碰文件 */
+export function dropLegacyCredentials(path: string): void {
+  let file: Record<string, unknown>
+  try { file = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> } catch { return }
+  if (!LEGACY_KEYS.some(key => key in file)) return
+  for (const key of LEGACY_KEYS) delete file[key]
+  writeJsonAtomic(path, file)
 }

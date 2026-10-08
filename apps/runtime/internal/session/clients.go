@@ -1,0 +1,224 @@
+// Package session 是会话的生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
+// 与原 TS 内核（已删除）的 packages/runtime/src/server/{session-manager,live-session,engine-events,approvals,client-registry,one-shot}.ts 对应。
+package session
+
+import (
+	"sync"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+)
+
+// Client 是一条在线的客户端连接。
+type Client = *jsonrpc.Conn
+
+type clientState struct {
+	capability bool
+	// page：握手带了 Origin 的页面连接；它不能自称能力进程（网关密钥、凭据操作只给能力进程）
+	page      bool
+	snapshots bool
+}
+
+type links struct {
+	// last 是最近在本会话上活跃的连接；断开后为空
+	last     Client
+	watchers map[Client]bool
+}
+
+// Registry 登记在线客户端连接，以及"哪些连接打开了哪个会话"。
+type Registry struct {
+	mu       sync.Mutex
+	order    []Client
+	clients  map[Client]*clientState
+	sessions map[string]*links
+	onClosed func(client Client)
+}
+
+// NewRegistry 建登记表；onClosed 在连接关闭并清理引用后调用。
+func NewRegistry(onClosed func(client Client)) *Registry {
+	if onClosed == nil {
+		onClosed = func(Client) {}
+	}
+	return &Registry{clients: map[Client]*clientState{}, sessions: map[string]*links{}, onClosed: onClosed}
+}
+
+// Add 登记新连接。
+func (r *Registry) Add(client Client) {
+	r.mu.Lock()
+	r.clients[client] = &clientState{}
+	r.order = append(r.order, client)
+	r.mu.Unlock()
+}
+
+// Remove 在连接关闭时清理所有指向它的引用，再通知运行时处理审批改投等后续动作。
+func (r *Registry) Remove(client Client) {
+	r.mu.Lock()
+	delete(r.clients, client)
+	for i, item := range r.order {
+		if item == client {
+			r.order = append(r.order[:i], r.order[i+1:]...)
+			break
+		}
+	}
+	for _, l := range r.sessions {
+		delete(l.watchers, client)
+		if l.last == client {
+			l.last = nil
+		}
+	}
+	r.mu.Unlock()
+	r.onClosed(client)
+}
+
+// SetSnapshots 记录连接是否声明了 messageSnapshots。
+func (r *Registry) SetSnapshots(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state, ok := r.clients[client]; ok {
+		state.snapshots = enabled
+	}
+}
+
+// Snapshots 判断连接是否接收消息快照。
+func (r *Registry) Snapshots(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.clients[client]
+	return ok && state.snapshots
+}
+
+// SetPage 记录连接来自页面（握手带 Origin）。
+func (r *Registry) SetPage(client Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state, ok := r.clients[client]; ok {
+		state.page = true
+	}
+}
+
+// IsPage 判断连接是否来自页面。
+func (r *Registry) IsPage(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.clients[client]
+	return ok && state.page
+}
+
+// SetCapability 记录连接在 initialize 里声明自己是能力进程。
+func (r *Registry) SetCapability(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state, ok := r.clients[client]; ok {
+		state.capability = enabled
+	}
+}
+
+// IsCapability 判断连接是否是能力进程。
+func (r *Registry) IsCapability(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.clients[client]
+	return ok && state.capability
+}
+
+// Alive 判断连接是否仍在线。
+func (r *Registry) Alive(client Client) bool {
+	if client == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.clients[client]
+	return ok
+}
+
+// Latest 是最近连上的界面客户端；能力进程的连接不算。
+func (r *Registry) Latest() Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.order) - 1; i >= 0; i-- {
+		if state := r.clients[r.order[i]]; state != nil && !state.capability {
+			return r.order[i]
+		}
+	}
+	return nil
+}
+
+// All 是全部在线连接（按连上的先后）。
+func (r *Registry) All() []Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Client{}, r.order...)
+}
+
+// Broadcast 给所有在线连接发一条通知。
+func (r *Registry) Broadcast(method string, params any) {
+	for _, client := range r.All() {
+		client.Notify(method, params)
+	}
+}
+
+// Watch 记录连接打开了会话并成为它最近活跃的连接。
+func (r *Registry) Watch(sessionID string, client Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.links(sessionID)
+	l.last = client
+	l.watchers[client] = true
+}
+
+// Targets 是打开过会话且仍在线的连接（按连上的先后）。
+func (r *Registry) Targets(sessionID string) []Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l, ok := r.sessions[sessionID]
+	if !ok {
+		return nil
+	}
+	var out []Client
+	for _, client := range r.order {
+		if l.watchers[client] {
+			out = append(out, client)
+		}
+	}
+	for client := range l.watchers {
+		if _, alive := r.clients[client]; !alive {
+			delete(l.watchers, client)
+		}
+	}
+	return out
+}
+
+// Pick 是投递目标：本会话最近活跃的连接，其次打开过本会话的，最后任意在线客户端。
+func (r *Registry) Pick(sessionID string) Client {
+	r.mu.Lock()
+	l, ok := r.sessions[sessionID]
+	if ok && l.last != nil {
+		if _, alive := r.clients[l.last]; alive {
+			last := l.last
+			r.mu.Unlock()
+			return last
+		}
+	}
+	r.mu.Unlock()
+	targets := r.Targets(sessionID)
+	if len(targets) > 0 {
+		return targets[len(targets)-1]
+	}
+	return r.Latest()
+}
+
+// Forget：会话关闭，不再跟踪谁打开过它。
+func (r *Registry) Forget(sessionID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.sessions, sessionID)
+}
+
+func (r *Registry) links(sessionID string) *links {
+	l, ok := r.sessions[sessionID]
+	if !ok {
+		l = &links{watchers: map[Client]bool{}}
+		r.sessions[sessionID] = l
+	}
+	return l
+}

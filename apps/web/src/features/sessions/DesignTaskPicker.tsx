@@ -293,7 +293,7 @@ function startMutedPlayback(node: HTMLVideoElement | null) {
   if (!node.paused) return
   try {
     const playback = node.play?.()
-    if (playback && typeof playback.catch === 'function') void playback.catch(() => {})
+    if (playback !== undefined && typeof playback.catch === 'function') void playback.catch(() => {})
   } catch {
     // 测试环境和部分宿主没有媒体播放实现，自动播放属性仍然生效。
   }

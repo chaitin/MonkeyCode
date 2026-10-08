@@ -1,17 +1,18 @@
-import { readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { statSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
-import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBeforeAccountRemoval } from './accounts'
+import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
-import { PreviewHttp } from './preview-http'
-import { handle, integer, record, text, trustedWindow } from './ipc'
-import { setSessionDeletedListener } from './runtime'
+import { flag, handle, integer, record, text, trustedWindow } from './ipc'
+import { addCapabilityProvider, runtimeRequest, setSessionDeletedListener } from './runtime'
+import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -28,12 +29,14 @@ function activeScope(value: unknown): WorkspaceScope {
   if (!scope || scope.accountId !== account.id || !isAccountId(scope.sessionId)) throw new Error(ErrorCode.invalidWorkspaceScope)
   return { accountId: account.id, sessionId: scope.sessionId }
 }
-export function sessionWorkspace(value: unknown): WorkspaceScope & { cwd: string } {
+/** 会话的工作目录由 runtime 说了算：向它要，不读它的存储 */
+export async function sessionWorkspace(value: unknown): Promise<WorkspaceScope & { cwd: string }> {
   const scope = activeScope(value)
-  const { accountId, sessionId } = scope
-  const meta = JSON.parse(readFileSync(join(profileDir(accountId), 'runtime', 'sessions', sessionId, 'meta.json'), 'utf8'))
-  if (meta.id !== sessionId || typeof meta.cwd !== 'string' || !isAbsolute(meta.cwd) || !statSync(meta.cwd).isDirectory()) throw new Error(ErrorCode.invalidWorkspace)
-  return { ...scope, cwd: meta.cwd }
+  const { cwd } = await runtimeRequest<{ cwd: string }>(M.sessionWorkspace.name, { sessionId: scope.sessionId }).catch(() => ({ cwd: '' }))
+  if (typeof cwd !== 'string' || !isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(ErrorCode.invalidWorkspace)
+  // 等回复期间可能切了账号
+  if (currentAccount()?.id !== scope.accountId) throw new Error(ErrorCode.invalidWorkspaceScope)
+  return { ...scope, cwd }
 }
 
 const ownerOf = (event: IpcMainInvokeEvent): BrowserWindow => trustedWindow(event)
@@ -44,7 +47,6 @@ const url = (value: unknown) => text(value, ErrorCode.htmlPreviewUnavailable, 20
 const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds) as unknown as BrowserBounds
 const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
-const previewSize = (value: unknown) => integer(value, ErrorCode.invalidPreviewBounds, 64, 4096)
 const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', 'download']
 
 export function setupWorkspaceHost() {
@@ -57,9 +59,15 @@ export function setupWorkspaceHost() {
   })
   const browser = new BrowserHost(),
     terminal = new TerminalHost(),
-    previews = new HtmlPreviewHost(),
-    previewHttp = new PreviewHttp()
+    previews = new HtmlPreviewHost()
   bindEmbeddedBrowser(browser)
+  // 渲染能力：设计能力经 runtime 的 /cap 调它在隐藏窗口里截图
+  const render = renderCapability({
+    version: app.getVersion(),
+    accountId: () => { const account = currentAccount(); return account && isLoggedIn(account.id) ? account.id : null },
+    render: (ownerId, scope, path, html, width, height) => previews.render(ownerId, scope, path, html, width, height),
+  })
+  void render.start().then(() => addCapabilityProvider(render)).catch(error => console.warn('[render] capability unavailable: ' + String(error)))
   const cleanup = () => {
     browser.release()
     terminal.release()
@@ -70,7 +78,7 @@ export function setupWorkspaceHost() {
     terminal.release(accountId, sessionId)
     previews.release(accountId, sessionId)
   })
-  app.on('before-quit', cleanup)
+  app.on('before-quit', () => { cleanup(); void render.close() })
   addAccountChangeListener(() => {
     const id = currentAccount()?.id ?? null
     browser.retainAccount(id)
@@ -92,37 +100,25 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:create', (args): [unknown, string, string] => {
     if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
     return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
-  }, (event, value, path, content) => {
-    const owner = ownerOf(event), workspace = sessionWorkspace(value)
+  }, async (event, value, path, content) => {
+    const owner = ownerOf(event), workspace = await sessionWorkspace(value)
     return previews.create(owner, workspace, path, content)
   })
-  handle('workspace:html-preview:show', (args): [string, BrowserBounds] => [url(args[0]), bounds(args[1])], (event, target, area) => previews.show(ownerOf(event), target, area))
+  handle('workspace:html-preview:show', (args): [string, BrowserBounds, boolean] => [url(args[0]), bounds(args[1]), args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)], (event, target, area, pageTurns) => previews.show(ownerOf(event), target, area, pageTurns))
   handle('workspace:html-preview:hide', (args): [string] => [url(args[0])], (event, target) => previews.hide(ownerOf(event), target))
   handle('workspace:html-preview:capture', (args): [string] => [url(args[0])], (event, target) => previews.capture(ownerOf(event), target))
-  handle('workspace:html-preview:render', (args): [unknown, string, string, number, number] => {
-    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
-    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2], previewSize(args[3]), previewSize(args[4])]
-  }, (event, value, path, content, width, height) => previews.render(ownerOf(event), sessionWorkspace(value), path, content, width, height))
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })
-  handle('workspace:html-preview:publish', (args): [unknown, string, string] => {
-    if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
-    return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
-  }, (event, value, path, content) => {
-    const workspace = sessionWorkspace(value)
-    ownerOf(event)
-    return previewHttp.publish(`${workspace.accountId}:${workspace.sessionId}`, path, content, workspace.cwd)
-  })
-  const browserScope = (event: IpcMainInvokeEvent, value: unknown) => {
+  const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
       active = browserTarget(value)
-    if (!browser.has(owner, active)) sessionWorkspace(active)
+    if (!browser.has(owner, active)) await sessionWorkspace(active)
     return { owner, scope: active }
   }
-  handle('workspace:browser:show', (args): [unknown, BrowserBounds] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds], (event, value, area) => {
-    const { owner, scope } = browserScope(event, value)
-    return browser.show(owner, scope, area)
+  handle('workspace:browser:show', (args): [unknown, BrowserBounds, string | undefined] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds, args[2] === undefined ? undefined : text(args[2], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, area, pageTurnUrl) => {
+    const { owner, scope } = await browserScope(event, value)
+    return browser.show(owner, scope, area, pageTurnUrl)
   })
   handle('workspace:browser:hide', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)
@@ -132,29 +128,29 @@ export function setupWorkspaceHost() {
     const owner = ownerOf(event)
     browser.close(owner, browserTarget(id))
   })
-  handle('workspace:browser:capture', (args): [unknown] => [scope(args[0])], (event, value) => {
-    const { owner, scope } = browserScope(event, value)
+  handle('workspace:browser:capture', (args): [unknown] => [scope(args[0])], async (event, value) => {
+    const { owner, scope } = await browserScope(event, value)
     return browser.capture(owner, scope)
   })
-  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, input) => {
-    const { owner, scope } = browserScope(event, value)
+  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, input) => {
+    const { owner, scope } = await browserScope(event, value)
     return browser.navigate(owner, scope, input)
   })
   handle('workspace:browser:action', (args): [unknown, BrowserAction] => {
     if (!BROWSER_ACTIONS.includes(args[1] as BrowserAction)) throw new Error(ErrorCode.invalidBrowserAction)
     return [scope(args[0]), args[1] as BrowserAction]
-  }, (event, value, action) => {
-    const { owner, scope } = browserScope(event, value)
+  }, async (event, value, action) => {
+    const { owner, scope } = await browserScope(event, value)
     return browser.action(owner, scope, action)
   })
   handle('workspace:browser:chrome-profile', (): [] => [], () => browser.chromeProfile())
-  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], (event, value, url) => {
-    const { owner, scope } = browserScope(event, value)
+  handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, url) => {
+    const { owner, scope } = await browserScope(event, value)
     return browser.importChromeCookies(owner, scope, url)
   })
-  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], (event, id, cols, rows, attachmentId) => {
+  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], async (event, id, cols, rows, attachmentId) => {
     const owner = ownerOf(event),
-      workspace = sessionWorkspace(id)
+      workspace = await sessionWorkspace(id)
     return terminal.open(
       workspace,
       owner.id,

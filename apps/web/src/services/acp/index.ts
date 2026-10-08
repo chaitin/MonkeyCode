@@ -1,18 +1,17 @@
 import * as acp from '@agentclientprotocol/sdk'
-import type { CanvasChangedNotification, CanvasJuryResult, CanvasMediaProgressNotification, CanvasPreviewRequestNotification, SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
-import type { BrowserSessionState } from '@monkeyai/protocol/browser'
-import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-import { ACP_CLOSED_MESSAGE, ACP_PORT_MESSAGE } from '@monkeyai/host-bridge'
+import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
-import { portStream } from './port-stream'
+import { openWebSocket, webSocketStream } from './websocket-stream'
 
-// 前端的 ACP client。桌面端：向宿主要一条 MessagePort 通道；Web 版：以后换 WebSocket，这里其余不变。
+// 前端的 ACP client：用 WebSocket 直连运行时的本机 HTTP 面，地址和 token 由宿主给。
 // 会话数据的消费者（store）通过 setHandlers 注册回调，避免 service 反向依赖 store。
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
-const browserListeners = new Set<(state: BrowserSessionState) => void>()
-export function onBrowserState(listener: (state: BrowserSessionState) => void): () => void { browserListeners.add(listener); return () => { browserListeners.delete(listener) } }
+const connectionListeners = new Set<(connected: boolean) => void>()
+/** 到运行时的连接建立（true）或断开（false）；能力的 MCP 客户端跟着它重连 */
+export function onConnection(listener: (connected: boolean) => void): () => void { connectionListeners.add(listener); return () => { connectionListeners.delete(listener) } }
+const announce = (connected: boolean) => { for (const listener of connectionListeners) listener(connected) }
 
 // 运行时的扩展方法：引擎向用户提问（AskUserQuestion），以及审批/提问作废通知
 export interface QuestionOption {
@@ -58,10 +57,6 @@ let handlers: {
   onSessionDeleted?: (sessionId: string) => void
   onResourcesChanged?: (state: SessionResourceState) => void
   onSkillPackagesChanged?: (state: SkillPackagesChanged) => void
-  onCanvasChanged?: (state: CanvasChangedNotification) => void
-  onCanvasMediaProgress?: (state: CanvasMediaProgressNotification) => void
-  onCanvasPreviewRequested?: (state: CanvasPreviewRequestNotification) => void
-  onCanvasJuryChanged?: (state: CanvasJuryResult) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
   onRequestCancelled: RequestCancelledHandler
@@ -105,8 +100,6 @@ export const LONG_REQUEST_TIMEOUT_MS = 180_000
 export function requestTimeout(method: string): number | null {
   // 一轮对话的时长由模型和工具决定，结束靠 session/cancel，不能限时
   if (method === acp.methods.agent.session.prompt) return null
-  // 分层包含多次模型生成，由媒体提供方控制超时；本端提前超时不会取消后台任务。
-  if (method === '_monkeyai/design/canvas/media') return null
   // 会拉起引擎会话、下载或准备资源、连接 MCP 的调用：引擎冷启动和技能包下载都可能超过 30 秒
   if (
     method === acp.methods.agent.session.new ||
@@ -128,7 +121,7 @@ export function requestTimeout(method: string): number | null {
 
 type RequestOptions = Parameters<acp.ClientContext['request']>[2]
 
-// 运行时活着但卡住时 MessagePort 不会关闭，请求会永远挂起。这里给每个请求加上限时：
+// 运行时活着但卡住时连接不会关闭，请求会永远挂起。这里给每个请求加上限时：
 // 超时只在本端拒绝，不触发断线重连（运行时可能只是忙），由调用方复位 loading 状态并提供重试。
 function withTimeouts(agent: acp.ClientContext): acp.ClientContext {
   const request = (method: string, params?: unknown, options?: RequestOptions): Promise<unknown> => {
@@ -162,36 +155,32 @@ let connection: acp.ClientConnection | null = null
 let agentContext: acp.ClientContext | null = null
 let connecting: Promise<acp.ClientContext> | null = null
 let pendingAbort: AbortController | null = null
-let awaitedPortRequest: string | null = null
 let generation = 0
 
-function waitForPort(requestId: string, signal: AbortSignal): Promise<MessagePort> {
-  awaitedPortRequest = requestId
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      clearTimeout(timer)
-      window.removeEventListener('message', onMessage)
-      signal.removeEventListener('abort', onAbort)
-      if (awaitedPortRequest === requestId) awaitedPortRequest = null
+/**
+ * 打开到运行时的 WebSocket，返回把它包成 ACP 流的函数：流要到确认没被取消、马上交给连接时才建。
+ * opened.close 释放已经打开、但还没交给连接的 socket。
+ */
+async function openChannel(signal: AbortSignal, opened: { close?: () => void }): Promise<() => acp.Stream> {
+  let endpoint = await host.getRuntimeEndpoint()
+  signal.throwIfAborted()
+  // 运行时刚崩溃时宿主可能还给出旧地址：连不上就再问一次，地址变了再试，没变就算这次失败，由调用方按自己的节奏重连
+  let tried: RuntimeEndpoint | null = null
+  while (endpoint && (endpoint.httpBase !== tried?.httpBase || endpoint.token !== tried.token)) {
+    try {
+      const socket = await openWebSocket(runtimeAcpTarget(endpoint), signal)
+      opened.close = () => socket.close()
+      return () => webSocketStream(socket)
+    } catch (error) {
+      signal.throwIfAborted()
+      console.warn('[acp] runtime websocket unavailable', error)
+      tried = endpoint
+      endpoint = await host.getRuntimeEndpoint()
+      signal.throwIfAborted()
     }
-    const onAbort = () => {
-      cleanup()
-      reject(signal.reason)
-    }
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== window || e.data?.type !== ACP_PORT_MESSAGE || !e.ports[0]) return
-      if (e.data.requestId !== requestId) return
-      cleanup()
-      resolve(e.ports[0])
-    }
-    const timer = setTimeout(() => {
-      cleanup()
-      reject(new Error('acp port timeout'))
-    }, 25_000)
-    window.addEventListener('message', onMessage)
-    signal.addEventListener('abort', onAbort, { once: true })
-    if (signal.aborted) onAbort()
-  })
+  }
+  // 没有宿主（浏览器版）或地址一直连不上
+  throw new Error(ErrorCode.runtimeUnavailable)
 }
 
 /** 建立（或复用）到运行时的连接，返回可发请求的 agent 上下文 */
@@ -204,17 +193,11 @@ export function connect(): Promise<acp.ClientContext> {
   pendingAbort = abort
   const active = () => current === generation && !abort.signal.aborted
   let pendingConnection: acp.ClientConnection | null = null
-  const received: { port?: MessagePort } = {}
+  const opened: { close?: () => void } = {}
   abort.signal.addEventListener('abort', () => pendingConnection?.close(), { once: true })
   const task = (async () => {
     try {
-      const requestId = crypto.randomUUID()
-      const portPromise = waitForPort(requestId, abort.signal).then((port) => {
-        received.port = port
-        return port
-      })
-      // 同时观察两条失败路径，避免宿主失败后留下未处理的端口超时。
-      const [, port] = await Promise.all([Promise.resolve().then(() => host.connectAcp(requestId)), portPromise])
+      const channel = await openChannel(abort.signal, opened)
       abort.signal.throwIfAborted()
       const conn = acp
         .client({ name: 'monkeyai-web' })
@@ -222,7 +205,6 @@ export function connect(): Promise<acp.ClientContext> {
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
-        .onNotification('_monkeyai/session/browser/changed', p => p as BrowserSessionState, ({ params }) => { if (active()) for (const listener of browserListeners) listener(params) })
         .onNotification(
           '_monkeyai/session/message',
           (p) => p as SessionMessageNotification,
@@ -268,26 +250,6 @@ export function connect(): Promise<acp.ClientContext> {
           ({ params }) => { if (active()) handlers.onResourcesChanged?.(params) },
         )
         .onNotification(
-          M.designCanvasChanged.name,
-          (p) => p as CanvasChangedNotification,
-          ({ params }) => { if (active()) handlers.onCanvasChanged?.(params) },
-        )
-        .onNotification(
-          M.designCanvasMediaProgress.name,
-          (p) => p as CanvasMediaProgressNotification,
-          ({ params }) => { if (active()) handlers.onCanvasMediaProgress?.(params) },
-        )
-        .onNotification(
-          M.designCanvasPreviewRequested.name,
-          (p) => p as CanvasPreviewRequestNotification,
-          ({ params }) => { if (active()) handlers.onCanvasPreviewRequested?.(params) },
-        )
-        .onNotification(
-          M.designCanvasJuryChanged.name,
-          (p) => p as CanvasJuryResult,
-          ({ params }) => { if (active()) handlers.onCanvasJuryChanged?.(params) },
-        )
-        .onNotification(
           '_monkeyai/config/changed',
           (p) => p as Record<string, never>,
           () => {
@@ -296,7 +258,7 @@ export function connect(): Promise<acp.ClientContext> {
         )
         .onNotification('_monkeyai/resources/skills/packages/changed', p => p as SkillPackagesChanged,
           ({ params }) => { if (active()) handlers.onSkillPackagesChanged?.(params) })
-        .connect(portStream(port))
+        .connect(channel())
       pendingConnection = conn
       await conn.agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
@@ -311,10 +273,11 @@ export function connect(): Promise<acp.ClientContext> {
       })
       connection = conn
       agentContext = withTimeouts(conn.agent)
+      announce(true)
       return agentContext
     } catch (error) {
       abort.abort(error)
-      received.port?.close()
+      opened.close?.()
       throw error
     }
   })()
@@ -337,20 +300,9 @@ export function disconnect(): void {
   connection = null
   agentContext = null
   conn?.close()
+  if (conn) announce(false)
 }
-
-// 宿主说运行时没了：对端进程死掉时 MessagePort 不会触发关闭，只能靠这条通知
-window.addEventListener('message', (e: MessageEvent) => {
-  if (e.source !== window) return
-  if (e.data?.type === ACP_PORT_MESSAGE && e.data.requestId !== awaitedPortRequest) {
-    for (const port of e.ports) port.close()
-    return
-  }
-  if (e.data?.type !== ACP_CLOSED_MESSAGE || (!connection && !connecting)) return
-  disconnect()
-  handlers.onDisconnect()
-})
 
 export const methods = acp.methods
 export type { ClientContext } from '@agentclientprotocol/sdk'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, runtimeAcpTarget, type RuntimeEndpoint } from '@monkeyai/protocol'

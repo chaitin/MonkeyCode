@@ -206,7 +206,7 @@ test('failed changes and account switches cannot save a choice for the new accou
 test('DeepSeek exposes its model efforts through Anthropic and remembers xhigh after it is applied', async () => {
   const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
   const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'xhigh' }] }])
   assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })

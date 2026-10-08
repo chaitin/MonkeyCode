@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource } from '../src/main/web-security.ts'
+import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, webOrigin } from '../src/main/web-security.ts'
 
 test('main-window navigation uses the configured app authority, including before the first page loads', () => {
   for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s?view=files#latest']) assert.equal(isTrustedNavigation(url), true)
@@ -19,6 +19,14 @@ test('development navigation permits only its HTTP(S) origin', () => {
     assert.equal(isTrustedNavigation(url, dev), false, url)
   }
   for (const invalid of ['app://monkeyai/', 'file:///tmp/page', 'data:text/html,test', 'invalid', 'http://user@localhost:5180/']) assert.equal(isTrustedNavigation(invalid, invalid), false)
+})
+
+// 运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对
+test('the page origin admitted by the runtime is the app origin, or the dev server origin in development', () => {
+  assert.equal(webOrigin(), 'app://monkeyai')
+  assert.equal(new URL('app://monkeyai/').origin, 'null', 'Node cannot derive the origin of a custom scheme')
+  assert.equal(webOrigin('http://localhost:5180/'), 'http://localhost:5180')
+  assert.equal(webOrigin('https://127.0.0.1:5180/app/index.html?x=1'), 'https://127.0.0.1:5180')
 })
 
 // 产物损坏时页面全白、控制台只有一条 404，主进程要靠这个判断决定是否弹兜底对话框；

@@ -1,0 +1,84 @@
+[
+  {
+    "send": "initialize",
+    "id": 1,
+    "params": {
+      "protocolVersion": 1,
+      "clientCapabilities": {}
+    }
+  },
+  {
+    "reply": 1,
+    "result": {
+      "protocolVersion": 1,
+      "agentCapabilities": {
+        "loadSession": true,
+        "promptCapabilities": {
+          "image": false,
+          "embeddedContext": true
+        },
+        "sessionCapabilities": {
+          "list": {},
+          "delete": {},
+          "close": {}
+        },
+        "_meta": {
+          "capabilities": {}
+        }
+      },
+      "agentInfo": {
+        "name": "monkeyai-runtime",
+        "version": "<version>"
+      }
+    }
+  },
+  {
+    "send": "_monkeyai/not/registered",
+    "id": 2,
+    "params": {}
+  },
+  {
+    "reply": 2,
+    "error": {
+      "code": -32601
+    }
+  },
+  {
+    "send": "session/new",
+    "id": 3,
+    "params": {
+      "cwd": "<root>/workspace",
+      "mcpServers": []
+    }
+  },
+  {
+    "reply": 3,
+    "error": {
+      "code": -32602,
+      "data": {
+        "reason": "model_unavailable"
+      }
+    }
+  },
+  {
+    "send": "session/list",
+    "id": 4,
+    "params": {}
+  },
+  {
+    "reply": 4,
+    "result": {
+      "sessions": []
+    }
+  },
+  {
+    "send": "raw",
+    "text": "{not json"
+  },
+  {
+    "reply": null,
+    "error": {
+      "code": -32700
+    }
+  }
+]

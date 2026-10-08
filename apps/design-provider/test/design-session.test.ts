@@ -1,0 +1,547 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import sharp from 'sharp'
+import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type ImageCanvasNode } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
+import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
+import { designSelection } from '../src/task/task.ts'
+import { GATEWAY_KEY, eventually, selection, startDesign, until } from './harness.ts'
+
+// 设计会话的完整行为：建会话时设计能力建画布、写任务说明；界面经 /cap 改画布、做媒体处理；引擎经会话配置里的地址调画布与媒体工具。
+
+function backendMediaFetch(render: (body: Record<string, any>) => Buffer | Promise<Buffer>, onRequest?: (body: Record<string, any>) => void): typeof globalThis.fetch {
+  const outputs = new Map<string, Buffer>()
+  let sequence = 0
+  return async (input, init) => {
+    const url = new URL(String(input))
+    assert.equal(new Headers(init?.headers).get('x-api-key'), GATEWAY_KEY)
+    if (url.pathname === '/v1/images/inputs') return Response.json({ file_id: `file-${++sequence}` }, { status: 201 })
+    if (url.pathname === '/v1/images/generations' || url.pathname === '/v1/images/edits') {
+      const body = JSON.parse(String(init?.body)) as Record<string, any>
+      onRequest?.(body)
+      const id = `output-${++sequence}`
+      outputs.set(id, await render(body))
+      return Response.json({ id: `task-${sequence}`, status: 'succeeded', outputs: [{ url: `/v1/images/outputs/${id}`, mime_type: 'image/png' }] }, { status: 202 })
+    }
+    const id = url.pathname.split('/').at(-1)!
+    const output = outputs.get(id)
+    return output ? new Response(new Uint8Array(output), { headers: { 'content-type': 'image/png' } }) : new Response(null, { status: 404 })
+  }
+}
+
+const design = (extra: Record<string, unknown> = {}) => ({ capabilities: { design: { ...selection, ...extra } } })
+
+test('extracted layers have tight transparent bounds and independent persisted geometry, with progress reported', async (t) => {
+  const pixels = Buffer.alloc(12 * 12 * 3)
+  for (let i = 0; i < 144; i++) pixels.set([0, 255, 0], i * 3)
+  for (let y = 3; y < 9; y++) for (let x = 4; x < 8; x++) pixels.set([220, 40, 30], (y * 12 + x) * 3)
+  const png = await sharp(pixels, { raw: { width: 12, height: 12, channels: 3 } }).png().toBuffer()
+  const f = await startDesign(t, { fetch: backendMediaFetch(async body => {
+    const prompt = String(body.prompt)
+    const background = prompt.includes('"kind":"background"')
+    const key = prompt.match(/#[0-9A-F]{6}/i)?.[0] ?? '#FFFFFF'
+    const value = Number.parseInt(key.slice(1), 16)
+    const isolated = Buffer.alloc(12 * 12 * 3)
+    for (let pixel = 0; pixel < 144; pixel++) isolated.set([(value >> 16) & 255, (value >> 8) & 255, value & 255], pixel * 3)
+    for (let y = 3; y < 9; y++) for (let x = 4; x < 8; x++) isolated.set([220, 40, 30], (y * 12 + x) * 3)
+    return background ? png : sharp(isolated, { raw: { width: 12, height: 12, channels: 3 } }).png().toBuffer()
+  }) })
+  const client = f.client('layer-ui')
+  await client.init()
+  const sessionId = await client.newSession(design({ designType: 'image' }))
+  const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'source.png', dataUrl: `data:image/png;base64,${png.toString('base64')}`, x: 100, y: 200 })
+  const nodeId = imported.nodeIds[0]!
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.resize', nodeId, width: 240, height: 120 } })
+  const progress: { progress: number; total?: number; message?: string }[] = []
+  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId, replaceNodeId: nodeId, action: 'extract_layers', layers: [
+    { name: '背景', description: '背景', kind: 'background' },
+    { name: '主体', description: '红色主体', kind: 'object' },
+  ] }, value => progress.push(value))
+  assert.deepEqual(progress.map(value => value.message), ['generating', 'generating', 'compositing'], 'each layer and the final compositing are reported')
+  assert.equal(progress[0]?.total, 2)
+  const [background, foreground] = result.document.nodes as ImageCanvasNode[]
+  assert.equal(background!.id, nodeId, '首个图层复用被替换节点 ID')
+  assert.deepEqual(result.nodeIds, [background!.id, foreground!.id])
+  assert.deepEqual([background!.x, background!.y, background!.width, background!.height], [100, 200, 240, 120])
+  assert.deepEqual([foreground!.x, foreground!.y, foreground!.width, foreground!.height], [180, 230, 80, 60])
+  assert.deepEqual(foreground!.crop, { x: 4 / 12, y: 3 / 12, width: 4 / 12, height: 6 / 12 })
+  const layerFile = join(f.workspace, '.monkeyai/design', result.document.id, foreground!.source)
+  const alpha = await sharp(layerFile).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  assert.equal(alpha[0], 0)
+  assert.equal(alpha[5 * 12 + 5], 255)
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.move', nodeId: foreground!.id, x: 500, y: 600 } })
+  const moved = await f.ui<{ document: { nodes: ImageCanvasNode[] } }>('canvas_get', { sessionId })
+  assert.deepEqual(moved.document.nodes[0], background)
+  assert.deepEqual([moved.document.nodes[1]!.x, moved.document.nodes[1]!.y], [500, 600])
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.delete', nodeId: foreground!.id } })
+  const deleted = await f.ui<{ document: { nodes: ImageCanvasNode[] } }>('canvas_get', { sessionId })
+  assert.deepEqual(deleted.document.nodes, [background])
+  assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId), 'canvas changes reach the interface')
+})
+
+test('design selection must be explicit, user-owned, and supported', () => {
+  assert.deepEqual(designSelection(selection), selection)
+  assert.equal(designSelection({ ...selection, designType: 'image' })?.designType, 'image')
+  assert.deepEqual(designSelection({ ...selection, designType: 'slide_deck' }), { ...selection, designType: 'slide_deck' })
+  assert.equal(designSelection(undefined), undefined)
+  assert.throws(() => designSelection({ ...selection, designTypeSource: 'agent' }))
+  assert.throws(() => designSelection({ ...selection, designType: 'mobile' }))
+  assert.throws(() => designSelection({ designType: 'prototype', designTypeSource: 'user' }))
+  const styleRef = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  assert.deepEqual(designSelection({ ...selection, styleRef })?.styleRef, styleRef)
+  assert.throws(() => designSelection({ ...selection, styleRef: { ...styleRef, kind: 'template' } }))
+})
+
+test('an invalid design selection keeps the session from being created', async t => {
+  const f = await startDesign(t)
+  const client = f.client('invalid-design')
+  await client.init()
+  await assert.rejects(client.newSession(design({ designTypeSource: 'agent' })), (error: { data?: { reason?: string } }) => error.data?.reason === 'design_type_must_be_user_selected')
+  await assert.rejects(client.newSession(design({ designType: 'mobile' })), (error: { data?: { reason?: string } }) => error.data?.reason === 'design_type_not_available')
+})
+
+test('prototype style decision is recorded before generation and announced to every interface', async t => {
+  const f = await startDesign(t)
+  const client = f.client('style-decision-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const ref = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'selected' }), /style_ref_required/)
+  const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.styleDecision, 'selected')
+  assert.equal(selected.styleRef?.id, ref.id)
+  await eventually(() => f.notifications.some(item => item.method === DESIGN_STATE_CHANGED && (item.params.design as DesignTaskState).styleDecision === 'selected'), 'style decision notification')
+  const skipped = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'skipped' })
+  assert.equal(skipped.styleDecision, 'skipped')
+  assert.equal(skipped.styleRef, null)
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId })
+  assert.equal(state.styleDecision, 'skipped', 'the decision survives as the design state')
+})
+
+test('slide deck style decision is recorded and bound into the task file', async t => {
+  const f = await startDesign(t)
+  const client = f.client('slide-style-decision')
+  await client.init()
+  const sessionId = await client.newSession(design({ designType: 'slide_deck' }))
+  const ref = { kind: 'style', id: 'deck-bento', version: 'catalog-v1', digest: 'sha256:' + 'b'.repeat(64) }
+  const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
+  assert.equal(selected.styleDecision, 'selected')
+  assert.equal(selected.styleRef?.id, 'deck-bento')
+  const task = readFileSync(join(f.workspace, selected.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /Visual style reference: `deck-bento`/)
+  assert.match(task, /call Skill with the exact name `ppt-designer`/)
+  assert.match(task, /do not use Bash, find, grep, Glob, ToolSearch/)
+  assert.match(task, /Never infer, search for, or construct `skill_root` yourself/)
+  assert.match(task, /binding for every later page/)
+  const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
+  assert.equal(context.styleDecision, 'selected')
+  assert.equal(context.styleRef.id, 'deck-bento')
+})
+
+test('sending from a design session attaches the selected canvas image the interface got from the capability', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('selected-image-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#336699' } }).png().toBuffer()
+  const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'Selected hero.png', dataUrl: `data:image/png;base64,${png.toString('base64')}`, x: 0, y: 0 })
+  const nodeId = imported.nodeIds[0]!
+  await f.ui('canvas_select', { sessionId, nodeIds: [nodeId], focusedNodeId: nodeId })
+  const attachments = await f.ui<{ name: string; uri: string; canvasNodeId: string }[]>('canvas_selected_sources', { sessionId })
+  assert.equal(attachments.length, 1)
+  assert.equal(attachments[0]!.canvasNodeId, nodeId)
+  assert.match(attachments[0]!.uri, /^file:\/\//)
+  await client.agent.request(M.sessionQueue.name, { sessionId, action: 'add', id: 'selected-image-message', text: '调整这张图', attachments, canvasNodes: [{ id: nodeId, title: 'Selected hero.png', nodeType: 'image' }], sendIfIdle: true })
+  await until(() => f.engineLog().some(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId), 'selected image message')
+  const sent = f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId)
+  assert.match(String(sent?.message.params?.message), /^调整这张图\n\[图片\] \.monkeyai\/uploads\/attachment-[A-Za-z0-9_-]+\/1-/)
+  assert.match(String(sent?.message.params?.message), /"Selected\\u0020hero\.png"\n\[画布节点\] /)
+  assert.match(String(sent?.message.params?.message), new RegExp(`"id":"${nodeId}".*"attachmentPath":"\\.monkeyai/uploads/attachment-`), 'the canvas node points at the attached copy')
+})
+
+test('design session initializes its local workspace and its canvas and media tools work end to end', async (t) => {
+  const generatedPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII='
+  let mediaAuthorization = ''
+  const f = await startDesign(t, { fetch: backendMediaFetch(() => Buffer.from(generatedPng, 'base64'), () => { mediaAuthorization = 'gateway-secret' }) })
+  const client = f.client('design-ui')
+  await client.init()
+  const id = await client.newSession(design({ designType: 'image', initialArtifactType: 'logo' }))
+  const page = await client.agent.request('_monkeyai/session/messages', { sessionId: id }) as { session: { expertId?: string; capabilities?: { design?: { canvasId?: string; localDesignPath?: string } } } }
+  assert.equal(page.session.expertId, BUILTIN_DESIGN_EXPERT_ID)
+  const canvasId = page.session.capabilities?.design?.canvasId
+  assert.equal(typeof canvasId, 'string')
+  assert.notEqual(canvasId, id)
+  assert.equal(page.session.capabilities?.design?.localDesignPath, `.monkeyai/design/${canvasId}`)
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId: id })
+  assert.equal(state.designSessionId, id)
+  assert.equal(state.canvasId, canvasId)
+  assert.equal(state.provider.status, 'unavailable')
+  const contextPath = join(f.workspace, '.monkeyai', 'design', canvasId!, 'design-context.json')
+  assert.equal(existsSync(contextPath), true)
+  const context = JSON.parse(readFileSync(contextPath, 'utf8'))
+  assert.equal(context.designTypeSource, 'user')
+  assert.equal(context.initialArtifactType, 'logo')
+  assert.equal(context.designSessionId, id, 'the capability knew the session id before the engine created it')
+  const taskInstructions = readFileSync(join(f.workspace, '.monkeyai', 'design', canvasId!, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(taskInstructions, /initial artifact `logo`/)
+  assert.match(taskInstructions, /use the logo workflow: follow a user-specified style.*design_catalog_logo_batch.*four unused templates at random.*Logo secondary category.*do not use semantic search.*fall back automatically to six distinct brand-led directions/)
+  assert.match(taskInstructions, /initial `logo` task.*before any media generation or vectorization.*load the `canvas-workflow` skill with Skill.*select its `logo` route with Workflow/s)
+  assert.match(taskInstructions, /Do not bypass it merely because the user pasted a complete image prompt.*media_generate_user_prompt.*media service supplies the exact user message.*Only when the text describes an old-brand style reference.*never invent a new subtitle/s)
+  assert.match(taskInstructions, /A provided reference image adds analysis within the logo workflow; without it, skip that step/)
+  assert.match(taskInstructions, /none; this does not prevent the logo workflow from searching the catalog/)
+  assert.equal(context.mediaModelId, null)
+  assert.equal(context.canvasId, canvasId)
+  assert.deepEqual(context.agentToolAllowlist, DESIGN_AGENT_TOOL_ALLOWLIST)
+  assert.equal(existsSync(join(f.workspace, '.monkeyai', 'design', canvasId!, 'canvas.json')), true)
+  const empty = await f.ui<{ document: { id: string; nodes: unknown[] } }>('canvas_get', { sessionId: id })
+  assert.equal(empty.document.id, canvasId)
+  assert.deepEqual(empty.document.nodes, [])
+  const applied = await f.ui<{ document: { nodes: Array<{ id: string }> } }>('canvas_apply', {
+    sessionId: id,
+    operation: { type: 'node.create', node: { id: 'home', type: 'html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0, entry: 'artifacts/home/index.html' } },
+  })
+  assert.equal(applied.document.nodes[0]?.id, 'home')
+  const selectedResult = await f.ui<{ selection: { focusedNodeId?: string } }>('canvas_select', { sessionId: id, nodeIds: ['home'], focusedNodeId: 'home' })
+  assert.equal(selectedResult.selection.focusedNodeId, 'home')
+  await assert.rejects(f.ui('canvas_apply', { sessionId: id, operation: { type: 'node.resize', nodeId: 'home', width: 0, height: 100 } }), /invalid_canvas_node_width/)
+
+  const creation = f.created(id)!
+  assert.equal(creation.expert_id, BUILTIN_DESIGN_EXPERT_ID)
+  assert.ok(creation.resource_config.rules.some(rule => rule.path === join(f.workspace, '.monkeyai', 'design', canvasId!, 'DESIGN_TASK.md')), 'the task file is a session rule')
+  assert.deepEqual(creation.preload_tools, [
+    ...DESIGN_CANVAS_TOOLS.map(name => `mcp__monkeyai-canvas__${name}`),
+    ...MEDIA_MCP_TOOLS.map(name => `mcp__monkeyai-media__${name}`),
+  ].sort())
+  const canvasMcp = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')
+  const mediaMcp = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-media')
+  assert.match(canvasMcp?.url ?? '', /^http:\/\/127\.0\.0\.1:\d+\/mcp\/canvas$/)
+  assert.match(mediaMcp?.url ?? '', /^http:\/\/127\.0\.0\.1:\d+\/mcp\/media$/)
+  assert.equal(canvasMcp?.headers?.['X-MonkeyAI-Session-ID'], id)
+  assert.ok(!creation.resource_config.mcp_config.servers.some(server => server.name === 'monkeyai-design'), 'the interface server stays out of the engine')
+
+  const selected = await f.agentTool<{ selection?: { focusedNodeId?: string } }>(id, 'monkeyai-canvas', 'canvas_get_selection', {})
+  assert.equal(selected.result?.selection?.focusedNodeId, 'home')
+  const created = await f.agentTool<{ node?: { id?: string }; artifact_path?: string }>(id, 'monkeyai-canvas', 'canvas_create_html', { title: 'MCP page', x: 100, y: 120 })
+  const output = created.result!
+  assert.equal(typeof output.node?.id, 'string')
+  assert.equal(typeof output.artifact_path, 'string')
+  writeFileSync(join(output.artifact_path!, 'index.html'), '<h1>Hello canvas</h1><img src="logo.png">')
+  const committed = await f.agentTool<{ document?: { nodes?: unknown[] } }>(id, 'monkeyai-canvas', 'canvas_commit_html', { node_id: output.node!.id })
+  assert.ok(committed.result?.document?.nodes?.length)
+  const captured = await f.agentTool<{ preview_path?: string }>(id, 'monkeyai-canvas', 'canvas_capture_preview', { node_id: output.node!.id })
+  assert.equal(typeof captured.result?.preview_path, 'string', captured.text)
+  assert.equal(f.renders.length, 1, 'the capability rendered through the render capability')
+  assert.equal(f.renders[0]!.session_id, id)
+  assert.match(f.renders[0]!.path, /artifacts\/.+\/index\.html$/)
+  assert.match(f.renders[0]!.html, /Hello canvas/)
+  const reviews = ['designer', 'critic', 'brand', 'accessibility', 'copy'].map(role => ({ role, score: 8.5, summary: `${role} passed`, findings: [] }))
+  const jury = await f.agentTool<{ passed?: boolean; composite?: number; reviewPath?: string }>(id, 'monkeyai-canvas', 'design_jury_submit', { node_id: output.node!.id, round: 1, reviews })
+  assert.equal(jury.result?.passed, true)
+  assert.equal(jury.result?.composite, 8.5)
+  assert.equal(existsSync(jury.result!.reviewPath!), true)
+  await eventually(() => f.notifications.some(item => item.method === DESIGN_JURY_CHANGED && item.params.passed === true), 'jury notification')
+  const blockedReviews = reviews.map(review => review.role === 'accessibility' ? { ...review, findings: [{ severity: 'must_fix', message: 'Contrast is insufficient', evidence: 'Primary text is below the required contrast ratio' }] } : review)
+  const blockedJury = await f.agentTool<{ passed?: boolean; mustFixCount?: number }>(id, 'monkeyai-canvas', 'design_jury_submit', { node_id: output.node!.id, round: 2, reviews: blockedReviews })
+  assert.equal(blockedJury.result?.passed, false)
+  assert.equal(blockedJury.result?.mustFixCount, 1)
+
+  const generated = await f.agentTool<{ source_path?: string; mime_type?: string; model?: string }>(id, 'monkeyai-media', 'media_generate_image', { prompt: 'A polished product hero', parameters: { size: '1K', ratio: '16:9' } })
+  assert.equal(mediaAuthorization, 'gateway-secret', 'the gateway key came from the runtime')
+  assert.equal(generated.result?.model, 'image-model')
+  assert.equal(generated.result?.mime_type, 'image/png')
+  assert.equal(existsSync(join(f.workspace, generated.result!.source_path!)), true)
+  const vectorSource = 'logo-source.png'
+  const vectorPng = await sharp({ create: { width: 64, height: 64, channels: 4, background: '#ffffff' } }).composite([{ input: Buffer.from('<svg width="64" height="64"><circle cx="32" cy="32" r="20" fill="#111111"/></svg>') }]).png().toBuffer()
+  writeFileSync(join(f.workspace, vectorSource), vectorPng)
+  const vectorized = await f.agentTool<{ source_path?: string; mime_type?: string; path_count?: number; vectorizer?: string }>(id, 'monkeyai-media', 'media_vectorize_image', { source_path: vectorSource, mode: 'color', detail: 'simple' })
+  assert.equal(vectorized.result?.mime_type, 'image/svg+xml')
+  assert.equal(vectorized.result?.vectorizer, 'vtracer')
+  assert.ok((vectorized.result?.path_count ?? 0) > 0)
+  assert.match(readFileSync(join(f.workspace, vectorized.result!.source_path!), 'utf8'), /<path\b/)
+
+  const posterBackground = await f.agentTool<{ node?: { id?: string; type?: string } }>(id, 'monkeyai-canvas', 'canvas_create_image', { source_path: generated.result!.source_path, title: 'Poster background', width: 1080, height: 1440 })
+  assert.equal(posterBackground.result?.node?.type, 'image')
+  const poster = await f.agentTool<{ node?: { id?: string; passThrough?: boolean }; artifact_path?: string }>(id, 'monkeyai-canvas', 'canvas_create_html', { title: 'Poster text', width: 1080, height: 1440, pass_through: true })
+  assert.equal(poster.result?.node?.passThrough, true)
+  writeFileSync(join(poster.result!.artifact_path!, 'index.html'), '<!doctype html><style>html,body{margin:0;background:transparent}.poster{position:relative;width:1080px;height:1440px}.poster h1{position:absolute;top:96px;left:80px;color:white}</style><div class="poster"><h1>真实海报文字</h1></div>')
+  await f.agentTool(id, 'monkeyai-canvas', 'canvas_commit_html', { node_id: poster.result!.node!.id })
+  const composite = await f.agentTool<{ output_path?: string; composite_node?: ImageCanvasNode; document?: { nodes?: ImageCanvasNode[] } }>(id, 'monkeyai-canvas', 'canvas_capture_preview', { node_id: poster.result!.node!.id, include_node_ids: [posterBackground.result!.node!.id], layout_mode: 'align' })
+  assert.equal(f.renders.length, 2)
+  assert.match(f.renders[1]!.path, /artifacts\/.+\/index\.html$/)
+  assert.match(f.renders[1]!.html, /data-canvas-preview-layer.*<img src="data:image\/png;base64,/s, 'the image layer is inlined')
+  assert.match(f.renders[1]!.html, /data-canvas-preview-primary.*真实海报文字/s, 'the HTML layer is composed on top')
+  assert.equal(composite.result?.composite_node?.type, 'image')
+  assert.equal(composite.result?.composite_node?.title, '合成海报')
+  assert.equal(composite.result?.document?.nodes?.some(node => node.id === composite.result?.composite_node?.id), true)
+  assert.equal(existsSync(composite.result!.output_path!), true)
+
+  const imageNode = await f.agentTool<{ node?: { id?: string; type?: string } }>(id, 'monkeyai-canvas', 'canvas_create_image', { source_path: generated.result!.source_path, title: 'Generated hero' })
+  const imageCaptured = await f.agentTool<{ preview_path?: string }>(id, 'monkeyai-canvas', 'canvas_capture_preview', { node_id: imageNode.result!.node!.id })
+  assert.match(f.renders[2]!.path, /assets\/images\//)
+  assert.match(f.renders[2]!.html, /<img src="data:image\/png;base64,/)
+  assert.equal(typeof imageCaptured.result?.preview_path, 'string')
+})
+
+test('engine tool calls need the session header the runtime put in the session configuration', async t => {
+  const f = await startDesign(t)
+  const client = f.client('header-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  const entry = f.created(id)!.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  const post = (headers: Record<string, string>) => fetch(entry.url!, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  assert.equal((await post({})).status, 401, 'no bearer, no access')
+  assert.equal((await post({ Authorization: 'Bearer wrong' })).status, 401)
+  assert.equal((await post({ Authorization: entry.headers!.Authorization!, Origin: 'https://evil.example' })).status, 403, 'browser pages cannot call it directly')
+  assert.equal((await post({ Authorization: entry.headers!.Authorization! })).status, 200)
+})
+
+test('a restarted design provider keeps serving existing sessions: new credentials reach the engine, context is looked up, the page reconnects', async t => {
+  const f = await startDesign(t)
+  const client = f.client('restart-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  const before = f.currentConfig(id)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  assert.equal((await f.agentTool(id, 'monkeyai-canvas', 'canvas_get_document', {})).isError, undefined)
+  await f.ui('canvas_select', { sessionId: id, nodeIds: [] })
+
+  await f.restartDesign()
+  // runtime 把新凭据推给了引擎；旧凭据在新进程上不再认
+  const canvasNow = () => f.currentConfig(id)?.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')
+  await eventually(() => { const entry = canvasNow(); return Boolean(entry) && entry!.headers?.Authorization !== before.headers!.Authorization }, 'new bearer pushed to the engine')
+  const after = canvasNow()!
+  assert.equal(new URL(after.url!).pathname, new URL(before.url!).pathname, 'the loopback port can change, the route cannot')
+  const stale = await fetch(after.url!, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...before.headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  assert.equal(stale.status, 401)
+  // 新进程没见过这个会话：经 session/workspace 找回画布与模型，引擎工具照常
+  const document = await f.agentTool<{ document: { id: string } }>(id, 'monkeyai-canvas', 'canvas_get_document', {})
+  assert.equal(document.isError, undefined)
+  assert.equal(typeof document.result?.document.id, 'string')
+  // 界面换个客户端继续用
+  const ui = await f.freshUi()
+  const state = await ui<{ designSessionId: string }>('design_state', { sessionId: id })
+  assert.equal(state.designSessionId, id)
+  assert.equal((await ui<{ document: { id: string } }>('canvas_get', { sessionId: id })).document.id, document.result!.document.id)
+})
+
+test('engine tool calls without the session header are refused with a stable reason', async t => {
+  const f = await startDesign(t)
+  const client = f.client('no-header-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  const entry = f.currentConfig(id)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  const headers = { ...entry.headers! }
+  delete headers['X-MonkeyAI-Session-ID']
+  const mcp = new Client({ name: 'engine-without-session', version: '1' })
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(entry.url!), { requestInit: { headers } }))
+  t.after(() => mcp.close())
+  // 没有会话头的调用连工具都进不去：以协议错误拒绝，原因是稳定的 design_session_required
+  await assert.rejects(mcp.callTool({ name: 'canvas_get_document', arguments: {} }), (error: Error) => /design_session_required/.test(error.message))
+})
+
+test('after an engine restart the previous bearer is still accepted briefly, so page calls in flight do not fail', async t => {
+  const f = await startDesign(t)
+  const oldAuthorization = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.headers!.Authorization!
+  const url = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.url
+  f.design.reset()
+  const newAuthorization = f.design.manifest()!.provides.mcp!.find(server => server.name === 'monkeyai-design')!.headers!.Authorization!
+  assert.notEqual(newAuthorization, oldAuthorization)
+  const post = (authorization: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', Authorization: authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'page', version: '1' } } }) })
+  assert.equal((await post(oldAuthorization)).status, 200, 'the old bearer works until the new manifest reaches the runtime')
+  assert.equal((await post(newAuthorization)).status, 200)
+  assert.equal((await post('Bearer ' + 'x'.repeat(43))).status, 401)
+  assert.equal((await post('Bearer ' + 'ÿ'.repeat(43))).status, 401, 'a token of the same length in characters but not in bytes is refused, not a crash')
+})
+
+test('canvas crop persists a new PNG node and preserves the original without a media model', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('crop-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const initial = await f.ui<{ document: { id: string } }>('canvas_get', { sessionId })
+  const directory = join(f.workspace, '.monkeyai/design', initial.document.id)
+  const source = 'assets/images/crop-source.png'
+  const data = await sharp({ create: { width: 100, height: 200, channels: 4, background: '#ff0000' } }).png().toBuffer()
+  writeFileSync(join(directory, source), data)
+  const original: ImageCanvasNode = { id: 'original', type: 'image', source, x: 10, y: 20, width: 200, height: 400, zIndex: 0 }
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.create', node: original } })
+  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: original.id, action: 'crop', mask: [{ x: 0.2, y: 0.25 }, { x: 0.8, y: 0.5 }, { x: 0.2, y: 0.75 }] })
+  assert.equal(result.document.nodes.length, 2)
+  assert.deepEqual(result.document.nodes.find(node => node.id === original.id), original)
+  const cropped = result.document.nodes.find(node => node.id === result.nodeIds[0]) as ImageCanvasNode
+  assert.deepEqual([cropped.width, cropped.height], [120, 200])
+  assert.notEqual(cropped.source, source)
+  assert.equal(cropped.mask, undefined)
+  assert.equal(cropped.crop, undefined)
+  const metadata = await sharp(readFileSync(join(directory, cropped.source))).metadata()
+  assert.deepEqual([metadata.width, metadata.height], [60, 100])
+  assert.deepEqual(readFileSync(join(directory, source)), data)
+})
+
+test('canvas erase reconstructs the brushed region with the media model', async (t) => {
+  const repaired = await sharp({ create: { width: 100, height: 100, channels: 4, background: '#0000ffff' } }).png().toBuffer()
+  const f = await startDesign(t, { fetch: backendMediaFetch(() => repaired) })
+  const client = f.client('erase-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const source = await sharp({ create: { width: 100, height: 100, channels: 4, background: '#ff0000ff' } }).png().toBuffer()
+  const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'erase-source.png', dataUrl: `data:image/png;base64,${source.toString('base64')}`, x: 10, y: 20 })
+  const original = imported.document.nodes[0] as ImageCanvasNode
+  const copy: ImageCanvasNode = { ...original, id: 'erase-copy', x: original.x + original.width + 40, zIndex: original.zIndex + 1 }
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.create', node: copy } })
+  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: original.id, replaceNodeId: copy.id, action: 'erase', points: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }], radius: 0.1 })
+  const erased = result.document.nodes[1] as ImageCanvasNode
+  assert.equal((result.document.nodes[0] as ImageCanvasNode | undefined)?.source, original.source)
+  assert.equal(erased.id, copy.id)
+  assert.notEqual(erased.source, original.source)
+  assert.deepEqual([erased.x, erased.y, erased.width, erased.height], [copy.x, copy.y, copy.width, copy.height])
+  const directory = join(f.workspace, '.monkeyai/design', result.document.id)
+  const { data, info } = await sharp(readFileSync(join(directory, erased.source))).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual([...data.subarray(0, 4)], [255, 0, 0, 255])
+  const center = (50 * info.width + 50) * 4
+  assert.ok(data[center + 2]! > 200)
+  assert.equal(data[center + 3], 255)
+})
+
+test('one-click split runs in a run-once agent session and preserves its copy when the agent produces no layers', async (t) => {
+  const f = await startDesign(t, { supportsVision: true })
+  const client = f.client('split-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const initial = await f.ui<{ document: { id: string } }>('canvas_get', { sessionId })
+  const directory = join(f.workspace, '.monkeyai/design', initial.document.id)
+  const source = 'assets/images/split-source.png'
+  writeFileSync(join(directory, source), await sharp({ create: { width: 20, height: 20, channels: 4, background: '#ff0000' } }).png().toBuffer())
+  const original: ImageCanvasNode = { id: 'original', type: 'image', source, x: 0, y: 0, width: 200, height: 200, zIndex: 0 }
+  const copy: ImageCanvasNode = { ...original, id: 'split-copy', x: 240, zIndex: 1 }
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.batch', operations: [original, copy].map(node => ({ type: 'node.create', node })) } })
+  const stages: (string | undefined)[] = []
+  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'extract_layers', replaceNodeId: copy.id }, value => stages.push(value.message)), /media_layer_extraction_failed/)
+  assert.deepEqual(stages, ['identifying'])
+  const isolatedCreate = [...f.engineLog()].reverse().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.cwd === f.workspace && entry.message.params?.permission_mode === 'bypassPermissions')
+  const isolatedConfig = isolatedCreate?.message.params?.resource_config as { builtin_tools?: { whitelist?: string[] }; rules?: unknown[]; mcp_config?: { servers?: Array<{ name?: string; tool_filter?: { whitelist?: string[] } }> } } | undefined
+  assert.deepEqual(isolatedConfig?.builtin_tools?.whitelist, ['Read'])
+  assert.deepEqual(isolatedConfig?.rules, [], 'the layer agent gets no task rules or account resources')
+  assert.deepEqual(isolatedCreate?.message.params?.preload_tools, [
+    'mcp__monkeyai-canvas__canvas_create_layer_group',
+    'mcp__monkeyai-media__media_extract_layers',
+  ])
+  assert.deepEqual(isolatedConfig?.mcp_config?.servers?.map(server => [server.name, server.tool_filter?.whitelist]).sort(), [
+    ['monkeyai-canvas', ['canvas_create_layer_group']],
+    ['monkeyai-media', ['media_extract_layers']],
+  ])
+  const isolatedPrompt = f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id !== sessionId)
+  assert.match(String(isolatedPrompt?.message.params?.message), /已经预加载，可以直接调用/)
+  assert.doesNotMatch(String(isolatedPrompt?.message.params?.message), /ToolSearch/)
+  assert.match(String(isolatedPrompt?.message.params?.message), /不得省略 layers/)
+  assert.notEqual(isolatedPrompt?.message.params?.session_id, sessionId)
+  await until(() => f.engineLog().some(entry => entry.direction === 'in' && ['session/delete', 'session/destroy'].includes(entry.message.method ?? '') && entry.message.params?.session_id === isolatedPrompt?.message.params?.session_id), 'run-once session removed')
+  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: copy.id }), /media_model_not_configured/)
+  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: original.id }), /invalid_canvas_layer_target/)
+  const result = await f.ui<{ document: { nodes: ImageCanvasNode[] } }>('canvas_get', { sessionId })
+  assert.deepEqual(result.document.nodes, [original, copy])
+})
+
+test('a run-once agent writes the layer group back to the canvas it serves', async (t) => {
+  const f = await startDesign(t, { supportsVision: true, env: { FAKE_ENGINE_ECHO_DELAY_MS: '1500' } })
+  const client = f.client('split-write-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const initial = await f.ui<{ document: { id: string } }>('canvas_get', { sessionId })
+  const directory = join(f.workspace, '.monkeyai/design', initial.document.id)
+  writeFileSync(join(directory, 'assets/images/source.png'), await sharp({ create: { width: 20, height: 20, channels: 4, background: '#ff0000' } }).png().toBuffer())
+  const layer = 'layer.png'
+  writeFileSync(join(f.workspace, layer), await sharp({ create: { width: 20, height: 20, channels: 4, background: '#00ff00' } }).png().toBuffer())
+  const node: ImageCanvasNode = { id: 'split-target', type: 'image', source: 'assets/images/source.png', x: 0, y: 0, width: 200, height: 200, zIndex: 0 }
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.create', node } })
+  // 引擎这边：分层会话一开始跑，就像 Agent 那样调 canvas_create_layer_group（带的是一次性会话自己的会话头）
+  const split = f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: node.id, action: 'extract_layers', replaceNodeId: node.id })
+  let runOnce = ''
+  await until(() => {
+    runOnce = String(f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id !== sessionId)?.message.params?.session_id ?? '')
+    return Boolean(runOnce)
+  }, 'layer agent turn')
+  const written = await f.agentTool(runOnce, 'monkeyai-canvas', 'canvas_create_layer_group', { layers: [{ source_path: layer, title: '绿色' }], replace_node_id: node.id, x: 0, y: 0, width: 200, height: 200 })
+  assert.equal(written.isError, undefined, written.text)
+  const result = await split
+  assert.ok(result.nodeIds.length >= 1)
+  assert.ok(result.document.nodes.every(item => item.type !== 'image' || item.layerGroupId === node.id))
+  assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId), 'the interface hears about it under the design session, not the run-once one')
+})
+
+test('dropped images persist at their drop coordinates and reject fake image bytes', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('drop-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const bytes = await sharp({ create: { width: 120, height: 80, channels: 4, background: '#ff0000' } }).png().toBuffer()
+  const result = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'dragged.png', dataUrl: `data:image/png;base64,${bytes.toString('base64')}`, x: -123, y: 456 })
+  const node = result.document.nodes[0] as ImageCanvasNode
+  assert.deepEqual([node.x, node.y, node.width, node.height], [-123, 456, 120, 80])
+  assert.ok(existsSync(join(f.workspace, '.monkeyai/design', result.document.id, node.source)))
+  await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'fake.png', dataUrl: 'data:image/png;base64,aGVsbG8=', x: 0, y: 0 }), /invalid_canvas_image_import/)
+  const after = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
+  assert.equal(after.document.nodes.length, 1)
+})
+
+test('logo session media tool reads the active user message verbatim', async t => {
+  const generatedPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII='
+  let sentPrompt = ''
+  const f = await startDesign(t, { fetch: backendMediaFetch(() => Buffer.from(generatedPng, 'base64'), body => { sentPrompt = String(body.prompt) }) })
+  const client = f.client('verbatim-logo-ui')
+  await client.init()
+  const id = await client.newSession(design({ initialArtifactType: 'logo' }))
+  const noActiveUser = await f.agentTool(id, 'monkeyai-media', 'media_generate_user_prompt', {})
+  assert.equal(noActiveUser.isError, true)
+  const prompt = 'hang\n极简猴子头像 Logo，纯黑背景。白色圆环大眼，黑色圆瞳。'
+  const pending = client.prompt(id, prompt)
+  await until(() => f.engineLog().some(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === id), 'user prompt to reach engine')
+  const response = await f.agentTool(id, 'monkeyai-media', 'media_generate_user_prompt', {})
+  assert.equal(response.isError, undefined, response.text)
+  assert.equal(sentPrompt, prompt)
+  await client.cancel(id)
+  await pending
+})
+
+test('ordinary sessions do not initialize a design workspace', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('standard-ui')
+  await client.init()
+  const id = await client.newSession()
+  assert.equal(existsSync(join(f.workspace, '.monkeyai', 'design')), false)
+  await assert.rejects(f.ui('canvas_get', { sessionId: id }), /not_a_design_session/)
+  const creation = [...f.engineLog()].reverse().find(entry => entry.direction === 'in' && entry.message.method === 'session/create')
+  const servers = (creation?.message.params?.resource_config as { mcp_config: { servers: { name: string }[] } }).mcp_config.servers
+  assert.ok(!servers.some(server => server.name === 'monkeyai-canvas'), 'design tools only join sessions that name the capability')
+})
+
+test('a legacy design session from before the split keeps its canvas and style decision', async t => {
+  const f = await startDesign(t)
+  const client = f.client('legacy-ui')
+  await client.init()
+  const id = await client.newSession(design())
+  await f.ui('canvas_apply', { sessionId: id, operation: { type: 'node.create', node: { id: 'kept', type: 'html', x: 0, y: 0, width: 100, height: 100, zIndex: 0, entry: 'artifacts/kept/index.html' } } })
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId: id })
+  await f.close()
+  // 把会话记录改回拆分之前的格式：meta.design 是整份设计状态，没有 capabilities
+  const metaPath = join(f.profileDir, 'runtime', 'sessions', id, 'meta.json')
+  const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
+  delete meta.capabilities
+  meta.design = { ...state, styleDecision: 'skipped' }
+  writeFileSync(metaPath, JSON.stringify(meta))
+  const reopened = await startDesign(t, { root: f.root })
+  const canvas = await reopened.ui<{ document: { nodes: { id: string }[] } }>('canvas_get', { sessionId: id })
+  assert.deepEqual(canvas.document.nodes.map(node => node.id), ['kept'])
+  const legacy = await reopened.ui<DesignTaskState>('design_state', { sessionId: id })
+  assert.equal(legacy.styleDecision, 'skipped')
+  assert.equal(legacy.canvasId, state.canvasId)
+  const viewer = reopened.client('legacy-viewer')
+  await viewer.init()
+  await viewer.load(id)
+  const restored = [...reopened.engineLog()].reverse().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.resume === id)
+  assert.ok((restored?.message.params?.resource_config as { mcp_config: { servers: { name: string }[] } }).mcp_config.servers.some(server => server.name === 'monkeyai-canvas'), 'the restored session gets the design tools back')
+})

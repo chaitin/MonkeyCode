@@ -119,7 +119,9 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
       change: { kind: 'builtin_tool', name: item.name, enabled: true } as NonNullable<CapabilityChoice['change']> }
   }).sort((a, b) => a.name.localeCompare(b.name))
   const names = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(s => s.runtimeName)])
-  if (config.hostCapabilities?.browser) names.add('monkeyai_browser')
+  // 能力提供的服务：auto 的能力装进每个会话，总是列出；其余只在会话快照里出现时列出
+  const capabilityOf = new Map(Object.entries(config.capabilities ?? {}).flatMap(([id, capability]) => capability.servers.map(server => [server, id] as const)))
+  for (const capability of Object.values(config.capabilities ?? {})) if (capability.auto) for (const server of capability.servers) names.add(server)
   for (const item of items) {
     if (item.kind === 'mcp_server') names.add(item.name)
     if (item.parent_id?.startsWith('mcp-server/')) names.add(decodeName(item.parent_id.slice('mcp-server/'.length)))
@@ -141,7 +143,7 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
         selected: prefs.tool_states[name]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: selected ? problem(item) : undefined,
         change: { kind: 'mcp_tool', server: name, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
     })
-    const hostBrowser = name === 'monkeyai_browser' && Boolean(config.hostCapabilities?.browser) && !local
+    const hostBrowser = capabilityOf.get(name) === 'browser' && !local
     return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: name, name: catalog?.name ?? name, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', selected,
       locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
