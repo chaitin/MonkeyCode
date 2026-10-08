@@ -21,6 +21,8 @@ reader.on('close', () => { closed = true })
 if (command === 'logout') {
   const init = JSON.parse(await nextLine())
   if (scenario === 'logout-fail') process.exit(1)
+  // 卡住不退：宿主到点要强杀
+  if (scenario === 'logout-hang') await new Promise(() => {})
   mkdirSync(flags['profile-dir'], { recursive: true })
   writeFileSync(join(flags['profile-dir'], 'logout.json'), JSON.stringify({ dataKey: init.dataKey, server: flags.server ?? null, args: rest }))
   emit({ event: 'done' })
@@ -30,7 +32,7 @@ if (command === 'logout') {
 if (scenario === 'login-exit') process.exit(1)
 await nextLine()
 if (scenario === 'login-garbage') process.stdout.write('not json\n{"event":"unknown"}\n')
-emit({ event: 'authorize', url: `${flags.server}/oauth/authorize?state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Foauth%2Fcallback` })
+emit({ event: 'authorize', url: scenario === 'login-bad-url' ? 'file:///etc/passwd' : `${flags.server}/oauth/authorize?state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Foauth%2Fcallback` })
 if (scenario.startsWith('login-error:')) {
   emit({ event: 'error', reason: scenario.slice('login-error:'.length) })
   process.exit(1)
@@ -41,11 +43,16 @@ if (scenario === 'login-hang') {
   reader.on('close', cancelled)
   await new Promise(() => {})
 }
-emit({ event: 'user', user })
+if (scenario === 'login-ignore-close') {
+  // 坏掉的运行时：宿主关了 stdin 也不走，只能被强杀
+  await new Promise(() => {})
+}
+emit({ event: 'user', user: scenario === 'login-bad-user' ? { name: 'no id' } : user })
 const save = await Promise.race([nextLine(), new Promise(resolve => reader.once('close', () => resolve(null)))])
 if (save === null || closed) cancelled()
 const target = JSON.parse(save)
 if (target.type !== 'save') { emit({ event: 'error', reason: 'invalid_save' }); process.exit(2) }
+if (scenario === 'login-save-fail') { emit({ event: 'error', reason: 'credentials_write_failed' }); process.exit(1) }
 if (scenario === 'login-slow-done') await new Promise(resolve => setTimeout(resolve, 300))
 mkdirSync(target.profileDir, { recursive: true })
 writeFileSync(join(target.profileDir, 'credentials.enc.json'), JSON.stringify({ saved: true, dataKey: target.dataKey, lines, args: rest }))

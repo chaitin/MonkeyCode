@@ -88,7 +88,8 @@ export function runLogin(options: LoginOptions): Promise<AuthUser> {
     try {
       proc = launch(['login', '--server', options.server, '--no-browser', '--lang', options.lang])
     } catch (error) {
-      reject(error)
+      console.error(`[main] runtime login could not start: ${(error as Error).message}`)
+      reject(new LoginError(ErrorCode.runtimeUnavailable))
       return
     }
     const stdout = runtimeOutputLogger('stdout')
@@ -118,11 +119,15 @@ export function runLogin(options: LoginOptions): Promise<AuthUser> {
       console.error(`[main] runtime login could not start: ${error.message}`)
       finish({ error: new LoginError(ErrorCode.runtimeUnavailable) })
     })
-    proc.on('exit', code => {
+    // 没有结论就退出了：等 stdio 都关上（close）再下结论，exit 时 stdout 里的 done/error 行可能还没读到
+    let exitCode: number | null = null
+    proc.on('exit', code => { exitCode = code })
+    proc.on('close', code => {
       stdout.flush()
-      if (!settled) finish({ error: new LoginError(code === null ? 'runtime_killed' : ErrorCode.runtimeExited) })
+      if (!settled) finish({ error: new LoginError((code ?? exitCode) === null ? 'runtime_killed' : ErrorCode.runtimeExited) })
     })
     lines(proc, line => {
+      if (settled) return
       let event: { event?: unknown; url?: unknown; user?: unknown; reason?: unknown }
       try { event = JSON.parse(line) } catch { stdout.write(line + '\n'); return }
       if (event.event === 'authorize') {
@@ -171,7 +176,7 @@ export function runLogout(profileDir: string, dataKey: string, server: string): 
     }
     const timer = setTimeout(() => { proc.kill('SIGKILL'); finish('timed out') }, LOGOUT_TIMEOUT_MS)
     proc.on('error', error => finish(`could not start: ${error.message}`))
-    proc.on('exit', code => { stdout.flush(); finish(code === 0 ? undefined : `exited with code ${code}`) })
+    proc.on('close', code => { stdout.flush(); finish(code === 0 ? undefined : `exited with code ${code}`) })
     lines(proc, line => stdout.write(line + '\n'), line => stdout.write(line + '\n'))
     proc.stdin?.write(JSON.stringify({ type: 'init', dataKey }) + '\n')
     proc.stdin?.end()

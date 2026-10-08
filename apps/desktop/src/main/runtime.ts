@@ -36,6 +36,8 @@ const STOP_GRACE_MS = 10_000
 const STOP_KILL_MS = 3_000
 const READY_TIMEOUT_MS = 20_000
 const LOGOUT_TIMEOUT_MS = 10_000
+/** 重新登录后让运行时重读凭据（它顺手刷新目录，要走网络）的上限 */
+const RELOAD_TIMEOUT_MS = 15_000
 
 let child: ChildProcess | null = null
 let status: RuntimeStatus = 'stopped'
@@ -53,6 +55,8 @@ let webOrigin = ''
 /** main 作为能力进程连 runtime：注册浏览器能力，应答会话生命周期 */
 let capabilities: CapabilityHost | null = null
 const readyWaiters: { resolve: () => void; reject: (error: Error) => void }[] = []
+/** 运行时还在启动时来的重读凭据请求：它启动时读的可能是旧文件，就绪后补一次 */
+let reloadWhenReady: { accountId: string; server: string } | null = null
 
 export function runtimeStatus(): RuntimeStatus {
   return status
@@ -105,6 +109,9 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
   capabilities?.connect(endpoint)
   onEndpoint(endpoint)
   settleReadyWaiters()
+  const pendingReload = reloadWhenReady
+  reloadWhenReady = null
+  if (pendingReload) void reloadRuntimeCredentials(pendingReload.accountId, pendingReload.server)
 }
 
 async function start(account: Account): Promise<void> {
@@ -114,13 +121,26 @@ async function start(account: Account): Promise<void> {
   activeAccountId = account.id
   activeProfile = profile
   activeServerUrl = account.server.url
+  const idle = () => {
+    status = 'stopped'
+    activeAccountId = null
+    activeProfile = null
+    activeServerUrl = null
+  }
   // 二进制和密钥先拿好：拿不到（没编译、钥匙串锁定）直接把原因抛给 runtime:endpoint，不留下已激活却无人使用的浏览器运行时
-  const bin = runtimeBin()
-  const engine = engineBin()
-  const dataKey = getDataKey(account.id)
-  // 浏览器服务按账号激活；runtime 就绪后由能力连接按它的描述符注册浏览器能力
-  await activateBrowserRuntime(account.id)
-  if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
+  let bin: string, engine: string | undefined, dataKey: string
+  try {
+    bin = runtimeBin()
+    engine = engineBin()
+    dataKey = getDataKey(account.id)
+    // 浏览器服务按账号激活；runtime 就绪后由能力连接按它的描述符注册浏览器能力
+    await activateBrowserRuntime(account.id)
+  } catch (error) {
+    // 没拉起来就不算在跑：状态回到停止，下次连接再试
+    idle()
+    throw error
+  }
+  if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
@@ -147,6 +167,7 @@ async function start(account: Account): Promise<void> {
     if (gone) return
     gone = true
     if (pending.trim()) stdout.write(pending + '\n')
+    pending = ''
     stdout.flush()
     stderr.flush()
     console.log(`[main] runtime exited with code ${code}`)
@@ -155,6 +176,7 @@ async function start(account: Account): Promise<void> {
     onEndpoint(null)
     closeBrowserRuntime()
     child = null
+    reloadWhenReady = null
     status = 'exited'
     endpoint = null
     restart = recordUnexpectedExit(restart, Date.now())
@@ -209,6 +231,7 @@ function stop(): Promise<void> {
   activeAccountId = null
   activeProfile = null
   activeServerUrl = null
+  reloadWhenReady = null
   settleReadyWaiters(new Error(ErrorCode.runtimeStopped))
   if (!proc) return Promise.resolve()
   if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
@@ -274,10 +297,11 @@ function whenReady(): Promise<void> {
  */
 async function logoutRuntime(): Promise<boolean> {
   if (!capabilities || status !== 'ready') {
-    if (child) {
-      transition = transition.catch(() => {}).then(() => stop())
-      await transition
-    }
+    // 没起来、还在启动或崩溃退避中都停掉：不能在 main 删凭据的当口再拉起一个来读它。
+    // 先取消退避，排在后面的 stop 才不用等退避到点、看着它先起一个再停
+    cancelBackoff()
+    transition = transition.catch(() => {}).then(() => stop())
+    await transition
     return false
   }
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -293,15 +317,29 @@ async function logoutRuntime(): Promise<boolean> {
   }
 }
 
-/** 同一账号、同一地址重新登录：login 子命令已经写好凭据文件，让就绪的运行时重读，不重启、不打断正在跑的任务 */
+/**
+ * 同一账号、同一地址重新登录：login 子命令已经写好凭据文件，让就绪的运行时重读，不重启、不打断正在跑的任务。
+ * 还在启动的运行时读到的可能是登录前的旧文件，记下来等它就绪再补一次；没在跑的下次启动自己读
+ */
 async function reloadRuntimeCredentials(accountId: string, server: string): Promise<boolean> {
-  if (!capabilities || status !== 'ready' || activeAccountId !== accountId || activeServerUrl !== server) return false
+  if (!capabilities || activeAccountId !== accountId || activeServerUrl !== server) return false
+  if (status !== 'ready') {
+    if (status === 'starting' && child) {
+      reloadWhenReady = { accountId, server }
+      return true
+    }
+    return false
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), RELOAD_TIMEOUT_MS) })
   try {
-    await capabilities.request(M.authCredentials.name, { server })
+    await Promise.race([capabilities.request(M.authCredentials.name, { server }), limit])
     return true
   } catch (error) {
     console.warn(`[main] runtime did not reload the credentials: ${(error as Error).message}`)
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -338,6 +376,8 @@ export function setupRuntime(options: { webOrigin: string }): void {
   setBrowserCapabilityListener(() => host.refresh('browser'))
   setAccountChangeListener(() => void syncRuntimeToAccount())
   setBeforeAccountUpdate(accountId => {
+    // 这个账号的运行时正在退避等待重启时也一样：取消它，别让它先起来再被停
+    if (activeProfile === profileDir(accountId)) cancelBackoff()
     transition = transition.catch(() => {}).then(async () => {
       if (activeProfile === profileDir(accountId)) await stop()
     })
@@ -347,7 +387,15 @@ export function setupRuntime(options: { webOrigin: string }): void {
   setReloadCredentialsHook(reloadRuntimeCredentials)
   // 页面要运行时的本机 HTTP 面：token 只交给我们自己窗口的主 frame（handle 已校验来源）
   handle('runtime:endpoint', none, event => readyRuntime(event.sender))
-  app.on('before-quit', () => {
-    void stop()
+  // 退出前等运行时退干净：它是普通子进程，不像 utilityProcess 那样随主进程一起没；stop 最多等 13 秒
+  let quitting = false
+  app.on('before-quit', event => {
+    if (quitting || !child) {
+      void stop()
+      return
+    }
+    quitting = true
+    event.preventDefault()
+    void stop().finally(() => app.quit())
   })
 }

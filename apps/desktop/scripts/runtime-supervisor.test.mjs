@@ -49,8 +49,9 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
   const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
+  const appEvents = new Map(), quits = []
   const electron = {
-    app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} },
+    app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: (name, handler) => appEvents.set(name, handler), quit: () => quits.push(true) },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
   }
@@ -70,7 +71,8 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
-  return { runtime, children, endpoint, logged, capability, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
+  const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
+  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async t => {
@@ -296,16 +298,67 @@ test('a re-login at the same address makes the ready runtime of that account re-
   const server = 'https://server.invalid'
   assert.equal(await f.reloadHook(userId, server), false, 'no runtime yet')
   await f.runtime.syncRuntimeToAccount()
-  assert.equal(await f.reloadHook(userId, server), false, 'not ready yet')
+  // 还在启动：它读到的可能是登录前的旧文件，就绪后补一次重读
+  assert.equal(await f.reloadHook(userId, server), true, 'queued until ready')
+  assert.deepEqual(f.capability.requests, [])
   f.children[0].ready()
+  await settle()
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/credentials', params: { server } }], 'the queued reload is sent once the runtime is ready')
   assert.equal(await f.reloadHook(userId, server), true)
-  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/credentials', params: { server } }])
+  assert.equal(f.capability.requests.length, 2)
   assert.equal(await f.reloadHook('someone-else', server), false, 'another account cannot use this runtime')
   assert.equal(await f.reloadHook(userId, 'https://elsewhere.invalid'), false, 'a runtime bound to another address is restarted by the account change instead')
   t.mock.method(console, 'warn', () => {})
   f.capability.answer = async () => { throw new Error('credentials_unavailable') }
   assert.equal(await f.reloadHook(userId, server), false)
   assert.equal(f.children.length, 1, 'no restart happened here')
+  // 运行时不应答也不能把登录卡住
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  f.capability.answer = () => new Promise(() => {})
+  const stuck = f.reloadHook(userId, server)
+  await settle()
+  t.mock.timers.tick(15_000)
+  assert.equal(await stuck, false)
+})
+
+test('logout during a restart backoff cancels the pending restart instead of spawning a runtime for the account being signed out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].crash()
+  const restarting = f.runtime.syncRuntimeToAccount()
+  await settle()
+  assert.equal(f.children.length, 1, 'waiting for the backoff')
+  assert.equal(await f.logoutHook(), false)
+  assert.equal(f.runtime.runtimeStatus(), 'stopped')
+  t.mock.timers.tick(30_000)
+  await restarting
+  await settle()
+  assert.equal(f.children.length, 1, 'the backed-off restart was cancelled')
+})
+
+test('a start that fails before spawning leaves the supervisor stopped', async t => {
+  t.mock.method(console, 'error', () => {})
+  const f = fixture(t, { runtimeBin: () => { throw new Error('runtime binary is missing') } })
+  await assert.rejects(f.runtime.syncRuntimeToAccount(), /runtime binary is missing/)
+  assert.equal(f.runtime.runtimeStatus(), 'stopped')
+  assert.equal(f.children.length, 0)
+})
+
+test('quitting waits for the runtime to exit before letting the app go', async t => {
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const first = f.beforeQuit()
+  assert.equal(first.prevented, true, 'the first quit is held back while the runtime stops')
+  assert.equal(f.children[0].stdin.ended, true)
+  await settle()
+  assert.deepEqual(f.quits, [true], 'the app is asked to quit again once the runtime is gone')
+  const second = f.beforeQuit()
+  assert.equal(second.prevented, false, 'the second quit goes through')
+  // 没有运行时在跑时直接放行
+  const idle = fixture(t)
+  assert.equal(idle.beforeQuit().prevented, false)
 })
 
 test('sessions deleted in the runtime are reported with the account they belong to', async t => {

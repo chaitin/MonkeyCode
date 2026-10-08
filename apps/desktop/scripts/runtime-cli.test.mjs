@@ -14,7 +14,7 @@ const ts = require('typescript')
 const source = fileURLToPath(new URL('../src/main/runtime-cli.ts', import.meta.url))
 const fake = fileURLToPath(new URL('./fixtures/fake-runtime-cli.mjs', import.meta.url))
 
-function fixture(t, scenario = 'login', binary = process.execPath) {
+function fixture(t, scenario = 'login', binary = process.execPath, { runtimeBin = () => 'fake' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-runtime-cli-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const children = []
@@ -22,7 +22,7 @@ function fixture(t, scenario = 'login', binary = process.execPath) {
   const module = { exports: {} }
   const dependencies = {
     'node:child_process': { spawn: (bin, args, options) => { const child = spawn(bin === 'fake' ? binary : bin, bin === 'fake' ? [fake, ...args] : args, { ...options, env: { ...process.env, FAKE_RUNTIME_SCENARIO: scenario } }); children.push(child); return child } },
-    './runtime-bin': { runtimeBin: () => 'fake' },
+    './runtime-bin': { runtimeBin },
     './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) },
   }
   new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
@@ -115,6 +115,48 @@ test('stray stdout lines do not derail the protocol', async t => {
   const f = fixture(t, 'login-garbage')
   const user = await f.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize() {}, target: async () => ({ profileDir: f.dir, dataKey }) })
   assert.equal(user.id, 'fixture-user')
+})
+
+test('a failure after the save line is still a failure, and malformed events are rejected', async t => {
+  const failed = fixture(t, 'login-save-fail')
+  await assert.rejects(failed.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize() {}, target: async () => ({ profileDir: failed.dir, dataKey }) }), error => error.name === 'LoginError' && error.reason === 'credentials_write_failed')
+  for (const [scenario, reason] of [['login-bad-user', 'invalid_user'], ['login-bad-url', 'invalid_authorize_url']]) {
+    const f = fixture(t, scenario)
+    await assert.rejects(f.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize() {}, target: async () => ({ profileDir: f.dir, dataKey }) }), error => error.name === 'LoginError' && error.reason === reason, scenario)
+    await f.exited(f.children[0])
+  }
+  t.mock.method(console, 'error', () => {})
+  const missing = fixture(t, 'login', process.execPath, { runtimeBin: () => { throw new Error('runtime binary is missing') } })
+  await assert.rejects(missing.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize() {}, target: async () => ({ profileDir: missing.dir, dataKey }) }), error => error.name === 'LoginError' && error.reason === 'runtime_unavailable')
+  assert.equal(missing.children.length, 0)
+})
+
+test('a login that never finishes is given up after the deadline, and a runtime that ignores the cancel is killed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(t, 'login-ignore-close')
+  let authorized
+  const opened = new Promise(resolve => { authorized = resolve })
+  const pending = f.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize: () => authorized(), target: async () => { throw new Error('unreachable') } })
+  await opened
+  t.mock.timers.tick(6 * 60_000)
+  await assert.rejects(pending, error => error.message === 'login_timeout')
+  const child = f.children[0]
+  assert.equal(child.exitCode, null, 'the runtime ignored its closed stdin')
+  t.mock.timers.tick(3_000)
+  assert.equal(await f.exited(child), null, 'it was killed')
+  assert.equal(child.signalCode, 'SIGKILL')
+})
+
+test('a logout that hangs is killed after its deadline and still resolves', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(console, 'warn', () => {})
+  const f = fixture(t, 'logout-hang')
+  const pending = f.api.runLogout(join(f.dir, 'profile'), dataKey, server)
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(35_000)
+  await pending
+  assert.equal(await f.exited(f.children[0]), null)
+  assert.equal(f.children[0].signalCode, 'SIGKILL')
 })
 
 test('logout hands the data key over stdin and always resolves, even when the runtime fails', async t => {

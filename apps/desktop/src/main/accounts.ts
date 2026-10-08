@@ -175,7 +175,12 @@ function loginFailureText(lang: Locale, reason: string): string {
     network_error: ['无法连接服务器，请检查网络和服务器地址。', 'Cannot reach the server. Check your network and the server address.'],
     access_denied: ['授权被拒绝，登录没有完成。', 'Authorization was refused, so sign-in did not complete.'],
     user_mismatch: ['登录的不是当前账号。', 'You signed in as a different user.'],
+    login_failed: ['登录失败，请重试。', 'Sign-in failed. Please try again.'],
     [ErrorCode.runtimeUnavailable]: ['本机运行时不可用，无法登录。', 'The local runtime is unavailable, so sign-in cannot start.'],
+    [ErrorCode.runtimeExited]: ['本机运行时在登录时退出了，请重试。', 'The local runtime exited during sign-in. Please try again.'],
+    runtime_killed: ['本机运行时在登录时被结束了，请重试。', 'The local runtime was killed during sign-in. Please try again.'],
+    invalid_user: ['运行时返回的登录结果不完整。', 'The runtime returned an incomplete sign-in result.'],
+    invalid_authorize_url: ['运行时给出的授权地址不合法。', 'The runtime returned an invalid authorization URL.'],
   }
   const pair = known[reason]
   if (pair) return lang === 'zh-CN' ? pair[0] : pair[1]
@@ -241,6 +246,8 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise
       const id = resolveAccountId(before.accounts, signedIn.id, before.currentId)
       chosen.id = id
       const existing = before.accounts.find(account => account.id === id)
+      // 取消和 user 事件可能同时到：已经取消的登录不能再去停正在跑的运行时
+      signal.throwIfAborted()
       if (existing && existing.server.url !== normalized.url) {
         await beforeAccountUpdate(id)
         if (signal.aborted) notifyAccountChanged()
