@@ -420,6 +420,9 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **键序。** 引擎看到的连接器目录指纹要与 TS 的 `JSON.stringify` 同一串字节，而 Go 的 map 没有键序：解析结果里保留服务端 `tools` 的原文（`internal/sync` 的 `RawToolsKey`），发给客户端前去掉。专家包里的 `expert.json` 同样按 TS 的键序写出，两边算出同一个包版本。
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
+- **引擎 RPC 的写入也在超时与取消之内。** 引擎不读 stdin、管道写满时写会一直阻塞：写在单独的 goroutine 里做，调用方等不到就按超时或取消返回，等写锁的后续请求同样如此；堵住的那次写之后仍会完整写完，不会留下半行。超时或取消放弃的 `session/create` 都登记迟到回复处理：引擎迟一步建好的实例由 runtime 销毁，不留下无人跟踪的实例。
+- **待发送列表的落盘失败如实报告。** 增、删、改、移动在写不进磁盘时向调用方报错，被替换的附件只在存上之后才回收；状态流转里的写入失败只记日志。
+- **显式技能调用（"/名字"）。** 与 TS 内核一致：专家固定的技能直接认，别的按会话的启用偏好在本机资源库与服务端目录里找，没启用、不可直接使用、同名启用了多个都报错；发送前以引擎的 `skill/list` 与资源快照为准等它就绪（最多 20 秒），期间选择或版本变了就让用户重选。不是技能名的斜杠文本照常当普通消息。
 
 桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签，发布流程在配了证书时用 `Get-AuthenticodeSignature` 核验每个 exe；CI 另有 Windows job 跑 Go 单测与桌面端测试；设计能力与浏览器能力的集成测试都已改为起 Go 内核。`serve` 起步先拿 profile 里的 `runtime.lock`（unix 用 flock，Windows 用独占的共享模式打开；锁由操作系统持有，进程没了就释放，不怕 PID 复用），被占用时 stdout 报 `profile_locked` 退出，宿主按退避重试。留给 S5 的只剩独立运行的密钥来源。
 

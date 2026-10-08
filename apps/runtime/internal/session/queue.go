@@ -86,12 +86,20 @@ func (m *Manager) notifyQueue(s *LiveSession) map[string]any {
 	return response
 }
 
+// saveQueue 落盘并广播；状态流转里的写入失败只记日志，下一次写入会带上同样的状态。
 func (m *Manager) saveQueue(s *LiveSession, queue store.SessionQueue) {
+	_ = m.storeQueue(s, queue)
+}
+
+// storeQueue 落盘并广播，失败报给调用方：用户的增删改必须知道没存上，附件也只能在存上之后回收，
+// 不然文件里还引用着的附件已经被删掉了，应答却说成功。
+func (m *Manager) storeQueue(s *LiveSession, queue store.SessionQueue) error {
 	if _, err := m.deps.Store.SetQueue(s.stored.ID, queue); err != nil {
 		m.log("queue save: " + err.Error())
-		return
+		return queueError("待发送列表没能写入本机磁盘，请检查磁盘空间与权限后重试")
 	}
 	m.notifyQueue(s)
+	return nil
 }
 
 func (m *Manager) pauseQueue(s *LiveSession, force bool) {
@@ -590,7 +598,10 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		if queue.DispatchingID == id {
 			next.DispatchingID = ""
 		}
-		m.saveQueue(s, next)
+		if err := m.storeQueue(s, next); err != nil {
+			m.mu.Unlock()
+			return nil, err
+		}
 		if queue.DispatchingID != id && message.Steer == nil {
 			discardQueuedAttachments(s.stored.Cwd, message.Attachments)
 		}
@@ -620,7 +631,10 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 			moved = append(moved, messages[index:]...)
 			next := queue.Clone()
 			next.Messages = moved
-			m.saveQueue(s, next)
+			if err := m.storeQueue(s, next); err != nil {
+				m.mu.Unlock()
+				return nil, err
+			}
 		}
 	case "add", "update":
 		if s.queueEdits == nil {
@@ -713,8 +727,8 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 					if _, err := m.deps.Store.SetQueue(s.stored.ID, updated); err != nil {
 						return err
 					}
-				} else {
-					m.saveQueue(s, updated)
+				} else if err := m.storeQueue(s, updated); err != nil {
+					return err
 				}
 				saved = true
 				if previous != nil {

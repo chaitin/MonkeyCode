@@ -33,7 +33,7 @@ import (
 // 引擎没有脱离会话的探测方法，而开会话又要模型和上下文；这里只回答"这条配置能不能连上、有哪些工具"。
 // 与引擎保持一致的地方：stdio 继承完整进程环境并叠加配置的 env、用登录 shell 的 PATH 找命令、每台服务器 30 秒上限、
 // 错误文本里抹掉配置里的凭据值。握手的细节（提出的协议版本、对初始化结果的检查、HTTP 头、stdio 的关闭顺序）
-// 照 packages/runtime 所用的 TS SDK（@modelcontextprotocol/sdk 1.30）。
+// 照原 TS 内核（已删除）所用的 TS SDK（@modelcontextprotocol/sdk 1.30）。
 // 进程相关的平台差异在 probe_unix.go / probe_windows.go。
 
 // ProbeOptions 是一次探测的可选项。
