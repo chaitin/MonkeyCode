@@ -244,7 +244,7 @@ func (a *App) registerSessionWrites() {
 		} else {
 			patch["titleSource"] = store.Delete
 		}
-		eventSeq, err := a.store.SetState(id, patch, false)
+		eventSeq, err := a.sessions.SetState(id, patch, false)
 		if err != nil {
 			return nil, err
 		}
@@ -301,7 +301,7 @@ func (a *App) registerSessionWrites() {
 				state["archivedAt"] = nil
 			}
 		}
-		eventSeq, err := a.store.SetState(id, patch, false)
+		eventSeq, err := a.sessions.SetState(id, patch, false)
 		if err != nil {
 			return nil, err
 		}

@@ -909,6 +909,13 @@ func (m *Manager) notifyUser(s *LiveSession, queueMessageID string) {
 }
 
 // writeState 落盘并通知打开本会话的连接；锁内。
+// SetState 替会话外的调用方改会话状态：会话记录与管理器里的实例共享同一个对象，写入要在管理器锁内。
+func (m *Manager) SetState(id string, patch store.StatePatch, finish bool) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.deps.Store.SetState(id, patch, finish)
+}
+
 func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool) {
 	eventSeq, err := m.deps.Store.SetState(s.stored.ID, patch, finish)
 	if err != nil {
@@ -1267,7 +1274,7 @@ func (m *Manager) SetMode(ctx context.Context, id, modeID string, client Client)
 				}
 			}
 		}
-		eventSeq, err := m.deps.Store.SetState(s.stored.ID, store.StatePatch{"mode": mode}, false)
+		eventSeq, err := m.SetState(s.stored.ID, store.StatePatch{"mode": mode}, false)
 		if err != nil {
 			return err
 		}

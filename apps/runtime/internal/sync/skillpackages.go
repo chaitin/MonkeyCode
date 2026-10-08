@@ -17,6 +17,7 @@ import (
 	gosync "sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -941,22 +942,4 @@ func containsDotDot(name string) bool {
 	return false
 }
 
-func utf8Valid(data []byte) bool {
-	return json.Valid(append(append([]byte(`"`), jsonEscapeBytes(data)...), '"'))
-}
-
-// jsonEscapeBytes 只为编码校验服务：把控制字符与引号转义后交给 json.Valid 判断 UTF-8 合法性。
-func jsonEscapeBytes(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	for _, b := range data {
-		switch {
-		case b == '"' || b == '\\':
-			out = append(out, '\\', b)
-		case b < 0x20:
-			out = append(out, []byte(fmt.Sprintf("\\u%04x", b))...)
-		default:
-			out = append(out, b)
-		}
-	}
-	return out
-}
+func utf8Valid(data []byte) bool { return utf8.Valid(data) }

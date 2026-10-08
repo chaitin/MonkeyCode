@@ -460,7 +460,7 @@ func (a *App) registerResources() {
 	})
 	a.withParams("_monkeyai/config/experts/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		reserved := map[string]bool{}
-		for _, expert := range a.library.Experts {
+		for _, expert := range a.library.Snapshot().Experts {
 			if expert.Capability != "" {
 				reserved[expert.ID] = true
 			}
@@ -506,15 +506,21 @@ func (a *App) registerResources() {
 	})
 }
 
+// skillPreparation 是后台准备一个默认技能的任务。
+type skillPreparation struct {
+	cancel context.CancelFunc
+}
+
 // prepareDefaultSkills：设置页刚勾上的默认服务端技能在后台准备，取消勾选就停下。
 func (a *App) prepareDefaultSkills(previous, next store.ResourcePreferences) {
 	if a.resources == nil {
 		return
 	}
 	a.mu.Lock()
-	for id, cancel := range a.defaultSkillPreparations {
+	defer a.mu.Unlock()
+	for id, preparation := range a.defaultSkillPreparations {
 		if !next.Enabled[id] {
-			cancel()
+			preparation.cancel()
 			delete(a.defaultSkillPreparations, id)
 		}
 	}
@@ -523,11 +529,12 @@ func (a *App) prepareDefaultSkills(previous, next store.ResourcePreferences) {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		a.defaultSkillPreparations[id] = cancel
-		go func(id string, ctx context.Context, cancel context.CancelFunc) {
+		preparation := &skillPreparation{cancel: cancel}
+		a.defaultSkillPreparations[id] = preparation
+		go func(id string) {
 			err := a.resources.EnsureSkill(ctx, strings.TrimPrefix(id, "skill/server/"), 0)
 			a.mu.Lock()
-			if current, ok := a.defaultSkillPreparations[id]; ok && &current == &cancel {
+			if a.defaultSkillPreparations[id] == preparation {
 				delete(a.defaultSkillPreparations, id)
 			}
 			a.mu.Unlock()
@@ -540,9 +547,8 @@ func (a *App) prepareDefaultSkills(previous, next store.ResourcePreferences) {
 			}
 			a.sessions.Resources().RefreshCatalogs()
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
-		}(id, ctx, cancel)
+		}(id)
 	}
-	a.mu.Unlock()
 }
 
 // modelsCatalog 给资源清单用的模型列表，以及目录是否就绪。
@@ -609,7 +615,7 @@ func (a *App) configView() map[string]any {
 	a.viewRev++
 	revision := a.viewRev
 	a.mu.Unlock()
-	library := a.library
+	library := a.library.Snapshot()
 	source := a.resources
 	var serverSkills []configsync.ServerSkill
 	var serverExperts []configsync.ServerExpert
@@ -813,7 +819,7 @@ func (a *App) configView() map[string]any {
 	}
 	localExperts, _ := session.LocalExperts(a.opts.ProfileDir)
 	for _, expert := range localExperts {
-		if serverExpertIDs[expert.ID] || library.IsCapabilityExpert(expert.ID) {
+		if serverExpertIDs[expert.ID] || a.library.IsCapabilityExpert(expert.ID) {
 			continue
 		}
 		item := toMap(expert)

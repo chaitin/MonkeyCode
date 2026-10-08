@@ -485,7 +485,7 @@ func (c *Capabilities) Create(ctx context.Context, scope CapabilityScope, mode s
 			if len(raw) == 0 || string(raw) == "null" {
 				return
 			}
-			if err := json.Unmarshal(raw, &response); err != nil || len(response.Payload) == 0 || string(response.Payload) == "null" {
+			if err := json.Unmarshal(raw, &response); err != nil || len(response.Payload) == 0 {
 				if err != nil {
 					results[index] = jsonrpc.InvalidParamsData(map[string]any{"reason": "invalid_capability_payload", "capability": id})
 				}

@@ -116,10 +116,11 @@ func (a *App) registerWorkspace() {
 			return nil, err
 		}
 		var ttl time.Duration
-		if value, ok := p["ttl"].(float64); ok {
+		value, hasTTL := p["ttl"].(float64)
+		if hasTTL {
 			ttl = time.Duration(value * float64(time.Millisecond))
 		}
-		url, err := files.service.Link(id, p["path"].(string), ttl)
+		url, err := files.service.Link(id, p["path"].(string), ttl, hasTTL)
 		if err != nil {
 			return nil, jsonrpc.InvalidParams(err.Error())
 		}

@@ -6,6 +6,7 @@ package capability
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -325,7 +326,8 @@ func parseServerURL(value any) (string, bool) {
 		return "", false
 	}
 	if port := parsed.Port(); port != "" {
-		if len(port) > 5 || len(strings.TrimLeft(port, "0123456789")) > 0 {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 0 || number > 65535 {
 			return "", false
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -207,7 +208,10 @@ type ResourceSync struct {
 	tagResult          map[string]any
 	tagErr             error
 	preparedSkills     map[string]PreparedPackage
+	// allowedPackages 由 allowedMu 单独保护：技能包缓存持着自己的锁回调 valid，不能再等 mu
+	allowedMu          gosync.Mutex
 	allowedPackages    map[string]PackageSource
+	halted             bool
 	refreshing         map[string]*refreshTask
 	published          map[string]bool
 	errors             map[string]string
@@ -249,10 +253,10 @@ func NewResourceSync(o ResourceOptions) *ResourceSync {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &ResourceSync{o: o, catalogs: map[string]*controlplane.Catalog{}, skillSources: map[string]AgentSkill{}, retiredSkillNames: map[string]string{}, preparedSkills: map[string]PreparedPackage{}, allowedPackages: map[string]PackageSource{}, refreshing: map[string]*refreshTask{}, published: map[string]bool{}, errors: map[string]string{}, reported: map[string]bool{}, expertPreparations: map[string]*manifestLoad{}, ctx: ctx, cancel: cancel, manifests: manifestCache{Manifests: map[string]*ExpertManifest{}}}
 	r.packages = NewSkillPackages(o.ProfileDir, o.API, func(source PackageSource) bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
+		r.allowedMu.Lock()
+		defer r.allowedMu.Unlock()
 		current, ok := r.allowedPackages[source.ResourceID]
-		return !r.stopped && ok && current.PackageSHA256 == source.PackageSHA256 && current.Category == source.Category && current.StorageID == source.StorageID && current.ExpertID == source.ExpertID
+		return !r.halted && ok && current.PackageSHA256 == source.PackageSHA256 && current.Category == source.Category && current.StorageID == source.StorageID && current.ExpertID == source.ExpertID
 	})
 	r.expertSkills = readExpertPackages(o.ProfileDir)
 	encoded, _ := json.Marshal(r.expertSkills)
@@ -449,15 +453,15 @@ func StripRawTools(connectors []map[string]any) []map[string]any {
 	return out
 }
 
-// ToolsJSON 是连接器 tools 的 JSON 文本：有原文就按原文拼，否则按 Go 的编码。
+// ToolsJSON 是连接器 tools 的 JSON 文本：有原文就按原文拼，否则按 Go 的编码；没有 tools 时与 JSON.stringify 一样是 null。
 func ToolsJSON(connector map[string]any) string {
 	if texts, ok := connector[RawToolsKey].([]string); ok {
 		return "[" + strings.Join(texts, ",") + "]"
 	}
-	data, _ := json.Marshal(connector["tools"])
 	if connector["tools"] == nil {
-		return "[]"
+		return "null"
 	}
+	data, _ := json.Marshal(connector["tools"])
 	return string(data)
 }
 
@@ -858,10 +862,12 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 		}
 		r.connections = next
 	case "skills":
+		r.allowedMu.Lock()
 		for id, skill := range r.skillSources {
 			delete(r.allowedPackages, "skill/server/"+id)
 			r.retiredSkillNames[id] = skill.Name
 		}
+		r.allowedMu.Unlock()
 		r.skillSources = map[string]AgentSkill{}
 		r.skillOrder = nil
 		r.skills = []ServerSkill{}
@@ -873,7 +879,9 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 			r.skillSources[skill.ID] = skill
 			r.skillOrder = append(r.skillOrder, skill.ID)
 			source := r.sourceLocked(skill, "")
+			r.allowedMu.Lock()
 			r.allowedPackages[source.ResourceID] = source
+			r.allowedMu.Unlock()
 			cached := r.packages.Cached(source)
 			if cached != nil {
 				r.preparedSkills[skill.ID] = *cached
@@ -950,11 +958,13 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				available = blocking && allRecoverable
 			}
 			if !same || !available {
+				r.allowedMu.Lock()
 				for key := range r.allowedPackages {
 					if strings.HasPrefix(key, "expert/"+expert.ID+"/") {
 						delete(r.allowedPackages, key)
 					}
 				}
+				r.allowedMu.Unlock()
 			}
 			row := ServerExpert{ResourceRow: r.row(expert.ID, expert.Name, expert.OwnershipType, expert.User, expert.SharedUsers, expert.Revision, expert.Scope, "expert", expert.Version, expert.Description), Available: available, Issues: issues}
 			if same {
@@ -967,6 +977,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 		for _, expert := range r.experts {
 			ids[expert.ID] = true
 		}
+		r.allowedMu.Lock()
 		for key := range r.allowedPackages {
 			if strings.HasPrefix(key, "expert/") {
 				parts := strings.Split(key, "/")
@@ -975,6 +986,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				}
 			}
 		}
+		r.allowedMu.Unlock()
 		kept := []ExpertPackage{}
 		for _, pkg := range r.expertSkills {
 			if ids[pkg.ExpertID] {
@@ -1031,12 +1043,15 @@ func (r *ResourceSync) expertSkillSourceLocked(skill AgentSkill, expertID string
 	return r.sourceLocked(skill, expertID)
 }
 
+// temporaryAPIError：网络不通（TS 里的 status 0）、超时、限流与 5xx 都值得刷新目录后再试一次。
 func temporaryAPIError(err error) bool {
 	var apiErr *controlplane.Error
-	if !errors.As(err, &apiErr) {
-		return false
+	if errors.As(err, &apiErr) {
+		return apiErr.Status == 0 || apiErr.Status == 408 || apiErr.Status == 429 || (apiErr.Status >= 500 && apiErr.Status < 600)
 	}
-	return apiErr.Status == 0 || apiErr.Status == 408 || apiErr.Status == 429 || (apiErr.Status >= 500 && apiErr.Status < 600)
+	var urlErr *url.Error
+	var netErr net.Error
+	return errors.As(err, &urlErr) || errors.As(err, &netErr)
 }
 
 func staleAPIError(err error) bool {
@@ -1324,11 +1339,13 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		source PackageSource
 	}
 	var jobs []job
+	r.allowedMu.Lock()
 	for _, skill := range manifest.Skills {
 		source := r.expertSkillSourceLocked(skill, id)
 		r.allowedPackages[source.ResourceID] = source
 		jobs = append(jobs, job{skill: skill, source: source})
 	}
+	r.allowedMu.Unlock()
 	r.mu.Unlock()
 	groupCtx, cancelGroup := context.WithCancelCause(ctx)
 	defer cancelGroup(nil)
@@ -1518,6 +1535,9 @@ func (r *ResourceSync) Stop() {
 	r.mu.Lock()
 	r.stopped = true
 	r.mu.Unlock()
+	r.allowedMu.Lock()
+	r.halted = true
+	r.allowedMu.Unlock()
 	r.cancel()
 	r.packages.Stop()
 }

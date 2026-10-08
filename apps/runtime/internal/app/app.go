@@ -72,8 +72,8 @@ type App struct {
 	resourceClient *controlplane.ResourceClient
 	billing        *billing.Client
 	feedback       *billing.Feedback
-	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的取消句柄
-	defaultSkillPreparations map[string]context.CancelFunc
+	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的任务
+	defaultSkillPreparations map[string]*skillPreparation
 	mu                       sync.Mutex
 	closing                  bool
 	engineOnce               *engineStart
@@ -110,7 +110,7 @@ func New(opts Options) (*App, error) {
 	} else {
 		a.models = models.NewRegistry(a.local, nil)
 	}
-	a.defaultSkillPreparations = map[string]context.CancelFunc{}
+	a.defaultSkillPreparations = map[string]*skillPreparation{}
 	var source session.ResourceSource
 	if a.resources != nil {
 		source = a.resources
@@ -270,9 +270,8 @@ func (a *App) restartEngine(ctx context.Context) error {
 
 // Connect 接手一条通过检查的连接。
 func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport) *jsonrpc.Conn {
-	conn := jsonrpc.Serve(ctx, transport, a.router)
+	conn := jsonrpc.Serve(ctx, transport, a.router, func(closed *jsonrpc.Conn) { a.clients.Remove(closed) })
 	a.clients.Add(conn)
-	conn.OnClose = func() { a.clients.Remove(conn) }
 	return conn
 }
 
@@ -281,10 +280,10 @@ func (a *App) Shutdown(ctx context.Context) {
 	a.mu.Lock()
 	a.closing = true
 	preparations := a.defaultSkillPreparations
-	a.defaultSkillPreparations = map[string]context.CancelFunc{}
+	a.defaultSkillPreparations = map[string]*skillPreparation{}
 	a.mu.Unlock()
-	for _, cancel := range preparations {
-		cancel()
+	for _, preparation := range preparations {
+		preparation.cancel()
 	}
 	if a.configSync != nil {
 		a.configSync.Stop()

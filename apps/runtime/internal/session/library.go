@@ -710,6 +710,28 @@ type Library struct {
 	loadedExperts     map[string]cachedCapabilityExpert
 }
 
+// LibrarySnapshot 是某一刻的编目结果；读的人拿副本，不必持库的锁。
+type LibrarySnapshot struct {
+	Rules    []ConversationRule
+	Skills   []CompiledSkill
+	Experts  []CompiledExpert
+	Revision int64
+}
+
+// Snapshot 在锁内复制当前编目。
+func (l *Library) Snapshot() LibrarySnapshot {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return LibrarySnapshot{Rules: append([]ConversationRule{}, l.Rules...), Skills: append([]CompiledSkill{}, l.Skills...), Experts: append([]CompiledExpert{}, l.Experts...), Revision: l.Revision}
+}
+
+// CurrentRevision 是编目版本（锁内读）。
+func (l *Library) CurrentRevision() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.Revision
+}
+
 // SetCapabilityExperts 登记能力专家包的来源（组合根在能力装配器就位后调用）。
 func (l *Library) SetCapabilityExperts(source func() []CapabilityExpert) {
 	l.mu.Lock()
@@ -1138,14 +1160,18 @@ func (l *Library) compileExpert(d ExpertDefinition, available, server bool, owne
 		Name               string              `json:"name"`
 		Description        string              `json:"description"`
 		Category           string              `json:"category,omitempty"`
-		Tags               []string            `json:"tags,omitempty"`
+		Tags               json.RawMessage     `json:"tags,omitempty"`
 		PromptFile         string              `json:"prompt_file"`
 		DefaultModel       string              `json:"default_model"`
 		BuiltinTools       store.ToolFilter    `json:"builtin_tools"`
 		Rules              []ref               `json:"rules"`
 		Skills             []map[string]string `json:"skills"`
 		ConnectorProviders []provider          `json:"connector_providers"`
-	}{SchemaVersion: 1, ID: d.ID, Name: d.Name, Description: d.Description, Category: d.Category, Tags: d.Tags, PromptFile: "agents/expert.md", DefaultModel: d.DefaultModel, BuiltinTools: d.BuiltinTools, Rules: ruleRefs, Skills: skillRefs, ConnectorProviders: providers}
+	}{SchemaVersion: 1, ID: d.ID, Name: d.Name, Description: d.Description, Category: d.Category, PromptFile: "agents/expert.md", DefaultModel: d.DefaultModel, BuiltinTools: d.BuiltinTools, Rules: ruleRefs, Skills: skillRefs, ConnectorProviders: providers}
+	// tags 有就写（空数组也写），与 TS 的 JSON.stringify 一致
+	if d.Tags != nil {
+		manifest.Tags, _ = json.Marshal(d.Tags)
+	}
 	encoded, err := store.MarshalIndent(manifest)
 	if err != nil {
 		return fail(err.Error())

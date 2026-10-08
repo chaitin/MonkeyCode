@@ -57,14 +57,14 @@ type Conn struct {
 	closeOnce sync.Once
 	// State 是连接级的自定义状态（角色、订阅），由上层解释
 	State sync.Map
-	// OnClose 在读循环结束后调用一次
-	OnClose func()
+	// onClose 在读循环结束后调用一次；在读循环启动前就定下，连接立刻断开也不会漏掉
+	onClose func(c *Conn)
 }
 
-// Serve 起一条连接并开始读；返回后调用方用 Closed() 等它结束。
-func Serve(ctx context.Context, transport Transport, router *Router) *Conn {
+// Serve 起一条连接并开始读；onClose（可为 nil）在连接结束时带着这条连接调用一次。返回后调用方用 Closed() 等它结束。
+func Serve(ctx context.Context, transport Transport, router *Router, onClose func(c *Conn)) *Conn {
 	ctx, cancel := context.WithCancel(ctx)
-	c := &Conn{transport: transport, router: router, ctx: ctx, cancel: cancel, pending: map[string]chan *Message{}, closed: make(chan struct{})}
+	c := &Conn{transport: transport, router: router, ctx: ctx, cancel: cancel, pending: map[string]chan *Message{}, closed: make(chan struct{}), onClose: onClose}
 	go c.readLoop()
 	return c
 }
@@ -91,8 +91,8 @@ func (c *Conn) finish() {
 			delete(c.pending, key)
 		}
 		c.pendingMu.Unlock()
-		if c.OnClose != nil {
-			c.OnClose()
+		if c.onClose != nil {
+			c.onClose(c)
 		}
 		close(c.closed)
 	})

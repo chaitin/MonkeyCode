@@ -91,6 +91,7 @@ type Resources struct {
 // skillTask 是一个会话正在进行的技能准备。
 type skillTask struct {
 	version int64
+	ctx     context.Context
 	cancel  context.CancelCauseFunc
 	done    chan struct{}
 	err     error
@@ -237,7 +238,7 @@ func persons(value any) any {
 
 func (r *Resources) skillCatalog() []catalogResource {
 	out := []catalogResource{}
-	for _, skill := range r.library().Skills {
+	for _, skill := range r.library().Snapshot().Skills {
 		available := skill.Error == ""
 		out = append(out, catalogResource{ID: skill.ID, Name: skill.Name, Description: skill.Description, Scope: skill.Scope, Origin: skill.Origin, OwnershipType: skill.OwnershipType, User: person(skill.User), SharedUsers: persons(skill.SharedUsers), Revision: skill.Revision, Version: skill.Version, Path: skill.Path, Available: &available})
 	}
@@ -246,7 +247,7 @@ func (r *Resources) skillCatalog() []catalogResource {
 
 func (r *Resources) expertCatalog() []catalogResource {
 	out := []catalogResource{}
-	for _, expert := range r.library().Experts {
+	for _, expert := range r.library().Snapshot().Experts {
 		available := expert.Error == ""
 		out = append(out, catalogResource{ID: expert.ID, Name: expert.Definition.Name, Description: expert.Definition.Description, Scope: expert.Scope, Origin: expert.Origin, OwnershipType: expert.OwnershipType, User: person(expert.User), SharedUsers: persons(expert.SharedUsers), Version: expert.Version, Path: expert.Path, Available: &available})
 	}
@@ -255,8 +256,9 @@ func (r *Resources) expertCatalog() []catalogResource {
 
 func (r *Resources) ruleCatalog() []catalogResource {
 	out := []catalogResource{}
-	for i := range r.library().Rules {
-		rule := &r.library().Rules[i]
+	rules := r.library().Snapshot().Rules
+	for i := range rules {
+		rule := &rules[i]
 		entry := catalogResource{ID: rule.ID, Name: rule.Name, Scope: rule.Scope, Origin: rule.Origin, OwnershipType: rule.OwnershipType, User: person(rule.User), Path: RuleFilePath(r.deps.profileDir, rule)}
 		if rule.Revision != nil {
 			entry.Revision = *rule.Revision
@@ -566,7 +568,7 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 }
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
-	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().Revision}
+	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
 	}
@@ -834,7 +836,7 @@ func (r *Resources) prepareSelected(ctx context.Context, preferences store.Resou
 		enabled       bool
 	}
 	previous := map[string]previousSkill{}
-	for _, skill := range r.library().Skills {
+	for _, skill := range r.library().Snapshot().Skills {
 		previous[skill.ID] = previousSkill{path: skill.Path, version: skill.Version, enabled: skill.Enabled}
 	}
 	if ctx.Err() != nil {
@@ -946,7 +948,7 @@ func (r *Resources) prepareSelected(ctx context.Context, preferences store.Resou
 			}
 		} else if !r.library().IsCapabilityExpert(expertID) {
 			compiled := false
-			for _, expert := range r.library().Experts {
+			for _, expert := range r.library().Snapshot().Experts {
 				if expert.ID == expertID && expert.Enabled && expert.Error == "" {
 					compiled = true
 				}
@@ -1002,7 +1004,7 @@ func (r *Resources) prepareSelected(ctx context.Context, preferences store.Resou
 }
 
 func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared) (*Prepared, error) {
-	catalog := r.library().Revision
+	catalog := r.library().CurrentRevision()
 	resolved, err := r.library().ResolveConnectors(ctx, prepared.Preferences, prepared.Expert)
 	if err != nil {
 		return nil, err
@@ -1106,7 +1108,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 		baseRevision = *s.stored.ResourceRevision
 	}
 	r.library().Retain(s.stored.ID, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
-	catalog := r.library().Revision
+	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
 	if err != nil {
@@ -1289,7 +1291,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 		if config == nil {
 			preferences := r.preferences(s).Clone()
 			version := preferencesRevision(s)
-			catalogVersion := r.library().Revision
+			catalogVersion := r.library().CurrentRevision()
 			key := r.resolutionKey(preferences, s.resourceExpert, catalogVersion)
 			r.mu.Lock()
 			reusable := r.resolvedFor[s]
@@ -1328,7 +1330,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 				r.deps.unlock()
 				return
 			}
-			if version != preferencesRevision(s) || catalogVersion != r.library().Revision {
+			if version != preferencesRevision(s) || catalogVersion != r.library().CurrentRevision() {
 				s.resourceWanted = true
 				r.deps.unlock()
 				continue
@@ -1595,11 +1597,12 @@ func (r *Resources) needsPreparation(s *LiveSession) bool {
 			selected[id] = true
 		}
 	}
+	snapshot := r.library().Snapshot()
 	if expertID := r.preparationExpert(s); expertID != "" {
 		var expert *CompiledExpert
-		for i := range r.library().Experts {
-			if r.library().Experts[i].ID == expertID {
-				expert = &r.library().Experts[i]
+		for i := range snapshot.Experts {
+			if snapshot.Experts[i].ID == expertID {
+				expert = &snapshot.Experts[i]
 			}
 		}
 		if expert == nil || !expert.Enabled || expert.Error != "" {
@@ -1616,8 +1619,8 @@ func (r *Resources) needsPreparation(s *LiveSession) bool {
 		}
 	}
 	prepared := map[string]*CompiledSkill{}
-	for i := range r.library().Skills {
-		prepared[r.library().Skills[i].ID] = &r.library().Skills[i]
+	for i := range snapshot.Skills {
+		prepared[snapshot.Skills[i].ID] = &snapshot.Skills[i]
 	}
 	for id := range selected {
 		if !hasRemoteSkill(id) {
@@ -1660,7 +1663,7 @@ func (r *Resources) prepareSkills(ctx context.Context, s *LiveSession) error {
 			pending.cancel(errors.New("superseded"))
 		}
 		taskCtx, cancel := context.WithCancelCause(context.Background())
-		task := &skillTask{version: version, cancel: cancel, done: make(chan struct{})}
+		task := &skillTask{version: version, ctx: taskCtx, cancel: cancel, done: make(chan struct{})}
 		r.skillTasks[s.stored.ID] = task
 		pending = task
 		r.mu.Unlock()
@@ -1677,12 +1680,13 @@ func (r *Resources) prepareSkills(ctx context.Context, s *LiveSession) error {
 	}
 }
 
+// isCancelled：任务被取消（可能还没收尾）或已结束，都不再复用。
 func (t *skillTask) isCancelled() bool {
 	select {
 	case <-t.done:
 		return true
 	default:
-		return false
+		return t.ctx.Err() != nil
 	}
 }
 
@@ -1705,7 +1709,9 @@ func (r *Resources) runSkillTask(ctx context.Context, s *LiveSession, task *skil
 	prune := func(verify bool) {
 		if r.removeMissingSkills(ctx, s, verify) {
 			r.deps.lock()
+			r.mu.Lock()
 			task.version = preferencesRevision(s)
+			r.mu.Unlock()
 			r.deps.unlock()
 		}
 	}

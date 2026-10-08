@@ -35,7 +35,12 @@ const (
 	htmlPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 )
 
-var sessionIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+var (
+	sessionIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+	pathSeparators   = regexp.MustCompile(`[\\/]+`)
+	byteRange        = regexp.MustCompile(`^bytes=(\d+)-(\d*)$`)
+	videoOpening     = regexp.MustCompile(`(?i)<video\b`)
+)
 
 var fileTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
@@ -68,7 +73,7 @@ func segments(path string) []string {
 		return nil
 	}
 	var parts []string
-	for _, part := range regexp.MustCompile(`[\\/]+`).Split(path, -1) {
+	for _, part := range pathSeparators.Split(path, -1) {
 		if part == "" {
 			continue
 		}
@@ -89,13 +94,13 @@ func (f *WorkspaceFiles) sign(sessionID string, expires int64) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:32]
 }
 
-// Link 是会话工作区内一个文件的地址（不含 httpBase），ttl 默认 12 小时、最长 24 小时。
-func (f *WorkspaceFiles) Link(sessionID, path string, ttl time.Duration) (string, error) {
+// Link 是会话工作区内一个文件的地址（不含 httpBase）；没给 ttl 时默认 12 小时，给了就夹在 1 秒到 24 小时之间。
+func (f *WorkspaceFiles) Link(sessionID, path string, ttl time.Duration, hasTTL bool) (string, error) {
 	parts := segments(path)
 	if !sessionIDPattern.MatchString(sessionID) || parts == nil {
 		return "", errors.New("invalid_workspace_path")
 	}
-	if ttl <= 0 {
+	if !hasTTL {
 		ttl = defaultTTL
 	}
 	if ttl < time.Second {
@@ -135,7 +140,7 @@ func (f *WorkspaceFiles) Publish(sessionID, path, content string) (string, error
 		f.order = f.order[1:]
 	}
 	f.mu.Unlock()
-	return f.Link(sessionID, strings.Join(parts, "/"), 0)
+	return f.Link(sessionID, strings.Join(parts, "/"), 0, false)
 }
 
 // Forget：会话删除，它发布过的页面一并丢掉。
@@ -258,7 +263,7 @@ func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileI
 	}
 	size := info.Size()
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-		match := regexp.MustCompile(`^bytes=(\d+)-(\d*)$`).FindStringSubmatch(rangeHeader)
+		match := byteRange.FindStringSubmatch(rangeHeader)
 		var start, end int64 = -1, size - 1
 		if match != nil {
 			start, _ = strconv.ParseInt(match[1], 10, 64)
@@ -307,7 +312,7 @@ var headTag = regexp.MustCompile(`(?i)<head([^>]*)>`)
 
 // PresentPublishedMedia：模板主视觉经常是装饰视频，预览不能把它画成带播放条的播放器。
 func PresentPublishedMedia(content string) string {
-	if !regexp.MustCompile(`(?i)<video\b`).MatchString(content) {
+	if !videoOpening.MatchString(content) {
 		return content
 	}
 	rewritten := videoTag.ReplaceAllStringFunc(content, func(tag string) string {
