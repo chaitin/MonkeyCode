@@ -94,9 +94,11 @@ jobs:
       - name: Test notarization credentials
         run: node --test scripts/package-ci.test.mjs
 
+      # 桌面端的能力进程测试起的是 Go 内核，先把它编出来
       - name: Test desktop and workspace boundaries
         shell: bash
         run: |
+          pnpm runtime:go
           pnpm --filter @monkeyai/desktop test
           node --test packages/runtime/src/store/workspace-files.test.ts
 
@@ -114,6 +116,27 @@ jobs:
           MONKEYAI_UPDATE_BASE_URL: ${{ vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
         run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }}
+
+      # 配了 Windows 证书时，主程序、Resources/bin 下的三个 Go 二进制和安装包都必须带有效的 Authenticode 签名：
+      # electron-builder 只签顶层 exe/dll，子程序由 after-pack.cjs 补签，这里用 Get-AuthenticodeSignature 实跑核验，不再只靠单测。
+      - name: Verify Windows code signatures
+        if: matrix.platform == 'win'
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+        run: |
+          if (-not $env:WIN_CSC_LINK) { Write-Host 'WIN_CSC_LINK not configured: unsigned build, skipping signature verification'; exit 0 }
+          $unpacked = 'apps/desktop/dist/win-unpacked'
+          $required = @("$unpacked/MonkeyAI.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/monkeyai-browser-host.exe")
+          foreach ($path in $required) { if (-not (Test-Path $path)) { throw "missing executable: $path" } }
+          $files = @($required) + @(Get-ChildItem 'apps/desktop/dist/updates' -Recurse -Filter '*.exe' | ForEach-Object { $_.FullName })
+          $bad = @()
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -FilePath $file
+            Write-Host ("{0}: {1} ({2})" -f $file, $signature.Status, $signature.SignerCertificate.Subject)
+            if ($signature.Status -ne 'Valid') { $bad += $file }
+          }
+          if ($bad.Count -gt 0) { throw ("unsigned or invalid signature: " + ($bad -join ', ')) }
 
       - name: Prepare Linux Electron sandbox
         if: matrix.platform == 'linux'

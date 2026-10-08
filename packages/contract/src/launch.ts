@@ -24,8 +24,8 @@ const OS_NAMES: Record<string, string> = { darwin: 'mac', win32: 'win', linux: '
 const TARGET = `${OS_NAMES[process.platform] ?? process.platform}-${process.arch}`
 const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN || fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/monkeyai-runtime${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
 
-/** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项 */
-const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'USERPROFILE']
+/** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项（Windows 上 cmd.exe 跑包装脚本还要 COMSPEC、PATHEXT、SYSTEMDRIVE） */
+const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'COMSPEC', 'PATHEXT']
 function inheritedEnv(): Record<string, string> {
   return Object.fromEntries(INHERITED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
 }
@@ -80,8 +80,10 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   mkdirSync(bin, { recursive: true })
   if (options.profileFrom && !existsSync(profileDir)) cpSync(options.profileFrom, profileDir, { recursive: true })
   mkdirSync(profileDir, { recursive: true })
-  const engine = join(bin, 'ohmyagent')
-  writeFileSync(engine, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ENGINE}" "$@"\n`)
+  // 假引擎的包装脚本：Windows 上是 .cmd（Go 内核经 os/exec 起它，cmd.exe 隐式执行；TS 内核的 Node spawn 不接受 .cmd，Windows 只跑 Go 内核），其他平台是 sh
+  const engine = join(bin, process.platform === 'win32' ? 'ohmyagent.cmd' : 'ohmyagent')
+  if (process.platform === 'win32') writeFileSync(engine, `@echo off\r\n"${process.execPath}" "${FAKE_ENGINE}" %*\r\n`)
+  else writeFileSync(engine, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ENGINE}" "$@"\n`)
   chmodSync(engine, 0o755)
   const engineLogFile = join(root, 'engine.log')
 

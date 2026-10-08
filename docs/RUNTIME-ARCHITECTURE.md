@@ -353,7 +353,7 @@ OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公�
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 ✅ | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
-| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；Windows 子程序签名 ✅（afterPack 补签，待带证书的发布实跑）；能力进程的集成测试改起 Go 内核 ✅；独立运行的密钥来源与 profile 锁；`packages/runtime` 删除前把 `fake-engine.ts`、`parent-port-shim.ts` 搬进契约包 | Go 成为默认 ✅；`packages/runtime` 删除 | 2 |
+| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；Windows 子程序签名 ✅（afterPack 补签，发布流程用 `Get-AuthenticodeSignature` 核验）；Windows CI ✅（Go 单测与桌面端测试在 windows-latest 上跑）；能力进程的集成测试改起 Go 内核 ✅；独立运行的密钥来源与 profile 锁；`packages/runtime` 删除前把 `fake-engine.ts`、`parent-port-shim.ts` 搬进契约包 | Go 成为默认 ✅；`packages/runtime` 删除 | 2 |
 
 合计 19–24 工程周。S3 可与 S1、S2 并行。S1 与 S2 期间新增的 runtime 方法必须同时补契约测试。
 
@@ -419,7 +419,7 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
 
-桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签（有单测，待带证书的发布实跑）；设计能力与浏览器能力的集成测试都已改为起 Go 内核。留给 S5 的：独立运行的密钥来源与 profile 锁、删掉 `packages/runtime`。
+桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签，发布流程在配了证书时用 `Get-AuthenticodeSignature` 核验每个 exe；CI 另有 Windows job 跑 Go 单测与桌面端测试；设计能力与浏览器能力的集成测试都已改为起 Go 内核。留给 S5 的：独立运行的密钥来源与 profile 锁、删掉 `packages/runtime`。
 
 ## 12. 与现有代码的对应
 

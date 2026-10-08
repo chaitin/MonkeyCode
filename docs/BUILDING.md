@@ -66,9 +66,9 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
-主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。
+主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎）。
 
-Windows 的 `WIN_CSC_LINK` 配好后，`Resources/bin` 下的三个 Go 二进制由 `apps/desktop/scripts/after-pack.cjs` 在 afterPack 里补签（electron-builder 自己只签顶层 exe/dll）。
+Windows 的 `WIN_CSC_LINK` 配好后，`Resources/bin` 下的三个 Go 二进制由 `apps/desktop/scripts/after-pack.cjs` 在 afterPack 里补签（electron-builder 自己只签顶层 exe/dll）；发布流程随后用 `Get-AuthenticodeSignature` 核验主程序、这三个二进制和安装包都带有效签名，缺一个就失败。没配证书时跳过核验。
 
 ## macOS 签名与公证
 
