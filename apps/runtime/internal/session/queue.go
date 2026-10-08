@@ -199,25 +199,38 @@ func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
 	if first.ID == s.lateSteer {
 		s.lateSteer = ""
 	}
-	id := first.ID
+	// 占位要在同一把锁里完成：TS 里 kickQueue 到 dispatchQueued 之间没有让出的机会，两次 kick 不会都通过
+	// "没有提交中"的检查；这里要是先放锁再在 goroutine 里占位，并发的两次 kick 就会有一次报"正在提交另一条消息"
+	claim, err := m.claimDispatch(s, first.ID, immediate)
 	m.mu.Unlock()
+	if err != nil {
+		m.log("queue send: " + err.Error())
+		return
+	}
 	go func() {
-		if err := m.dispatchQueued(context.Background(), s, id, immediate); err != nil {
+		if err := m.runDispatch(context.Background(), s, claim); err != nil {
 			m.log("queue send: " + err.Error())
 		}
 	}()
 }
 
-func (m *Manager) dispatchQueued(ctx context.Context, s *LiveSession, id string, immediate bool) error {
-	m.mu.Lock()
+// dispatchClaim 是占住提交位后要发的那条消息与当时的队列。
+type dispatchClaim struct {
+	sub       *submission
+	message   *store.QueuedMessage
+	queue     store.SessionQueue
+	immediate bool
+	steering  bool
+}
+
+// claimDispatch 校验并占住本会话的提交位，先公布准备中的条目；锁内。
+func (m *Manager) claimDispatch(s *LiveSession, id string, immediate bool) (*dispatchClaim, error) {
 	if s.submission != nil {
-		m.mu.Unlock()
-		return queueError("正在提交另一条消息，请稍后再试")
+		return nil, queueError("正在提交另一条消息，请稍后再试")
 	}
 	queue, err := m.deps.Store.Queue(s.stored.ID)
 	if err != nil {
-		m.mu.Unlock()
-		return err
+		return nil, err
 	}
 	var message *store.QueuedMessage
 	for i := range queue.Messages {
@@ -226,20 +239,33 @@ func (m *Manager) dispatchQueued(ctx context.Context, s *LiveSession, id string,
 		}
 	}
 	if _, editing := s.queueEdits[id]; message == nil || editing {
-		m.mu.Unlock()
-		return queueError("消息已变化，请刷新列表")
+		return nil, queueError("消息已变化，请刷新列表")
 	}
 	if queue.DispatchingID != "" && queue.DispatchingID != id {
-		m.mu.Unlock()
-		return queueError("有消息的发送结果待确认")
+		return nil, queueError("有消息的发送结果待确认")
 	}
 	subCtx, cancel := context.WithCancelCause(context.Background())
 	sub := &submission{id: id, ctx: subCtx, abort: cancel, automatic: !immediate, preparing: !isActive(s) || m.resources.needsPreparation(s)}
-	steering := immediate && m.busy(s)
 	s.submission = sub
 	// 先公布准备中的条目
 	m.saveQueue(s, queue)
+	return &dispatchClaim{sub: sub, message: message, queue: queue, immediate: immediate, steering: immediate && m.busy(s)}, nil
+}
+
+func (m *Manager) dispatchQueued(ctx context.Context, s *LiveSession, id string, immediate bool) error {
+	m.mu.Lock()
+	claim, err := m.claimDispatch(s, id, immediate)
 	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.runDispatch(ctx, s, claim)
+}
+
+// runDispatch 把占住的那条消息发出去；锁外调用，结束时释放提交位并续发队列。
+func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispatchClaim) error {
+	sub, message, queue, immediate, steering := claim.sub, claim.message, claim.queue, claim.immediate, claim.steering
+	id := sub.id
 	continueQueue := false
 	var dispatchErr error
 	func() {
