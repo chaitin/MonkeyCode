@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -589,7 +590,18 @@ func applyPatch(info *SessionInfo, patch StatePatch) error {
 		return err
 	}
 	next.normalize()
-	*info = next
+	// 只写真正变了的字段：会话记录和管理器里的实例是同一个对象，整体覆盖会把 ID、cwd 这些不变的字段也重写一遍，
+	// 锁外读它们的地方（引擎调用前后取会话 id）就和任何一次状态写入构成数据竞争
+	current := reflect.ValueOf(info).Elem()
+	updated := reflect.ValueOf(&next).Elem()
+	for i := 0; i < current.NumField(); i++ {
+		if !current.Field(i).CanSet() {
+			continue
+		}
+		if !reflect.DeepEqual(current.Field(i).Interface(), updated.Field(i).Interface()) {
+			current.Field(i).Set(updated.Field(i))
+		}
+	}
 	return nil
 }
 

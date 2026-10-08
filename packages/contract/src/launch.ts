@@ -23,8 +23,11 @@ const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN || join(RESOURCE_BIN, 'monkeyai-
 /** 随桌面端分发的真引擎（pnpm engine 编出来） */
 export const ENGINE_BIN = join(RESOURCE_BIN, 'ohmyagent' + EXE)
 
-/** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项（Windows 上 cmd.exe 跑包装脚本还要 COMSPEC、PATHEXT、SYSTEMDRIVE） */
-const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'COMSPEC', 'PATHEXT']
+/**
+ * 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项（Windows 上 cmd.exe 跑包装脚本还要 COMSPEC、PATHEXT、SYSTEMDRIVE）。
+ * GORACE 只影响 -race 编出的运行时把竞争报告写到哪（pnpm contract:race），不改变行为
+ */
+const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'COMSPEC', 'PATHEXT', 'GORACE']
 function inheritedEnv(): Record<string, string> {
   return Object.fromEntries(INHERITED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
 }

@@ -24,6 +24,7 @@
     "test:runtime-go": "node scripts/gen-go-methods.mjs --check && go -C apps/runtime vet ./... && go -C apps/runtime test ./...",
     "contract": "pnpm runtime:go && pnpm --filter @monkeyai/contract test",
     "contract:engine": "pnpm runtime:go && pnpm --filter @monkeyai/contract test:engine",
+    "contract:race": "node scripts/contract-race.mjs",
     "package": "node scripts/package.mjs",
     "package:linux": "node scripts/package.mjs --linux --x64",
     "package:win": "node scripts/package.mjs --win --x64",

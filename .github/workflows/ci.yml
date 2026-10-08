@@ -17,7 +17,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -81,6 +81,12 @@ jobs:
         run: |
           pnpm engine
           pnpm contract:engine
+
+      # 起真运行时的测试再对 -race 编的运行时跑一遍：跨请求的数据竞争（取消与恢复交错、状态写入与引擎调用交错）单元测试管不到
+      - name: Race-check the runtime under the contract and capability suites
+        env:
+          MONKEYAI_REQUIRE_ENGINE: '1'
+        run: node scripts/contract-race.mjs --engine
 
       # 设计能力的集成测试起上一步编出来的 Go 内核（真 runtime + 假引擎 + 控制面替身）
       - name: Test design capability
