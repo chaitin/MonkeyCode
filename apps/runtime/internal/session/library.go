@@ -58,6 +58,7 @@ type CompiledSkill struct {
 	OwnershipType string `json:"ownership_type,omitempty"`
 	User          any    `json:"user,omitempty"`
 	SharedUsers   any    `json:"shared_users,omitempty"`
+	SharedGroups  any    `json:"shared_groups,omitempty"`
 	Revision      any    `json:"revision,omitempty"`
 }
 
@@ -103,6 +104,7 @@ type CompiledExpert struct {
 	OwnershipType string
 	User          any
 	SharedUsers   any
+	SharedGroups  any
 	Definition    ExpertDefinition
 	Skills        []ExpertSkill
 	Server        bool
@@ -826,7 +828,7 @@ func (l *Library) Refresh() {
 			if skill.PackageDir != nil {
 				path = *skill.PackageDir
 			}
-			compiled := CompiledSkill{ID: "skill/server/" + skill.ID, Path: path, Scope: skill.Scope, Origin: "server", OwnershipType: skill.OwnershipType, User: skill.User, SharedUsers: skill.SharedUsers, Revision: skill.Revision, Version: version, Name: skill.Name, Description: skill.Description, Invokable: skill.Invokable, Enabled: skill.PackageDir != nil}
+			compiled := CompiledSkill{ID: "skill/server/" + skill.ID, Path: path, Scope: skill.Scope, Origin: "server", OwnershipType: skill.OwnershipType, User: skill.User, SharedUsers: skill.SharedUsers, SharedGroups: skill.SharedGroups, Revision: skill.Revision, Version: version, Name: skill.Name, Description: skill.Description, Invokable: skill.Invokable, Enabled: skill.PackageDir != nil}
 			if skill.CommandName != nil {
 				compiled.CommandName = *skill.CommandName
 			}
@@ -882,7 +884,7 @@ func (l *Library) Refresh() {
 					definition.Connectors = append(definition.Connectors, ConnectorDependency{ConnectorID: id, Required: required, ToolAllowlist: stringsOf(connector["tool_allowlist"]), ToolDenylist: stringsOf(connector["tool_denylist"])})
 				}
 			}
-			definitions = append(definitions, pendingExpert{definition: definition, available: expert.Available && expert.Prepared, server: true, ownership: expertOwnership{Scope: expert.Scope, Origin: "server", OwnershipType: expert.OwnershipType, User: expert.User, SharedUsers: expert.SharedUsers}, rules: private})
+			definitions = append(definitions, pendingExpert{definition: definition, available: expert.Available && expert.Prepared, server: true, ownership: expertOwnership{Scope: expert.Scope, Origin: "server", OwnershipType: expert.OwnershipType, User: expert.User, SharedUsers: expert.SharedUsers, SharedGroups: expert.SharedGroups}, rules: private})
 		}
 	}
 	ids := map[string]bool{}
@@ -942,6 +944,7 @@ type expertOwnership struct {
 	OwnershipType string
 	User          any
 	SharedUsers   any
+	SharedGroups  any
 }
 
 func revisionOf(value any) *int64 {
@@ -1004,7 +1007,7 @@ func (l *Library) compileLocalSkill(skill LocalSkill) (CompiledSkill, error) {
 }
 
 func (l *Library) compileExpert(d ExpertDefinition, available, server bool, ownership expertOwnership, rules map[string]string, packages map[string]*CompiledSkill) CompiledExpert {
-	base := CompiledExpert{ID: d.ID, Scope: ownership.Scope, Origin: ownership.Origin, OwnershipType: ownership.OwnershipType, User: ownership.User, SharedUsers: ownership.SharedUsers, Definition: d, Skills: []ExpertSkill{}, Server: server}
+	base := CompiledExpert{ID: d.ID, Scope: ownership.Scope, Origin: ownership.Origin, OwnershipType: ownership.OwnershipType, User: ownership.User, SharedUsers: ownership.SharedUsers, SharedGroups: ownership.SharedGroups, Definition: d, Skills: []ExpertSkill{}, Server: server}
 	fail := func(reason string) CompiledExpert {
 		out := base
 		out.Path = filepath.Join(l.root, ".unavailable", hashHex([]byte(d.ID)))

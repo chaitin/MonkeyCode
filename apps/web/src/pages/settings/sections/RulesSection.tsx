@@ -9,7 +9,7 @@ import { useSettings, type ServerRule } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { useAuth } from '@/entities/account/store'
-import { resourceCategory } from '@/features/settings/resources'
+import { resourceCategory, resourceSharingSummary } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
@@ -38,7 +38,7 @@ export function RulesSection() {
         actions={category === 'mine' && <ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.rules')} defaults empty={!library.total}>
           {library.visible.map(({ value: rule }) => <ResourceRow key={rule.id} icon={Shield01Icon} name={rule.name} description={rule.content}
-            user={rule.user ?? null}
+            user={rule.user ?? null} metadata={resourceSharingSummary(rule, t)}
             onOpen={() => category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule)}
             actions={<>
               {category === 'mine' && <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />}

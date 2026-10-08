@@ -14,7 +14,7 @@ import type { RemovedSkill } from '@monkeyai/protocol'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
 import { indexSkills } from '@/features/settings/skill-library'
 import { useAuth } from '@/entities/account/store'
-import { resourceCategory } from '@/features/settings/resources'
+import { resourceSharingSummary, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
@@ -72,7 +72,7 @@ export function ExpertsSection() {
             const expert = value.expert
             if (value.kind === 'server') return <ResourceRow key={id} icon={SparklesIcon} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
               badges={!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
-              metadata={expert.shared_users?.length ? t('settings.resources.sharing.shared', { count: expert.shared_users.length }) : undefined}
+              metadata={resourceSharingSummary(expert, t)}
               onOpen={() => category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
               actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={() => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={() => setServerDeleting(value.expert)} />}
             />

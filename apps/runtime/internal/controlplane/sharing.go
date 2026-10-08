@@ -1,0 +1,153 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+)
+
+const rootGroupID = "00000000-0000-0000-0000-000000000000"
+
+type GroupSummary struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id,omitempty"`
+}
+
+type ResourceRecipients struct {
+	Users  []UserSummary  `json:"users"`
+	Groups []GroupSummary `json:"groups"`
+}
+
+// ShareTargets 保留用户与分组授权的区别，不展开分组成员。
+type ShareTargets struct {
+	UserIDs  []string `json:"user_ids,omitempty"`
+	GroupIDs []string `json:"group_ids,omitempty"`
+}
+
+func ValidateShareTargets(userIDs, groupIDs []string, self string, remove bool) (ShareTargets, error) {
+	out := ShareTargets{}
+	if count := len(userIDs) + len(groupIDs); count < 1 || count > 100 {
+		return out, errors.New("Select 1–100 users or groups")
+	}
+	for _, target := range []struct {
+		ids   []string
+		out   *[]string
+		group bool
+	}{{userIDs, &out.UserIDs, false}, {groupIDs, &out.GroupIDs, true}} {
+		seen := map[string]bool{}
+		for _, raw := range target.ids {
+			id, err := store.ResourceID(raw)
+			if err != nil {
+				return out, err
+			}
+			if target.group && id == rootGroupID {
+				return out, errors.New("Cannot share with the root group")
+			}
+			if !target.group && !remove && strings.EqualFold(id, self) {
+				return out, errors.New("Cannot share a resource with yourself")
+			}
+			if !seen[id] {
+				seen[id] = true
+				*target.out = append(*target.out, id)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (targets ShareTargets) Body(kind, id string) map[string]any {
+	body := map[string]any{"resources": []map[string]any{{"type": kind, "id": id}}}
+	if len(targets.UserIDs) > 0 {
+		body["user_ids"] = targets.UserIDs
+	}
+	if len(targets.GroupIDs) > 0 {
+		body["group_ids"] = targets.GroupIDs
+	}
+	return body
+}
+
+// GroupRecipients 以授权 ID 为准；缺失摘要的授权仍可用 ID 撤销。
+func GroupRecipients(ids []any, shared any) ([]GroupSummary, error) {
+	known := map[string]GroupSummary{}
+	rows, _ := shared.([]any)
+	for _, row := range rows {
+		group, _ := row.(map[string]any)
+		id, _ := group["id"].(string)
+		name, _ := group["name"].(string)
+		parent, _ := group["parent_id"].(string)
+		known[strings.ToLower(id)] = GroupSummary{ID: strings.ToLower(id), Name: name, ParentID: parent}
+	}
+	out := []GroupSummary{}
+	seen := map[string]bool{}
+	for _, raw := range ids {
+		value, _ := raw.(string)
+		id, err := store.ResourceID(value)
+		if err != nil {
+			return nil, err
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		group := known[id]
+		group.ID = id
+		if group.Name == "" {
+			group.Name = id
+		}
+		out = append(out, group)
+	}
+	return out, nil
+}
+
+func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit int) ([]GroupSummary, error) {
+	q := strings.TrimSpace(query)
+	if q == "" || len(q) > 200 {
+		return nil, errors.New("Group search query must be 1–200 bytes")
+	}
+	if limit == 0 {
+		limit = 20
+	}
+	if limit < 1 || limit > 100 {
+		return nil, errors.New("Group search limit must be 1–100")
+	}
+	params := url.Values{"q": {q}, "limit": {fmt.Sprint(limit)}}
+	var response map[string]any
+	if err := c.api.Request(ctx, "/api/v1/groups?"+params.Encode(), http.MethodGet, nil, &response); err != nil {
+		return nil, err
+	}
+	rows, ok := response["groups"].([]any)
+	if !ok {
+		return nil, errors.New("Invalid group search response")
+	}
+	groups := []GroupSummary{}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		group, _ := row.(map[string]any)
+		name, hasName := group["name"].(string)
+		rawID, _ := group["id"].(string)
+		id, err := store.ResourceID(rawID)
+		if err != nil || !hasName {
+			return nil, errors.New("Invalid group search response")
+		}
+		parent, _ := group["parent_id"].(string)
+		parentID, err := store.ResourceID(parent)
+		if err != nil {
+			return nil, errors.New("Invalid group search response")
+		}
+		if id == rootGroupID || seen[id] {
+			continue
+		}
+		seen[id] = true
+		groups = append(groups, GroupSummary{ID: id, Name: name, ParentID: parentID})
+	}
+	if len(groups) > limit {
+		groups = groups[:limit]
+	}
+	return groups, nil
+}

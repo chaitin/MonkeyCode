@@ -95,6 +95,7 @@ function load(file: string): any {
   return module.exports
 }
 const { ResourceDialog } = load(resolve(source, 'pages/settings/ResourceEditor.tsx'))
+const { ResourceSharingDialog } = load(resolve(source, 'pages/settings/sections/ResourceSharingDialog.tsx'))
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
 const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
@@ -669,7 +670,7 @@ test('my rules can be shared while received rules stay read-only', async (t) => 
   const reads: unknown[] = []
   const view = await mount(t, RulesSection, {
     config: data,
-    getRecipients: async (...args: unknown[]) => { reads.push(args); return [] },
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return { users: [], groups: [] } },
     searchUsers: async () => [],
     shareResource: async () => {},
   })
@@ -878,7 +879,7 @@ test('connector sharing supports adding and revoking users while received connec
   const reads: unknown[] = [], writes: unknown[] = [], credentials: unknown[] = []
   await mount(t, ToolsSection, {
     config: data,
-    getRecipients: async (...args: unknown[]) => { reads.push(args); return [alice] },
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return { users: [alice], groups: [] } },
     searchUsers: async () => [bob],
     shareResource: async (kind: string, id: string, ids: string[], remove = false) => { writes.push([kind, id, ids, remove]) },
     listCredentials: async () => [],
@@ -898,7 +899,7 @@ test('connector sharing supports adding and revoking users while received connec
   assert.ok(bobCheckbox)
   await click(bobCheckbox)
   await click(button('settings.resources.sharing.shareSelected', dialog))
-  assert.deepEqual(writes, [['connector', 'mine-connector', ['alice'], true], ['connector', 'mine-connector', ['bob'], false]])
+  assert.deepEqual(writes, [['connector', 'mine-connector', { user_ids: ['alice'] }, true], ['connector', 'mine-connector', { user_ids: ['bob'] }, false]])
   await click(button('settings.resources.sharing.close', dialog))
   await click(button('settings.resources.categories.shared'))
   await click(button('settings.resources.actions: Received connector'))
@@ -925,7 +926,7 @@ test('server experts expose sharing only to their owner and explain unavailable 
   const reads: unknown[] = [], writes: unknown[] = []
   await mount(t, ExpertsSection, {
     config: data,
-    getRecipients: async (...args: unknown[]) => { reads.push(args); return [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }] },
+    getRecipients: async (...args: unknown[]) => { reads.push(args); return { users: [{ id: 'recipient', name: 'Recipient', email: 'recipient@example.test' }], groups: [] } },
     shareResource: async (...args: unknown[]) => { writes.push(args) },
     getResource: async () => { throw new Error('Read-only expert details must not use the owner-only endpoint') },
     getExpertDetails: async (id: string) => ({ expert_id: id, prompt: 'Expert instructions', version: 'v1', available: false, rules: [], skills: [], connectors: [], issues: [{ code: 'skill_disabled', blocking: true }] }),
@@ -939,7 +940,7 @@ test('server experts expose sharing only to their owner and explain unavailable 
   let dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.resources.sharing.expertHint/)
   await click(button('settings.resources.sharing.revoke', dialog))
-  assert.deepEqual(writes, [['expert', 'mine-expert', ['recipient'], true]])
+  assert.deepEqual(writes, [['expert', 'mine-expert', { user_ids: ['recipient'] }, true]])
   await click(button('settings.resources.sharing.close', dialog))
   await click(button('settings.resources.categories.shared'))
   assert.equal(document.querySelector('[aria-label="settings.resources.actions: Received expert"]'), null)
@@ -1427,7 +1428,7 @@ test('model rows describe what is actually called instead of an opaque identifie
     return found
   }
   assert.match(row('deepseek-v4-flash'), /Anthropic · deepseek-v4-flash · settings.models.contextSummary · settings.models.visionTag/)
-  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.models.creditMultiplier · settings.models.sharedWith/)
+  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.models.creditMultiplier · settings.resources.sharing.shared/)
   // 目录只给了资源 ID 的老格式，没有型号可展示，也绝不把 UUID 当型号显示
   assert.match(row('Legacy'), /Anthropic · settings.models.contextSummary/)
   for (const row of rows) assert.doesNotMatch(row, /[0-9a-f]{8}-|aaaaaaaa|bbbbbbbb|cccccccc/, 'no resource identifier fragments in the list')
@@ -2182,4 +2183,67 @@ test('saved local MCP servers and unauthenticated connectors can be tested from 
   const menu = document.querySelector('[role="menu"]')!
   assert.doesNotMatch(menu.textContent!, /settings\.tools\.test\b/)
   assert.match(menu.textContent!, /settings\.credentials\.manage/)
+})
+
+
+test('sharing combines user and group selections and revokes only the selected grant', async (t) => {
+  const user = { id: 'same-id', name: 'Alice' }
+  const group = { id: 'same-id', name: 'Engineering', parent_id: 'root' }
+  const writes: unknown[] = []
+  await mount(t, ResourceSharingDialog, {
+    getRecipients: async () => ({ users: [], groups: [] }),
+    searchUsers: async () => [user],
+    searchGroups: async () => [group],
+    shareResource: async (...args: unknown[]) => { writes.push(args) },
+  }, { resource: { kind: 'model', id: 'model-id', name: 'My model' }, onClose() {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  const search = async (text: string) => {
+    await type('resource-share-search', text)
+    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); await tick() })
+  }
+  await search('Alice')
+  await click(dialog.querySelector('[role="checkbox"][aria-label="Alice (same-id)"]') as HTMLElement)
+  await click(button('settings.resources.sharing.groups', dialog))
+  assert.match(dialog.textContent!, /settings.resources.sharing.groupHint/)
+  await search('Engineering')
+  const checkbox = dialog.querySelector('[role="checkbox"][aria-label="Engineering (same-id)"]') as HTMLElement
+  assert.equal(checkbox.getAttribute('aria-checked'), 'false', 'user and group IDs are separate subjects')
+  await click(checkbox)
+  await click(button('settings.resources.sharing.shareSelected', dialog))
+  assert.deepEqual(writes, [['model', 'model-id', { user_ids: ['same-id'], group_ids: ['same-id'] }]])
+  let recipients = dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!
+  assert.equal(recipients.querySelectorAll('li').length, 2)
+  await click(button('settings.resources.sharing.revokeUser: Engineering (same-id)', recipients))
+  assert.deepEqual(writes[1], ['model', 'model-id', { group_ids: ['same-id'] }, true])
+  recipients = dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!
+  assert.match(recipients.textContent!, /Alice/)
+  assert.doesNotMatch(recipients.textContent!, /Engineering/)
+})
+
+test('group search ignores responses from a previous tab and sharing failures retain selections', async (t) => {
+  let resolveUsers!: (users: unknown[]) => void
+  let rejectShare!: (error: Error) => void
+  const group = { id: 'group', name: 'Engineering', parent_id: 'root' }
+  let attempts = 0
+  await mount(t, ResourceSharingDialog, {
+    getRecipients: async () => ({ users: [], groups: [] }),
+    searchUsers: () => new Promise(resolve => { resolveUsers = resolve }),
+    searchGroups: async () => [group],
+    shareResource: () => { attempts++; return new Promise((_, reject) => { rejectShare = reject }) },
+  }, { resource: { kind: 'skill', id: 'skill-id', name: 'Skill' }, onClose() {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await type('resource-share-search', 'old')
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+  await click(button('settings.resources.sharing.groups', dialog))
+  await type('resource-share-search', 'Engineering')
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); resolveUsers([{ id: 'stale', name: 'Stale user' }]); await tick() })
+  assert.doesNotMatch(dialog.textContent!, /Stale user/)
+  await click(dialog.querySelector('[role="checkbox"][aria-label="Engineering (group)"]') as HTMLElement)
+  await click(button('settings.resources.sharing.shareSelected', dialog))
+  assert.equal(attempts, 1)
+  assert.equal(button('settings.resources.sharing.groups', dialog).getAttribute('aria-disabled'), 'true')
+  await React.act(async () => { rejectShare(new Error('group no longer exists')); await tick() })
+  assert.match(dialog.querySelector('[role="alert"]')!.textContent!, /group no longer exists/)
+  assert.equal(button('settings.resources.sharing.shareSelected', dialog).disabled, false)
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]'), null, 'failed mutation did not create a grant')
 })

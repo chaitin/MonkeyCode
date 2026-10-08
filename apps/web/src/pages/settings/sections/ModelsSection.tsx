@@ -5,7 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { MODEL_PROTOCOL_LABELS, groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { resourceSharingSummary, MODEL_PROTOCOL_LABELS, groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
@@ -62,7 +62,7 @@ export function ModelsSection() {
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               chat && model.supports_vision ? t('settings.models.visionTag') : '',
               model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
-              model.shared_users?.length ? t('settings.models.sharedWith', { count: model.shared_users.length }) : '',
+              resourceSharingSummary(model, t),
             ].filter(Boolean).join(' · ')
             return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
               onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}

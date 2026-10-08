@@ -106,6 +106,7 @@ type AgentSkill struct {
 	OwnershipType    string  `json:"ownership_type,omitempty"`
 	User             any     `json:"user,omitempty"`
 	SharedUsers      any     `json:"shared_users,omitempty"`
+	SharedGroups     any     `json:"shared_groups,omitempty"`
 	Revision         any     `json:"revision,omitempty"`
 	Scope            string  `json:"scope,omitempty"`
 }
@@ -121,6 +122,7 @@ type ResourceRow struct {
 	OwnershipType string `json:"ownership_type,omitempty"`
 	User          any    `json:"user,omitempty"`
 	SharedUsers   any    `json:"shared_users,omitempty"`
+	SharedGroups  any    `json:"shared_groups,omitempty"`
 	Revision      any    `json:"revision,omitempty"`
 	Version       string `json:"version"`
 	Description   string `json:"description"`
@@ -465,8 +467,8 @@ func ToolsJSON(connector map[string]any) string {
 	return string(data)
 }
 
-func (r *ResourceSync) row(id, name, ownershipType string, user, sharedUsers, revision any, scope, kind, version, description string) ResourceRow {
-	return ResourceRow{ID: id, Name: name, Type: kind, Source: "server", Scope: Category(ownershipType, user, scope, "server", r.o.UserID), Origin: "server", OwnershipType: ownershipType, User: user, SharedUsers: sharedUsers, Revision: revision, Version: version, Description: description, Required: false, UpdatedAt: ""}
+func (r *ResourceSync) row(id, name, ownershipType string, user, sharedUsers, sharedGroups, revision any, scope, kind, version, description string) ResourceRow {
+	return ResourceRow{ID: id, Name: name, Type: kind, Source: "server", Scope: Category(ownershipType, user, scope, "server", r.o.UserID), Origin: "server", OwnershipType: ownershipType, User: user, SharedUsers: sharedUsers, SharedGroups: sharedGroups, Revision: revision, Version: version, Description: description, Required: false, UpdatedAt: ""}
 }
 
 // Status 是各目录的同步状态。
@@ -812,13 +814,14 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				OwnershipType string `json:"ownership_type"`
 				User          any    `json:"user"`
 				SharedUsers   any    `json:"shared_users"`
+				SharedGroups  any    `json:"shared_groups"`
 				Revision      any    `json:"revision"`
 				Scope         string `json:"scope"`
 			}
 			if decode(item, &rule) != nil {
 				continue
 			}
-			row := r.row(rule.ID, rule.Name, rule.OwnershipType, rule.User, rule.SharedUsers, rule.Revision, rule.Scope, "rule", rule.SHA256, "")
+			row := r.row(rule.ID, rule.Name, rule.OwnershipType, rule.User, rule.SharedUsers, rule.SharedGroups, rule.Revision, rule.Scope, "rule", rule.SHA256, "")
 			row.Required = rule.Required
 			r.rules = append(r.rules, ServerRule{ResourceRow: row, Content: rule.Content})
 		}
@@ -888,7 +891,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 			} else {
 				delete(r.preparedSkills, skill.ID)
 			}
-			row := ServerSkill{ResourceRow: r.row(skill.ID, skill.Name, skill.OwnershipType, skill.User, skill.SharedUsers, skill.Revision, skill.Scope, "skill", skill.PackageSHA256, skill.Description), Tags: []Tag{}}
+			row := ServerSkill{ResourceRow: r.row(skill.ID, skill.Name, skill.OwnershipType, skill.User, skill.SharedUsers, skill.SharedGroups, skill.Revision, skill.Scope, "skill", skill.PackageSHA256, skill.Description), Tags: []Tag{}}
 			if skill.Tags != nil {
 				row.Tags = skill.Tags
 			}
@@ -930,6 +933,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				OwnershipType string           `json:"ownership_type"`
 				User          any              `json:"user"`
 				SharedUsers   any              `json:"shared_users"`
+				SharedGroups  any              `json:"shared_groups"`
 				Revision      any              `json:"revision"`
 				Scope         string           `json:"scope"`
 			}
@@ -966,7 +970,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				}
 				r.allowedMu.Unlock()
 			}
-			row := ServerExpert{ResourceRow: r.row(expert.ID, expert.Name, expert.OwnershipType, expert.User, expert.SharedUsers, expert.Revision, expert.Scope, "expert", expert.Version, expert.Description), Available: available, Issues: issues}
+			row := ServerExpert{ResourceRow: r.row(expert.ID, expert.Name, expert.OwnershipType, expert.User, expert.SharedUsers, expert.SharedGroups, expert.Revision, expert.Scope, "expert", expert.Version, expert.Description), Available: available, Issues: issues}
 			if same {
 				row.Manifest = old.Manifest
 				row.Prepared = old.Prepared

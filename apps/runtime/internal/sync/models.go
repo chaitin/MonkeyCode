@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
@@ -238,8 +239,8 @@ func (c *ConfigSync) SearchUsers(ctx context.Context, query string, limit int) (
 	return users, nil
 }
 
-// GetModelRecipients 是一条模型已共享给的用户；目录不返回已删除用户，但已有授权仍需允许撤销，缺少姓名时保留 ID。
-func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) ([]map[string]any, error) {
+// GetModelRecipients 返回模型直接共享给的用户与分组；缺少摘要时保留 ID，仍允许撤销。
+func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) (*controlplane.ResourceRecipients, error) {
 	id, err := store.ResourceID(id)
 	if err != nil {
 		return nil, err
@@ -263,7 +264,7 @@ func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) ([]map[s
 		}
 	}
 	seen := map[string]bool{}
-	out := []map[string]any{}
+	out := []controlplane.UserSummary{}
 	for _, raw := range rawIDs {
 		value, _ := raw.(string)
 		userID, err := store.ResourceID(value)
@@ -274,58 +275,52 @@ func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) ([]map[s
 			continue
 		}
 		seen[userID] = true
-		summary := map[string]any{"id": userID, "name": userID}
+		summary := controlplane.UserSummary{ID: userID, Name: userID}
 		if user, ok := known[userID]; ok {
 			if user.Name != "" {
-				summary["name"] = user.Name
+				summary.Name = user.Name
 			}
 			if user.Email != "" {
-				summary["email"] = user.Email
+				summary.Email = user.Email
 			}
 		}
 		out = append(out, summary)
 	}
-	return out, nil
+	groupIDs, ok := authorization["group_ids"].([]any)
+	if !ok && authorization["group_ids"] != nil {
+		return nil, errors.New("Invalid model sharing response")
+	}
+	groups, err := controlplane.GroupRecipients(groupIDs, model["shared_groups"])
+	if err != nil {
+		return nil, err
+	}
+	return &controlplane.ResourceRecipients{Users: out, Groups: groups}, nil
 }
 
-// ShareModel 把模型共享给这些用户。
-func (c *ConfigSync) ShareModel(ctx context.Context, id string, userIDs []string) error {
-	return c.changeModelSharing(ctx, id, userIDs, "POST")
+// ShareModel 把模型共享给指定用户与分组。
+func (c *ConfigSync) ShareModel(ctx context.Context, id string, userIDs, groupIDs []string) error {
+	return c.changeModelSharing(ctx, id, userIDs, groupIDs, "POST")
 }
 
-// RevokeModelShare 撤销这些用户的共享。
-func (c *ConfigSync) RevokeModelShare(ctx context.Context, id string, userIDs []string) error {
-	return c.changeModelSharing(ctx, id, userIDs, "DELETE")
+// RevokeModelShare 撤销指定用户与分组的直接授权。
+func (c *ConfigSync) RevokeModelShare(ctx context.Context, id string, userIDs, groupIDs []string) error {
+	return c.changeModelSharing(ctx, id, userIDs, groupIDs, "DELETE")
 }
 
-func (c *ConfigSync) changeModelSharing(ctx context.Context, id string, userIDs []string, method string) error {
+func (c *ConfigSync) changeModelSharing(ctx context.Context, id string, userIDs, groupIDs []string, method string) error {
 	id, err := store.ResourceID(id)
 	if err != nil {
 		return err
 	}
-	if userIDs == nil || len(userIDs) < 1 || len(userIDs) > 100 {
-		return errors.New("Select 1–100 users")
-	}
-	seen := map[string]bool{}
-	recipients := []string{}
-	for _, raw := range userIDs {
-		userID, err := store.ResourceID(raw)
-		if err != nil {
-			return err
-		}
-		if !seen[userID] {
-			seen[userID] = true
-			recipients = append(recipients, userID)
-		}
-	}
-	if method == "POST" && seen[strings.ToLower(c.o.UserID)] {
-		return errors.New("Cannot share a model with yourself")
+	targets, err := controlplane.ValidateShareTargets(userIDs, groupIDs, c.o.UserID, method == "DELETE")
+	if err != nil {
+		return err
 	}
 	// 接收方不可转共享；请求写入前再次读取详情验证所有权
 	if _, err := c.GetModel(ctx, id); err != nil {
 		return err
 	}
-	body := map[string]any{"resources": []map[string]any{{"type": "model", "id": id}}, "user_ids": recipients}
+	body := targets.Body("model", id)
 	if err := c.o.API.Request(ctx, "/api/v1/resources/shares", method, body, nil); err != nil {
 		return err
 	}

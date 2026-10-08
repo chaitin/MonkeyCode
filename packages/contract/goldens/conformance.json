@@ -774,6 +774,20 @@
       }
     }
   },
+  "_monkeyai/groups/search": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_q"
+      }
+    }
+  },
   "_monkeyai/users/search": {
     "notObject": {
       "code": -32602,

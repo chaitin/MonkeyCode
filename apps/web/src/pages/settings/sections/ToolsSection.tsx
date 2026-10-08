@@ -8,7 +8,7 @@ import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type McpServer, type ServerConnector } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
-import { resourceCategory } from '@/features/settings/resources'
+import { resourceSharingSummary, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
@@ -79,7 +79,7 @@ export function ToolsSection() {
             badges={<Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>}
             metadata={[
               connector.authorization_mode === 'independent' ? '' : t('settings.tools.toolCount', { count: connector.tools?.length ?? 0 }),
-              connector.shared_users?.length ? t('settings.resources.sharing.shared', { count: connector.shared_users.length }) : '',
+              resourceSharingSummary(connector, t),
             ].filter(Boolean).join(' · ')}
             actions={<>
               <ResourceActions name={connector.name}

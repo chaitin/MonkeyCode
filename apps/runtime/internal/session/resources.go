@@ -206,6 +206,7 @@ type catalogResource struct {
 	OwnershipType string `json:"ownership_type,omitempty"`
 	User          any    `json:"user,omitempty"`
 	SharedUsers   any    `json:"shared_users,omitempty"`
+	SharedGroups  any    `json:"shared_groups,omitempty"`
 	Revision      any    `json:"revision,omitempty"`
 	Version       string `json:"version,omitempty"`
 	Path          string `json:"path,omitempty"`
@@ -236,11 +237,25 @@ func persons(value any) any {
 	return out
 }
 
+func groups(value any) any {
+	list, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	out := []any{}
+	for _, item := range list {
+		if group, ok := item.(map[string]any); ok {
+			out = append(out, map[string]any{"id": group["id"], "name": group["name"], "parent_id": group["parent_id"]})
+		}
+	}
+	return out
+}
+
 func (r *Resources) skillCatalog() []catalogResource {
 	out := []catalogResource{}
 	for _, skill := range r.library().Snapshot().Skills {
 		available := skill.Error == ""
-		out = append(out, catalogResource{ID: skill.ID, Name: skill.Name, Description: skill.Description, Scope: skill.Scope, Origin: skill.Origin, OwnershipType: skill.OwnershipType, User: person(skill.User), SharedUsers: persons(skill.SharedUsers), Revision: skill.Revision, Version: skill.Version, Path: skill.Path, Available: &available})
+		out = append(out, catalogResource{ID: skill.ID, Name: skill.Name, Description: skill.Description, Scope: skill.Scope, Origin: skill.Origin, OwnershipType: skill.OwnershipType, User: person(skill.User), SharedUsers: persons(skill.SharedUsers), SharedGroups: groups(skill.SharedGroups), Revision: skill.Revision, Version: skill.Version, Path: skill.Path, Available: &available})
 	}
 	return out
 }
@@ -249,7 +264,7 @@ func (r *Resources) expertCatalog() []catalogResource {
 	out := []catalogResource{}
 	for _, expert := range r.library().Snapshot().Experts {
 		available := expert.Error == ""
-		out = append(out, catalogResource{ID: expert.ID, Name: expert.Definition.Name, Description: expert.Definition.Description, Scope: expert.Scope, Origin: expert.Origin, OwnershipType: expert.OwnershipType, User: person(expert.User), SharedUsers: persons(expert.SharedUsers), Version: expert.Version, Path: expert.Path, Available: &available})
+		out = append(out, catalogResource{ID: expert.ID, Name: expert.Definition.Name, Description: expert.Definition.Description, Scope: expert.Scope, Origin: expert.Origin, OwnershipType: expert.OwnershipType, User: person(expert.User), SharedUsers: persons(expert.SharedUsers), SharedGroups: groups(expert.SharedGroups), Version: expert.Version, Path: expert.Path, Available: &available})
 	}
 	return out
 }
@@ -277,7 +292,7 @@ func (r *Resources) connectorCatalog() []catalogResource {
 			description, _ := connector["description"].(string)
 			ownershipType, _ := connector["ownership_type"].(string)
 			scope, _ := connector["scope"].(string)
-			out = append(out, catalogResource{ID: id, Name: name, Description: description, Scope: scope, Origin: "server", OwnershipType: ownershipType, User: person(connector["user"]), SharedUsers: persons(connector["shared_users"]), Revision: connector["revision"]})
+			out = append(out, catalogResource{ID: id, Name: name, Description: description, Scope: scope, Origin: "server", OwnershipType: ownershipType, User: person(connector["user"]), SharedUsers: persons(connector["shared_users"]), SharedGroups: groups(connector["shared_groups"]), Revision: connector["revision"]})
 		}
 	}
 	for _, server := range r.deps.local.McpConfig() {

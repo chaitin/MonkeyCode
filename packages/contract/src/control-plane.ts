@@ -34,6 +34,7 @@ export interface ServerResources {
   files: Record<string, ServerFile>
   /** POST /api/v1/resources/resolve 的答复；缺省按 connector_ids 与专家清单里的连接器回答 */
   resolve?: (input: Record<string, unknown>) => unknown
+  share?: (input: Record<string, unknown>, remove: boolean) => void
 }
 
 const MODEL = { id: MODEL_ID, model: 'wire-model', display_name: 'Model', protocol: 'anthropic', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 2000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }
@@ -99,6 +100,10 @@ export async function startControlPlane(options: ControlPlaneOptions = {}): Prom
     if (path === '/api/v1/resources/resolve' && method === 'POST') return json(response, 200, resolve(JSON.parse(body || '{}') as Record<string, unknown>))
     const kind = /^\/api\/v1\/(rules|skills|experts|connectors)$/.exec(path)?.[1] as 'rules' | 'skills' | 'experts' | 'connectors' | undefined
     if (kind && method === 'GET') return json(response, 200, catalog(kind))
+    if (path === '/api/v1/resources/shares' && resources.share && (method === 'POST' || method === 'DELETE')) {
+      resources.share(JSON.parse(body) as Record<string, unknown>, method === 'DELETE')
+      return response.writeHead(204).end()
+    }
     if (path === '/api/v1/users' && method === 'GET') return json(response, 200, { users: [] })
     return json(response, 404, { error: 'not_found' })
   }

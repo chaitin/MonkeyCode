@@ -1085,6 +1085,23 @@
       }
     },
     {
+      "name": "_monkeyai/groups/search",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "搜索分组（共享对象）",
+      "params": {
+        "fields": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/users/search",
       "direction": "client→runtime",
       "kind": "request",
@@ -1192,7 +1209,7 @@
       "name": "_monkeyai/resources/recipients",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "资源的共享对象",
+      "summary": "资源的直接共享对象 { users, groups }",
       "params": {
         "fields": {
           "kind": {
@@ -1218,7 +1235,12 @@
             "type": "string"
           },
           "user_ids": {
-            "type": "string[]"
+            "type": "string[]",
+            "optional": true
+          },
+          "group_ids": {
+            "type": "string[]",
+            "optional": true
           },
           "remove": {
             "type": "boolean",

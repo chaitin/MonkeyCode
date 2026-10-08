@@ -92,6 +92,19 @@ func (a *App) registerResources() {
 		}
 		return catalog.GetModel(ctx, p["id"].(string))
 	})
+	a.withParams("_monkeyai/groups/search", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		limit := 20
+		if value, ok := p["limit"].(float64); ok {
+			limit = int(value)
+			if value != float64(limit) || limit < 1 || limit > 100 {
+				return nil, errors.New("Group search limit must be 1–100")
+			}
+		}
+		return a.resourceClient.SearchGroups(ctx, p["q"].(string), limit)
+	})
 	a.withParams("_monkeyai/users/search", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
 		if err != nil {
@@ -111,14 +124,18 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		return catalog.GetModelRecipients(ctx, p["id"].(string))
+		recipients, err := catalog.GetModelRecipients(ctx, p["id"].(string))
+		if err != nil {
+			return nil, err
+		}
+		return recipients.Users, nil
 	})
 	a.withParams("_monkeyai/config/models/share", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
 		if err != nil {
 			return nil, err
 		}
-		if err := catalog.ShareModel(ctx, p["id"].(string), stringList(p["user_ids"])); err != nil {
+		if err := catalog.ShareModel(ctx, p["id"].(string), stringList(p["user_ids"]), nil); err != nil {
 			return nil, err
 		}
 		return a.configView(), nil
@@ -128,7 +145,7 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		if err := catalog.RevokeModelShare(ctx, p["id"].(string), stringList(p["user_ids"])); err != nil {
+		if err := catalog.RevokeModelShare(ctx, p["id"].(string), stringList(p["user_ids"]), nil); err != nil {
 			return nil, err
 		}
 		return a.configView(), nil
@@ -357,9 +374,9 @@ func (a *App) registerResources() {
 				return nil, err
 			}
 			if remove {
-				err = catalog.RevokeModelShare(ctx, p["id"].(string), stringList(p["user_ids"]))
+				err = catalog.RevokeModelShare(ctx, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]))
 			} else {
-				err = catalog.ShareModel(ctx, p["id"].(string), stringList(p["user_ids"]))
+				err = catalog.ShareModel(ctx, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]))
 			}
 			if err != nil {
 				return nil, err
@@ -367,7 +384,7 @@ func (a *App) registerResources() {
 			return map[string]any{"config": a.configView()}, nil
 		}
 		return a.resourceMutation(ctx, kind, func(client *controlplane.ResourceClient) (any, error) {
-			return nil, client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), remove)
+			return nil, client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]), remove)
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -593,6 +610,9 @@ func (a *App) modelsCatalog() ([]session.CatalogResource, bool) {
 		}
 		if shared, ok := raw["shared_users"].([]any); ok {
 			entry.SharedUsers = shared
+		}
+		if shared, ok := raw["shared_groups"].([]any); ok {
+			entry.SharedGroups = shared
 		}
 		out = append(out, entry)
 	}
@@ -831,6 +851,9 @@ func (a *App) configView() map[string]any {
 		}
 		if e.SharedUsers != nil {
 			item["shared_users"] = e.SharedUsers
+		}
+		if e.SharedGroups != nil {
+			item["shared_groups"] = e.SharedGroups
 		}
 		item["source"] = "server"
 		expertsOut = append(expertsOut, item)

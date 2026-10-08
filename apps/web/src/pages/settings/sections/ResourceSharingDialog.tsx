@@ -3,20 +3,32 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import type { ShareableResourceType, UserSummary } from '@monkeyai/protocol'
+import type { ShareableResourceType, UserSummary, ResourceRecipients, ShareTargets } from '@monkeyai/protocol'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
+import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
-type SearchState = { query: string; pending: boolean; users: UserSummary[]; error: string | null }
+type Recipient = UserSummary & { type: 'user' | 'group' }
+type SearchState = { query: string; type: Recipient['type']; pending: boolean; users: Recipient[]; error: string | null }
+const recipientKey = (recipient: Recipient) => recipient.type + '/' + recipient.id
+const recipientsList = ({ users, groups }: ResourceRecipients): Recipient[] => [
+  ...users.map(user => ({ ...user, type: 'user' as const })),
+  ...groups.map(group => ({ ...group, type: 'group' as const })),
+]
+function shareTargets(recipients: Recipient[]): ShareTargets {
+  const users = recipients.filter(item => item.type === 'user').map(item => item.id)
+  const groups = recipients.filter(item => item.type === 'group').map(item => item.id)
+  return { ...(users.length ? { user_ids: users } : {}), ...(groups.length ? { group_ids: groups } : {}) }
+}
 
 function userLabel(user: UserSummary): string {
   return user.email ? user.name + ' (' + user.email + ')' : user.name === user.id ? user.id : user.name + ' (' + user.id + ')'
@@ -25,17 +37,19 @@ function userLabel(user: UserSummary): string {
 export function ResourceSharingDialog({ resource, onClose }: { resource: { kind: ShareableResourceType; id: string; name: string }; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
+  const searchGroups = useSettings((s) => s.searchGroups)
+  const [targetType, setTargetType] = useState<Recipient['type']>('user')
   const searchUsers = useSettings((s) => s.searchUsers)
   const getRecipients = useSettings((s) => s.getRecipients)
   const shareResource = useSettings((s) => s.shareResource)
-  const [recipients, setRecipients] = useState<UserSummary[]>([])
+  const [recipients, setRecipients] = useState<Recipient[]>([])
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadRetry, setLoadRetry] = useState(0)
   const [query, setQuery] = useState('')
   const [searchRetry, setSearchRetry] = useState(0)
-  const [search, setSearch] = useState<SearchState>({ query: '', pending: false, users: [], error: null })
-  const [selected, setSelected] = useState<UserSummary[]>([])
+  const [search, setSearch] = useState<SearchState>({ query: '', type: 'user', pending: false, users: [], error: null })
+  const [selected, setSelected] = useState<Recipient[]>([])
   const [mutation, setMutation] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const mounted = useRef(true)
@@ -44,11 +58,12 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const busy = mutation !== null
   const q = query.trim()
   const queryTooLong = new TextEncoder().encode(q).length > 200
-  const recipientIds = new Set(recipients.map((user) => user.id))
-  const selectedIds = new Set(selected.map((user) => user.id))
-  const searchPending = Boolean(q) && !queryTooLong && (search.query !== q || search.pending)
-  const results = search.query === q ? search.users : []
-  const searchError = search.query === q ? search.error : null
+  const recipientIds = new Set(recipients.map(recipientKey))
+  const selectedIds = new Set(selected.map(recipientKey))
+  const searchMatches = search.query === q && search.type === targetType
+  const searchPending = Boolean(q) && !queryTooLong && (!searchMatches || search.pending)
+  const results = searchMatches ? search.users : []
+  const searchError = searchMatches ? search.error : null
 
   useEffect(() => {
     mounted.current = true
@@ -64,7 +79,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
     void getRecipients(resource.kind, resource.id)
       .then((users) => {
         if (!active) return
-        setRecipients(users)
+        setRecipients(recipientsList(users))
         setReady(true)
       })
       .catch((error) => {
@@ -78,24 +93,24 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   useEffect(() => {
     let active = true
     if (!q || queryTooLong) {
-      setSearch({ query: q, pending: false, users: [], error: null })
+      setSearch({ query: q, type: targetType, pending: false, users: [], error: null })
       return
     }
-    setSearch({ query: q, pending: true, users: [], error: null })
+    setSearch({ query: q, type: targetType, pending: true, users: [], error: null })
     const timer = window.setTimeout(() => {
-      void searchUsers(q)
+      void (targetType === 'user' ? searchUsers(q) : searchGroups(q))
         .then((users) => {
-          if (active) setSearch({ query: q, pending: false, users: users.filter((user) => user.id !== userId), error: null })
+          if (active) setSearch({ query: q, type: targetType, pending: false, users: users.filter((user) => targetType === 'group' || user.id !== userId).map(user => ({ ...user, type: targetType })), error: null })
         })
         .catch((error) => {
-          if (active) setSearch({ query: q, pending: false, users: [], error: errorMessage(error) })
+          if (active) setSearch({ query: q, type: targetType, pending: false, users: [], error: errorMessage(error) })
         })
     }, 250)
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [q, queryTooLong, searchUsers, userId, searchRetry])
+  }, [q, queryTooLong, targetType, searchUsers, searchGroups, userId, searchRetry])
 
   async function performMutation(kind: string, request: () => Promise<void>, commit: () => void) {
     if (inFlight.current || !ready) return
@@ -114,7 +129,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   }
 
   function addRecipients() {
-    const users = selected.filter((user) => !recipientIds.has(user.id))
+    const users = selected.filter((user) => !recipientIds.has(recipientKey(user)))
     if (!users.length || users.length > MAX_RECIPIENTS) return
     void performMutation(
       'share',
@@ -122,13 +137,13 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         shareResource(
           resource.kind,
           resource.id,
-          users.map((user) => user.id),
+          shareTargets(users),
         ),
       () => {
-        setRecipients((previous) => [...new Map([...previous, ...users].map((user) => [user.id, user])).values()])
+        setRecipients((previous) => [...new Map([...previous, ...users].map((user) => [recipientKey(user), user])).values()])
         setSelected([])
         setQuery('')
-        toast.success(t('settings.resources.sharing.shared', { count: users.length }))
+        toast.success(t('settings.resources.sharing.sharedTargets', { count: users.length }))
       },
     )
   }
@@ -157,7 +172,18 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         </DialogClose>
         <div className="min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
           <section className="space-y-3">
-            <Label htmlFor="resource-share-search">{t('settings.resources.sharing.searchLabel')}</Label>
+            <Tabs value={targetType} onValueChange={(value) => {
+              if (value !== 'user' && value !== 'group') return
+              setTargetType(value)
+              setQuery('')
+            }}>
+              <TabsList aria-label={t('settings.resources.sharing.targetType')}>
+                <TabsTrigger value="user" disabled={busy}>{t('settings.resources.sharing.users')}</TabsTrigger>
+                <TabsTrigger value="group" disabled={busy}>{t('settings.resources.sharing.groups')}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {targetType === 'group' && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupHint')}</p>}
+            <Label htmlFor="resource-share-search">{t(targetType === 'group' ? 'settings.resources.sharing.groupSearchLabel' : 'settings.resources.sharing.searchLabel')}</Label>
             <Input
               ref={searchInput}
               id="resource-share-search"
@@ -167,7 +193,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               disabled={busy}
               maxLength={200}
               aria-invalid={queryTooLong || undefined}
-              placeholder={t('settings.resources.sharing.searchPlaceholder')}
+              placeholder={t(targetType === 'group' ? 'settings.resources.sharing.groupSearchPlaceholder' : 'settings.resources.sharing.searchPlaceholder')}
               onChange={(event) => setQuery(event.target.value)}
             />
             {selected.length > 0 && (
@@ -175,9 +201,9 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                 <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.selected', { count: selected.length })}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {selected.map((user) => (
-                    <Badge key={user.id} variant="secondary" className="h-auto max-w-full gap-1 py-1 pr-1">
+                    <Badge key={recipientKey(user)} variant="secondary" className="h-auto max-w-full gap-1 py-1 pr-1">
                       <span className="min-w-0 max-w-64 truncate" title={userLabel(user)}>
-                        {userLabel(user)}
+                        {user.type === 'group' && t('settings.resources.sharing.groupPrefix')}{userLabel(user)}
                       </span>
                       <Button
                         type="button"
@@ -185,7 +211,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                         size="icon-xs"
                         disabled={busy}
                         aria-label={t('settings.resources.sharing.removeSelection', { name: userLabel(user) })}
-                        onClick={() => setSelected((previous) => previous.filter((item) => item.id !== user.id))}
+                        onClick={() => setSelected((previous) => previous.filter((item) => recipientKey(item) !== recipientKey(user)))}
                       >
                         <HugeiconsIcon icon={Cancel01Icon} size={12} />
                       </Button>
@@ -207,7 +233,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
             )}
             {searchError && !queryTooLong && (
               <div role="alert" className="space-y-1 text-xs text-destructive">
-                <p>{t('settings.resources.sharing.searchFailed')}</p>
+                <p>{t(targetType === 'group' ? 'settings.resources.sharing.groupSearchFailed' : 'settings.resources.sharing.searchFailed')}</p>
                 <p className="break-all">{searchError}</p>
                 <Button size="sm" variant="link" disabled={busy} onClick={() => setSearchRetry((value) => value + 1)}>
                   {t('settings.resources.sharing.retry')}
@@ -220,15 +246,15 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               !searchError &&
               (results.length === 0 ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {t('settings.resources.sharing.noResults')}
+                  {t(targetType === 'group' ? 'settings.resources.sharing.noGroups' : 'settings.resources.sharing.noResults')}
                 </p>
               ) : (
                 <ul aria-label={t('settings.resources.sharing.searchResults')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
                   {results.map((user) => {
-                    const alreadyShared = recipientIds.has(user.id)
-                    const checked = selectedIds.has(user.id)
+                    const alreadyShared = recipientIds.has(recipientKey(user))
+                    const checked = selectedIds.has(recipientKey(user))
                     return (
-                      <li key={user.id}>
+                      <li key={recipientKey(user)}>
                         <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
                           <Checkbox
                             checked={alreadyShared || checked}
@@ -237,8 +263,8 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                             onCheckedChange={(value) => {
                               if (!ready || busy || alreadyShared) return
                               setSelected((previous) => {
-                                if (!value) return previous.filter((item) => item.id !== user.id)
-                                return previous.some((item) => item.id === user.id) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
+                                if (!value) return previous.filter((item) => recipientKey(item) !== recipientKey(user))
+                                return previous.some((item) => recipientKey(item) === recipientKey(user)) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
                               })
                             }}
                           />
@@ -282,13 +308,14 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               ) : (
                 <ul aria-label={t('settings.resources.sharing.recipients')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
                   {recipients.map((user) => (
-                    <li key={user.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <li key={recipientKey(user)} className="flex items-center gap-3 px-3 py-2.5">
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm" title={user.name}>
                           {user.name}
                         </span>
                         {(user.email || user.name !== user.id) && <span className="block truncate text-xs text-muted-foreground">{user.email || user.id}</span>}
                       </span>
+                      <Badge variant="outline">{t(user.type === 'group' ? 'settings.resources.sharing.group' : 'settings.resources.sharing.user')}</Badge>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -296,22 +323,23 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                         aria-label={t('settings.resources.sharing.revokeUser', { name: userLabel(user) })}
                         onClick={() =>
                           void performMutation(
-                            user.id,
-                            () => shareResource(resource.kind, resource.id, [user.id], true),
+                            recipientKey(user),
+                            () => shareResource(resource.kind, resource.id, shareTargets([user]), true),
                             () => {
-                              setRecipients((previous) => previous.filter((item) => item.id !== user.id))
+                              setRecipients((previous) => previous.filter((item) => recipientKey(item) !== recipientKey(user)))
                               toast.success(t('settings.resources.sharing.revoked'))
                             },
                           )
                         }
                       >
-                        {t(mutation === user.id ? 'settings.resources.sharing.revoking' : 'settings.resources.sharing.revoke')}
+                        {t(mutation === recipientKey(user) ? 'settings.resources.sharing.revoking' : 'settings.resources.sharing.revoke')}
                       </Button>
                     </li>
                   ))}
                 </ul>
               ))}
           </section>
+          {recipients.some(item => item.type === 'group') && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.revokeHint')}</p>}
           {actionError && (
             <p role="alert" className="break-all text-sm text-destructive">
               {actionError}

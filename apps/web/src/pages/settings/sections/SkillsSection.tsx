@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/component
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
-import { RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { resourceSharingSummary, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, UNTAGGED, type SkillQuery } from '@/features/settings/skill-library'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
@@ -243,6 +243,7 @@ export function SkillsSection() {
                               </Badge>)}
                               {entry.tags.length > 3 && <span className="text-xs text-muted-foreground">+{entry.tags.length - 3}</span>}
                             </div>}
+                            {skill && resourceSharingSummary(skill, t) && <p className="text-xs text-muted-foreground">{resourceSharingSummary(skill, t)}</p>}
                             {!skill && <Badge variant="outline" className="rounded-full font-normal">{t('settings.liveResources.local')}</Badge>}
                             {failed && <div className="flex flex-wrap items-center gap-2">
                               <span role="status" className="text-xs text-destructive">{t('settings.skills.unavailable')}</span>

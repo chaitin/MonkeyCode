@@ -34,6 +34,12 @@ type UserSummary struct {
 	Email string `json:"email,omitempty"`
 }
 
+type GroupSummary struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id,omitempty"`
+}
+
 // AgentModel 是服务端目录里的一个模型。
 type AgentModel struct {
 	ID                  string          `json:"id"`
@@ -46,6 +52,7 @@ type AgentModel struct {
 	OwnershipType       string          `json:"ownership_type"`
 	User                *UserSummary    `json:"user"`
 	SharedUsers         []UserSummary   `json:"shared_users,omitempty"`
+	SharedGroups        []GroupSummary  `json:"shared_groups,omitempty"`
 	ContextWindowTokens int64           `json:"context_window_tokens"`
 	MaxOutputTokens     int64           `json:"max_output_tokens"`
 	SupportsVision      bool            `json:"supports_vision"`

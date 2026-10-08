@@ -1,0 +1,158 @@
+package controlplane
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const sharingOwner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const sharingUser = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+const sharingGroup = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+const sharingResourceID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+
+func TestShareTargetsValidateCombinedLimitAndKeepSubjectsSeparate(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		users, groups []string
+		remove        bool
+		valid         bool
+	}{
+		{"group only", nil, []string{sharingGroup}, false, true},
+		{"mixed same ID", []string{sharingUser}, []string{sharingUser}, false, true},
+		{"empty", nil, nil, false, false},
+		{"self", []string{strings.ToUpper(sharingOwner)}, nil, false, false},
+		{"remove self", []string{sharingOwner}, nil, true, true},
+		{"root", nil, []string{rootGroupID}, false, false},
+		{"bad group", nil, []string{"not-uuid"}, false, false},
+		{"combined limit", append(make([]string, 100), sharingUser), []string{sharingGroup}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ValidateShareTargets(test.users, test.groups, sharingOwner, test.remove)
+			if (err == nil) != test.valid {
+				t.Fatalf("err=%v, valid=%v", err, test.valid)
+			}
+		})
+	}
+	users := make([]string, 99)
+	for i := range users {
+		users[i] = sharingUser
+	}
+	if _, err := ValidateShareTargets(users, []string{sharingGroup}, sharingOwner, false); err != nil {
+		t.Fatalf("100 targets: %v", err)
+	}
+	if _, err := ValidateShareTargets(append(users, sharingUser), []string{sharingGroup}, sharingOwner, false); err == nil {
+		t.Fatal("accepted 101 raw targets before deduplication")
+	}
+	targets, err := ValidateShareTargets([]string{sharingUser, strings.ToUpper(sharingUser)}, []string{sharingGroup, strings.ToUpper(sharingGroup)}, sharingOwner, false)
+	if err != nil || !reflect.DeepEqual(targets, ShareTargets{UserIDs: []string{sharingUser}, GroupIDs: []string{sharingGroup}}) {
+		t.Fatalf("%+v %v", targets, err)
+	}
+}
+
+func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
+	for kind, path := range resourcePaths {
+		t.Run(kind, func(t *testing.T) {
+			owned := true
+			var writes []map[string]any
+			var methods []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/"+path+"/"+sharingResourceID {
+					owner := sharingOwner
+					if !owned {
+						owner = sharingUser
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"id": sharingResourceID, "ownership_type": "user", "user": UserSummary{ID: owner},
+						"grants":        []any{map[string]any{"user_id": sharingUser}, map[string]any{"group_id": sharingGroup}, map[string]any{"group_id": strings.ToUpper(sharingGroup)}, map[string]any{"group_id": sharingUser}},
+						"shared_users":  []UserSummary{{ID: sharingUser, Name: "Alice", Email: "alice@example.test"}},
+						"shared_groups": []GroupSummary{{ID: sharingGroup, Name: "Engineering", ParentID: rootGroupID}},
+					})
+					return
+				}
+				if r.URL.Path == "/api/v1/resources/shares" {
+					var body map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					writes = append(writes, body)
+					methods = append(methods, r.Method)
+					w.WriteHeader(204)
+					return
+				}
+				w.WriteHeader(404)
+			}))
+			defer server.Close()
+			client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
+			ctx := context.Background()
+			recipients, err := client.Recipients(ctx, kind, sharingResourceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(recipients.Users) != 1 || recipients.Users[0].Name != "Alice" || !reflect.DeepEqual(recipients.Groups, []GroupSummary{{ID: sharingGroup, Name: "Engineering", ParentID: rootGroupID}, {ID: sharingUser, Name: sharingUser}}) {
+				t.Fatalf("%+v", recipients)
+			}
+			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Share(ctx, kind, sharingResourceID, []string{sharingUser}, nil, true); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(methods, []string{"POST", "DELETE", "DELETE"}) {
+				t.Fatal(methods)
+			}
+			if writes[0]["user_ids"] != nil || writes[1]["user_ids"] != nil || writes[2]["group_ids"] != nil {
+				t.Fatalf("cross-subject mutation: %+v", writes)
+			}
+			if !reflect.DeepEqual(writes[1]["group_ids"], []any{sharingGroup}) || !reflect.DeepEqual(writes[2]["user_ids"], []any{sharingUser}) {
+				t.Fatal(writes)
+			}
+			owned = false
+			if err := client.Share(ctx, kind, sharingResourceID, nil, []string{sharingGroup}, false); err == nil {
+				t.Fatal("recipient could reshare")
+			}
+			if len(writes) != 3 {
+				t.Fatal("non-owner wrote a share")
+			}
+		})
+	}
+}
+
+func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
+	response := map[string]any{"groups": []GroupSummary{{ID: rootGroupID, Name: "Root", ParentID: rootGroupID}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}, {ID: strings.ToUpper(sharingGroup), Name: "duplicate", ParentID: rootGroupID}}}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/api/v1/groups" || r.URL.Query().Get("q") != "R&D" || r.URL.Query().Get("limit") != "20" {
+			t.Errorf("bad URL: %s", r.URL)
+		}
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
+	ctx := context.Background()
+	groups, err := client.SearchGroups(ctx, " R&D ", 20)
+	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
+		t.Fatalf("%+v %v", groups, err)
+	}
+	for _, q := range []string{" ", strings.Repeat("组", 67)} {
+		if _, err := client.SearchGroups(ctx, q, 20); err == nil {
+			t.Fatal("accepted invalid query")
+		}
+	}
+	if _, err := client.SearchGroups(ctx, "R&D", 101); err == nil {
+		t.Fatal("accepted invalid limit")
+	}
+	if requests != 1 {
+		t.Fatal("invalid query reached server")
+	}
+	response = map[string]any{"groups": []any{map[string]any{"id": sharingGroup, "name": "Missing parent"}}}
+	if _, err := client.SearchGroups(ctx, "R&D", 20); err == nil {
+		t.Fatal("accepted malformed response")
+	}
+}

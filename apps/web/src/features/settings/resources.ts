@@ -1,4 +1,5 @@
-import type { CatalogModelProtocol, ModelListing, UserSummary } from '@monkeyai/protocol'
+import type { TFunction } from 'i18next'
+import type { CatalogModelProtocol, ModelListing, UserSummary, ResourceOwnership } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 
 export { resourceCategory, groupResources, RESOURCE_CATEGORIES } from '@monkeyai/protocol/resource-ownership'
@@ -26,4 +27,12 @@ export function modelUpstreamLabel(model: ModelListing): string {
 
 export function resourceOwnerSummary(user?: UserSummary | null): string {
   return [...new Set([user?.name?.trim(), user?.email?.trim()].filter(Boolean))].join(' · ')
+}
+
+export function resourceSharingSummary(resource: ResourceOwnership, t: TFunction): string {
+  const users = resource.shared_users?.length ?? 0
+  const groups = resource.shared_groups?.length ?? 0
+  if (users && groups) return t('settings.resources.sharing.sharedUsersAndGroups', { users, groups })
+  if (groups) return t('settings.resources.sharing.sharedGroups', { count: groups })
+  return users ? t('settings.resources.sharing.shared', { count: users }) : ''
 }

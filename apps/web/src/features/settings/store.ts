@@ -13,6 +13,9 @@ import type {
   ResourceDetail,
   ResourceInputs,
   ShareableResourceType,
+  GroupSummary,
+  ResourceRecipients,
+  ShareTargets,
   SkillManifest,
   SkillContent,
   SkillTags,
@@ -154,6 +157,7 @@ interface SettingsState {
   loadStatus(): Promise<void>
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
+  searchGroups(query: string): Promise<GroupSummary[]>
   saveModel(input: UserModelInput, id?: string): Promise<void>
   /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
   discoverModels(input: DiscoverModelsInput): Promise<DiscoveredModel[]>
@@ -183,8 +187,8 @@ interface SettingsState {
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill>>
-  getRecipients(kind: ShareableResourceType, id: string): Promise<UserSummary[]>
-  shareResource(kind: ShareableResourceType, id: string, userIds: string[], remove?: boolean): Promise<void>
+  getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
+  shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<void>
   listCredentials(id: string): Promise<ConnectorCredential[]>
   getCredential(id: string, credentialId: string): Promise<CredentialDetail>
   createCredential(id: string, input: CredentialInput): Promise<CredentialDetail>
@@ -333,7 +337,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     },
     createSkill: (input) => mutate('skills/create', input),
     getRecipients: (kind, id) => query('recipients', { kind, id }),
-    shareResource: (kind, id, userIds, remove = false) => mutate('share', { kind, id, user_ids: userIds, remove }),
+    shareResource: (kind, id, targets, remove = false) => mutate('share', { kind, id, ...targets, remove }),
     listCredentials: id => query('connectors/credentials', { id }),
     getCredential: (id, credentialId) => query('connectors/credentials/get', { id, credentialId }),
     createCredential: (id, input) => mutate('connectors/credentials/create', { id, input }),
@@ -384,6 +388,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (status) set({ status })
     },
     getModel: (id) => scoped((agent) => agent.request<UserModel>('_monkeyai/config/models/get', { id })),
+    searchGroups: (query) => attempt((agent) => agent.request<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit: 20 }), []),
     searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,

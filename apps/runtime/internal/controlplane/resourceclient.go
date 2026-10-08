@@ -682,7 +682,7 @@ func (c *ResourceClient) CreateSkill(ctx context.Context, name, description, con
 	return c.upload(ctx, data, "", "")
 }
 
-// sharingResource：共享按用户追加或撤销，不使用编辑资源时的 If-Match 版本锁。
+// sharingResource：共享按用户或分组追加或撤销，不使用编辑资源时的 If-Match 版本锁。
 func (c *ResourceClient) sharingResource(ctx context.Context, kind, id string) (map[string]any, error) {
 	if !shareableResources[kind] {
 		return nil, errors.New("Resource type cannot be shared")
@@ -718,8 +718,8 @@ func (c *ResourceClient) sharingResource(ctx context.Context, kind, id string) (
 	return resource, nil
 }
 
-// Recipients 是资源已共享给的用户（不含自己）。
-func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) ([]UserSummary, error) {
+// Recipients 是资源直接共享给的用户（不含自己）与分组。
+func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) (*ResourceRecipients, error) {
 	resource, err := c.sharingResource(ctx, kind, id)
 	if err != nil {
 		return nil, err
@@ -778,11 +778,22 @@ func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) ([]Use
 		}
 		out = append(out, summary)
 	}
-	return out, nil
+	groupIDs := []any{}
+	for _, raw := range grants {
+		grant, _ := isRecord(raw)
+		if id := grant["group_id"]; id != nil && id != "" {
+			groupIDs = append(groupIDs, id)
+		}
+	}
+	groups, err := GroupRecipients(groupIDs, resource["shared_groups"])
+	if err != nil {
+		return nil, err
+	}
+	return &ResourceRecipients{Users: out, Groups: groups}, nil
 }
 
-// Share 把资源共享给用户，或撤销共享（remove 为真）。
-func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs []string, remove bool) error {
+// Share 把资源共享给用户或分组，或撤销指定的直接授权。
+func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs, groupIDs []string, remove bool) error {
 	if !shareableResources[kind] {
 		return errors.New("Resource type cannot be shared")
 	}
@@ -790,24 +801,9 @@ func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs []s
 	if err != nil {
 		return err
 	}
-	if len(userIDs) == 0 || len(userIDs) > 100 {
-		return errors.New("Select 1–100 users")
-	}
-	seen := map[string]bool{}
-	users := []string{}
-	for _, raw := range userIDs {
-		userID, err := store.ResourceID(raw)
-		if err != nil {
-			return err
-		}
-		if seen[userID] {
-			continue
-		}
-		seen[userID] = true
-		users = append(users, userID)
-	}
-	if !remove && seen[c.userID] {
-		return errors.New("Cannot share a resource with yourself")
+	targets, err := ValidateShareTargets(userIDs, groupIDs, c.userID, remove)
+	if err != nil {
+		return err
 	}
 	if _, err := c.sharingResource(ctx, kind, resourceID); err != nil {
 		return err
@@ -816,7 +812,7 @@ func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs []s
 	if remove {
 		method = http.MethodDelete
 	}
-	return c.api.Request(ctx, "/api/v1/resources/shares", method, map[string]any{"resources": []map[string]any{{"type": kind, "id": resourceID}}, "user_ids": users}, nil)
+	return c.api.Request(ctx, "/api/v1/resources/shares", method, targets.Body(kind, resourceID), nil)
 }
 
 func (c *ResourceClient) credentialPath(id, credentialID string) (string, error) {

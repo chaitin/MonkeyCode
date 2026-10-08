@@ -241,6 +241,10 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/config/skills/remove": {
 		{Key: "name", Type: "string"},
 	},
+	"_monkeyai/groups/search": {
+		{Key: "q", Type: "string"},
+		{Key: "limit", Type: "number", Optional: true},
+	},
 	"_monkeyai/users/search": {
 		{Key: "q", Type: "string"},
 		{Key: "limit", Type: "number", Optional: true},
@@ -270,7 +274,8 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/share": {
 		{Key: "kind", Type: "string"},
 		{Key: "id", Type: "string"},
-		{Key: "user_ids", Type: "string[]"},
+		{Key: "user_ids", Type: "string[]", Optional: true},
+		{Key: "group_ids", Type: "string[]", Optional: true},
 		{Key: "remove", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/resources/skills/content": {

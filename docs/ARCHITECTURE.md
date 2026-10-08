@@ -133,7 +133,7 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 | client → runtime | `_monkeyai/billing/account` `_monkeyai/billing/entries` | 当前账号的积分概览与分页消费记录；经 runtime 的 AgentApi 使用 OAuth 查询，金额保持十进制字符串，计费查询不启动引擎 |
 | client → runtime | `_monkeyai/feedback/submit` | 用户反馈：分类、正文、评分和最多 3 张截图（dataUrl）。runtime 按服务端同样的上限校验后解成字节，补上宿主给的客户端版本与平台，以 multipart 经 OAuth 提交 `/api/v1/feedback`；返回 `{data, error}` |
 | client → runtime | `_monkeyai/session/*`（rename、flags、model、thinking、compact、resources、skills、files、question） | 会话内的标题、置顶与归档、模型、思考深度、手动压缩上下文、资源选择、技能补全、文件预览与提问回答 |
-| client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户搜索 |
+| client → runtime | `_monkeyai/config/*` `_monkeyai/resources/*` `_monkeyai/preferences/*` `_monkeyai/projects/*`（list、create、update、move） `_monkeyai/workspace/*` `_monkeyai/runtime/*` `_monkeyai/users/search` `_monkeyai/groups/search` | 配置视图、资源目录与编辑、默认值、项目（顺序就是 projects.json 的数组顺序）、工作区文件与 Git、引擎重启与状态、共享用户与分组搜索 |
 | runtime → client | `session/update`（标准）`_monkeyai/session/state` `_monkeyai/session/request_cancelled` | 内容增量与轮次状态，携带事件序号用于快照衔接 |
 | runtime → client | `_monkeyai/session/tool_progress` `_monkeyai/session/tool_summary` | 引擎的工具摘要。进度快照按 sequence 原地替换、轮次结束清除，不持久化；批次小结随工具记录落盘，实时补挂到已发出的工具卡。两者都受 `_monkeyai/config/display/set` 的 `tool_summaries` 开关控制 |
 | runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主经自己的能力连接收到后释放该会话的浏览器、终端与预览 |
@@ -153,6 +153,9 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 输入框底栏通过“更多操作”打开两级操作菜单：主菜单提供添加附件、规则、专家、技能和工具，子菜单中分别选择具体项目。技能多选，工具按连接归组，专家单选角色。新建前的技能/工具改动通过 `session/new._meta.resourceChanges` 在首次调用前应用；会话内的选择只修改目标会话。专家身份独立于技能/工具开关，更换角色明确新建对话。
 
 技能命令补全在前端本地计算：新对话用草稿偏好，已有会话用运行时推送的会话资源状态（专家与启用偏好），两者共用同一条规则配合技能库得出命令名和描述，不向运行时或引擎查询。发送的 `/技能名 任务描述` 由引擎确定性展开，应用仍保留原始用户输入。当前后端不提供目录命令元数据；新对话 composer 明确勾选技能时通过内部 prepare 请求准备包，再从已校验包解析命令名和可调用性。五类目录按后端分页契约逐页读取，完整校验后一次发布；刷新不下载技能包。已有对话选择完成准备后，仅更新该会话的引擎资源。设置页按团队/我的/他人分享三个 Tab 分类，单列表格触底分批加载，右侧开关列设置新对话默认启用，工具栏可只查看默认技能；仅团队支持标签筛选，包进度独立增量通知。模型与调用密钥就绪不等待技能目录或下载。
+
+个人模型、规则、技能、连接器与专家共用共享弹窗，支持搜索用户或真实分组，跨类型选择合计最多 100 个对象。运行时通过 `GET /api/v1/groups` 搜索分组，向 `POST / DELETE /api/v1/resources/shares` 传递独立的 `user_ids`、`group_ids`；不展开成员。`_monkeyai/resources/recipients` 返回 `{ users, groups }`，依据详情中的 `grants`（模型为 `authorization`）还原直接授权，`shared_groups` 提供名称与父组摘要并贯穿目录同步。父组授权覆盖后代组，成员变动由服务端动态判定；撤销一条授权不影响其他用户或分组授权。虚拟根组不能共享，接收方不能转共享。
+
 
 后台标为必选的规则在运行时恒定选中，不能通过会话开关关闭；其余规则使用会话 `resourcePreferences.enabled[rule/…]` 保存，没有显式选择时团队规则默认开启、个人规则跟随专家引用，设置页的开关改的是新会话的默认。规则正文集中同步到账号引擎目录的 `rules/team/`、`rules/user/`，不随会话复制或删除。创建、恢复和资源更新通过原生 `resource_config.rules` 传入文件路径、正文摘要版本与开关。引擎接受更新前读取规则，每次模型请求动态生成系统提示；不通过消息附件注入，不生成规则上下文缓存。加载失败进入资源状态，所选规则未就绪时阻止新消息。引擎采用上游新版实现，客户端不添加旧版兼容通路。
 

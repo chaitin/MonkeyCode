@@ -6,10 +6,26 @@ export type ResourceOrigin = 'server' | 'local' | 'builtin'
 
 export type ShareableResourceType = 'model' | 'rule' | 'skill' | 'connector' | 'expert'
 
+export interface GroupSummary {
+  id: string
+  name: string
+  /** 缺少分组摘要时保留 ID，仍可撤销授权。 */
+  parent_id?: string
+}
+
+export interface ShareTargets {
+  user_ids?: string[]
+  group_ids?: string[]
+}
+
+export interface ResourceRecipients {
+  users: UserSummary[]
+  groups: GroupSummary[]
+}
+
 /** POST / DELETE /api/v1/resources/shares；只读使用授权。 */
-export interface ShareResourcesInput {
+export interface ShareResourcesInput extends ShareTargets {
   resources: { type: ShareableResourceType; id: string }[]
-  user_ids: string[]
 }
 
 /** 资源归属与来源；服务端保留原始所有者字段，本机资源标记为 local。 */
@@ -21,6 +37,8 @@ export interface ResourceOwnership {
   user?: UserSummary | null
   /** 仅所有者可见的共享用户摘要。 */
   shared_users?: UserSummary[]
+  /** 仅所有者可见的直接共享分组，不展开成员。 */
+  shared_groups?: GroupSummary[]
   revision?: number
 }
 
