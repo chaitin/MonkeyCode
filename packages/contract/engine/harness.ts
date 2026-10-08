@@ -41,6 +41,24 @@ export interface ModelRequest {
   messages: ModelMessage[]
 }
 
+type ModelProtocol = 'openai_chat_completions' | 'openai_responses'
+
+interface ResponsesRequest {
+  model: string
+  stream?: boolean
+  instructions?: string
+  tools?: { name: string }[]
+  input: ModelMessage[]
+}
+
+/** Responses 场景只需文本回复；收到工具剧本时明确报错，不伪造工具事件。 */
+function replyResponses(response: ServerResponse, turn: ToolCall[] | string): void {
+  assert.equal(typeof turn, 'string', 'Responses test stub supports text replies only')
+  response.writeHead(200, { 'content-type': 'text/event-stream' })
+  response.write('data: ' + JSON.stringify({ type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: turn }) + '\n\n')
+  response.end('data: ' + JSON.stringify({ type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 10, output_tokens: 5 } } }) + '\n\n')
+}
+
 /** 模型替身的一轮应答：字符串是普通文本收尾，数组是工具调用 */
 export type Turn = (request: ModelRequest, step: number) => ToolCall[] | string
 
@@ -66,7 +84,7 @@ export interface ModelStub {
 }
 
 /** 模型替身：只有带工具表的流式请求算代理的一轮，交给剧本；标题摘要那类非流式请求回一句固定文本 */
-export async function startModel(turn: Turn): Promise<ModelStub> {
+export async function startModel(turn: Turn, protocol: ModelProtocol = 'openai_chat_completions'): Promise<ModelStub> {
   const requests: ModelRequest[] = []
   const errors: string[] = []
   let step = 0
@@ -74,12 +92,18 @@ export async function startModel(turn: Turn): Promise<ModelStub> {
     void (async () => {
       let text = ''
       for await (const chunk of request) text += chunk
-      if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return response.writeHead(404).end()
-      const body = JSON.parse(text) as ModelRequest
+      const responses = protocol === 'openai_responses'
+      if (request.method !== 'POST' || request.url !== (responses ? '/v1/responses' : '/v1/chat/completions')) return response.writeHead(404).end()
+      const raw = JSON.parse(text) as ResponsesRequest & ModelRequest
+      const body: ModelRequest = responses ? { model: raw.model, stream: raw.stream,
+        tools: (raw.tools as ResponsesRequest['tools'])?.map(tool => ({ function: { name: tool.name } })),
+        messages: [...(raw.instructions ? [{ role: 'system', content: raw.instructions }] : []), ...raw.input],
+      } : raw
+      const send = responses ? replyResponses : reply
       if (!body.stream) return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'summary', choices: [{ message: { role: 'assistant', content: 'Engine test' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } }))
-      if (!Array.isArray(body.tools) || body.tools.length === 0) return reply(response, 'Done.')
+      if (!Array.isArray(body.tools) || body.tools.length === 0) return send(response, 'Done.')
       requests.push(body)
-      reply(response, turn(body, ++step))
+      send(response, turn(body, ++step))
     })().catch((error: unknown) => {
       errors.push(String(error))
       if (!response.headersSent) response.writeHead(500).end(JSON.stringify({ error: String(error) }))
@@ -101,6 +125,7 @@ export async function startModel(turn: Turn): Promise<ModelStub> {
 
 export interface LiveOptions {
   turn: Turn
+  protocol?: ModelProtocol
   supportsVision?: boolean
   resources?: ControlPlaneOptions['resources']
 }
@@ -115,9 +140,9 @@ export interface Live {
 
 /** 起真引擎的运行时：控制面把网关指到模型替身，页面连上并等第一次目录同步 */
 export async function liveRuntime(t: TestContext, options: LiveOptions): Promise<Live> {
-  const model = await startModel(options.turn)
+  const model = await startModel(options.turn, options.protocol)
   t.after(() => model.close())
-  const cp = await startControlPlane({ gateway: { baseUrl: model.url, protocol: 'openai_chat_completions', contextWindow: 32_000, maxOutput: 1000 },...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }), ...(options.resources ? { resources: options.resources } : {}) })
+  const cp = await startControlPlane({ gateway: { baseUrl: model.url, protocol: options.protocol ?? 'openai_chat_completions', contextWindow: 32_000, maxOutput: 1000 },...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }), ...(options.resources ? { resources: options.resources } : {}) })
   t.after(() => cp.close())
   const rt = await launchRuntime({
     engineBin: ENGINE_BIN,
