@@ -1,10 +1,10 @@
 import { importSkill, setExperts } from '../../../packages/runtime/src/engines/ohmyagent/config.ts'
-// Real Electron utilityProcess → built runtime → bundled engine. All data is temporary.
-// main 与 runtime 之间只有 init/ready：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
+// Real Electron main process → Go runtime (monkeyai-runtime serve) → bundled engine. All data is temporary.
+// main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
 // 页面一侧：隐藏窗口加载 app://monkeyai，用真实 Chromium 的 WebSocket 连运行时的本机 HTTP 面；外来来源的页面必须被拒。
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,11 +15,12 @@ import { electronEnvironment } from './electron-environment.mjs'
 const require = createRequire(import.meta.url)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const desktop = join(root, 'apps/desktop')
-const entry = readFileSync(join(desktop, 'out/main/index.js'), 'utf8').match(/const runtimeEntry = .*?"(\.\/[^"\n]+\.js)"/)
-assert.ok(entry, 'Build desktop before running its resource smoke test')
-const worker = resolve(desktop, 'out/main', entry[1])
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]
-const engine = join(desktop, 'resources/bin', `${platform}-${process.arch}`, process.platform === 'win32' ? 'ohmyagent.exe' : 'ohmyagent')
+const bin = join(desktop, 'resources/bin', `${platform}-${process.arch}`)
+const engine = join(bin, process.platform === 'win32' ? 'ohmyagent.exe' : 'ohmyagent')
+const runtime = join(bin, process.platform === 'win32' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
+assert.ok(existsSync(runtime), 'Build the Go runtime (pnpm runtime:go) before running the desktop resource smoke test')
+assert.ok(existsSync(engine), 'Build the engine (pnpm engine) before running the desktop resource smoke test')
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-desktop-resources-'))
 const profile = join(directory, 'profile')
 const skillSource = join(directory, 'skill-source')
@@ -58,11 +59,13 @@ const server = createServer(async (request, response) => {
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 url = 'http://127.0.0.1:' + server.address().port
-const options = { profile, worker, engine, serverUrl: url }
+const options = { profile, runtime, engine, serverUrl: url }
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
-const { app, utilityProcess, BrowserWindow, protocol } = require('electron');
+const { app, BrowserWindow, protocol } = require('electron');
+const { spawn } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const options = ${JSON.stringify(options)};
 app.setName('MonkeyAI Resource Test');
 app.setPath('userData', require('node:path').join(__dirname, 'data'));
@@ -84,18 +87,26 @@ const inPage = (win, args) => win.webContents.executeJavaScript('(' + pageClient
 app.whenReady().then(async () => {
   app.dock?.hide();
   protocol.handle('app', () => new Response('<!doctype html><title>MonkeyAI</title>', { headers: { 'content-type': 'text/html' } }));
-  const child = utilityProcess.fork(options.worker, ['--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: 'pipe' });
+  // 像 src/main/runtime.ts 一样拉起 Go 运行时：init 行经 stdin，ready 状态行从 stdout 读
+  const token = randomBytes(32).toString('base64url');
+  const child = spawn(options.runtime, ['serve', '--profile-dir', options.profile, '--engine-bin', options.engine], { stdio: ['pipe', 'pipe', 'pipe'] });
   let logs = '';
   child.stderr.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
-  child.stdout.on('data', chunk => { logs += chunk; process.stderr.write(chunk); });
-  let code = 1, socket;
+  let code = 1, socket, pending = '';
   const timer = setTimeout(() => { child.kill(); app.exit(2); }, 40000);
   child.on('exit', () => { clearTimeout(timer); app.exit(code); });
-  child.on('message', async message => {
-    if (message.type !== 'ready') return;
+  child.stdout.on('data', chunk => {
+    pending += chunk;
+    let newline;
+    while ((newline = pending.indexOf('\\n')) !== -1) {
+      const line = pending.slice(0, newline); pending = pending.slice(newline + 1); logs += line + '\\n';
+      let event; try { event = JSON.parse(line); } catch { continue; }
+      if (event.event === 'ready') onReady({ port: event.port, token });
+    }
+  });
+  async function onReady(http) {
     try {
-      const http = message.http;
-      assert.ok(http && Number.isInteger(http.port) && typeof http.token === 'string' && http.token.length >= 43, 'the runtime reports its local HTTP surface');
+      assert.ok(Number.isInteger(http.port) && http.port > 0, 'the runtime reports its local HTTP port');
       assert.ok(!require('node:fs').readFileSync(require('node:path').join(options.profile, 'credentials.enc.json'), 'utf8').includes('fixture-access'), 'handed-over tokens are sealed before ready');
       socket = new WebSocket('ws://127.0.0.1:' + http.port + '/acp', ['monkeyai.v1', 'monkeyai.token.' + http.token]);
       await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('main websocket refused')); });
@@ -148,11 +159,11 @@ app.whenReady().then(async () => {
       console.log(JSON.stringify({ ok: true, engine: status.engine.version, revision: history.session.resourceRevision, messages: history.messages.length, websocket }));
       code = 0;
     } catch (error) { console.error(error.stack); }
-    finally { socket?.close(); child.kill(); }
-  });
-  // 刚登录的 token 与旧版本存在 main 那边的网关密钥随 init 交给 runtime
+    finally { socket?.close(); child.stdin.end(); }
+  }
+  // 刚登录的 token 与旧版本存在 main 那边的网关密钥随 init 交给 runtime（独立运行与迁移用的通道；桌面端的登录由 login 子命令直接落盘）
   const credentials = { server: options.serverUrl, tokens: { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: '2099-01-01T00:00:00.000Z' }, gatewayKey: { id: 'fixture-key', api_key: 'fixture-gateway-secret', key_prefix: 'fixture', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null } };
-  child.postMessage({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), credentials, webOrigin: 'app://monkeyai' });
+  child.stdin.write(JSON.stringify({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), token, credentials, webOrigin: 'app://monkeyai' }) + '\\n');
 });
 `)
 const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })

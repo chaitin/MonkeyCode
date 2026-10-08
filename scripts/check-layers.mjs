@@ -19,7 +19,7 @@ const IMPORT_RE = /(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"]([^'"]+)['"
 /** 每个包允许依赖的工作区包；没有列出的包名一律不许 */
 const WORKSPACE_RULES = {
   'apps/web': ['@monkeyai/protocol', '@monkeyai/host-bridge', '@monkeyai/ui'],
-  'apps/desktop': ['@monkeyai/runtime', '@monkeyai/design-provider', '@monkeyai/host-bridge', '@monkeyai/protocol', '@monkeyai/capability-kit'],
+  'apps/desktop': ['@monkeyai/design-provider', '@monkeyai/host-bridge', '@monkeyai/protocol', '@monkeyai/capability-kit'],
   'apps/design-provider': ['@monkeyai/protocol', '@monkeyai/capability-kit'],
   'apps/browser-extension': ['@monkeyai/protocol'],
   'packages/runtime': ['@monkeyai/protocol'],

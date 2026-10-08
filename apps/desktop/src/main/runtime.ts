@@ -1,13 +1,11 @@
-import { existsSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
-import { join } from 'node:path'
-import { app, utilityProcess, type UtilityProcess, type WebContents } from 'electron'
-import runtimeEntry from '@monkeyai/runtime?modulePath'
-import { credentialHandoff, currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setCredentialsHook, setLogoutHook, type CredentialHandoff } from './accounts'
+import { app, type WebContents } from 'electron'
+import { currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
 import { handle, none } from './ipc'
 import { runtimeOutputLogger } from './logging'
-import { resourcesDir } from './paths'
-import { runtimeDebugArguments } from './runtime-debug'
+import { engineBin, runtimeBin } from './runtime-bin'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
@@ -23,11 +21,12 @@ export function setSessionDeletedListener(listener: typeof onSessionDeleted): vo
 let onEndpoint: (endpoint: RuntimeEndpoint | null) => void = () => {}
 export function setRuntimeEndpointListener(listener: typeof onEndpoint): void { onEndpoint = listener }
 
-// 运行时监督：按当前账号的 profile 目录拉起 packages/runtime（utilityProcess），账号切换时重启。
-// 与运行时之间只有启动时的 init/ready 一来一回（HostLink）；之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，
-// 地址与 token 由 runtime:endpoint 交给页面，main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
-// 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时优雅等待后强杀，保证同一 profile 只有一个运行时。
-// 引擎二进制：打包后在 Resources/bin/ohmyagent，开发时由运行时按 PATH 查找（或 MONKEYAI_OHMYAGENT_BIN）。
+// 运行时监督：按当前账号的 profile 目录拉起 Go 内核 `monkeyai-runtime serve`（docs/RUNTIME-ARCHITECTURE.md 第 5 节），账号切换时重启。
+// 与运行时之间只有启动时的一来一回：init 行（参数、数据密钥、本机连接 token）经 stdin 交过去，它起好本机 HTTP 面后在 stdout 报
+// {"event":"ready","port"}。之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，地址与 token 由 runtime:endpoint 交给页面，
+// main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
+// 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时关 stdin（运行时视同宿主离开）并优雅等待，过期强杀，保证同一 profile 只有一个运行时。
+// 二进制的位置见 runtime-bin.ts。
 
 export type RuntimeStatus = 'stopped' | 'starting' | 'ready' | 'exited'
 
@@ -38,7 +37,7 @@ const STOP_KILL_MS = 3_000
 const READY_TIMEOUT_MS = 20_000
 const LOGOUT_TIMEOUT_MS = 10_000
 
-let child: UtilityProcess | null = null
+let child: ChildProcess | null = null
 let status: RuntimeStatus = 'stopped'
 let activeProfile: string | null = null
 let activeServerUrl: string | null = null
@@ -64,24 +63,48 @@ export function runtimeFailed(): boolean {
   return isCircuitOpen(restart, Date.now())
 }
 
-function engineBin(): string | undefined {
-  if (process.env.MONKEYAI_OHMYAGENT_BIN) return process.env.MONKEYAI_OHMYAGENT_BIN
-  const name = process.platform === 'win32' ? 'ohmyagent.exe' : 'ohmyagent'
-  // 打包后在 Resources/bin；开发时用 scripts/engine.mjs 编到 resources/bin/<os>-<arch> 的那份，都没有才回退 PATH
-  const osName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
-  const candidate = app.isPackaged ? join(process.resourcesPath, 'bin', name) : join(resourcesDir, 'bin', `${osName}-${process.arch}`, name)
-  return existsSync(candidate) ? candidate : undefined
-}
-
 function settleReadyWaiters(error?: Error): void {
   for (const waiter of readyWaiters.splice(0)) error ? waiter.reject(error) : waiter.resolve()
 }
 
-/** ready 消息里的本机 HTTP 面；格式不对按没有处理 */
-function runtimeEndpoint(http: unknown): RuntimeEndpoint | null {
-  const { port, token } = (http ?? {}) as { port?: unknown; token?: unknown }
-  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535 || typeof token !== 'string' || !token) return null
+/** ready 状态行里的端口；格式不对按没有处理 */
+function runtimeEndpoint(port: unknown, token: string): RuntimeEndpoint | null {
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
   return { httpBase: `http://127.0.0.1:${port}`, token }
+}
+
+type Logger = ReturnType<typeof runtimeOutputLogger>
+
+/** stdout 的一行：JSON 状态行按事件处理，别的照常进日志 */
+function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Logger): void {
+  const line = raw.trim()
+  if (!line) return
+  let event: { event?: unknown; port?: unknown; version?: unknown } | null = null
+  if (line.startsWith('{')) {
+    try { event = JSON.parse(line) } catch { event = null }
+  }
+  if (!event || event.event !== 'ready') {
+    logger.write(line + '\n')
+    return
+  }
+  // 同一账号改地址时旧进程可能仍在退出，它的状态行不再算数
+  if (child !== proc) return
+  const ready = runtimeEndpoint(event.port, token)
+  if (!ready) {
+    // 页面和 main 只经本机 HTTP 面连运行时：报不出端口就当它没起来，按崩溃处理
+    console.error('[main] runtime reported ready without a usable port; restarting it')
+    forceKill(proc)
+    return
+  }
+  status = 'ready'
+  endpoint = ready
+  // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
+  restart = recordReady()
+  // 端口可以进日志，token 不行
+  console.log(`[main] runtime ${typeof event.version === 'string' && event.version ? event.version + ' ' : ''}ready at ${endpoint.httpBase}`)
+  capabilities?.connect(endpoint)
+  onEndpoint(endpoint)
+  settleReadyWaiters()
 }
 
 async function start(account: Account): Promise<void> {
@@ -91,55 +114,39 @@ async function start(account: Account): Promise<void> {
   activeAccountId = account.id
   activeProfile = profile
   activeServerUrl = account.server.url
-  const bin = engineBin()
-  const execArgv = runtimeDebugArguments(app.isPackaged, process.env.MONKEYAI_RUNTIME_INSPECT_PORT)
-  // 先读密钥：钥匙串锁定时直接把原因抛给 runtime:endpoint，不留下已激活却无人使用的浏览器运行时
-  const dataKey = getDataKey(account.id), handoff = credentialHandoff(account.id)
+  // 二进制和密钥先拿好：拿不到（没编译、钥匙串锁定）直接把原因抛给 runtime:endpoint，不留下已激活却无人使用的浏览器运行时
+  const bin = runtimeBin()
+  const engine = engineBin()
+  const dataKey = getDataKey(account.id)
   // 浏览器服务按账号激活；runtime 就绪后由能力连接按它的描述符注册浏览器能力
   await activateBrowserRuntime(account.id)
   if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); return }
+  // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
-  // 刚登录的 token 随 init 交给运行时，它落盘后才报 ready，那时再删掉 auth.json 里的副本
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(handoff ? { credentials: handoff.credentials } : {}) }
-  const args = ['--profile-dir', profile, ...(bin ? ['--engine-bin', bin] : [])]
-  const proc = utilityProcess.fork(runtimeEntry, args, {
-    serviceName: 'monkeyai-runtime',
-    ...(execArgv.length ? { execArgv } : {}),
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONKEYAI_PROFILE_DIR: profile },
-  })
+  const token = randomBytes(32).toString('base64url')
+  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin }
+  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child = proc
-  if (execArgv.length) console.log('[main] runtime inspector enabled; connect through chrome://inspect')
-  // 运行时与引擎的输出按行进日志文件并回显到控制台；init 消息里的密钥不走这条路
+  // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')
   const stderr = runtimeOutputLogger('stderr')
-  proc.stdout?.on('data', (d: Buffer) => stdout.write(d))
   proc.stderr?.on('data', (d: Buffer) => stderr.write(d))
-  proc.on('message', (message: { type?: string; http?: unknown }) => {
-    // 同一账号改地址时旧进程可能仍在退出，它的消息不再算数
-    if (child !== proc || message?.type !== 'ready') return
-    const ready = runtimeEndpoint(message.http)
-    if (!ready) {
-      // 页面和 main 只经本机 HTTP 面连运行时：报不出地址就当它没起来，按崩溃处理
-      console.error('[main] runtime reported ready without a usable local HTTP surface; restarting it')
-      forceKill(proc)
-      return
+  // 运行时已经退出时再写 stdin 会 EPIPE，不算事
+  proc.stdin?.on('error', () => {})
+  let pending = ''
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    pending += String(chunk)
+    let newline: number
+    while ((newline = pending.indexOf('\n')) !== -1) {
+      onStdoutLine(proc, token, pending.slice(0, newline), stdout)
+      pending = pending.slice(newline + 1)
     }
-    status = 'ready'
-    endpoint = ready
-    // 运行时已经把交过去的凭据落盘
-    handoff?.release()
-    // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
-    restart = recordReady()
-    // 端口可以进日志，token 不行
-    console.log(`[main] runtime ready at ${endpoint.httpBase}`)
-    capabilities?.connect(endpoint)
-    onEndpoint(endpoint)
-    settleReadyWaiters()
   })
-  // 启动参数经消息给，不走环境变量：数据密钥不能泄漏给引擎和它拉起的子进程
-  proc.postMessage(init)
-  proc.on('exit', (code) => {
+  let gone = false
+  const onGone = (code: number | null) => {
+    if (gone) return
+    gone = true
+    if (pending.trim()) stdout.write(pending + '\n')
     stdout.flush()
     stderr.flush()
     console.log(`[main] runtime exited with code ${code}`)
@@ -154,13 +161,21 @@ async function start(account: Account): Promise<void> {
     // 等 ready 的连接请求立刻失败，不必等到超时；页面会按自己的节奏重连
     settleReadyWaiters(new Error(ErrorCode.runtimeExited))
     if (isCircuitOpen(restart, Date.now())) console.error(`[main] runtime exited ${restart.failures} times in a row; pausing restarts`)
+  }
+  // 拉不起来（二进制坏了）没有 exit 事件，只有 error：按退出处理
+  proc.on('error', error => {
+    console.error(`[main] runtime could not be started: ${error.message}`)
+    onGone(null)
   })
+  proc.on('exit', code => onGone(code))
+  // 启动参数经 stdin 给，不走环境变量：数据密钥不能泄漏给引擎和它拉起的子进程
+  proc.stdin?.write(JSON.stringify(init) + '\n')
 }
 
-/** UtilityProcess.kill() 只发 SIGTERM；优雅期过后直接强杀（Windows 上 process.kill 即强制结束） */
-function forceKill(proc: UtilityProcess): void {
+/** 优雅期过后直接强杀（Windows 上 kill 本来就是强制结束） */
+function forceKill(proc: ChildProcess): void {
   try {
-    if (proc.pid) process.kill(proc.pid, 'SIGKILL')
+    proc.kill('SIGKILL')
   } catch {
     // 进程已经不在了
   }
@@ -196,6 +211,7 @@ function stop(): Promise<void> {
   activeServerUrl = null
   settleReadyWaiters(new Error(ErrorCode.runtimeStopped))
   if (!proc) return Promise.resolve()
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
   return new Promise((resolve) => {
     const timers: NodeJS.Timeout[] = []
     const done = () => {
@@ -209,8 +225,9 @@ function stop(): Promise<void> {
       forceKill(proc)
       timers.push(setTimeout(done, STOP_KILL_MS))
     }, STOP_GRACE_MS))
-    // 运行时收到 SIGTERM 会先让引擎优雅退出
-    proc.kill()
+    // 运行时把 stdin 关闭当作宿主离开，先让引擎优雅退出；SIGTERM 同义，Windows 上没有信号（kill 即强杀），只关 stdin
+    proc.stdin?.end()
+    if (process.platform !== 'win32') proc.kill('SIGTERM')
   })
 }
 
@@ -252,7 +269,7 @@ function whenReady(): Promise<void> {
 
 /**
  * 退出登录前让运行时撤销这台设备的网关密钥与 OAuth token、删掉它的凭据文件；最多等 10 秒。
- * 返回它是否确认做完；没确认（没起来、还在启动或退避中、超时）时由 main 用数据密钥打开它的凭据文件自己撤销。
+ * 返回它是否确认做完；没确认（没起来、还在启动或退避中、超时）时由 main 用数据密钥让 logout 子命令撤销。
  * 没就绪的运行时先停掉：它起来后还会把内存里的凭据写回文件，不能让它在 main 删完之后又写一份
  */
 async function logoutRuntime(): Promise<boolean> {
@@ -276,14 +293,14 @@ async function logoutRuntime(): Promise<boolean> {
   }
 }
 
-/** 同一账号重新登录：新 token 直接交给就绪的运行时，不重启、不打断正在跑的任务；交不过去返回 false，调用方改走重启交接 */
-async function adoptRuntimeCredentials(accountId: string, credentials: CredentialHandoff['credentials']): Promise<boolean> {
-  if (!capabilities || status !== 'ready' || activeAccountId !== accountId) return false
+/** 同一账号、同一地址重新登录：login 子命令已经写好凭据文件，让就绪的运行时重读，不重启、不打断正在跑的任务 */
+async function reloadRuntimeCredentials(accountId: string, server: string): Promise<boolean> {
+  if (!capabilities || status !== 'ready' || activeAccountId !== accountId || activeServerUrl !== server) return false
   try {
-    await capabilities.request(M.authCredentials.name, credentials)
+    await capabilities.request(M.authCredentials.name, { server })
     return true
   } catch (error) {
-    console.warn(`[main] runtime did not take the new credentials: ${(error as Error).message}`)
+    console.warn(`[main] runtime did not reload the credentials: ${(error as Error).message}`)
     return false
   }
 }
@@ -303,7 +320,7 @@ export async function runtimeRequest<T>(method: string, params: unknown): Promis
 async function readyRuntime(sender: WebContents): Promise<RuntimeEndpoint> {
   await syncRuntimeToAccount()
   // 熔断中不拉起；页面按这个错误文本提示用户，稍后再试
-  if (!child) throw new Error(runtimeFailed() ? ErrorCode.runtimeFailed : ErrorCode.noActiveAccount)
+  if (!child) throw new Error(runtimeFailed() ? ErrorCode.runtimeFailed : currentAccount() ? ErrorCode.runtimeExited : ErrorCode.noActiveAccount)
   await whenReady()
   if (!child || status !== 'ready' || !endpoint || sender.isDestroyed()) throw new Error(ErrorCode.runtimeUnavailable)
   return endpoint
@@ -327,7 +344,7 @@ export function setupRuntime(options: { webOrigin: string }): void {
     return transition
   })
   setLogoutHook(logoutRuntime)
-  setCredentialsHook(adoptRuntimeCredentials)
+  setReloadCredentialsHook(reloadRuntimeCredentials)
   // 页面要运行时的本机 HTTP 面：token 只交给我们自己窗口的主 frame（handle 已校验来源）
   handle('runtime:endpoint', none, event => readyRuntime(event.sender))
   app.on('before-quit', () => {

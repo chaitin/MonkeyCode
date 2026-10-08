@@ -72,6 +72,12 @@ jobs:
           pnpm engine
           pnpm --filter @monkeyai/runtime test
 
+      # 桌面端跑的是 Go 内核：Go 自己的单测、方法表核对，再让契约套件对它跑一遍
+      - name: Build and test the Go runtime
+        run: |
+          pnpm test:runtime-go
+          pnpm contract:go
+
       - name: Test web
         run: pnpm --filter @monkeyai/web test
 

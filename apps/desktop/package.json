@@ -35,7 +35,6 @@
     "@monkeyai/design-provider": "workspace:*",
     "@monkeyai/host-bridge": "workspace:*",
     "@monkeyai/protocol": "workspace:*",
-    "@monkeyai/runtime": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^24",
     "@types/semver": "^7.7.1",

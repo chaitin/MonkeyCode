@@ -8,18 +8,21 @@ import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { Normalizer } from './normalize.ts'
 import { Wire, type WireOptions } from './wire.ts'
 
-// 起一个被测的 runtime 进程。现在只有 TS 内核：fork packages/runtime/src/index.ts，parentPort 由
-// parent-port-shim 在 fork 的 IPC 上模拟，和 Electron 宿主一样发 init、收 ready。Go 内核换成 stdin 交钥匙、
-// stdout 报状态行后，只需要在这里加一种启动方式，场景与金样不动。
+// 起一个被测的 runtime 进程。TS 内核：fork packages/runtime/src/index.ts，parentPort 由
+// parent-port-shim 在 fork 的 IPC 上模拟，和 Electron 宿主一样发 init、收 ready。
+// CONTRACT_KERNEL=go 时起 Go 内核（apps/runtime）：像桌面宿主一样 stdin 第一行交 init（含 token），stdout 状态行报端口；
+// 二进制默认取 pnpm runtime:go 编到 apps/desktop/resources/bin/<os>-<arch>/ 的那份，MONKEYAI_RUNTIME_BIN 可以指定别的。
 // 引擎是假引擎（packages/runtime/src/test-helpers/fake-engine.ts），用一个包装脚本当作引擎可执行文件交给 --engine-bin。
-// CONTRACT_KERNEL=go 时起 Go 内核（apps/runtime，MONKEYAI_RUNTIME_BIN 指定二进制）：stdin 第一行交 init（含 token），stdout 状态行报端口。
+// 场景与金样对两个内核相同。
 
 const RUNTIME_ENTRY = fileURLToPath(new URL('../../runtime/src/index.ts', import.meta.url))
 const PARENT_PORT_SHIM = fileURLToPath(new URL('../../runtime/src/test-helpers/parent-port-shim.ts', import.meta.url))
 export const FAKE_ENGINE = fileURLToPath(new URL('../../runtime/src/test-helpers/fake-engine.ts', import.meta.url))
 /** 被测内核：ts（默认）或 go */
 export const KERNEL = process.env.CONTRACT_KERNEL === 'go' ? 'go' : 'ts'
-const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN ?? fileURLToPath(new URL('../../../apps/runtime/bin/monkeyai-runtime', import.meta.url))
+const OS_NAMES: Record<string, string> = { darwin: 'mac', win32: 'win', linux: 'linux' }
+const TARGET = `${OS_NAMES[process.platform] ?? process.platform}-${process.arch}`
+const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN ?? fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/monkeyai-runtime${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
 
 /** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项 */
 const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'USERPROFILE']

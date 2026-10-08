@@ -9,7 +9,6 @@ import { join } from 'node:path'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/main/credentials.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const tokens = { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: '2099-01-01T00:00:00Z' }
 
 function fixture(t, platform = 'linux') {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-credentials-'))
@@ -35,16 +34,16 @@ function fixture(t, platform = 'linux') {
   return { api: module.exports, dir, path: join(dir, 'auth.json'), setAvailable: value => { available = value }, setBackend: value => { backend = value }, failEncryption: () => { encryptionFails = true } }
 }
 
-test('credential writes fail closed without secure storage, including Linux basic_text and unknown backends', t => {
+test('data key writes fail closed without secure storage, including Linux basic_text and unknown backends', t => {
   const f = fixture(t)
   f.setAvailable(false)
-  assert.throws(() => f.api.sealTokens(tokens), /系统安全存储不可用/)
   assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
+  assert.throws(() => f.api.requireSecureStorage(), /系统安全存储不可用/)
   f.setAvailable(true)
   for (const backend of ['basic_text', 'unknown']) {
     f.setBackend(backend)
-    assert.throws(() => f.api.sealTokens(tokens), /系统安全存储不可用/)
-    assert.equal(f.api.openTokens({ cipher: 'none', data: Buffer.from(JSON.stringify(tokens)).toString('base64') }), null)
+    assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
+    assert.equal(f.api.openString({ cipher: 'none', data: Buffer.from('fixture-data-key').toString('base64') }), null)
   }
   assert.deepEqual(readdirSync(f.dir), [])
 })
@@ -53,9 +52,9 @@ test('supported Linux backends and native macOS/Windows storage round-trip throu
   const linux = fixture(t)
   for (const backend of ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']) {
     linux.setBackend(backend)
-    const sealed = linux.api.sealTokens(tokens)
+    const sealed = linux.api.sealString('fixture-data-key')
     assert.equal(sealed.cipher, 'safeStorage')
-    assert.deepEqual(linux.api.openTokens(sealed), tokens)
+    assert.equal(linux.api.openString(sealed), 'fixture-data-key')
   }
   for (const platform of ['darwin', 'win32']) {
     const f = fixture(t, platform)
@@ -66,24 +65,30 @@ test('supported Linux backends and native macOS/Windows storage round-trip throu
   }
 })
 
-test('legacy credentials are atomically re-encrypted while preserving tokens, gateway data and the original data key', t => {
+// 旧版本的 main 自己登录，token 与网关密钥暂存在 auth.json 里等着交给运行时；登录搬进运行时后这份副本作废，迁移时丢掉
+test('legacy files are atomically re-encrypted: the data key survives, tokens and gateway keys the old main kept are dropped', t => {
   const f = fixture(t)
   const plain = value => ({ cipher: 'none', data: Buffer.from(value).toString('base64') })
-  const file = { loggedIn: true, user: { id: 'fixture' }, server: { url: 'https://fixture.invalid' }, tokens: plain(JSON.stringify(tokens)), dataKey: plain('original-data-key'), gatewayKey: plain('{"api_key":"fixture-gateway"}') }
+  const file = { loggedIn: true, user: { id: 'fixture' }, server: { url: 'https://fixture.invalid' }, tokens: plain('{"accessToken":"fixture-access"}'), dataKey: plain('original-data-key'), gatewayKey: plain('{"api_key":"fixture-gateway"}') }
   writeFileSync(f.path, JSON.stringify(file))
   const result = f.api.readAuthFile(f.path)
-  assert.deepEqual(f.api.openTokens(result.tokens), tokens)
   assert.equal(f.api.openString(result.dataKey), 'original-data-key')
-  assert.equal(f.api.openString(result.gatewayKey), '{"api_key":"fixture-gateway"}')
+  assert.deepEqual(Object.keys(result).sort(), ['dataKey', 'loggedIn', 'server', 'user'])
+  assert.equal(result.loggedIn, true, 'the account stays signed in; the runtime holds the credentials from now on')
   const disk = readFileSync(f.path, 'utf8')
   assert.equal(disk.includes('fixture-access'), false)
-  assert.equal(disk.includes(file.tokens.data), false)
+  assert.equal(disk.includes('fixture-gateway'), false)
+  assert.equal(disk.includes(file.dataKey.data), false)
   assert.equal(disk.includes('"none"'), false)
   assert.deepEqual(JSON.parse(disk), result)
   assert.deepEqual(f.api.readAuthFile(f.path), result)
-  assert.equal(readFileSync(f.path, 'utf8'), disk)
+  assert.equal(readFileSync(f.path, 'utf8'), disk, 'a second read changes nothing')
   if (process.platform !== 'win32') assert.equal(statSync(f.path).mode & 0o777, 0o600)
   assert.deepEqual(readdirSync(f.dir), ['auth.json'])
+  // 不迁移的读取原样返回，不碰文件
+  writeFileSync(f.path, JSON.stringify(file))
+  assert.deepEqual(f.api.readAuthFile(f.path, false), file)
+  assert.equal(readFileSync(f.path, 'utf8'), JSON.stringify(file))
 })
 
 test('locked storage, corrupt legacy keys and migration failures preserve the existing file', t => {
@@ -103,6 +108,7 @@ test('locked storage, corrupt legacy keys and migration failures preserve the ex
   assert.throws(() => f.api.readAuthFile(f.path), /credentials_locked/)
   assert.equal(readFileSync(f.path, 'utf8'), corrupt)
   assert.deepEqual(readdirSync(f.dir), ['auth.json'])
+  assert.equal(f.api.readAuthFile(join(f.dir, 'missing.json')), null)
 })
 
 test('unversioned safeStorage records migrate without replacing their data key', t => {

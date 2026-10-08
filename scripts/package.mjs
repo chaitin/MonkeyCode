@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
+import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 
@@ -53,6 +54,7 @@ export function resolveUpdateFeed(base, target) {
 export function packageCommands(project, target, feedUrl, notesFile) {
   return [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
+    { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译浏览器连接', cwd: project, args: [join(project, 'scripts/browser-native-host.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
@@ -128,6 +130,14 @@ export function verifyBrowserPayload(project, target, output = join(project, 'ap
   console.log('[package] 浏览器扩展与连接组件核对通过')
 }
 
+/** 桌面端拉起的是 Go 运行时：产物里必须带着目标平台的 monkeyai-runtime，否则装上后登录和会话都起不来 */
+export function verifyRuntimePayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const executable = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin', target.os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
+  if (!binaryMatchesTarget(executable, target)) throw new Error(`安装包缺少目标平台的运行时二进制：${executable}`)
+  console.log('[package] 运行时二进制核对通过')
+}
+
 // sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
 export function verifyNativeModules(project, target, output = join(project, 'apps/desktop/dist')) {
   const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -167,6 +177,10 @@ async function main() {
       const helper = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host')
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)
     }
+    if (label === '编译 runtime') {
+      const runtime = runtimeBinaryPath(root, target)
+      if (!binaryMatchesTarget(runtime, target)) throw new Error(`运行时的平台或架构不匹配：${runtime}`)
+    }
   }
   run(commands[0])
   const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')
@@ -174,6 +188,7 @@ async function main() {
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
   verifyWebPayload(root, target)
+  verifyRuntimePayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败

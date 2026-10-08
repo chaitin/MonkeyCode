@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 账号索引与登录态常驻内存：热路径不读盘，凭据迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
+// 账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -16,7 +16,6 @@ const bridgePath = fileURLToPath(new URL('../../../packages/host-bridge/src/inde
 const userId = '00000000-0000-4000-8000-000000000010'
 const otherId = '00000000-0000-4000-8000-000000000020'
 const server = { kind: 'private', url: 'https://server.invalid' }
-const tokenSet = label => ({ accessToken: `${label}-access`, refreshToken: `${label}-refresh`, expiresAt: '2099-01-01T00:00:00Z' })
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 function loadModule(path, dependencies = {}) {
@@ -35,19 +34,23 @@ function fixture(t) {
   const fs = { ...realFs, readFileSync: (...args) => { reads.count++; return realFs.readFileSync(...args) } }
   const handlers = new Map()
   const webContents = { mainFrame: {} }
-  const window = { webContents }
+  const window = { webContents, isMinimized: () => false, show() {}, focus() {} }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
-    app: { getPath: () => dir, on: () => {} },
+    app: { getPath: () => dir, on: () => {}, getLocale: () => 'zh-CN', focus: () => {} },
     ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) },
-    BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) },
-    shell: {},
+    BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null), getAllWindows: () => [window] },
+    shell: { openExternal: async () => {} },
     safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
   const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, 'node:fs': fs })
-  const oauth = { loginWithBrowser: async () => ({ user: { id: userId, name: 'User' }, tokens: tokenSet('login') }), cancelLogin: () => {}, discoverEndpoints: async url => ({ token: url + '/oauth/token' }), revokeToken: async () => {} }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './oauth': oauth, './ipc': ipc })
+  const cli = {
+    LoginError: class LoginError extends Error {},
+    runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
+    runLogout: async () => {},
+  }
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(realFs.readFileSync(authPath(id), 'utf8'))
   const readIndex = () => JSON.parse(realFs.readFileSync(join(dir, 'accounts.json'), 'utf8'))
@@ -57,8 +60,9 @@ function fixture(t) {
     realFs.writeFileSync(join(dir, 'accounts.json'), JSON.stringify({ accounts: rows, currentId, lastServer: server }))
     for (const row of rows) {
       mkdirSync(join(dir, 'profiles', row.id), { recursive: true })
-      const tokens = legacy ? plain(JSON.stringify(tokenSet(row.id.slice(-2)))) : credentials.sealTokens(tokenSet(row.id.slice(-2)))
-      realFs.writeFileSync(authPath(row.id), JSON.stringify({ loggedIn: true, server, user: row.user, tokens, dataKey: credentials.sealString('data-key-' + row.id.slice(-2)) }))
+      const dataKey = legacy ? plain('data-key-' + row.id.slice(-2)) : credentials.sealString('data-key-' + row.id.slice(-2))
+      realFs.writeFileSync(authPath(row.id), JSON.stringify({ loggedIn: true, server, user: row.user, dataKey }))
+      realFs.writeFileSync(join(dir, 'profiles', row.id, 'credentials.enc.json'), '{"fixture":true}')
     }
   }
   return { accounts, handlers, credentials, reads, seed, readAuth, readIndex, call: (name, ...args) => handlers.get(name)(null, ...args) }
@@ -77,24 +81,21 @@ test('the hot path never touches the disk after startup', t => {
     assert.equal(f.call('accounts:list').currentId, userId)
     assert.equal(f.accounts.getDataKey(userId), 'data-key-10')
   }
-  assert.equal(f.accounts.credentialHandoff(userId).credentials.tokens.accessToken, '10-access')
   assert.equal(f.reads.count, 0, 'account state and login state are served from memory')
-  f.accounts.credentialHandoff(userId).release()
-  assert.equal(f.accounts.credentialHandoff(userId), null)
-  assert.equal(f.accounts.isLoggedIn(userId), true, 'handing the tokens to the runtime keeps the account signed in')
-  assert.equal(f.reads.count, 0, 'writes update the memory copy instead of re-reading the file')
-  assert.equal(JSON.parse(readFileSync(join(f.accounts.profileDir(userId), 'auth.json'), 'utf8')).tokens, undefined)
 })
 
-test('legacy credentials migrate at startup for the current account and at login, but not on ordinary reads', t => {
+test('legacy data keys migrate at startup for the current account and at login, but not on ordinary reads', async t => {
   const f = fixture(t)
   f.seed([userId, otherId], userId, { legacy: true })
   const untouched = readFileSync(join(f.accounts.profileDir(otherId), 'auth.json'), 'utf8')
   f.accounts.setupAccounts()
-  assert.equal(f.readAuth(userId).tokens.cipher, 'safeStorage', 'the current account is upgraded once at startup')
+  assert.equal(f.readAuth(userId).dataKey.cipher, 'safeStorage', 'the current account is upgraded once at startup')
   assert.equal(f.accounts.isLoggedIn(otherId), true)
   assert.equal(f.accounts.getDataKey(otherId), 'data-key-20')
   assert.equal(readFileSync(join(f.accounts.profileDir(otherId), 'auth.json'), 'utf8'), untouched, 'other accounts keep their file until they log in')
+  await f.call('auth:login', server)
+  assert.equal(f.readAuth(userId).dataKey.cipher, 'safeStorage')
+  assert.equal(f.accounts.getDataKey(userId), 'data-key-10', 'logging in keeps the data key that protects the existing local data')
 })
 
 test('logging out while the user switches accounts keeps the newly selected account current', async t => {
@@ -107,13 +108,13 @@ test('logging out while the user switches accounts keeps the newly selected acco
   await tick()
   const switched = await f.call('accounts:switch', otherId)
   assert.equal(switched.account.id, otherId)
-  resume()
+  resume(true)
   const result = await pending
   assert.equal(result.account?.id, otherId, 'the logout result reflects the account selected meanwhile')
   assert.equal(f.readIndex().currentId, otherId)
-  assert.equal(f.readAuth(userId).loggedIn, false, 'the account that logged out lost its tokens')
-  assert.equal(f.readAuth(userId).tokens, undefined)
-  assert.equal(f.credentials.openTokens(f.readAuth(otherId).tokens).accessToken, '20-access', 'the other account keeps its tokens')
+  assert.equal(f.readAuth(userId).loggedIn, false, 'the account that logged out lost its credentials')
+  assert.equal(realFs.existsSync(join(f.accounts.profileDir(userId), 'credentials.enc.json')), false)
+  assert.equal(realFs.existsSync(join(f.accounts.profileDir(otherId), 'credentials.enc.json')), true, 'the other account keeps its credentials')
   assert.equal(f.accounts.isLoggedIn(userId), false)
   assert.equal(f.accounts.isLoggedIn(otherId), true)
 })

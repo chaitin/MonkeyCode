@@ -706,7 +706,7 @@
       "name": "_monkeyai/auth/credentials",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。server 必须是 runtime 正在用的服务器",
+      "summary": "宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。只给 server 表示凭据已由 login 子命令写进凭据文件，runtime 重读并入。server 必须是 runtime 正在用的服务器",
       "params": {
         "fields": {
           "server": {

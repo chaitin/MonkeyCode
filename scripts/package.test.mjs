@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { dirname, join } from 'node:path'
+import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { runtimeBinaryPath } from './runtime-go.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
@@ -32,7 +33,13 @@ test('package defaults to the host and applies Linux aliases and explicit archit
     assert.deepEqual(commands.at(-1).args.slice(-2), ['--publish', 'never'])
     assert.equal(commands.filter(command => command.args.includes('--run')).length, 4)
     assert.deepEqual(commands.find(command => command.label === '编译浏览器连接').args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
+    // Go 运行时随安装包编译，目标与引擎一致，放在引擎旁边的目录里
+    const runtime = commands.find(command => command.label === '编译 runtime')
+    assert.deepEqual(runtime.args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
+    assert.ok(runtime.args[0].endsWith('runtime-go.mjs'))
+    assert.equal(runtimeBinaryPath('/project', target), '/project/apps/desktop/resources/bin/linux-x64/monkeyai-runtime')
   }
+  assert.equal(runtimeBinaryPath('/project', { os: 'win', arch: 'x64' }), '/project/apps/desktop/resources/bin/win-x64/monkeyai-runtime.exe')
   assert.equal(parsePackageArgs(['-w', '--x64'], mac).os, 'win')
   assert.equal(parsePackageArgs(['-m', '--arm64'], mac).os, 'mac')
   assert.ok(packageCommands('/project', parsePackageArgs(['-l', '--dir'], mac)).at(-1).args.includes('--dir'))
@@ -122,6 +129,23 @@ test('a frontend left incomplete by a concurrent build fails packaging instead o
   writeFileSync(join(web, 'assets/index-1s6xy5CH.js'), 'export {}')
   assert.deepEqual(webPayloadProblems(web), [])
   verifyWebPayload(root, target)
+})
+
+test('a package without the Go runtime for its target is rejected', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  for (const target of [{ os: 'mac', arch: 'arm64' }, { os: 'win', arch: 'x64' }, { os: 'linux', arch: 'x64' }]) {
+    const bin = join(dirname(webPayloadDir(join(root, 'apps/desktop/dist'), target)), 'bin')
+    mkdirSync(bin, { recursive: true })
+    assert.throws(() => verifyRuntimePayload(root, target), /运行时二进制/)
+    const executable = join(bin, target.os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
+    // 别的平台或架构的二进制同样不行
+    writeFileSync(executable, binary(target.os, target.arch === 'x64' ? 'arm64' : 'x64'))
+    assert.throws(() => verifyRuntimePayload(root, target), /运行时二进制/)
+    writeFileSync(executable, binary(target.os, target.arch))
+    verifyRuntimePayload(root, target)
+  }
 })
 
 test('an index without any script or stylesheet is rejected, and other targets are checked independently', t => {

@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { safeStorage } from 'electron'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
-import type { TokenSet } from './oauth'
 
-// 凭据只使用系统安全存储；旧格式在安全存储可用时原子迁移，保留原有数据密钥。
+// main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
+// 旧格式在安全存储可用时原子迁移，保留原有数据密钥；旧版本暂存在 auth.json 里、还没交给运行时的 token 一并丢掉。
 
-export interface SealedTokens {
+export interface Sealed {
   cipher: 'safeStorage' | 'none'
   data: string
   version?: 1
@@ -28,28 +28,12 @@ export function requireSecureStorage(): void {
     : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启 MonkeyAI。')
 }
 
-export function sealTokens(tokens: TokenSet): SealedTokens {
-  return sealString(JSON.stringify(tokens))
-}
-
-export function openTokens(sealed: SealedTokens | undefined): TokenSet | null {
-  if (!sealed) return null
-  try {
-    const json = openString(sealed)
-    if (json === null) return null
-    const t = JSON.parse(json) as TokenSet
-    return typeof t.accessToken === 'string' && typeof t.refreshToken === 'string' ? t : null
-  } catch {
-    return null
-  }
-}
-
-export function sealString(value: string): SealedTokens {
+export function sealString(value: string): Sealed {
   requireSecureStorage()
   return { cipher: 'safeStorage', version: 1, data: safeStorage.encryptString(value).toString('base64') }
 }
 
-export function openString(sealed: SealedTokens | undefined): string | null {
+export function openString(sealed: Sealed | undefined): string | null {
   if (!sealed || !isSecureStorageAvailable()) return null
   try {
     const raw = Buffer.from(sealed.data, 'base64')
@@ -66,25 +50,30 @@ export interface AuthFile {
   loggedIn: boolean
   user: unknown
   server: unknown
-  tokens?: SealedTokens
-  /** 本 profile 的数据密钥（base64 的 32 字节），用于本地 MCP；退出登录不删 */
-  dataKey?: SealedTokens
-  /** 网关调用密钥的 JSON，由 main 使用 safeStorage 加密，renderer 不可读取。 */
-  gatewayKey?: SealedTokens
+  /** 本 profile 的数据密钥（base64 的 32 字节）：运行时用它封凭据文件与本机 MCP 配置；退出登录不删 */
+  dataKey?: Sealed
 }
+
+/** 旧版本 main 暂存在 auth.json 里的字段；运行时接手登录后不再有 */
+const LEGACY_KEYS = ['tokens', 'gatewayKey'] as const
 
 export function readAuthFile(path: string, migrate = true): AuthFile | null {
   try {
-    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile
+    const file = JSON.parse(readFileSync(path, 'utf8')) as AuthFile & Partial<Record<(typeof LEGACY_KEYS)[number], unknown>>
     if (!migrate || !isSecureStorageAvailable()) return file
     const upgraded = { ...file }
     let changed = false
-    for (const key of ['tokens', 'dataKey', 'gatewayKey'] as const) {
-      const value = file[key]
-      if (!value || (value.cipher === 'safeStorage' && value.version === 1)) continue
+    const value = file.dataKey
+    if (value && !(value.cipher === 'safeStorage' && value.version === 1)) {
       const plaintext = openString(value)
       if (plaintext === null) throw new CodedError(ErrorCode.credentialsLocked)
-      upgraded[key] = sealString(plaintext)
+      upgraded.dataKey = sealString(plaintext)
+      changed = true
+    }
+    for (const key of LEGACY_KEYS) {
+      if (!(key in upgraded)) continue
+      // 这份 token 从没交给过运行时（登录后它一直没起来），运行时现在自己登录，旧副本作废
+      delete upgraded[key]
       changed = true
     }
     if (changed) {
