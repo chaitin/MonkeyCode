@@ -52,11 +52,11 @@ export function setReloadCredentialsHook(fn: typeof reloadCredentials): void {
 //     profiles/<accountId>/   每个稳定账号独立的本机数据：
 //       auth.json               登录态：用户、服务器、数据密钥（见 credentials.ts）
 //       credentials.enc.json    runtime 保管的 token 与网关密钥，用数据密钥加密（docs/RUNTIME-ARCHITECTURE.md 第 7 节）
-//       runtime/                运行时数据：会话、事件日志、产物索引
+//       runtime.lock            runtime：同一 profile 只跑一个运行时的锁；credentials.lock 是改写凭据文件的短事务锁
+//       runtime/                运行时数据：会话与事件日志（sessions/）、账号资源与引擎数据、本机 MCP 配置密文（ohmyagent/）
 //       prefs.json              默认模型 ID、本机目录和规则
 //       drafts.json             各输入框里没发出去的文字和附件
-//       mcp.enc.json            本机 MCP 配置密文
-//       packages/               服务端技能包缓存
+//       projects.json           本机项目；workspaces/ 是普通对话的工作区
 //   Partitions/                Electron 内置浏览器分区，按稳定账号 ID 隔离
 //
 // 新账号 accountId = user.id；已有账号复用原 ID。服务器地址更新不改变 profile。

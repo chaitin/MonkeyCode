@@ -10,7 +10,7 @@ import (
 )
 
 // 投影：直接消费引擎原始 JSON-RPC 事件，生成展示用的消息与工具记录；实时持久化和恢复重放共用，不依赖 ACP 通知。
-// 与 packages/runtime/src/store/session-projector.ts 逐条对应。
+// 与原 TS 内核（已删除）的 packages/runtime/src/store/session-projector.ts 逐条对应。
 
 type pendingTurn struct {
 	id           string

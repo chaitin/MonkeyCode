@@ -1,5 +1,5 @@
 // Package discovery 替前端直连服务商：列出可选型号，以及对某个型号发一次最小请求确认能调通；
-// 另有本机 MCP 的连接探测（probe.go）。与 packages/runtime/src/server/{model-discovery,mcp-probe}.ts 对应。
+// 另有本机 MCP 的连接探测（probe.go）。与原 TS 内核（已删除）的 packages/runtime/src/server/{model-discovery,mcp-probe}.ts 对应。
 //
 // renderer 受 CSP 与 CORS 限制发不出这些请求，由运行时代发；密钥只在当次请求里使用：
 // 不落盘、不进日志，不跟随跳转带到别的主机，也不出现在返回的错误说明里。

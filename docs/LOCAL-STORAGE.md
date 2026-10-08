@@ -26,7 +26,7 @@
 引擎的内部配置 `name` 使用资源 ID，无需 alias 字段。
 
 模型和思考深度是会话选项。新建对话与已有对话共用输入区的一个选择框：一级菜单按团队、我的、共享分组，点击模型名称立即切换，并恢复该模型上次选择的深度；没有记忆时统一使用“中”。模型行右侧的思考入口可选配深度，点击已选模型保留当前会话深度。选择框和模型行显示等级，上下文紧邻模型，以圆环呈现，悬停查看精确用量。
-思考菜单按内置引擎的型号能力生成，不用接入协议直接推断档位。DeepSeek 通过 Anthropic 接口时也提供 minimal/low/medium/high/xhigh，不显示不支持的 max；未知型号沿用对应引擎 Provider 的通用范围。仅支持开关的型号显示“开启/关闭”，不支持关闭的型号不提供关闭选项。默认优先使用 medium，不支持 medium 时使用该型号的首个可用档位；没有档位的型号只传 enabled。菜单、选择记忆及运行时校验共用 `@monkeyai/protocol/thinking`，能力数据由 `scripts/engine.mjs` 从同次编译的 OhMyAgent `internal/provider/models.json` 提取到 `packages/protocol/src/engine-models.json`，并记录源码版本；同一份表也带上下文、输出上限与图片输入，经 `@monkeyai/protocol/model-capabilities` 供新增模型时预填。
+思考菜单按内置引擎的型号能力生成，不用接入协议直接推断档位。DeepSeek 通过 Anthropic 接口时提供 minimal 到 max 六档（档位来自引擎的能力表，引擎更新后随之变）；未知型号沿用对应引擎 Provider 的通用范围。仅支持开关的型号显示“开启/关闭”，不支持关闭的型号不提供关闭选项。默认优先使用 medium，不支持 medium 时使用该型号的首个可用档位；没有档位的型号只传 enabled。菜单、选择记忆及运行时校验共用 `@monkeyai/protocol/thinking`，能力数据由 `scripts/engine.mjs` 从同次编译的 OhMyAgent `internal/provider/models.json` 提取到 `packages/protocol/src/engine-models.json`，并记录源码版本；同一份表也带上下文、输出上限与图片输入，经 `@monkeyai/protocol/model-capabilities` 供新增模型时预填。
 历史选择按账号、模型资源 ID 保存在本机 `prefs.json.model_thinking`，由 `_monkeyai/preferences/model-thinking/set` 更新；它只用于下次选择模型的初始值，不修改其它会话。新建、恢复、切换模型及配置刷新都携带该会话自己的 `model_config.thinking`。已有活动会话修改深度通过引擎原生 `session/setThinking`，成功后更新记录和选择记忆；失败保留原值。执行中的会话暂时禁止修改模型与深度，后续输入等待配置操作结束。设置页只管理模型资源。
 
 Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限按钮在“部分信任”和“完全信任”之间点击切换，分别使用引擎的 `auto` 与 `bypassPermissions`；部分信任自动执行常规操作，受保护操作需确认，完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，仅在用户点击时切换。
@@ -193,7 +193,7 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 
 ## 验证
 
-`pnpm test:runtime-go` 跑 Go 内核的单元测试（并发读改写、身份与凭据文件、签名地址、方法表），`pnpm contract` 用假引擎跑协议与存储金样（会话日志、分页、残缺尾部、重建与只读回放、存储格式冻结），`pnpm contract:engine` 用真引擎跑工具、专家与附件场景。
+`pnpm test:runtime-go` 跑 Go 内核的单元测试（并发读改写、身份与凭据文件、签名地址、方法表），`pnpm contract` 用假引擎跑协议与存储金样（会话日志与按游标分页、从事件日志重建投影、存储格式冻结），`pnpm contract:engine` 用真引擎跑工具、专家与附件场景。
 `pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
 资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。Go 内核没有 stdio / 环境变量入口（独立运行的密钥来源是 S5 剩下的项）。
 

@@ -66,7 +66,7 @@ type DisplayPreferences struct {
 // LocalConfig 读写 profile 根下的本机文件。
 type LocalConfig struct {
 	ProfileDir string
-	// mu 串行化每一次读改写：RPC 请求并发执行，prefs.json、drafts.json、mcp.enc.json 都是整文件改写
+	// mu 串行化每一次读改写：RPC 请求并发执行，prefs.json、drafts.json、本机 MCP 配置密文都是整文件改写
 	mu         sync.Mutex
 	prefsFile  string
 	draftsFile string

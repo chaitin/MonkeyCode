@@ -24,7 +24,7 @@ import (
 //
 // 访问的收放与引擎同步：preparing 在引擎采用新配置之前，只收窄不放宽；active 在采用之后给出实际访问。
 // 能力没应答时：从未启用过它的会话记日志放过，不挡普通对话；启用过的会话必须得到应答，否则失败关闭。
-// 与 packages/runtime/src/capabilities/sessions.ts 对应。
+// 与原 TS 内核（已删除）的 packages/runtime/src/capabilities/sessions.ts 对应。
 
 // CapabilityScope 是会话在装配时可见的身份；新建会话在拿到 ID 之前没有 ID。
 type CapabilityScope struct {

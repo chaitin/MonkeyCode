@@ -1,6 +1,6 @@
 // Package capability 是能力协议的登记与清单（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
 // 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
-// 与 packages/protocol/src/capabilities.ts、packages/runtime/src/capabilities/registry.ts 对应。
+// 与 packages/protocol/src/capabilities.ts 与原 TS 内核（已删除）的 packages/runtime/src/capabilities/registry.ts 对应。
 package capability
 
 import (

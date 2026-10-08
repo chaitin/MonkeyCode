@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeServer 是测试用的 stdio MCP 服务器，由测试二进制自己扮演（同 packages/runtime/src/test-helpers/fake-mcp-server.ts）：
+// fakeServer 是测试用的 stdio MCP 服务器，由测试二进制自己扮演（同原 TS 内核的 fake-mcp-server.ts）：
 // 一行一个 JSON-RPC。剧本：
 //
 //	ok          initialize、分两页的 tools/list；stdin 关闭就退出

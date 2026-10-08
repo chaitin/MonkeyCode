@@ -10,7 +10,7 @@ import (
 )
 
 // 引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
-// 与 packages/runtime/src/engines/ohmyagent/{tool-display,task-notification,compaction,errors,tool-summary}.ts 对应；
+// 与原 TS 内核（已删除）的 packages/runtime/src/engines/ohmyagent/{tool-display,task-notification,compaction,errors,tool-summary}.ts 对应；
 // 实时翻译与历史投影必须共用这些函数，否则同一条内容在实时和刷新之后显示得不一样。
 
 func str(value any) string {

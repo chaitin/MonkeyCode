@@ -1,5 +1,5 @@
 // Package billing 是账号级的只读查询（积分与计费状态）与反馈提交。
-// 与 packages/runtime/src/server/{billing-client,feedback-client}.ts 对应：失败放在 {data, error} 信封里，
+// 与原 TS 内核（已删除）的 packages/runtime/src/server/{billing-client,feedback-client}.ts 对应：失败放在 {data, error} 信封里，
 // 服务端返回的正文可能含内部字段，格式不对的原因只进 runtime 日志。
 package billing
 
