@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -70,7 +71,7 @@ func storageName(name string, index int) string {
 	if len(suffix) > 16 {
 		suffix = suffix[:16]
 	}
-	return strings.TrimFunc(string(rune('0'+index+1)), unicode.IsSpace) + "-" + short + suffix
+	return strconv.Itoa(index+1) + "-" + short + suffix
 }
 
 // stageAttachments 把附件拷进工作区；失败时整批丢弃。
@@ -201,20 +202,18 @@ func leftPad(value string, width int) string {
 	return value
 }
 
-// fileURLToPath 把 file:// 地址变成本机路径。
+// fileURLToPath 把 file:// 地址变成本机路径，按 Node 的 fileURLToPath 语义：Windows 上去掉盘符前的分隔符、接受 UNC，
+// 别的主机名与编码过的分隔符拒绝。
 func fileURLToPath(value string) (string, error) {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Scheme != "file" {
 		return "", errors.New("not a file URL")
 	}
-	path, err := url.PathUnescape(parsed.Path)
+	path, err := store.FileURLToPath(value)
 	if err != nil {
 		return "", err
 	}
-	if parsed.Host != "" && parsed.Host != "localhost" {
-		return "", errors.New("remote file URL")
-	}
-	return filepath.FromSlash(path), nil
+	return path, nil
 }
 
 // defaultWorkspaceID 给普通对话建独立工作区时的目录名。

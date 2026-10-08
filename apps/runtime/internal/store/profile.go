@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -173,8 +174,13 @@ func projectName(input any) (string, error) {
 	return name, nil
 }
 
+// projectsMu 串行化 projects.json 的读改写：RPC 请求并发执行
+var projectsMu sync.Mutex
+
 // CreateProject 新建书签：同一个文件夹只能加一次。
 func CreateProject(profileDir string, nameInput, cwdInput any) (*Project, error) {
+	projectsMu.Lock()
+	defer projectsMu.Unlock()
 	name, err := projectName(nameInput)
 	if err != nil {
 		return nil, err
@@ -201,6 +207,8 @@ func CreateProject(profileDir string, nameInput, cwdInput any) (*Project, error)
 
 // MoveProject 调整顺序：把 id 插到 beforeID 前面，toEnd 表示移到末尾；文件里的数组顺序就是侧栏顺序。
 func MoveProject(profileDir, id string, beforeID string, toEnd bool) ([]Project, error) {
+	projectsMu.Lock()
+	defer projectsMu.Unlock()
 	projects, err := readProjects(profileDir)
 	if err != nil {
 		return nil, err
@@ -240,6 +248,8 @@ func MoveProject(profileDir, id string, beforeID string, toEnd bool) ([]Project,
 
 // UpdateProject 改名、换文件夹，或记住侧栏是否展开、任务怎么排。
 func UpdateProject(profileDir string, input map[string]any) (*Project, error) {
+	projectsMu.Lock()
+	defer projectsMu.Unlock()
 	id, _ := input["id"].(string)
 	projects, err := readProjects(profileDir)
 	if err != nil {
@@ -293,6 +303,8 @@ func UpdateProject(profileDir string, input map[string]any) (*Project, error) {
 
 // RemoveProject 只删这条书签：会话自己记着 projectId，匹配不上就回到主列表。
 func RemoveProject(profileDir, id string) ([]Project, error) {
+	projectsMu.Lock()
+	defer projectsMu.Unlock()
 	projects, err := readProjects(profileDir)
 	if err != nil {
 		return nil, err

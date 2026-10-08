@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
@@ -65,6 +66,8 @@ type DisplayPreferences struct {
 // LocalConfig 读写 profile 根下的本机文件。
 type LocalConfig struct {
 	ProfileDir string
+	// mu 串行化每一次读改写：RPC 请求并发执行，prefs.json、drafts.json、mcp.enc.json 都是整文件改写
+	mu         sync.Mutex
 	prefsFile  string
 	draftsFile string
 	mcpFile    string
@@ -108,6 +111,8 @@ func (l *LocalConfig) DefaultModel() string {
 
 // SetDefaultModel 记住默认模型；空字符串清除。
 func (l *LocalConfig) SetDefaultModel(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	var value any
 	if id != "" {
 		value = id
@@ -132,6 +137,8 @@ func (l *LocalConfig) ModelThinking() map[string]engine.Thinking {
 
 // RememberThinking 记住某模型下次的思考深度。
 func (l *LocalConfig) RememberThinking(model string, thinking engine.Thinking) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	all := l.ModelThinking()
 	all[model] = thinking
 	return l.patch(map[string]any{"model_thinking": all})
@@ -152,6 +159,8 @@ func (l *LocalConfig) AdditionalDirectories() []string {
 
 // SetAdditionalDirectories 保存额外目录（去空、去重）。
 func (l *LocalConfig) SetAdditionalDirectories(dirs []string) ([]string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	seen := map[string]bool{}
 	clean := []string{}
 	for _, dir := range dirs {
@@ -176,6 +185,8 @@ func (l *LocalConfig) MyRules() string {
 
 // SetMyRules 保存本机规则；空内容删除文件。
 func (l *LocalConfig) SetMyRules(content string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	path := LocalRulesFile(l.ProfileDir)
 	if strings.TrimSpace(content) == "" {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -211,6 +222,8 @@ func (l *LocalConfig) ResourcePreferences() ResourcePreferences {
 
 // SetResourcePreferences 保存默认选择（先校验）。
 func (l *LocalConfig) SetResourcePreferences(value ResourcePreferences) (ResourcePreferences, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	clean, err := ValidateResourcePreferences(value)
 	if err != nil {
 		return ResourcePreferences{}, err
@@ -232,6 +245,8 @@ func (l *LocalConfig) DisplayPreferences() DisplayPreferences {
 
 // SetDisplayPreferences 修改展示偏好。
 func (l *LocalConfig) SetDisplayPreferences(toolSummaries *bool) (DisplayPreferences, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	current := l.DisplayPreferences()
 	if toolSummaries != nil {
 		current.ToolSummaries = *toolSummaries
@@ -248,6 +263,8 @@ func (l *LocalConfig) LastWorkspace() string {
 
 // SetLastWorkspace 记住最近的工作目录。
 func (l *LocalConfig) SetLastWorkspace(path string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	return l.patch(map[string]any{"last_workspace": path})
 }
 
@@ -258,6 +275,8 @@ func (l *LocalConfig) Drafts() (*DraftBook, error) { return Drafts(l.ProfileDir)
 
 // SetDraft 保存或清除一个输入框的草稿；draft 为 nil 表示清除。
 func (l *LocalConfig) SetDraft(sessionID, newSession string, draft *RawDraft) (*DraftBook, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	book, err := l.Drafts()
 	if err != nil {
 		return nil, err
@@ -293,6 +312,8 @@ func (l *LocalConfig) SetDraft(sessionID, newSession string, draft *RawDraft) (*
 
 // ForgetSessionDraft：会话删了，它的草稿也没有意义了。
 func (l *LocalConfig) ForgetSessionDraft(sessionID string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	book, err := l.Drafts()
 	if err != nil {
 		return err
@@ -474,6 +495,8 @@ func withStoredSecrets(definition MCPServer, previous *MCPServer) MCPServer {
 
 // SetMcp 保存本机 MCP：同名服务器里值为空串的 header/env 键保留已保存的值，非空覆盖，缺失即删除。
 func (l *LocalConfig) SetMcp(servers []MCPServer) ([]MCPServer, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.ephemeral {
 		return nil, errors.New("MONKEYAI_DATA_KEY is required to save local MCP configuration: without it nothing encrypted can be persisted")
 	}

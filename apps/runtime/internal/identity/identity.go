@@ -612,6 +612,19 @@ func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
 	return found
 }
 
+// loginWrote 在续期的结果写回之前再看一眼文件：login 子命令可能趁续期在途时替这个账号写了另一套 token，
+// 文件为准，旧 lineage 续出来的结果不能盖掉它。
+func (i *Identity) loginWrote(known *TokenSet) *Credentials {
+	if i.o.Ephemeral || i.o.AccessToken != "" {
+		return nil
+	}
+	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	if err != nil || !i.usable(stored) || stored.Tokens.RefreshToken == known.RefreshToken {
+		return nil
+	}
+	return stored
+}
+
 // Rejected 由控制面客户端在拿到 401 时调用：这把 access token 服务端不认了（服务端撤销、重新登录换了一套而这边还没重读）。
 // 把它记成已到期，再按常规路径取一次 token：先看文件（login 可能换了新的），再续期；返回新的 access token，拿不到返回空。
 // 一分钟内换来的 token 又被拒就不再换，交给用户重新登录，免得每个请求都去续期。
@@ -690,8 +703,14 @@ func (i *Identity) fresh(ctx context.Context) string {
 		i.o.Log("access token refresh failed: " + code)
 		i.mu.Lock()
 		defer i.mu.Unlock()
-		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录
+		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录；续期在途时 login 写了新一套就换上它，不能把它删掉
 		if code == "invalid_grant" && i.current() != nil && i.current().Tokens == tokens {
+			if stored := i.loginWrote(tokens); stored != nil {
+				i.o.Log("adopting credentials written by a login")
+				i.state = stored
+				i.rejected = ""
+				return stored.Tokens.AccessToken
+			}
 			rest := &Credentials{Server: i.current().Server, GatewayKey: i.current().GatewayKey}
 			i.saveLocked(rest)
 			return ""
@@ -711,6 +730,17 @@ func (i *Identity) fresh(ctx context.Context) string {
 			return latest.Tokens.AccessToken
 		}
 		return ""
+	}
+	// 续期在途时 login 写了新一套：以文件为准，续出来的这套撤销
+	if stored := i.loginWrote(tokens); stored != nil {
+		go revokeTokens(context.Background(), endpoints, renewed)
+		i.o.Log("adopting credentials written by a login")
+		if stored.GatewayKey == nil {
+			stored.GatewayKey = latest.GatewayKey
+		}
+		i.state = stored
+		i.rejected = ""
+		return stored.Tokens.AccessToken
 	}
 	if rejected != "" {
 		// 这次续期是 401 逼出来的：换来的又被拒就不再换

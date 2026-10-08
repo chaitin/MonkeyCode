@@ -154,7 +154,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
-	if match := filesPath.FindStringSubmatch(path); match != nil && h.opts.Files != nil {
+	// /files 的路径按原样（仍带百分号编码）交给处理器，由它解码一次；r.URL.Path 已经解码过，再解一遍会把 100%.svg 这类名字弄坏
+	if match := filesPath.FindStringSubmatch(r.URL.EscapedPath()); match != nil && h.opts.Files != nil {
 		h.opts.Files(w, r, match[1], match[2])
 		return
 	}

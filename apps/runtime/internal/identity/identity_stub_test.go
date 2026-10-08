@@ -21,6 +21,8 @@ type oauthStub struct {
 	user    string
 	revoked []string
 	deleted []string
+	// tokenHook 在答复 token 端点之前调用；返回非空就以这个 OAuth 错误码拒绝
+	tokenHook func() string
 }
 
 func newOAuthStub(t *testing.T) *oauthStub {
@@ -38,6 +40,14 @@ func newOAuthStub(t *testing.T) *oauthStub {
 			redirect := r.URL.Query().Get("redirect_uri") + "?code=code&state=" + r.URL.Query().Get("state")
 			http.Redirect(w, r, redirect, http.StatusFound)
 		case r.URL.Path == "/oauth/token":
+			if stub.tokenHook != nil {
+				if code := stub.tokenHook(); code != "" {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+					return
+				}
+			}
 			stub.issued++
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", stub.issued), "refresh_token": fmt.Sprintf("refresh-%d", stub.issued), "expires_in": 1800})
@@ -215,5 +225,48 @@ func TestRejectedTokenIsReplacedFromTheFileOrRenewedOnce(t *testing.T) {
 	next, err = identity.Rejected(context.Background(), "mem-access")
 	if err != nil || next != "access-1" {
 		t.Fatalf("stale token: %q %v", next, err)
+	}
+}
+
+// 续期在途时 login 写了另一套 token：续期失败（invalid_grant）不能把它删掉，续期成功也不能把它盖掉
+func TestRefreshInFlightDoesNotClobberCredentialsWrittenByALogin(t *testing.T) {
+	for _, failure := range []string{"invalid_grant", ""} {
+		stub := newOAuthStub(t)
+		key := testKey(t)
+		dir := t.TempDir()
+		file := filepath.Join(dir, CredentialsFile)
+		identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+		identity.Adopt(&Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("old", time.Minute), GatewayKey: &GatewayKey{ID: "key-1", APIKey: "secret"}})
+		// 续期请求到达服务端的那一刻，login 刚写完新凭据（没有网关密钥：login 读文件时它还在）
+		stub.tokenHook = func() string {
+			if err := writeCredentials(file, key, &Credentials{Server: stub.server.URL, UserID: "user-1", Tokens: expiring("login", time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			return failure
+		}
+		token, err := identity.AccessToken(context.Background())
+		if err != nil || token != "login-access" {
+			t.Fatalf("[%q] after the refresh: %q %v", failure, token, err)
+		}
+		stored, err := ReadCredentials(file, key)
+		if err != nil || stored == nil || stored.Tokens == nil || stored.Tokens.RefreshToken != "login-refresh" {
+			t.Fatalf("[%q] the file written by the login was clobbered: %+v %v", failure, stored, err)
+		}
+		if failure == "" {
+			// 续出来的那套没人保管了：撤销
+			deadline := time.Now().Add(2 * time.Second)
+			for !contains(stub.revokedTokens(), "refresh-1") && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if !contains(stub.revokedTokens(), "refresh-1") {
+				t.Fatalf("the renewed set was not revoked: %v", stub.revokedTokens())
+			}
+			if identity.Key() == nil || identity.Key().ID != "key-1" {
+				t.Fatal("the gateway key held in memory was dropped")
+			}
+		}
+		if err := identity.Reload(); err != nil {
+			t.Fatalf("[%q] reload after the login: %v", failure, err)
+		}
 	}
 }
