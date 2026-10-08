@@ -36,11 +36,25 @@ func (i *Init) DataKeyBytes() ([]byte, error) {
 	return key, nil
 }
 
-// readInitLine 读 stdin 的第一行 init 消息，不校验字段。
-func readInitLine(r io.Reader) (*Init, error) {
-	reader := bufio.NewReaderSize(r, 1<<20)
+// NewReader 给 stdin 套一个行读取器：init 之后还要读别的行（login 的 save）时，所有行都得经同一个缓冲，
+// 否则第一次读把后面的行一起吞进缓冲就丢了。
+func NewReader(r io.Reader) *bufio.Reader {
+	return bufio.NewReaderSize(r, 1<<20)
+}
+
+// ReadLine 读一行 JSON 消息；EOF 时返回 io.EOF。
+func ReadLine(reader *bufio.Reader) ([]byte, error) {
 	line, err := reader.ReadBytes('\n')
 	if err != nil && (err != io.EOF || len(line) == 0) {
+		return nil, err
+	}
+	return line, nil
+}
+
+// readInitLine 读 stdin 的第一行 init 消息，不校验字段。
+func readInitLine(reader *bufio.Reader) (*Init, error) {
+	line, err := ReadLine(reader)
+	if err != nil {
 		return nil, fmt.Errorf("read init: %w", err)
 	}
 	var message struct {
@@ -57,10 +71,10 @@ func readInitLine(r io.Reader) (*Init, error) {
 	return &init, nil
 }
 
-// ReadKeyInit 是 login / logout 用的精简握手：stdin 第一行 {"type":"init","dataKey":…}，只要数据密钥；
+// ReadKeyInit 是 logout 用的精简握手：stdin 第一行 {"type":"init","dataKey":…}，只要数据密钥；
 // 密钥同样不走参数与环境变量。
 func ReadKeyInit(r io.Reader) (*Init, error) {
-	init, err := readInitLine(r)
+	init, err := readInitLine(NewReader(r))
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +84,58 @@ func ReadKeyInit(r io.Reader) (*Init, error) {
 	return init, nil
 }
 
+// ReadLoginInit 读 login 的 init 行：数据密钥可以没有（宿主在知道登录的是谁之后再经 save 行给），有就必须是 32 字节。
+func ReadLoginInit(reader *bufio.Reader) (*Init, error) {
+	init, err := readInitLine(reader)
+	if err != nil {
+		return nil, err
+	}
+	if init.DataKey != "" {
+		if _, err := init.DataKeyBytes(); err != nil {
+			return nil, err
+		}
+	}
+	return init, nil
+}
+
+// Save 是 login 在报出用户之后等宿主给的落盘指令：profile 目录与数据密钥。
+type Save struct {
+	ProfileDir string `json:"profileDir"`
+	DataKey    string `json:"dataKey"`
+}
+
+// ParseSave 解析 {"type":"save","profileDir":…,"dataKey":…}。
+func ParseSave(line []byte) (*Save, error) {
+	var message struct {
+		Type string `json:"type"`
+		Save
+	}
+	if err := json.Unmarshal(line, &message); err != nil {
+		return nil, fmt.Errorf("save is not JSON: %w", err)
+	}
+	if message.Type != "save" {
+		return nil, fmt.Errorf("expected save, got %q", message.Type)
+	}
+	if message.ProfileDir == "" {
+		return nil, errors.New("save has no profileDir")
+	}
+	key, err := base64.StdEncoding.DecodeString(message.DataKey)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("save has no usable data key")
+	}
+	save := message.Save
+	return &save, nil
+}
+
+// DataKeyBytes 解出 32 字节的数据密钥。
+func (s *Save) DataKeyBytes() []byte {
+	key, _ := base64.StdEncoding.DecodeString(s.DataKey)
+	return key
+}
+
 // ReadInit 读 stdin 的第一行；不是 init 消息时报错。
 func ReadInit(r io.Reader) (*Init, error) {
-	parsed, err := readInitLine(r)
+	parsed, err := readInitLine(NewReader(r))
 	if err != nil {
 		return nil, err
 	}

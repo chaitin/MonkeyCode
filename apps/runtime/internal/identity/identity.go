@@ -221,6 +221,7 @@ func ReadCredentials(file string, dataKey []byte) (*Credentials, error) {
 	}
 	var value struct {
 		Server     any             `json:"server"`
+		UserID     any             `json:"userId"`
 		Tokens     json.RawMessage `json:"tokens"`
 		GatewayKey *GatewayKey     `json:"gatewayKey"`
 	}
@@ -232,6 +233,10 @@ func ReadCredentials(file string, dataKey []byte) (*Credentials, error) {
 		return nil, errors.New("unsupported format")
 	}
 	out := &Credentials{Server: server, GatewayKey: value.GatewayKey}
+	// TS 内核写的文件没有 userId；Go 的 login 记下它，serve 据此拒绝别的用户留下的文件
+	if userID, ok := value.UserID.(string); ok {
+		out.UserID = userID
+	}
 	if len(value.Tokens) > 0 {
 		out.Tokens = parseTokenSet(value.Tokens)
 	}
@@ -610,8 +615,14 @@ func (i *Identity) fresh(ctx context.Context) string {
 		tokens = current.Tokens
 	}
 	i.mu.Unlock()
-	if server == "" || tokens == nil {
+	if server == "" {
 		return ""
+	}
+	if tokens == nil {
+		// 内存里没有 token（没登录过，或 refresh token 失效后丢掉了）：看一眼文件，login 子命令可能刚替这个账号登录过
+		if tokens = i.adoptFile(); tokens == nil {
+			return ""
+		}
 	}
 	left := time.Until(parseTime(tokens.ExpiresAt)).Milliseconds()
 	if left > refreshBeforeMs {
@@ -694,6 +705,53 @@ func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
 		return stored.Tokens.AccessToken, true
 	}
 	return "", false
+}
+
+// usable 判断文件里的凭据是不是这台服务器、这个账号的，而且带着 token。
+func (i *Identity) usable(stored *Credentials) bool {
+	if stored == nil || stored.Tokens == nil || stored.Server != i.o.ServerURL {
+		return false
+	}
+	return stored.UserID == "" || i.o.UserID == "" || stored.UserID == i.o.UserID
+}
+
+// adoptFile 在内存里没有 token 时读文件：login 子命令写的新凭据直接采用，不改写文件。
+func (i *Identity) adoptFile() *TokenSet {
+	if i.o.Ephemeral || i.o.AccessToken != "" {
+		return nil
+	}
+	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	if err != nil || !i.usable(stored) {
+		return nil
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if current := i.current(); current != nil && current.Tokens != nil {
+		return current.Tokens
+	}
+	i.o.Log("adopting credentials written by a login")
+	i.state = stored
+	return stored.Tokens
+}
+
+// Reload 由宿主在 login 子命令完成后调用：重读凭据文件并并入（规则同 Adopt）。
+// 文件没有、属于别的服务器或别的用户、没有 token 时报错，内存里的凭据不动。
+func (i *Identity) Reload() error {
+	if i.o.Ephemeral || i.o.AccessToken != "" {
+		return errors.New("credentials are not stored")
+	}
+	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	if err != nil {
+		return err
+	}
+	if stored == nil {
+		return errors.New("no credentials file")
+	}
+	if !i.usable(stored) {
+		return errors.New("credentials file is not usable by this runtime")
+	}
+	i.Adopt(stored)
+	return nil
 }
 
 // Logout 删掉本地凭据，再去服务端撤销 token；网关密钥要在这之前由 ConfigSync 撤销。

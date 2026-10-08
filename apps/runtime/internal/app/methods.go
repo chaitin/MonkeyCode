@@ -715,7 +715,15 @@ func (a *App) registerConfig() {
 		if handoff.Server != a.opts.ServerURL {
 			return nil, jsonrpc.InvalidParams("server_mismatch")
 		}
-		a.identity.Adopt(handoff)
+		if handoff.Tokens == nil && handoff.GatewayKey == nil {
+			// 只给 server：宿主刚用 login 子命令替这个账号登录，凭据在文件里，重读并入
+			if err := a.identity.Reload(); err != nil {
+				a.log("credentials reload failed: " + err.Error())
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "credentials_unavailable"}}
+			}
+		} else {
+			a.identity.Adopt(handoff)
+		}
 		if a.configSync != nil {
 			_ = a.configSync.Refresh(ctx)
 		}

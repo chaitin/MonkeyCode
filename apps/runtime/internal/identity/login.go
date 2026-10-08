@@ -149,11 +149,34 @@ type callbackResult struct {
 	err  error
 }
 
+// Session 是授权完成、还没落盘的登录结果：token 只在内存里，Save 落盘或 Discard 撤销。
+// 宿主在知道登录的是谁之后才能定 profile 目录与数据密钥（新账号的目录按用户 ID 建），所以授权与落盘分开。
+type Session struct {
+	User      *AuthUser
+	server    string
+	tokens    *TokenSet
+	endpoints Endpoints
+	log       func(string)
+}
+
 // Login 跑完整个授权码流程，把 token 封进 <profile>/credentials.enc.json，返回用户。
 func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 	if len(o.DataKey) != 32 {
 		return nil, &OAuthError{Code: "missing_data_key", Message: "data key must be 32 bytes"}
 	}
+	session, err := Authorize(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	if err := session.Save(o.ProfileDir, o.DataKey); err != nil {
+		session.Discard()
+		return nil, err
+	}
+	return session.User, nil
+}
+
+// Authorize 跑授权码流程到拿到用户为止；ProfileDir 与 DataKey 不用。
+func Authorize(ctx context.Context, o LoginOptions) (*Session, error) {
 	server, err := NormalizeServerURL(o.ServerURL)
 	if err != nil {
 		return nil, &OAuthError{Code: "invalid_server", Message: err.Error()}
@@ -260,7 +283,7 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 		return nil, err
 	}
 	// 拿到 token 之后的失败都要把它撤掉，不能留一套没人保管的凭据在服务端
-	discard := func(failure error) (*AuthUser, error) {
+	discard := func(failure error) (*Session, error) {
 		revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
 		defer cancelRevoke()
 		revokeTokens(revokeCtx, endpoints, tokens)
@@ -276,30 +299,51 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 	if o.ExpectUser != "" && user.ID != o.ExpectUser {
 		return discard(&OAuthError{Code: "user_mismatch", Message: "signed in as a different user"})
 	}
-	file := filepath.Join(o.ProfileDir, CredentialsFile)
-	next := &Credentials{Server: server, UserID: user.ID, Tokens: tokens}
-	previous, readErr := ReadCredentials(file, o.DataKey)
-	if readErr != nil {
-		log("previous credentials unreadable; replacing them")
+	return &Session{User: user, server: server, tokens: tokens, endpoints: endpoints, log: log}, nil
+}
+
+// Discard 撤销这次登录拿到的 token：拿到 token 之后的失败不能留一套没人保管的凭据在服务端。
+func (s *Session) Discard() {
+	revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
+	defer cancelRevoke()
+	revokeTokens(revokeCtx, s.endpoints, s.tokens)
+}
+
+// Save 把 token 封进 <profileDir>/credentials.enc.json；同一台服务器上同一个用户的网关密钥保留，被顶掉的 token 撤销。
+func (s *Session) Save(profileDir string, dataKey []byte) error {
+	if len(dataKey) != 32 {
+		return &OAuthError{Code: "missing_data_key", Message: "data key must be 32 bytes"}
 	}
-	if previous != nil && previous.Server == server {
+	if profileDir == "" {
+		return &OAuthError{Code: "missing_profile_dir", Message: "profile directory is required"}
+	}
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		return &OAuthError{Code: "profile_dir_unavailable", Message: err.Error()}
+	}
+	file := filepath.Join(profileDir, CredentialsFile)
+	next := &Credentials{Server: s.server, UserID: s.User.ID, Tokens: s.tokens}
+	previous, readErr := ReadCredentials(file, dataKey)
+	if readErr != nil {
+		s.log("previous credentials unreadable; replacing them")
+	}
+	if previous != nil && previous.Server == s.server {
 		// 同一台服务器、同一个用户的网关密钥保留（与 Identity.Adopt 一致）；别的用户留下的密钥不能接着用
-		if previous.UserID == "" || previous.UserID == user.ID {
+		if previous.UserID == "" || previous.UserID == s.User.ID {
 			next.GatewayKey = previous.GatewayKey
 		} else {
-			log("profile holds another user's gateway key; dropping it")
+			s.log("profile holds another user's gateway key; dropping it")
 		}
 		// 被顶掉的那套 token 顺手撤销，服务端不留孤儿
-		if previous.Tokens != nil && previous.Tokens.RefreshToken != tokens.RefreshToken {
+		if previous.Tokens != nil && previous.Tokens.RefreshToken != s.tokens.RefreshToken {
 			revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
-			revokeTokens(revokeCtx, endpoints, previous.Tokens)
+			revokeTokens(revokeCtx, s.endpoints, previous.Tokens)
 			cancelRevoke()
 		}
 	}
-	if err := writeCredentials(file, o.DataKey, next); err != nil {
-		return discard(&OAuthError{Code: "credentials_write_failed", Message: err.Error()})
+	if err := writeCredentials(file, dataKey, next); err != nil {
+		return &OAuthError{Code: "credentials_write_failed", Message: err.Error()}
 	}
-	return user, nil
+	return nil
 }
 
 func causeOf(ctx context.Context) error {

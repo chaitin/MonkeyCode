@@ -1,9 +1,11 @@
 // monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。三个子命令：
 //
 //	serve  --profile-dir <dir> --engine-bin <path>            stdin 第一行收 init（参数、数据密钥、token），起本机 HTTP 面，stdout 报 ready
-//	login  --server <url> --profile-dir <dir> [--no-browser] [--user <id>]
-//	       stdin 第一行收 {"type":"init","dataKey":…}，之后宿主要一直拿着 stdin（关闭即取消）；
-//	       stdout 先报 {"event":"authorize","url"}，完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}
+//	login  --server <url> [--profile-dir <dir>] [--no-browser] [--lang zh-CN|en-US] [--user <id>]
+//	       stdin 第一行收 {"type":"init","dataKey"?}，之后宿主要一直拿着 stdin（关闭即取消）；
+//	       stdout 先报 {"event":"authorize","url"}。给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘；
+//	       没给（desktop 托管：登录的是谁决定 profile）则拿到用户后报 {"event":"user","user"}，等 stdin 的
+//	       {"type":"save","profileDir","dataKey"} 再落盘。完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}
 //	logout --profile-dir <dir> [--server <url>]
 //	       stdin 第一行收数据密钥；撤销网关密钥与 token、删凭据文件，stdout 报 done
 //
@@ -96,27 +98,34 @@ func readDataKey() ([]byte, error) {
 func login(args []string) int {
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
 	server := flags.String("server", "", "control plane URL")
-	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
+	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory; leave it empty to let the host choose one after the user is known")
 	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
 	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
 	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	if *server == "" || *profileDir == "" {
-		logf("login needs --server and --profile-dir")
+	if *server == "" {
+		logf("login needs --server")
 		return 2
 	}
-	dataKey, err := readDataKey()
+	// init 之后 stdin 还会来 save 行，所有行都经同一个读取器
+	reader := host.NewReader(os.Stdin)
+	boot, err := host.ReadLoginInit(reader)
 	if err != nil {
 		logf("%v", err)
-		emit("error", map[string]any{"reason": "missing_data_key"})
+		emit("error", map[string]any{"reason": "invalid_init"})
 		return 2
 	}
-	if err := os.MkdirAll(*profileDir, 0o700); err != nil {
-		logf("profile dir: %v", err)
-		emit("error", map[string]any{"reason": "profile_dir_unavailable"})
-		return 1
+	// 目录定了就直接落盘（独立运行），密钥必须随 init 给；没定目录则授权后报出用户，等宿主的 save 行
+	direct := *profileDir != ""
+	var dataKey []byte
+	if direct {
+		if dataKey, err = boot.DataKeyBytes(); err != nil {
+			logf("%v", err)
+			emit("error", map[string]any{"reason": "missing_data_key"})
+			return 2
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -129,27 +138,24 @@ func login(args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	// stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done
+	// stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done。
+	// 之后的行只认 save 指令
+	lines := make(chan []byte, 1)
 	go func() {
-		buffer := make([]byte, 1024)
+		defer cancel()
 		for {
-			if _, err := os.Stdin.Read(buffer); err != nil {
-				cancel()
+			line, err := host.ReadLine(reader)
+			if err != nil {
 				return
+			}
+			select {
+			case lines <- line:
+			default:
+				logf("ignoring an unexpected stdin line")
 			}
 		}
 	}()
-	user, err := identity.Login(ctx, identity.LoginOptions{
-		ServerURL:   *server,
-		ProfileDir:  *profileDir,
-		DataKey:     dataKey,
-		Authorize:   func(url string) { emit("authorize", map[string]any{"url": url}) },
-		OpenBrowser: !*noBrowser,
-		Lang:        *lang,
-		ExpectUser:  *expectUser,
-		Log:         func(line string) { logf("%s", line) },
-	})
-	if err != nil {
+	fail := func(err error) int {
 		reason := failReason(err)
 		if ctx.Err() != nil && reason == "login_failed" {
 			reason = "cancelled"
@@ -158,7 +164,41 @@ func login(args []string) int {
 		emit("error", map[string]any{"reason": reason})
 		return 1
 	}
-	emit("done", map[string]any{"user": user})
+	session, err := identity.Authorize(ctx, identity.LoginOptions{
+		ServerURL:   *server,
+		Authorize:   func(url string) { emit("authorize", map[string]any{"url": url}) },
+		OpenBrowser: !*noBrowser,
+		Lang:        *lang,
+		ExpectUser:  *expectUser,
+		Log:         func(line string) { logf("%s", line) },
+	})
+	if err != nil {
+		return fail(err)
+	}
+	target := *profileDir
+	if !direct {
+		emit("user", map[string]any{"user": session.User})
+		select {
+		case line := <-lines:
+			save, err := host.ParseSave(line)
+			if err != nil {
+				logf("%v", err)
+				session.Discard()
+				emit("error", map[string]any{"reason": "invalid_save"})
+				return 2
+			}
+			target, dataKey = save.ProfileDir, save.DataKeyBytes()
+		case <-ctx.Done():
+			// 宿主在落盘前取消了（关了 stdin 或发了信号）：token 不能留在服务端
+			session.Discard()
+			return fail(&identity.OAuthError{Code: "cancelled", Message: "cancelled before the credentials were saved"})
+		}
+	}
+	if err := session.Save(target, dataKey); err != nil {
+		session.Discard()
+		return fail(err)
+	}
+	emit("done", map[string]any{"user": session.User})
 	return 0
 }
 
