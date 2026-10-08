@@ -40,7 +40,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   accounts.json                         main：账号索引、当前账号、上次服务器
   prefs.json                            main：主题、语言、面板状态、改过的快捷键、更新偏好
   profiles/<accountId>/
-    auth.json                           main：登录态、数据密钥的密文；刚登录的 token 交给 runtime 前暂存其中
+    auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
@@ -86,17 +86,17 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
-已有账号重新登录时，先停止使用该 profile 的 runtime，再保存新凭证，新 token 在下次启动时交给它。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
+已有账号在同一地址重新登录时 runtime 不停：`monkeyai-runtime login` 写好凭据文件后 main 让它重读（`_monkeyai/auth/credentials`）；换了地址才先停掉它。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
 
-OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器，与当前地址不一致时不使用。main 登录拿到的 token 先用 Electron safeStorage 加密暂存进 auth.json，经启动消息交给 runtime，runtime 落盘并报告就绪后 main 删掉这份副本；旧版本存在 auth.json 的网关调用密钥按同样方式迁过去。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7.1 节。
+OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器、哪个用户，与当前账号不一致时不使用。登录由 runtime 的 `login` 子命令完成：main 只打开系统浏览器、在知道登录的是谁之后定下 profile 与数据密钥，token 不经 main 的手。旧版本 main 自己登录时暂存在 auth.json 里、还没交给 runtime 的 token 在迁移时丢弃。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
-退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 兜底删文件，没交出去的 token 由 main 撤销。
-取消登录会中断端点发现、回调等待、token 交换及用户信息请求；账号保存前再次检查取消状态，旧请求不得写回登录信息。
+退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销，并兜底删文件。
+取消登录会关掉 login 子进程的 stdin：它中断回调等待与 token 交换，已拿到的 token 撤销；落盘指令写出之后只剩本机落盘，不再打断，凭据文件与账号索引不会对不上。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
 模型配置视图不会暴露网关密钥。
-数据密钥用于凭据文件与本机 MCP，经 parentPort 的启动消息传递，不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
+数据密钥用于凭据文件与本机 MCP，经 stdin 的 init 行交给 runtime（`login` 的落盘指令与 `logout` 同样走 stdin），不进参数、不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
 
 ## 会话日志、恢复与长会话
 
@@ -208,24 +208,14 @@ stdio 若需要保存凭据或重用包含加密配置的 profile，另外提供
 
 ### 调试 runtime 本身
 
-开发环境退出旧 desktop 实例后，从仓库根目录启动：
+runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime serve` 拉起，登录后才会启动。它和引擎的 stderr 按行进 `logs/main.log`（`[runtime]`、`[engine]` 前缀区分来源），控制面请求失败时记目标地址与状态码，不记凭据。
+`MONKEYAI_RUNTIME_BIN` 可以让 main 拉起别处编译的二进制（比如 `go build -race` 的产物），`MONKEYAI_OHMYAGENT_BIN` 指定引擎；改了 Go 代码重新 `pnpm runtime:go` 后退出登录再登录（或重启应用）即可换上新的。
+`MONKEYAI_DEBUG_PORT` 是页面 Chromium 的调试端口，与 runtime 无关。
 
-```sh
-MONKEYAI_RUNTIME_INSPECT_PORT=9230 corepack pnpm dev
-```
+验证入口：`node --test apps/desktop/scripts/runtime-supervisor.test.mjs apps/desktop/scripts/runtime-cli.test.mjs` 用替身子进程覆盖拉起、ready、退避、停止与 login/logout 子命令的协议；
+`pnpm --filter @monkeyai/desktop smoke:resources` 在真实 Electron 里拉起构建好的 Go runtime 与内置引擎。
 
-登录后 runtime 才会启动。打开 Chrome 的 `chrome://inspect/#devices`，在 Configure 中添加 `127.0.0.1:9230`，
-然后 inspect 该端口下的 Node 目标。可查看 Console、Sources 断点、内存与性能；Network 展示 runtime 的 Node fetch 请求。
-先连接调试器，再从模型设置页点击“立即同步”产生请求。
-
-此开关通过 utilityProcess 的 execArgv 启用 Node Inspector 和 `--experimental-network-inspection`，
-只绑定 127.0.0.1，打包版本忽略该变量。调试构建同时生成 source map。
-`MONKEYAI_DEBUG_PORT` 是页面 Chromium 的调试端口，与此 runtime 端口独立。
-
-验证入口：`node --test apps/desktop/scripts/runtime-debug.test.mjs`；
-`node apps/desktop/scripts/runtime-inspector-smoke.mjs` 使用临时 profile 和本机 HTTP 服务验证真实 Electron utilityProcess 的 Inspector、Network 事件和响应正文。
-
-账号身份测试：`node --test apps/desktop/scripts/accounts.test.mjs`，覆盖地址变化、旧 profile 复用、不同用户隔离、旧刷新请求失效及 runtime 连接重建。
+账号身份测试：`node --test apps/desktop/scripts/accounts.test.mjs`，覆盖地址变化、旧 profile 复用、不同用户隔离、取消登录及 runtime 连接重建。
 
 服务端资源公开归属统一为 `user: {id, name, email}`，客户端不读取旧归属字段或 Provider 模板接口。专家编辑数据使用 `connectors: [{connector_id, required, tool_allowlist, tool_denylist}]`；编译为引擎包时，以 Connector ID 映射 OhMyAgent 的内部依赖标识。
 

@@ -251,13 +251,13 @@ renderer                       design-provider（MCP）              runtime
 
 | 现在 | 之后 |
 |---|---|
-| `runtime.ts`：`utilityProcess.fork`、`MessageChannelMain`、HostLink 消息分发 | 只剩拉起 `monkeyai-runtime serve`、读 stdout 状态行、`restart-policy.ts` 的退避与熔断、`getRuntimeEndpoint` IPC |
-| HostLink：`init`、`token`、`gateway/save`、`browser/request`、`browser/changed`、`session/deleted`、`logout` | `init` 变成启动时经 stdin 给的一行 `{dataKey, token}`（`token` 是本机 HTTP 面的）；其余都没有了 |
+| `runtime.ts`：`utilityProcess.fork`、`MessageChannelMain`、HostLink 消息分发 | 只剩拉起 `monkeyai-runtime serve`、读 stdout 状态行、`restart-policy.ts` 的退避与熔断、`getRuntimeEndpoint` IPC ✅（二进制位置见 `runtime-bin.ts`：打包后 `Resources/bin/`，开发时 `resources/bin/<os>-<arch>/`，`MONKEYAI_RUNTIME_BIN` 可覆盖） |
+| HostLink：`init`、`token`、`gateway/save`、`browser/request`、`browser/changed`、`session/deleted`、`logout` | `init` 变成启动时经 stdin 给的一行 `{dataKey, token}`（`token` 是本机 HTTP 面的）；其余都没有了 ✅。停止时关 stdin（runtime 视同宿主离开）并发 SIGTERM，10 秒不退强杀 |
 | `browser/setup.ts` 的 `activateBrowserRuntime`、`handleBrowserHostRequest`、`setBrowserRuntimeNotifier` | main 作为 ACP 客户端 `register` 浏览器能力；`BrowserService.register/revokeSession/resetEngine` 由 `capability/session` 驱动；`state/operation/artifact` 变成 MCP 工具 |
 | `html-preview-host.ts` 的 `render()` | 作为能力 `monkeyai-render` 的工具 `render_html { html, width, height }` 暴露；隐藏窗口的实现不变 |
 | `workspace-host.ts` 的 `sessionWorkspace()` 读 `meta.json` | 向 runtime 请求 `_monkeyai/session/workspace { sessionId } → { cwd }` |
 | `preview-http.ts` | 删除；演示文稿预览经 `_monkeyai/workspace/publish { sessionId, path, content }` 拿到 `/files` 下的签名地址 |
-| `accounts.ts`、`oauth.ts`、`credentials.ts` | `accounts.json` 只留账号索引；登录改为运行 `monkeyai-runtime login`；凭据由 runtime 保管（第 7 节） |
+| `accounts.ts`、`oauth.ts`、`credentials.ts` | `accounts.json` 只留账号索引；登录改为运行 `monkeyai-runtime login`（`runtime-cli.ts`）；凭据由 runtime 保管（第 7 节）✅：`oauth.ts`、`oauth-page.ts` 删除，`credentials.ts` 只剩数据密钥的 safeStorage 封装 |
 | `setSessionDeletedListener` | main 的 ACP 客户端订阅 `_monkeyai/session/deleted` |
 | 终端、内嵌浏览器视图、HTML 预览视图、附件路径、原生对话框 | 不变，仍是宿主 IPC |
 
@@ -301,22 +301,23 @@ runtime 二进制有三个子命令：`login`、`serve`、`logout`。
 | | desktop 托管 | 独立运行 |
 |---|---|---|
 | 数据密钥 | main 生成、safeStorage 保管（沿用 `accounts.ts:233` 的做法），启动 `login`/`serve` 时经 stdin 一次性给出 | `MONKEYAI_DATA_KEY`（stdio 模式已有）、密钥文件、或 systemd 凭据 |
-| 登录 | main 运行 `monkeyai-runtime login --server <url> --profile-dir <dir> --no-browser [--user <id>]`，写完 stdin 的 init 行后一直拿着 stdin（关闭即取消）：runtime 起回环回调，stdout 打出 `{"event":"authorize","url":…}`，main 用系统浏览器打开；完成后打出 `{"event":"done","user":…}`，失败打出 `{"event":"error","reason":…}`（退出码 0/1/2）。重新登录同一账号时给 `--user`，登成别人就以 `user_mismatch` 失败并撤销新 token | 同一条命令，不带 `--no-browser` 时 runtime 自己打开系统浏览器，或照 stdout 的地址粘贴 |
+| 登录 | main 运行 `monkeyai-runtime login --server <url> --no-browser --lang <zh-CN\|en-US>`，写完 stdin 的 init 行（`{"type":"init"}`，这时还不知道登录的是谁，不给目录和密钥）后一直拿着 stdin（关闭即取消）：runtime 起回环回调，stdout 打出 `{"event":"authorize","url":…}`，main 用系统浏览器打开；授权完成后打出 `{"event":"user","user":…}`，main 据此定下 profile 目录（新账号按用户 ID 建，旧账号复用）与数据密钥，写一行 `{"type":"save","profileDir":…,"dataKey":…}`，runtime 落盘后打出 `{"event":"done","user":…}`；失败打出 `{"event":"error","reason":…}`（退出码 0/1/2，`reason` 只有错误码）。save 行之前取消会撤销已拿到的 token；save 行写出之后只剩本机落盘，不再打断。`--user <id>` 限定登录的必须是这个用户，登成别人就以 `user_mismatch` 失败并撤销新 token | 同一条命令带 `--profile-dir <dir>`：init 行里给 dataKey，授权完直接落盘，不等 save；不带 `--no-browser` 时 runtime 自己打开系统浏览器，或照 stdout 的地址粘贴 |
 | 凭据 | `<profile>/credentials.enc.json`：用数据密钥封装的 refresh token、access token、网关调用密钥；格式沿用 `runtime/crypto.ts` 的 AES-256-GCM 信封 | 同左 |
 | 续期 | `serve` 在 access token 到期前 5 分钟刷新 | 同左 |
 | 退出 | `_monkeyai/auth/logout`：撤销网关密钥（`config-sync.ts:361` 的 `revokeKey`）与 token，删除凭据文件；main 再更新账号索引 | `monkeyai-runtime logout` |
 
 OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公开客户端仍是 `monkeyai-desktop`，不需要控制面改动。main 不再持有 token；renderer 仍只拿本机连接 token。
 
-### 7.1 TS 阶段的落地
+### 7.1 落地
 
-runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再搬。代码在 `runtime/identity/`（`identity.ts` 保管与续期，`oauth.ts` 续期与撤销用到的端点）。
+登录在 Go 内核的 `internal/identity`（`login.go` 授权码流程与落地页，`identity.go` 保管、续期、撤销）；main 这边是 `runtime-cli.ts`（拉起 `login`/`logout` 子命令、按事件行推进）与 `accounts.ts`（账号索引、profile、数据密钥）。TS 阶段 main 自己登录、再经 `init.credentials` 交接的做法已经退役：`auth.json` 只剩登录态、用户、服务器与数据密钥，旧版本暂存在里面、还没交给 runtime 的 token 在迁移时丢掉（账号仍算登录着，runtime 拿不到凭据时控制面请求以 401 提示重新登录）。
 
-- **交接。** main 登录拿到 token 后照旧用 safeStorage 暂存进 `auth.json`；下次启动 runtime 时经 `init.credentials {server, tokens?, gatewayKey?}` 交过去（`accounts.ts` 的 `credentialHandoff`）。runtime 先写进 `credentials.enc.json` 再报 `ready`，main 收到 `ready` 才删掉 `auth.json` 里的副本；期间又登录过（副本变了）就不删，下次启动再交。旧版本存在 `auth.json` 的网关密钥走同一条路迁过去，stdio 模式的 `gateway.enc.json` 由 runtime 启动时并入。
-- **重新登录。** 同一地址重新登录、runtime 正在运行时，main 经能力连接把新 token 交给它（`_monkeyai/auth/credentials`，只给 `_meta.role = capability` 的连接；`server` 必须是 runtime 正在用的服务器），runtime 并进凭据文件并立刻刷新目录，不重启、不打断正在跑的任务；换了地址、runtime 没就绪或交不过去，才停掉它（`beforeAccountUpdate`），新 token 在下次启动时交过去。并入时两套 token 都在就留到期晚的那套（宿主在 ready 之前崩溃后重交的旧副本不会顶掉已续期的），同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器，和 `init.serverUrl` 不一致的一律不用，免得把 token 发给别的主机。
+- **登录。** 第 7 节表里的流程：main 在 `user` 事件之后才知道登录的是谁，这时按 `resolveAccountId` 定下账号（新账号的 profile 按用户 ID 建），已有账号换了地址就先停掉它的运行时（它连着旧地址），再把 profile 目录与数据密钥写成 save 行；runtime 落盘时保留同一台服务器上同一个用户的网关密钥，被顶掉的旧 token 顺手撤销。`done` 之后 main 改写 `auth.json`、更新账号索引、把窗口拉回前台。失败只有错误码：取消与超时是共享的 `login_cancelled`/`login_timeout`，其余由 main 按语言换成可读文案。
+- **重新登录。** 同一地址重新登录、runtime 就绪时，main 经能力连接调 `_monkeyai/auth/credentials {server}`（只给 `_meta.role = capability` 的连接；`server` 必须是 runtime 正在用的服务器）让它重读凭据文件并入（`Identity.Reload`），立刻刷新目录，不重启、不打断正在跑的任务；runtime 没起来或没就绪就不管它——`serve` 在内存里没有 token 而要用 token 时会自己看一眼文件（login 可能刚写了新的一套），续期前也先重读。带 `tokens`/`gatewayKey` 的交接形式保留给独立运行与迁移。并入时两套 token 都在就留到期晚的那套，同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器和哪个用户（`userId`），和 `init` 不一致的一律不用。
 - **续期。** 每次要用 access token 时，离到期不足 5 分钟就先换新，并发的请求只换一次；换新失败但旧 token 还有 30 秒以上就继续用，refresh token 被拒（`invalid_grant`）则丢掉 token，控制面请求以 401 提示重新登录。续期期间退出了登录，换来的新 token 也撤销。OAuth 端点只缓存服务器明确答复过的发现结果，网络不通时退回的约定路径下次再问。日志只记错误码，不记 token 或服务端的错误描述。
-- **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。runtime 没能确认（没起来、还在启动或退避中、超时）时，main 先停掉它（免得它起来后把凭据又写回去），再用数据密钥打开 `credentials.enc.json` 替它按同样顺序撤销（`@monkeyai/runtime/identity` 的 `revokeStoredCredentials`），然后改写 `auth.json`、更新账号索引；`auth.json` 里还没交出去的 token 由 main 撤销。移除账号同样撤销 runtime 保管的凭据，再删本地数据。
-- **HostLink 只剩启动。** `token/request`、`gateway/save`、`logout`、`session/deleted`、`acp` 都已删除；会话删除由 main 的能力连接收 `_monkeyai/session/deleted` 广播。
+- **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。runtime 没能确认（没起来、还在启动或退避中、超时）时，main 先停掉它（免得它起来后把凭据又写回去），再把数据密钥经 stdin 交给 `monkeyai-runtime logout --profile-dir <dir>` 按同样顺序撤销，最后兜底删文件、改写 `auth.json`、更新账号索引。移除账号同样撤销 runtime 保管的凭据，再删本地数据。
+- **serve 与 login 不互斥。** login 只写凭据文件；serve 读文件的时机如上，自己写文件只在续期、建网关密钥与退出时。两者同时写的窗口很小，最坏丢一把网关密钥（下次用时重建）。
+- **HostLink 没有了。** 启动是 stdin 的 init 行与 stdout 的 ready 状态行；会话删除由 main 的能力连接收 `_monkeyai/session/deleted` 广播。
 
 ## 8. 存储与数据归属
 
@@ -351,8 +352,8 @@ runtime 还跑在 `utilityProcess` 里，登录流程留在 main，Go 阶段再�
 | S1 HTTP 面与能力协议（TS）✅ | `/acp` `/files` `/cap` `/health`、状态行；renderer 改 WebSocket；能力注册表、清单编排、`capability/session`、`runOnce`；main 改为客户端并注册浏览器与渲染能力；HostLink 只剩 `init`；token 续期进 runtime | MessagePort、`acp:connect`、`preview-http`、`HostResources` 删除，`sessionWorkspace()` 改为向 runtime 请求；desktop 全功能回归 | 4–5 |
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
-| S4 Go 内核 | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
-| S5 灰度 | Go runtime 进安装包；TS runtime 保留两个版本可回退；按平台放量；Windows 子程序签名 | Go 成为默认；`packages/runtime` 删除 | 2 |
+| S4 Go 内核 ✅ | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
+| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；按平台放量；Windows 子程序签名；独立运行的密钥来源与 profile 锁；`packages/runtime` 删除前把 `fake-engine.ts`、`parent-port-shim.ts` 搬进契约包 | Go 成为默认 ✅；`packages/runtime` 删除 | 2 |
 
 合计 19–24 工程周。S3 可与 S1、S2 并行。S1 与 S2 期间新增的 runtime 方法必须同时补契约测试。
 
@@ -409,7 +410,7 @@ Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout
 
 Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只依赖 `coder/websocket` 与 `google/uuid`），包的划分与第 12 节的表一致：`cmd/monkeyai-runtime`、`internal/host`、`internal/httpserver`、`internal/jsonrpc`、`internal/app`（方法登记与设置页视图，方法表由 `scripts/gen-go-methods.mjs` 从 `generated/methods.json` 生成为 `methods_table.go`）、`internal/session`（会话、资源协调、能力装配）、`internal/capability`（注册表与清单）、`internal/sync`（模型目录、账号资源目录、技能包）、`internal/controlplane`、`internal/identity`、`internal/engine`、`internal/store`、`internal/workspace`、`internal/discovery`（模型发现与 MCP 探测）、`internal/billing`。
 
-构建与验收：`pnpm runtime:go` 出二进制到 `apps/runtime/bin/monkeyai-runtime`；`pnpm contract:go` 让契约套件对 Go 内核跑（`CONTRACT_KERNEL=go`，二进制路径可由 `MONKEYAI_RUNTIME_BIN` 覆盖）。目前 25 个场景对 Go 全绿，包括投影对拍（`projector`）与存储格式冻结（`storage`）；`go -C apps/runtime vet ./... && go -C apps/runtime test ./...` 跑 Go 自己的单元测试。
+构建与验收：`pnpm runtime:go`（`scripts/runtime-go.mjs`）把二进制编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`，与引擎同目录，版本号取 desktop 的 `package.json`；`pnpm dev` 先编它，`pnpm package` 按目标交叉编译并校验产物里带着它。`pnpm contract:go` 让契约套件对 Go 内核跑（`CONTRACT_KERNEL=go`，二进制路径可由 `MONKEYAI_RUNTIME_BIN` 覆盖）。25 个场景对 Go 全绿，包括投影对拍（`projector`）与存储格式冻结（`storage`）；`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 自己的单元测试。CI 两样都跑。
 
 移植里值得记下的决定：
 
@@ -418,7 +419,7 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
 
-还没做完的：`login`/`logout` 子命令（`serve` 已就位）；main 改为 `child_process` 拉起 Go 二进制并删掉自己的 OAuth 与凭据代码（第 7 节）；安装包携带 Go 二进制属于 S5。
+桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。留给 S5 的：Windows 子程序签名、独立运行的密钥来源与 profile 锁、删掉 `packages/runtime`。
 
 ## 12. 与现有代码的对应
 
@@ -434,9 +435,9 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 | `store/*`（设计与媒体除外） | `internal/store`、`internal/workspace` | Go 内核 |
 | `server/host-resources.ts` | 删除，由清单编排取代 | — |
 | `server/design-*.ts`、`canvas-mcp.ts`、`media/*`、`store/design-canvas.ts`、`store/media.ts`、`builtin/design-expert-resource.ts` | `apps/design-provider` | 保留 TS |
-| `main/runtime.ts` 的通道部分、`preview-http.ts` | 删除 | — |
+| `main/runtime.ts` 的通道部分、`preview-http.ts` | 删除 ✅ | — |
 | `workspace-host.ts` 的 `sessionWorkspace()` | 改为向 runtime 请求 `_monkeyai/session/workspace` | main |
-| `main/accounts.ts`（凭据部分）、`oauth.ts`、`credentials.ts` | 删除；Go 的 `internal/identity` | — |
+| `main/accounts.ts`（凭据部分）、`oauth.ts`、`credentials.ts` | 删除 ✅；Go 的 `internal/identity`，main 只剩 `runtime-cli.ts` 拉子命令 | — |
 | `main/browser/setup.ts`、`html-preview-host.ts` | 改为能力注册与 MCP 工具 | main |
 | `web/services/acp/index.ts` 端口部分、`entities/design-canvas/store.ts` 的 ACP 调用、`renderCanvasPreview` | WebSocket 流、MCP 客户端、删除 | web |
 | `packages/protocol/src/methods.ts` 的 16 条设计方法 | 删除；新增 `capabilities/*`、`capability/session`、`workspace/link`、`workspace/publish`、`session/workspace`、`gateway/image-model`、`auth/*` | protocol |
