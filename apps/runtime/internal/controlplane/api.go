@@ -73,7 +73,10 @@ type RequestOptions struct {
 // Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
 func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
 	token, err := a.token(ctx)
-	if err != nil || token == "" {
+	if err != nil {
+		return nil, err
+	}
+	if token == "" {
 		return nil, &Error{Status: 401, Message: "需要重新登录"}
 	}
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
@@ -88,16 +91,18 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
+	// 超时与 Stop 覆盖整个请求，包括之后读正文的那段：正文读完（Close）才撤掉
 	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	stop := context.AfterFunc(a.ctx, cancel)
-	defer stop()
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { stop(); cancel() }) }
 	var body io.Reader
 	if options.Body != nil {
 		body = bytes.NewReader(options.Body)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
+		release()
 		return nil, err
 	}
 	for key, values := range options.Headers {
@@ -113,13 +118,28 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	safe := DiagnosticURL(target)
 	response, err := a.client.Do(request)
 	if err != nil {
+		release()
 		return nil, &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
 	}
 	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
 		response.Body.Close()
+		release()
 		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
 	}
+	response.Body = &releasingBody{ReadCloser: response.Body, release: release}
 	return response, nil
+}
+
+// releasingBody 在正文关闭时才撤销请求的超时上下文。
+type releasingBody struct {
+	io.ReadCloser
+	release func()
+}
+
+func (b *releasingBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.release()
+	return err
 }
 
 // Request 发 JSON 请求并解析 JSON 应答；204 时 out 不动。

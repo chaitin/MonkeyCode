@@ -96,7 +96,7 @@ func New(opts Options) (*App, error) {
 	}
 	a.store = sessions
 	if opts.ServerURL != "" && opts.UserID != "" {
-		a.identity = identity.New(identity.Options{ProfileDir: opts.ProfileDir, DataKey: opts.DataKey, ServerURL: opts.ServerURL, Log: log})
+		a.identity = identity.New(identity.Options{ProfileDir: opts.ProfileDir, DataKey: opts.DataKey, ServerURL: opts.ServerURL, UserID: opts.UserID, Log: log})
 		if handoff := identity.ParseHandoff(opts.Credentials); handoff != nil {
 			a.identity.Adopt(handoff)
 		}

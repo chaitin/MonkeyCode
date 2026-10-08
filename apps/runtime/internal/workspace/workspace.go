@@ -7,7 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"net/url"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,20 +43,16 @@ func Root(cwd string) (string, error) {
 	return filepath.EvalSymlinks(cwd)
 }
 
-// fromFileURI：消息里的附件引用是 file: URI，转成路径后与绝对路径同样处理。
+// fromFileURI：消息里的附件引用是 file: URI，转成路径后与绝对路径同样处理；转不了的原样交给后面的校验拒绝。
 func fromFileURI(input string) string {
 	if !strings.HasPrefix(input, "file:") {
 		return input
 	}
-	parsed, err := url.Parse(input)
-	if err != nil || parsed.Scheme != "file" {
-		return input
-	}
-	path, err := url.PathUnescape(parsed.Path)
+	path, err := store.FileURLToPath(input)
 	if err != nil {
 		return input
 	}
-	return filepath.FromSlash(path)
+	return path
 }
 
 // InputPath 把客户端给的路径（绝对、file: URI 或相对）映射到真实根下。

@@ -12,10 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -51,11 +53,31 @@ type GatewayKey struct {
 	ExpiresAt *string  `json:"expires_at"`
 }
 
-// Credentials 是凭据文件的内容；也是宿主交来的凭据的形状。
+// Credentials 是凭据文件的内容；也是宿主交来的凭据的形状。UserID 由 login 记下，serve 据此拒绝别的用户留下的文件。
 type Credentials struct {
 	Server     string      `json:"server"`
+	UserID     string      `json:"userId,omitempty"`
 	Tokens     *TokenSet   `json:"tokens,omitempty"`
 	GatewayKey *GatewayKey `json:"gatewayKey,omitempty"`
+}
+
+// NormalizeServerURL 把控制面地址归一成 scheme://host[:port][/path]：小写 scheme 与主机，去掉末尾斜杠，
+// 不接受用户名密码、查询串与片段。login、logout 与 serve 的 init 都经它，凭据文件里记的地址才对得上。
+func NormalizeServerURL(raw string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", errors.New("server must be an http(s) URL")
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if (scheme != "http" && scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("server must be an http(s) URL without credentials, query or fragment")
+	}
+	host := strings.ToLower(parsed.Host)
+	if (scheme == "https" && strings.HasSuffix(host, ":443")) || (scheme == "http" && strings.HasSuffix(host, ":80")) {
+		host = host[:strings.LastIndex(host, ":")]
+	}
+	path := strings.TrimRight(parsed.Path, "/")
+	return scheme + "://" + host + path, nil
 }
 
 // ParseHandoff 校验宿主交来的凭据；不合法返回 nil。
@@ -159,6 +181,10 @@ func Open(key, ciphertext, nonce []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 随机数长度不对时 gcm.Open 会 panic；文件坏了只能算解不开
+	if len(nonce) != gcm.NonceSize() {
+		return nil, errors.New("invalid nonce")
+	}
 	return gcm.Open(nil, nonce, ciphertext, nil)
 }
 
@@ -252,7 +278,28 @@ type OAuthError struct {
 
 func (e *OAuthError) Error() string { return e.Message }
 
-var httpClient = &http.Client{Timeout: httpTimeout}
+// 跨源的跳转不跟：token 端点的表单（授权码、code_verifier、refresh token）不能被 3xx 带到别的主机
+var httpClient = &http.Client{Timeout: httpTimeout, CheckRedirect: sameOriginRedirect}
+
+func sameOriginRedirect(request *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if originOf(request.URL.String()) != originOf(via[0].URL.String()) {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
+var oauthCodePattern = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
+
+// oauthCode 只放行形如错误码的字符串：服务端给的任意文本不进 stdout 与日志。
+func oauthCode(value string) string {
+	if oauthCodePattern.MatchString(value) {
+		return value
+	}
+	return "oauth_error"
+}
 
 // DiscoverEndpoints 从 /.well-known/oauth-authorization-server 发现端点；只接受同源地址，配错时退回约定路径。
 func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
@@ -301,12 +348,18 @@ func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
 	return out
 }
 
+// originOf 是 scheme://host 的小写形式；默认端口视同没写，https://h:443 与 https://h 同源。
 func originOf(value string) string {
 	parsed, err := url.Parse(value)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(parsed.Scheme + "://" + parsed.Host)
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Host)
+	if (scheme == "https" && strings.HasSuffix(host, ":443")) || (scheme == "http" && strings.HasSuffix(host, ":80")) {
+		host = host[:strings.LastIndex(host, ":")]
+	}
+	return scheme + "://" + host
 }
 
 // RefreshTokens 用 refresh token 换一套新 token。
@@ -330,9 +383,9 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*Token
 	var body map[string]any
 	_ = json.NewDecoder(response.Body).Decode(&body)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		code, _ := body["error"].(string)
-		if code == "" {
-			code = fmt.Sprintf("http_%d", response.StatusCode)
+		code := fmt.Sprintf("http_%d", response.StatusCode)
+		if raw, ok := body["error"].(string); ok && raw != "" {
+			code = oauthCode(raw)
 		}
 		return nil, &OAuthError{Code: code, Message: fmt.Sprintf("token endpoint returned %d", response.StatusCode)}
 	}
@@ -343,7 +396,8 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*Token
 	}
 	expiresIn := 1800.0
 	if value, ok := body["expires_in"].(float64); ok && value > 0 {
-		expiresIn = value
+		// 离谱的到期时间按十年算：溢出会让到期时刻落到过去，每次调用都去续期
+		expiresIn = math.Min(value, 10*365*24*3600)
 	}
 	return &TokenSet{AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Duration(expiresIn * float64(time.Second))).UTC().Format("2006-01-02T15:04:05.000Z")}, nil
 }
@@ -373,7 +427,9 @@ type Options struct {
 	ProfileDir string
 	DataKey    []byte
 	ServerURL  string
-	Log        func(line string)
+	// UserID 是宿主启动时给的账号；凭据文件记着别的用户就不用
+	UserID string
+	Log    func(line string)
 	// Ephemeral：密钥只在内存里，不读也不写凭据文件
 	Ephemeral bool
 	// AccessToken：固定的 access token（stdio 模式），不续期
@@ -407,6 +463,10 @@ func New(options Options) *Identity {
 			}
 			options.Log("credentials unreadable: " + reason)
 		}
+		if stored != nil && stored.UserID != "" && options.UserID != "" && stored.UserID != options.UserID {
+			options.Log("stored credentials belong to another user; ignoring them")
+			stored = nil
+		}
 		identity.state = stored
 		if stored != nil && stored.Server != options.ServerURL {
 			options.Log("stored credentials belong to another server; ignoring them")
@@ -436,12 +496,15 @@ func (i *Identity) Adopt(handoff *Credentials) {
 	if i.state != nil && i.state.Server == handoff.Server {
 		previous = i.state
 	}
-	next := &Credentials{Server: handoff.Server}
+	next := &Credentials{Server: handoff.Server, UserID: handoff.UserID}
 	var previousTokens *TokenSet
 	var previousKey *GatewayKey
 	if previous != nil {
 		previousTokens = previous.Tokens
 		previousKey = previous.GatewayKey
+		if next.UserID == "" {
+			next.UserID = previous.UserID
+		}
 	}
 	next.Tokens = newer(handoff.Tokens, previousTokens)
 	next.GatewayKey = handoff.GatewayKey
@@ -554,6 +617,18 @@ func (i *Identity) fresh(ctx context.Context) string {
 	if left > refreshBeforeMs {
 		return tokens.AccessToken
 	}
+	// 续期前先看一眼文件：login 子命令可能刚写了新 token，logout 可能刚删了文件，都以文件为准
+	if replaced, ok := i.reloadLocked(tokens); ok {
+		return replaced
+	}
+	i.mu.Lock()
+	current = i.current()
+	if current == nil || current.Tokens == nil {
+		i.mu.Unlock()
+		return ""
+	}
+	tokens = current.Tokens
+	i.mu.Unlock()
 	endpoints := i.endpointsOf(ctx, server)
 	renewed, err := RefreshTokens(ctx, endpoints, tokens.RefreshToken)
 	if err != nil {
@@ -591,6 +666,36 @@ func (i *Identity) fresh(ctx context.Context) string {
 	return renewed.AccessToken
 }
 
+// reloadLocked 在续期前重读凭据文件：文件没了视为已退出登录；文件里有另一套 token 就换成它。
+// 返回 (token, true) 表示不必续期了：文件给出的 access token 还新鲜，或者已经没有 token 可用。
+func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
+	if i.o.Ephemeral || i.o.AccessToken != "" {
+		return "", false
+	}
+	stored, err := ReadCredentials(i.file, i.o.DataKey)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.current() == nil || i.current().Tokens != known {
+		return "", false
+	}
+	if err != nil {
+		return "", false
+	}
+	if stored == nil {
+		i.o.Log("credentials file is gone; treating the account as signed out")
+		i.state = nil
+		return "", true
+	}
+	if stored.Server != i.o.ServerURL || (stored.UserID != "" && i.o.UserID != "" && stored.UserID != i.o.UserID) || stored.Tokens == nil || stored.Tokens.RefreshToken == known.RefreshToken {
+		return "", false
+	}
+	i.state = stored
+	if time.Until(parseTime(stored.Tokens.ExpiresAt)).Milliseconds() > refreshBeforeMs {
+		return stored.Tokens.AccessToken, true
+	}
+	return "", false
+}
+
 // Logout 删掉本地凭据，再去服务端撤销 token；网关密钥要在这之前由 ConfigSync 撤销。
 func (i *Identity) Logout(ctx context.Context) {
 	i.mu.Lock()
@@ -622,27 +727,51 @@ func (i *Identity) saveLocked(value *Credentials) {
 	}
 }
 
-// RevokeStoredCredentials 由宿主或 logout 子命令调用：先用 access token 删这台设备的网关密钥，再撤销两个 token，最后删文件。
+// RevokeStoredCredentials 由宿主或 logout 子命令调用：access token 快到期就先续一次，用它删这台设备的网关密钥，
+// 再撤销两个 token，最后删文件。撤销失败也删文件——服务端那边到期自会失效，本机不能留着凭据。
 func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []byte, log func(string)) {
 	file := filepath.Join(profileDir, CredentialsFile)
+	defer os.Remove(file)
 	stored, err := ReadCredentials(file, dataKey)
 	if err != nil {
 		log("stored credentials unreadable; deleting them without revocation")
-	}
-	_ = os.Remove(file)
-	if stored == nil || stored.Tokens == nil {
 		return
+	}
+	if stored == nil {
+		return
+	}
+	if stored.Tokens == nil {
+		if stored.GatewayKey != nil {
+			log("no tokens left to revoke the gateway key with; it expires on its own")
+		}
+		return
+	}
+	endpoints := DiscoverEndpoints(ctx, stored.Server)
+	tokens := stored.Tokens
+	var replaced *TokenSet
+	if time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() <= refreshBeforeMs {
+		if renewed, err := RefreshTokens(ctx, endpoints, tokens.RefreshToken); err == nil {
+			replaced, tokens = stored.Tokens, renewed
+		} else {
+			log("access token refresh before logout failed; trying with the stored token")
+		}
 	}
 	if stored.GatewayKey != nil {
 		request, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(stored.Server, "/")+"/api/v1/api-keys/"+url.PathEscape(stored.GatewayKey.ID), nil)
 		if err == nil {
-			request.Header.Set("Authorization", "Bearer "+stored.Tokens.AccessToken)
+			request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
 			if response, err := httpClient.Do(request); err != nil {
 				log("gateway key revocation failed; it expires on its own")
 			} else {
 				response.Body.Close()
+				if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotFound {
+					log(fmt.Sprintf("gateway key revocation returned %d; it expires on its own", response.StatusCode))
+				}
 			}
 		}
 	}
-	revokeTokens(ctx, DiscoverEndpoints(ctx, stored.Server), stored.Tokens)
+	revokeTokens(ctx, endpoints, tokens)
+	if replaced != nil {
+		revokeTokens(ctx, endpoints, replaced)
+	}
 }

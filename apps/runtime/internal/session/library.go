@@ -236,33 +236,12 @@ type SkillMeta struct {
 	Invokable   bool
 }
 
-var frontmatter = regexp.MustCompile(`(?s)^---\r?\n(.*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)`)
-var frontmatterLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$`)
-
-// ParseSkillMeta 读 name / description / visibility；读不到 name 或 description 报错。
+// ParseSkillMeta 读 name / description / visibility；与 store.SkillFrontmatter 同一套 YAML 解析。
 func ParseSkillMeta(markdown string) (SkillMeta, error) {
-	markdown = strings.TrimPrefix(markdown, "\uFEFF")
-	match := frontmatter.FindStringSubmatch(markdown)
-	if match == nil {
-		return SkillMeta{}, errors.New("Invalid SKILL.md metadata")
+	name, description, invokable, err := store.SkillFrontmatter(markdown)
+	if err != nil {
+		return SkillMeta{}, err
 	}
-	fields := map[string]string{}
-	for _, line := range strings.Split(match[1], "\n") {
-		line = strings.TrimRight(line, "\r")
-		if kv := frontmatterLine.FindStringSubmatch(line); kv != nil {
-			value := strings.TrimSpace(kv[2])
-			if len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'') {
-				value = value[1 : len(value)-1]
-			}
-			fields[kv[1]] = value
-		}
-	}
-	name, hasName := fields["name"]
-	description, hasDescription := fields["description"]
-	if !hasName || strings.TrimSpace(name) == "" || !hasDescription {
-		return SkillMeta{}, errors.New("Invalid SKILL.md metadata")
-	}
-	invokable := fields["visibility"] != "internal" && !regexp.MustCompile(`[\s/\\]`).MatchString(name)
 	return SkillMeta{Name: name, Description: description, Invokable: invokable}, nil
 }
 

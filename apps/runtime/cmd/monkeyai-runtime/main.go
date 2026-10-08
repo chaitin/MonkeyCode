@@ -1,13 +1,17 @@
 // monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。三个子命令：
 //
 //	serve  --profile-dir <dir> --engine-bin <path>            stdin 第一行收 init（参数、数据密钥、token），起本机 HTTP 面，stdout 报 ready
-//	login  --server <url> --profile-dir <dir> [--no-browser]  stdin 第一行收 {"type":"init","dataKey":…}；stdout 先报 authorize（地址），完成后报 done（用户）
-//	logout --profile-dir <dir> [--server <url>]               stdin 第一行收数据密钥；撤销网关密钥与 token、删凭据文件，stdout 报 done
+//	login  --server <url> --profile-dir <dir> [--no-browser] [--user <id>]
+//	       stdin 第一行收 {"type":"init","dataKey":…}，之后宿主要一直拿着 stdin（关闭即取消）；
+//	       stdout 先报 {"event":"authorize","url"}，完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}
+//	logout --profile-dir <dir> [--server <url>]
+//	       stdin 第一行收数据密钥；撤销网关密钥与 token、删凭据文件，stdout 报 done
 //
-// 密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
+// 退出码：0 成功，1 失败，2 参数或 init 不对。密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,11 +65,14 @@ func emit(event string, fields map[string]any) {
 	for key, value := range fields {
 		line[key] = value
 	}
-	encoded, err := json.Marshal(line)
-	if err != nil {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	// 授权地址里的 & 要原样打出来，人才能照着粘贴
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(line); err != nil {
 		return
 	}
-	fmt.Fprintf(os.Stdout, "%s\n", encoded)
+	_, _ = os.Stdout.Write(buffer.Bytes())
 }
 
 // failReason 把登录失败归成一个错误码；OAuth 的描述文字不进 stdout。
@@ -92,6 +99,7 @@ func login(args []string) int {
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
 	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
 	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
+	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -121,7 +129,7 @@ func login(args []string) int {
 		case <-ctx.Done():
 		}
 	}()
-	// stdin 关闭说明宿主走了，登录随之取消
+	// stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done
 	go func() {
 		buffer := make([]byte, 1024)
 		for {
@@ -138,6 +146,7 @@ func login(args []string) int {
 		Authorize:   func(url string) { emit("authorize", map[string]any{"url": url}) },
 		OpenBrowser: !*noBrowser,
 		Lang:        *lang,
+		ExpectUser:  *expectUser,
 		Log:         func(line string) { logf("%s", line) },
 	})
 	if err != nil {

@@ -13,11 +13,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"gopkg.in/yaml.v3"
 )
 
 // 技能包（与 store/skill-package.ts、store/skill-import.ts、store/zip.ts 对应）：读本机 ZIP 或目录、打包上传、
@@ -138,7 +141,8 @@ func ReadZip(data []byte, maxFiles int, maxBytes int64) ([]ZipEntry, error) {
 			return nil, errors.New("ZIP contents exceed the size limit")
 		}
 		total += int64(len(content))
-		out = append(out, ZipEntry{Name: name, Data: content})
+		// 文件名按 WHATWG 的 UTF-8 解码：坏字节换成 U+FFFD，与 Buffer#toString('utf8') 一致
+		out = append(out, ZipEntry{Name: utf8Lossy([]byte(name)), Data: content})
 	}
 	return out, nil
 }
@@ -207,36 +211,118 @@ var skillPackageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 // CreateSkillPackage 把名称、说明与正文装成只含 SKILL.md 的 ZIP。
 func CreateSkillPackage(name, description, content string) ([]byte, error) {
-	trimmed := strings.TrimSpace(name)
-	if !skillPackageName.MatchString(trimmed) || strings.TrimSpace(description) == "" {
+	trimmed := text.Trim(name)
+	if !skillPackageName.MatchString(trimmed) || text.Trim(description) == "" {
 		return nil, errors.New("Invalid skill name or description")
 	}
-	quotedName, _ := json.Marshal(trimmed)
-	quotedDescription, _ := json.Marshal(description)
-	data := []byte(fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s\n", quotedName, quotedDescription, content))
+	data := []byte(fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s\n", jsonString(trimmed), jsonString(description), content))
 	if len(data) > skillMaxMarkdown {
 		return nil, errors.New("SKILL.md exceeds 512 KiB")
 	}
 	return writeZip([]ZipEntry{{Name: "SKILL.md", Data: data}})
 }
 
-// fileURLToPath 与 Node 的 fileURLToPath 一致地处理 file: URL；不是 file: 的原样返回。
-func fileURLToPath(value string) (string, error) {
+// fileURLToPath 与 Node 的 fileURLToPath 一致地处理 file: URL（含错误文字）；不是 file: 的原样返回。
+func fileURLToPath(value string) (string, error) { return FileURLToPath(value) }
+
+// FileURLToPath 把 file: URL 转成本机路径：POSIX 只认空主机或 localhost，Windows 把主机当 UNC；编码过的分隔符一律拒绝。
+func FileURLToPath(value string) (string, error) {
 	if !strings.HasPrefix(value, "file:") {
 		return value, nil
 	}
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return "", err
+		return "", errors.New("Invalid URL")
+	}
+	escaped := strings.ToLower(parsed.EscapedPath())
+	if runtime.GOOS == "windows" {
+		if strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") {
+			return "", errors.New("File URL path must not include encoded \\ or / characters")
+		}
+		path := strings.ReplaceAll(parsed.Path, "/", "\\")
+		if parsed.Host != "" {
+			return "\\\\" + parsed.Host + path, nil
+		}
+		if len(path) < 3 || path[0] != '\\' || !isDriveLetter(path[1]) || path[2] != ':' {
+			return "", errors.New("File URL path must be absolute")
+		}
+		return path[1:], nil
 	}
 	if parsed.Host != "" && parsed.Host != "localhost" {
-		return "", errors.New("File URL host must be \"localhost\" or empty")
+		return "", fmt.Errorf("File URL host must be \"localhost\" or empty on %s", runtime.GOOS)
 	}
-	decoded := parsed.Path
-	if decoded == "" {
+	if strings.Contains(escaped, "%2f") {
+		return "", errors.New("File URL path must not include encoded / characters")
+	}
+	if parsed.Path == "" {
 		return "", errors.New("File URL path must be absolute")
 	}
-	return filepath.FromSlash(decoded), nil
+	return parsed.Path, nil
+}
+
+func isDriveLetter(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+// jsonString 与 JSON.stringify 一样不转义 HTML 字符。
+func jsonString(value string) string {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+	return strings.TrimRight(buffer.String(), "\n")
+}
+
+// utf8Lossy 按 WHATWG 的 UTF-8 解码：每个最长的坏序列换成一个 U+FFFD。
+func utf8Lossy(data []byte) string {
+	if utf8.Valid(data) {
+		return string(data)
+	}
+	var out strings.Builder
+	for i := 0; i < len(data); {
+		r, size := utf8.DecodeRune(data[i:])
+		if r != utf8.RuneError || size == 3 {
+			out.WriteRune(r)
+			i += size
+			continue
+		}
+		out.WriteRune(utf8.RuneError)
+		i += maximalSubpart(data[i:])
+	}
+	return out.String()
+}
+
+// maximalSubpart 是一段坏序列里"本来可能成为合法字符"的最长前缀长度（至少 1）。
+func maximalSubpart(data []byte) int {
+	lead := data[0]
+	var need int
+	lower, upper := byte(0x80), byte(0xBF)
+	switch {
+	case lead >= 0xC2 && lead <= 0xDF:
+		need = 1
+	case lead == 0xE0:
+		need, lower = 2, 0xA0
+	case lead >= 0xE1 && lead <= 0xEC, lead == 0xEE, lead == 0xEF:
+		need = 2
+	case lead == 0xED:
+		need, upper = 2, 0x9F
+	case lead == 0xF0:
+		need, lower = 3, 0x90
+	case lead >= 0xF1 && lead <= 0xF3:
+		need = 3
+	case lead == 0xF4:
+		need, upper = 3, 0x8F
+	default:
+		return 1
+	}
+	n := 1
+	for n <= need && n < len(data) {
+		b := data[n]
+		if b < lower || b > upper {
+			break
+		}
+		lower, upper = 0x80, 0xBF
+		n++
+	}
+	return n
 }
 
 func skillPath(value string) (string, error) {
@@ -392,7 +478,7 @@ func SkillFingerprint(value string) (string, error) {
 		return "", err
 	}
 	mtime := func(info os.FileInfo) string {
-		return fmt.Sprintf("%d", info.ModTime().UnixMilli())
+		return fmt.Sprintf("%d", info.ModTime().UnixNano())
 	}
 	if info.Mode().IsRegular() {
 		return fmt.Sprintf("file:%d:%s", info.Size(), mtime(info)), nil
@@ -565,17 +651,46 @@ func DiscoverSkillImports(values []string) []SkillImportSource {
 	return out
 }
 
-// errorText 与 Node 的 error.message 对齐：系统调用错误只留文字部分。
+// errorText 与 Node 的 error.message 对齐：系统调用错误写成 "ENOENT: no such file or directory, lstat '/path'"。
 func errorText(err error) string {
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) {
+		var errno syscall.Errno
+		if errors.As(pathErr.Err, &errno) {
+			if name, ok := errnoNames[errno]; ok {
+				op := pathErr.Op
+				if op == "readdirent" {
+					op = "scandir"
+				}
+				return fmt.Sprintf("%s: %s, %s '%s'", name, errno.Error(), op, pathErr.Path)
+			}
+		}
 		return pathErr.Err.Error()
 	}
 	return err.Error()
 }
 
+var errnoNames = map[syscall.Errno]string{syscall.ENOENT: "ENOENT", syscall.EACCES: "EACCES", syscall.EPERM: "EPERM", syscall.ENOTDIR: "ENOTDIR", syscall.EISDIR: "EISDIR", syscall.ELOOP: "ELOOP", syscall.ENAMETOOLONG: "ENAMETOOLONG", syscall.EEXIST: "EEXIST", syscall.EMFILE: "EMFILE", syscall.EIO: "EIO"}
+
 var skillFrontmatterBlock = regexp.MustCompile(`(?s)^---\r?\n(.*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)`)
-var skillFrontmatterLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$`)
+
+// parseFrontmatter 用 YAML 解析 frontmatter；不是映射（列表、标量、空）报错。与 TS 的 js-yaml load 一致。
+func parseFrontmatter(block string) (map[string]any, error) {
+	var value any
+	if err := yaml.Unmarshal([]byte(block), &value); err != nil {
+		return nil, err
+	}
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return nil, errors.New("Invalid metadata")
+	}
+	return fields, nil
+}
+
+// skillInvokable：名字里有空白或路径分隔符的技能不能当斜杠命令，visibility 为 internal 的也不行。
+func skillInvokable(fields map[string]any, name string) bool {
+	return fields["visibility"] != "internal" && strings.IndexFunc(name, func(r rune) bool { return text.IsWhitespace(r) || r == '/' || r == '\\' }) < 0
+}
 
 // SkillFrontmatter 读 SKILL.md 的 name / description / visibility；读不到 name 或 description 报错。
 func SkillFrontmatter(markdown string) (name, description string, invokable bool, err error) {
@@ -584,24 +699,16 @@ func SkillFrontmatter(markdown string) (name, description string, invokable bool
 	if match == nil {
 		return "", "", false, errors.New("Invalid SKILL.md metadata")
 	}
-	fields := map[string]string{}
-	for _, line := range strings.Split(match[1], "\n") {
-		line = strings.TrimRight(line, "\r")
-		if kv := skillFrontmatterLine.FindStringSubmatch(line); kv != nil {
-			value := strings.TrimSpace(kv[2])
-			if len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'') {
-				value = value[1 : len(value)-1]
-			}
-			fields[kv[1]] = value
-		}
-	}
-	name, hasName := fields["name"]
-	description, hasDescription := fields["description"]
-	if !hasName || strings.TrimSpace(name) == "" || !hasDescription {
+	fields, err := parseFrontmatter(match[1])
+	if err != nil {
 		return "", "", false, errors.New("Invalid SKILL.md metadata")
 	}
-	invokable = fields["visibility"] != "internal" && !regexp.MustCompile(`[\s/\\]`).MatchString(name)
-	return name, description, invokable, nil
+	name, hasName := fields["name"].(string)
+	description, hasDescription := fields["description"].(string)
+	if !hasName || text.Trim(name) == "" || !hasDescription {
+		return "", "", false, errors.New("Invalid SKILL.md metadata")
+	}
+	return name, description, skillInvokable(fields, name), nil
 }
 
 var skillImportFrontmatter = regexp.MustCompile(`(?s)^---\r?\n(.*?)\r?\n---\r?\n`)
@@ -655,23 +762,16 @@ func inspectSkillImport(source *SkillImportSource) error {
 	if block == nil {
 		return errors.New("skill_import_invalid_manifest")
 	}
-	fields := map[string]string{}
-	for _, line := range strings.Split(block[1], "\n") {
-		line = strings.TrimRight(line, "\r")
-		if kv := skillFrontmatterLine.FindStringSubmatch(line); kv != nil {
-			value := strings.TrimSpace(kv[2])
-			if len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'') {
-				value = value[1 : len(value)-1]
-			}
-			fields[kv[1]] = value
-		}
+	fields, err := parseFrontmatter(block[1])
+	if err != nil {
+		return errors.New("skill_import_invalid_manifest")
 	}
-	name, hasName := fields["name"]
+	name, hasName := fields["name"].(string)
 	if !hasName || !skillPackageName.MatchString(name) {
 		return errors.New("skill_import_invalid_name")
 	}
-	description, hasDescription := fields["description"]
-	if !hasDescription || strings.TrimSpace(description) == "" {
+	description, hasDescription := fields["description"].(string)
+	if !hasDescription || text.Trim(description) == "" {
 		return errors.New("skill_import_missing_description")
 	}
 	root := strings.TrimSuffix(manifest.Name, "SKILL.md")
@@ -681,7 +781,7 @@ func inspectSkillImport(source *SkillImportSource) error {
 		}
 	}
 	source.SkillName = name
-	source.Description = strings.TrimSpace(description)
+	source.Description = text.Trim(description)
 	source.FileCount = len(entries)
 	return nil
 }

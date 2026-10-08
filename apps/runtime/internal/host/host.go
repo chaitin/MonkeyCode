@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 )
 
 // Init 是宿主在 stdin 上给出的启动参数；字段名与 TS 阶段 HostLink 的 init 一致，Go 阶段多了 token。
@@ -75,6 +77,13 @@ func ReadInit(r io.Reader) (*Init, error) {
 		return nil, err
 	}
 	init := *parsed
+	if init.ServerURL != "" {
+		normalized, err := identity.NormalizeServerURL(init.ServerURL)
+		if err != nil {
+			return nil, fmt.Errorf("init serverUrl: %w", err)
+		}
+		init.ServerURL = normalized
+	}
 	if init.DeviceName == "" {
 		init.DeviceName = "desktop"
 	}

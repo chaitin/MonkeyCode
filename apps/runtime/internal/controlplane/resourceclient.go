@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 )
 
 // 资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。
@@ -82,7 +83,10 @@ func httpURL(value any) error {
 		return errors.New("Invalid connection URL")
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.Host == "" {
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return errors.New("Invalid URL")
+	}
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
 		return errors.New("Invalid connection URL")
 	}
 	return nil
@@ -114,10 +118,10 @@ func uniqueIDs(values []any) ([]string, error) {
 func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 	source, ok := isRecord(input)
 	name, hasName := source["name"].(string)
-	if !ok || !hasName || strings.TrimSpace(name) == "" || len([]rune(strings.TrimSpace(name))) > 200 {
+	if !ok || !hasName || text.Trim(name) == "" || len([]rune(text.Trim(name))) > 200 {
 		return nil, errors.New("Resource name must be 1–200 characters")
 	}
-	body := map[string]any{"name": strings.TrimSpace(name)}
+	body := map[string]any{"name": text.Trim(name)}
 	for _, field := range resourceFields[kind] {
 		if field == "name" {
 			continue
@@ -143,8 +147,8 @@ func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 	if kind == "expert" {
 		prompt, hasPrompt := body["prompt"]
 		if creating || hasPrompt {
-			text, isString := prompt.(string)
-			if !isString || strings.TrimSpace(text) == "" {
+			instructions, isString := prompt.(string)
+			if !isString || text.Trim(instructions) == "" {
 				return nil, errors.New("Expert instructions are required")
 			}
 		}
@@ -435,10 +439,11 @@ func (c *ResourceClient) SkillManifest(ctx context.Context, id string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	var manifest map[string]any
-	if err := c.api.Request(ctx, path+"/manifest", http.MethodGet, nil, &manifest); err != nil {
+	var raw any
+	if err := c.api.Request(ctx, path+"/manifest", http.MethodGet, nil, &raw); err != nil {
 		return nil, err
 	}
+	manifest, _ := raw.(map[string]any)
 	_, hasName := manifest["name"].(string)
 	_, hasDescription := manifest["description"].(string)
 	_, hasContent := manifest["content"].(string)
@@ -690,10 +695,11 @@ func (c *ResourceClient) sharingResource(ctx context.Context, kind, id string) (
 	if err != nil {
 		return nil, err
 	}
-	var resource map[string]any
-	if err := c.api.Request(ctx, path, http.MethodGet, nil, &resource); err != nil {
+	var raw any
+	if err := c.api.Request(ctx, path, http.MethodGet, nil, &raw); err != nil {
 		return nil, err
 	}
+	resource, _ := raw.(map[string]any)
 	if resource == nil || resource["id"] != resourceID {
 		return nil, errors.New("Invalid sharing response")
 	}
@@ -734,10 +740,24 @@ func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) ([]Use
 	out := []UserSummary{}
 	for _, raw := range grants {
 		grant, _ := isRecord(raw)
-		userRaw, _ := grant["user_id"].(string)
-		if userRaw == "" {
+		// 与 TS 的 grant.user_id ? [...] : [] 一致：假值跳过，别的类型按 ID 校验失败
+		switch value := grant["user_id"].(type) {
+		case nil:
 			continue
+		case bool:
+			if !value {
+				continue
+			}
+		case float64:
+			if value == 0 {
+				continue
+			}
+		case string:
+			if value == "" {
+				continue
+			}
 		}
+		userRaw, _ := grant["user_id"].(string)
 		userID, err := store.ResourceID(userRaw)
 		if err != nil {
 			return nil, err
@@ -839,7 +859,7 @@ func credentialHeaders(value any) (map[string]string, error) {
 
 func credentialName(value any) (string, error) {
 	name, ok := value.(string)
-	trimmed := strings.TrimSpace(name)
+	trimmed := text.Trim(name)
 	if !ok || trimmed == "" || len([]rune(trimmed)) > 128 {
 		return "", errors.New("Credential name is required")
 	}
@@ -882,18 +902,26 @@ func (c *ResourceClient) Credentials(ctx context.Context, id string) ([]map[stri
 	if err != nil {
 		return nil, err
 	}
-	var result struct {
-		Items []map[string]any `json:"items"`
-	}
-	if err := c.api.Request(ctx, path, http.MethodGet, nil, &result); err != nil {
+	var raw any
+	if err := c.api.Request(ctx, path, http.MethodGet, nil, &raw); err != nil {
 		return nil, err
 	}
 	connector, err := store.ResourceID(id)
 	if err != nil {
 		return nil, err
 	}
-	if result.Items == nil {
+	envelope, _ := raw.(map[string]any)
+	items, ok := envelope["items"].([]any)
+	if !ok {
 		return nil, errors.New("Invalid credentials")
+	}
+	result := struct{ Items []map[string]any }{Items: []map[string]any{}}
+	for _, entry := range items {
+		item, isObject := entry.(map[string]any)
+		if !isObject {
+			return nil, errors.New("Invalid credentials")
+		}
+		result.Items = append(result.Items, item)
 	}
 	for _, item := range result.Items {
 		if item["connector_id"] != connector || userIDOf(item) != c.userID {
@@ -1009,12 +1037,12 @@ func (c *ResourceClient) connectorTarget(id, credentialID string) (string, error
 }
 
 // TestConnector 让服务端试连一次连接器（或某条凭证）。
-func (c *ResourceClient) TestConnector(ctx context.Context, id, credentialID string) (map[string]any, error) {
+func (c *ResourceClient) TestConnector(ctx context.Context, id, credentialID string) (any, error) {
 	path, err := c.connectorTarget(id, credentialID)
 	if err != nil {
 		return nil, err
 	}
-	var result map[string]any
+	var result any
 	if err := c.api.Request(ctx, path+"/test", http.MethodPost, nil, &result); err != nil {
 		return nil, err
 	}
@@ -1022,21 +1050,21 @@ func (c *ResourceClient) TestConnector(ctx context.Context, id, credentialID str
 }
 
 // Tools 列出连接器（或某条凭证）上的工具。
-func (c *ResourceClient) Tools(ctx context.Context, id, credentialID string) ([]map[string]any, error) {
+func (c *ResourceClient) Tools(ctx context.Context, id, credentialID string) ([]any, error) {
 	path, err := c.connectorTarget(id, credentialID)
 	if err != nil {
 		return nil, err
 	}
-	var result struct {
-		Items []map[string]any `json:"items"`
-	}
-	if err := c.api.Request(ctx, path+"/tools", http.MethodGet, nil, &result); err != nil {
+	var raw any
+	if err := c.api.Request(ctx, path+"/tools", http.MethodGet, nil, &raw); err != nil {
 		return nil, err
 	}
-	if result.Items == nil {
+	envelope, _ := raw.(map[string]any)
+	items, ok := envelope["items"].([]any)
+	if !ok {
 		return nil, errors.New("Invalid connector tools")
 	}
-	return result.Items, nil
+	return items, nil
 }
 
 // AuthorizeConnector 发起 OAuth 授权：新凭证带名字，已有凭证带 ETag。
@@ -1063,10 +1091,11 @@ func (c *ResourceClient) AuthorizeConnector(ctx context.Context, id, name, crede
 	if err != nil {
 		return nil, err
 	}
-	var result map[string]any
-	if err := readJSONBody(response, &result); err != nil {
+	var raw any
+	if err := readJSONBody(response, &raw); err != nil {
 		return nil, err
 	}
+	result, _ := raw.(map[string]any)
 	resultID, _ := result["id"].(string)
 	if _, err := store.ResourceID(resultID); err != nil {
 		return nil, err
@@ -1083,10 +1112,11 @@ func (c *ResourceClient) Authorization(ctx context.Context, id string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	var result map[string]any
-	if err := c.api.Request(ctx, "/api/v1/connector-authorizations/"+resourceID, http.MethodGet, nil, &result); err != nil {
+	var raw any
+	if err := c.api.Request(ctx, "/api/v1/connector-authorizations/"+resourceID, http.MethodGet, nil, &raw); err != nil {
 		return nil, err
 	}
+	result, _ := raw.(map[string]any)
 	status, _ := result["status"].(string)
 	if result == nil || result["id"] != id || status == "" {
 		return nil, errors.New("Invalid authorization status")

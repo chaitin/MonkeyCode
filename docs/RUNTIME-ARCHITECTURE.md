@@ -301,7 +301,7 @@ runtime 二进制有三个子命令：`login`、`serve`、`logout`。
 | | desktop 托管 | 独立运行 |
 |---|---|---|
 | 数据密钥 | main 生成、safeStorage 保管（沿用 `accounts.ts:233` 的做法），启动 `login`/`serve` 时经 stdin 一次性给出 | `MONKEYAI_DATA_KEY`（stdio 模式已有）、密钥文件、或 systemd 凭据 |
-| 登录 | main 运行 `monkeyai-runtime login --server <url> --profile <dir>`：runtime 起回环回调，stdout 打出 `{"event":"authorize","url":…}`，main 用系统浏览器打开；完成后打出 `{"event":"done","user":…}` | 同一条命令，`--no-browser` 时自己打开或粘贴地址 |
+| 登录 | main 运行 `monkeyai-runtime login --server <url> --profile-dir <dir> --no-browser [--user <id>]`，写完 stdin 的 init 行后一直拿着 stdin（关闭即取消）：runtime 起回环回调，stdout 打出 `{"event":"authorize","url":…}`，main 用系统浏览器打开；完成后打出 `{"event":"done","user":…}`，失败打出 `{"event":"error","reason":…}`（退出码 0/1/2）。重新登录同一账号时给 `--user`，登成别人就以 `user_mismatch` 失败并撤销新 token | 同一条命令，不带 `--no-browser` 时 runtime 自己打开系统浏览器，或照 stdout 的地址粘贴 |
 | 凭据 | `<profile>/credentials.enc.json`：用数据密钥封装的 refresh token、access token、网关调用密钥；格式沿用 `runtime/crypto.ts` 的 AES-256-GCM 信封 | 同左 |
 | 续期 | `serve` 在 access token 到期前 5 分钟刷新 | 同左 |
 | 退出 | `_monkeyai/auth/logout`：撤销网关密钥（`config-sync.ts:361` 的 `revokeKey`）与 token，删除凭据文件；main 再更新账号索引 | `monkeyai-runtime logout` |

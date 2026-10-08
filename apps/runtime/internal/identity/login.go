@@ -33,7 +33,8 @@ import (
 
 const (
 	callbackPath = "/oauth/callback"
-	loginTimeout = 10 * time.Minute
+	// 与 desktop 的 main/oauth.ts 一致
+	loginTimeout = 5 * time.Minute
 )
 
 // AuthUser 是登录后的用户，字段与 host-bridge 的 AuthUser 一致。
@@ -55,7 +56,9 @@ type LoginOptions struct {
 	OpenBrowser bool
 	// Lang 决定浏览器落地页的语言：zh-CN（默认）或 en-US
 	Lang string
-	Log  func(line string)
+	// ExpectUser 给出时，登录的必须是这个用户（重新登录同一账号）；不是就撤销新 token 并以 user_mismatch 失败
+	ExpectUser string
+	Log        func(line string)
 }
 
 func randomURLSafe(bytes int) (string, error) {
@@ -151,9 +154,9 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 	if len(o.DataKey) != 32 {
 		return nil, &OAuthError{Code: "missing_data_key", Message: "data key must be 32 bytes"}
 	}
-	server := strings.TrimRight(o.ServerURL, "/")
-	if parsed, err := url.Parse(server); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, &OAuthError{Code: "invalid_server", Message: "server must be an http(s) URL"}
+	server, err := NormalizeServerURL(o.ServerURL)
+	if err != nil {
+		return nil, &OAuthError{Code: "invalid_server", Message: err.Error()}
 	}
 	log := o.Log
 	if log == nil {
@@ -162,6 +165,9 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, loginTimeout, &OAuthError{Code: "timeout", Message: "login timed out"})
 	defer cancel()
 	endpoints := DiscoverEndpoints(ctx, server)
+	if ctx.Err() != nil {
+		return nil, causeOf(ctx)
+	}
 	state, err := randomURLSafe(32)
 	if err != nil {
 		return nil, err
@@ -198,7 +204,8 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 			sendHTML(w, http.StatusBadRequest, pages.failure("state mismatch"))
 			return
 		}
-		if code := query.Get("error"); code != "" {
+		if raw := query.Get("error"); raw != "" {
+			code := oauthCode(raw)
 			description := query.Get("error_description")
 			if description == "" {
 				description = code
@@ -252,21 +259,45 @@ func Login(ctx context.Context, o LoginOptions) (*AuthUser, error) {
 		}
 		return nil, err
 	}
+	// 拿到 token 之后的失败都要把它撤掉，不能留一套没人保管的凭据在服务端
+	discard := func(failure error) (*AuthUser, error) {
+		revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
+		defer cancelRevoke()
+		revokeTokens(revokeCtx, endpoints, tokens)
+		return nil, failure
+	}
 	user, err := fetchMe(ctx, server, tokens.AccessToken)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, causeOf(ctx)
+			return discard(causeOf(ctx))
 		}
-		return nil, err
+		return discard(err)
 	}
-	// 同一台服务器上已有的网关密钥保留（与 Identity.Adopt 一致），换了服务器的丢弃
+	if o.ExpectUser != "" && user.ID != o.ExpectUser {
+		return discard(&OAuthError{Code: "user_mismatch", Message: "signed in as a different user"})
+	}
 	file := filepath.Join(o.ProfileDir, CredentialsFile)
-	next := &Credentials{Server: server, Tokens: tokens}
-	if previous, err := ReadCredentials(file, o.DataKey); err == nil && previous != nil && previous.Server == server {
-		next.GatewayKey = previous.GatewayKey
+	next := &Credentials{Server: server, UserID: user.ID, Tokens: tokens}
+	previous, readErr := ReadCredentials(file, o.DataKey)
+	if readErr != nil {
+		log("previous credentials unreadable; replacing them")
+	}
+	if previous != nil && previous.Server == server {
+		// 同一台服务器、同一个用户的网关密钥保留（与 Identity.Adopt 一致）；别的用户留下的密钥不能接着用
+		if previous.UserID == "" || previous.UserID == user.ID {
+			next.GatewayKey = previous.GatewayKey
+		} else {
+			log("profile holds another user's gateway key; dropping it")
+		}
+		// 被顶掉的那套 token 顺手撤销，服务端不留孤儿
+		if previous.Tokens != nil && previous.Tokens.RefreshToken != tokens.RefreshToken {
+			revokeCtx, cancelRevoke := context.WithTimeout(context.Background(), httpTimeout)
+			revokeTokens(revokeCtx, endpoints, previous.Tokens)
+			cancelRevoke()
+		}
 	}
 	if err := writeCredentials(file, o.DataKey, next); err != nil {
-		return nil, &OAuthError{Code: "credentials_write_failed", Message: err.Error()}
+		return discard(&OAuthError{Code: "credentials_write_failed", Message: err.Error()})
 	}
 	return user, nil
 }
@@ -344,7 +375,11 @@ func (p loginPageText) render(icon, title, body string) string {
 // LogoutStored 由 logout 子命令调用：按文档顺序撤销并删掉凭据文件；server 给出时与文件里的不一致只记一笔。
 func LogoutStored(ctx context.Context, profileDir, server string, dataKey []byte, log func(string)) {
 	if server != "" {
-		if stored, err := ReadCredentials(filepath.Join(profileDir, CredentialsFile), dataKey); err == nil && stored != nil && stored.Server != strings.TrimRight(server, "/") {
+		normalized, err := NormalizeServerURL(server)
+		if err != nil {
+			normalized = strings.TrimRight(server, "/")
+		}
+		if stored, err := ReadCredentials(filepath.Join(profileDir, CredentialsFile), dataKey); err == nil && stored != nil && stored.Server != normalized {
 			log("stored credentials belong to another server; revoking them anyway")
 		}
 	}
