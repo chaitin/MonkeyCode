@@ -102,6 +102,7 @@ async function fixture(language = 'zh-CN') {
     },
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
+    './MarkdownPreview': { MarkdownPreview: 'MarkdownPreview' },
     './WorkspaceToolbar': { WorkspaceToolbar: 'WorkspaceToolbar', WorkspaceViewModes: 'WorkspaceViewModes' },
     './workspace-path': workspacePath,
     './HtmlPreviewViewport': { HtmlPreviewViewport: 'HtmlPreviewViewport' },

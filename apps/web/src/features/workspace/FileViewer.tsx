@@ -4,11 +4,11 @@ import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { Markdown } from '@/shared/markdown/Markdown'
 import { connect } from '@/services/acp'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { htmlRequiresServer } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
+import { MarkdownPreview } from './MarkdownPreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 import { parentDirectory, workspaceRelativePath } from './workspace-path'
@@ -92,7 +92,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           {t('session.loading')}
         </div>
       ) : (
-        <div className={'file-panel-body' + (mode === 'preview' && data.kind === 'html' ? ' file-panel-page' : '')} aria-busy={loading}>
+        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown') ? ' file-panel-page' : '')} aria-busy={loading}>
           {data.kind === 'unavailable' && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
@@ -103,7 +103,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (
-            <Markdown text={data.content ?? ''} />
+            <MarkdownPreview scope={scope} path={file.path} content={data.content ?? ''} active={active} />
           ) : mode === 'preview' && data.kind === 'html' && htmlRequiresServer(data.content ?? '') ? (
             <div className="file-panel-empty">
               <p>{t('workspace.files.needsServer')}</p>
