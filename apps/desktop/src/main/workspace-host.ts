@@ -6,7 +6,7 @@ import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountR
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
-import { handle, integer, record, text, trustedWindow } from './ipc'
+import { flag, handle, integer, record, text, trustedWindow } from './ipc'
 import { addCapabilityProvider, runtimeRequest, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
@@ -104,7 +104,7 @@ export function setupWorkspaceHost() {
     const owner = ownerOf(event), workspace = await sessionWorkspace(value)
     return previews.create(owner, workspace, path, content)
   })
-  handle('workspace:html-preview:show', (args): [string, BrowserBounds] => [url(args[0]), bounds(args[1])], (event, target, area) => previews.show(ownerOf(event), target, area))
+  handle('workspace:html-preview:show', (args): [string, BrowserBounds, boolean] => [url(args[0]), bounds(args[1]), args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)], (event, target, area, pageTurns) => previews.show(ownerOf(event), target, area, pageTurns))
   handle('workspace:html-preview:hide', (args): [string] => [url(args[0])], (event, target) => previews.hide(ownerOf(event), target))
   handle('workspace:html-preview:capture', (args): [string] => [url(args[0])], (event, target) => previews.capture(ownerOf(event), target))
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
@@ -116,9 +116,9 @@ export function setupWorkspaceHost() {
     if (!browser.has(owner, active)) await sessionWorkspace(active)
     return { owner, scope: active }
   }
-  handle('workspace:browser:show', (args): [unknown, BrowserBounds] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds], async (event, value, area) => {
+  handle('workspace:browser:show', (args): [unknown, BrowserBounds, string | undefined] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds, args[2] === undefined ? undefined : text(args[2], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, area, pageTurnUrl) => {
     const { owner, scope } = await browserScope(event, value)
-    return browser.show(owner, scope, area)
+    return browser.show(owner, scope, area, pageTurnUrl)
   })
   handle('workspace:browser:hide', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)

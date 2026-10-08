@@ -68,6 +68,8 @@ CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台�
 
 主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。
 
+Windows 的 `WIN_CSC_LINK` 配好后，`Resources/bin` 下的三个 Go 二进制由 `apps/desktop/scripts/after-pack.cjs` 在 afterPack 里补签（electron-builder 自己只签顶层 exe/dll）。
+
 ## macOS 签名与公证
 
 在 MonkeyAI 的 **Settings → Secrets and variables → Actions → New repository secret** 中保存签名证书：

@@ -32,13 +32,15 @@ function fixture() {
       this.visible = null
       this.bounds = null
       this.destroyed = false
+      this.listeners = {}
       views.push(this)
       const view = this
       this.webContents = {
         isDestroyed: () => view.destroyed,
         setWindowOpenHandler() {},
-        on() {},
-        loadURL: async () => {},
+        on: (name, listener) => { view.listeners[name] = listener },
+        loadURL: async url => { view.url = url },
+        getURL: () => view.url ?? 'about:blank',
         focus() {},
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
@@ -51,10 +53,38 @@ function fixture() {
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
-  const owner = id => ({ id, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send() {}, focus() {} }, getContentSize: () => [1200, 800] })
+  const owner = id => {
+    const sent = []
+    return { id, sent, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send: (...args) => sent.push(args), focus() {} }, getContentSize: () => [1200, 800] }
+  }
   return { host: new module.BrowserHost(), views, owner }
 }
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
+
+test('browser keys stay in the page except at the explicitly selected slide URL', async () => {
+  const f = fixture(), owner = f.owner(1)
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  const slide = 'http://localhost:3000/slide'
+  await f.host.navigate(owner, scope, slide)
+  f.host.show(owner, scope, bounds)
+  const input = key => {
+    let prevented = false
+    f.views[0].listeners['before-input-event']({ preventDefault: () => { prevented = true } }, { type: 'keyDown', key })
+    return prevented
+  }
+  for (const key of ['ArrowLeft', 'ArrowRight', ' ', 'Enter', 'w']) assert.equal(input(key), false)
+  assert.deepEqual(owner.sent, [])
+  f.host.show(owner, scope, bounds, slide)
+  assert.equal(input('ArrowRight'), true)
+  assert.deepEqual(owner.sent.at(-1), ['workspace:html-preview:turn', 1])
+  assert.equal(input(' '), true)
+  await f.host.navigate(owner, scope, 'https://example.com/search')
+  assert.equal(input(' '), false, 'research pages keep their keyboard input in a deck session')
+  await f.host.navigate(owner, scope, slide)
+  assert.equal(input('ArrowLeft'), true)
+  f.host.show(owner, scope, bounds)
+  assert.equal(input('ArrowLeft'), false, 'showing an ordinary browser resets slide input')
+})
 
 test('reloading a window hides every browser page it owns and keeps them for the next open', () => {
   const f = fixture()

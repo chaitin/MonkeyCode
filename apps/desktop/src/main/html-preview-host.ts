@@ -9,6 +9,7 @@ interface Preview extends WorkspaceScope {
   owner: BrowserWindow
   view: WebContentsView
   visible: boolean
+  pageTurns: boolean
 }
 
 /** 每个窗口最多保留的预览视图数；每个视图是一个独立渲染进程，页面忘记 revoke 也不能无限堆 */
@@ -48,13 +49,14 @@ export class HtmlPreviewHost {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content)
     const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    this.views.set(url, { ...scope, owner, view, visible: false })
+    const preview: Preview = { ...scope, owner, view, visible: false, pageTurns: false }
+    this.views.set(url, preview)
     owner.contentView.addChildView(view)
     view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
-      const turn = consumePreviewPageTurn(input)
+      const turn = preview.visible && preview.pageTurns ? consumePreviewPageTurn(input) : null
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
         event.preventDefault()
@@ -74,7 +76,7 @@ export class HtmlPreviewHost {
     }
   }
 
-  show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
+  show(owner: BrowserWindow, url: string, bounds: BrowserBounds, pageTurns = false): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
@@ -89,6 +91,7 @@ export class HtmlPreviewHost {
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
     preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     preview.visible = bounds.width > 0 && bounds.height > 0
+    preview.pageTurns = pageTurns
     preview.view.setVisible(preview.visible)
     if (preview.visible) preview.view.webContents.focus()
   }

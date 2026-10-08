@@ -28,12 +28,13 @@ function fixture() {
       this.visible = null
       this.bounds = null
       this.destroyed = false
+      this.listeners = {}
       views.push(this)
       const view = this
       this.webContents = {
         isDestroyed: () => view.destroyed,
         setWindowOpenHandler() {},
-        on() {},
+        on: (name, listener) => { view.listeners[name] = listener },
         loadURL: async () => {},
         focus() {},
         close: () => { view.destroyed = true },
@@ -73,13 +74,38 @@ function fixture() {
   }
   const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
-    const added = [], removed = []
-    return { id, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }
+    const added = [], removed = [], sent = []
+    return { id, added, removed, sent, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send: (...args) => sent.push(args) }, getContentSize: () => [1200, 800] }
   }
   return { host: new module.HtmlPreviewHost(), views, owner, limit: module.MAX_PREVIEWS_PER_OWNER }
 }
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 const alive = views => views.filter(view => !view.destroyed).length
+
+test('interactive HTML keeps game keys; only an explicit slide preview consumes page turns', async () => {
+  const f = fixture(), window = f.owner(1)
+  const url = await f.host.create(window, scope, '/snake.html', '<canvas></canvas>')
+  const area = { x: 0, y: 0, width: 400, height: 300 }
+  const input = (key, extra = {}) => {
+    let prevented = false
+    f.views[0].listeners['before-input-event']({ preventDefault: () => { prevented = true } }, { type: 'keyDown', key, ...extra })
+    return prevented
+  }
+  f.host.show(window, url, area)
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'w', 'a', 's', 'd'])
+    assert.equal(input(key), false, `${key} must reach the game`)
+  assert.deepEqual(window.sent, [])
+
+  f.host.show(window, url, area, true)
+  for (const [key, delta] of [['ArrowRight', 1], ['ArrowLeft', -1], [' ', 1]]) {
+    assert.equal(input(key), true)
+    assert.deepEqual(window.sent.at(-1), ['workspace:html-preview:turn', delta])
+  }
+  assert.equal(input('ArrowRight', { meta: true }), false)
+  assert.equal(input('ArrowRight', { type: 'keyUp' }), false)
+  f.host.show(window, url, area)
+  assert.equal(input(' '), false, 'returning to an interactive preview resets page turns')
+})
 
 test('a window keeps at most the limit of previews and evicts the oldest hidden one first', async () => {
   const f = fixture()

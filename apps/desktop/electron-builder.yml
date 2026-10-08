@@ -30,6 +30,8 @@ electronFuses:
   resetAdHocDarwinSignature: true
 # 所有平台统一产物名：MonkeyAI-<版本>-<平台>-<架构>.<后缀>，版本即日期 YY.MDD.N（scripts/version.mjs）
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# Windows 上给 Resources/bin 下的 Go 二进制补签（见 scripts/after-pack.cjs）；其它平台里它什么也不做
+afterPack: scripts/after-pack.cjs
 # 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
 extraResources:
   - from: ../browser-extension/dist

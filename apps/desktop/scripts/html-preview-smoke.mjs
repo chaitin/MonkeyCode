@@ -10,10 +10,14 @@ import { electronEnvironment } from './electron-environment.mjs'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-html-preview-smoke-'))
-for (const name of ['html-preview', 'html-preview-host']) {
+const modules = ['html-preview', 'html-preview-host', 'preview-page-turn', 'hotkeys', 'ipc']
+for (const name of modules) {
   const source = readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  writeFileSync(join(directory, `${name}.cjs`), compiled.replaceAll('require("./html-preview")', 'require("./html-preview.cjs")'))
+  let code = compiled
+  for (const dependency of modules) code = code.replaceAll(`require("./${dependency}")`, `require("./${dependency}.cjs")`)
+  for (const dependency of ['@monkeyai/protocol', '@monkeyai/host-bridge']) code = code.replaceAll(`require("${dependency}")`, `require(${JSON.stringify(require.resolve(dependency))})`)
+  writeFileSync(join(directory, `${name}.cjs`), code)
 }
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
 writeFileSync(join(directory, 'input.json'), JSON.stringify({
@@ -84,8 +88,28 @@ app.whenReady().then(async () => {
   await preview.contents.executeJavaScript('document.getElementById("start").click()');
   assert.equal(await preview.contents.executeJavaScript('document.getElementById("state").textContent'), 'playing');
   assert.equal(await preview.contents.executeJavaScript('document.getElementById("game").getContext("2d").getImageData(0,0,1,1).data[0]'), 255);
-  await preview.contents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight"}))');
-  assert.equal(await preview.contents.executeJavaScript('document.getElementById("key").textContent'), 'ArrowRight');
+  owner.showInactive();
+  preview.contents.focus();
+  async function press(keyCode) {
+    await preview.contents.executeJavaScript('document.getElementById("key").textContent=""');
+    preview.contents.sendInputEvent({ type: 'keyDown', keyCode });
+    preview.contents.sendInputEvent({ type: 'keyUp', keyCode });
+    return preview.contents.executeJavaScript('new Promise(resolve => setTimeout(() => resolve(document.getElementById("key").textContent), 30))');
+  }
+  phase = 'native keyboard input';
+  for (const [key, expected] of [['Space', ' '], ['Left', 'ArrowLeft'], ['Right', 'ArrowRight'], ['Up', 'ArrowUp'], ['Down', 'ArrowDown'], ['Return', 'Enter'], ['W', 'w']]) {
+    assert.equal(await press(key), expected, key + ' must reach the preview through Chromium input');
+  }
+  const turns = [];
+  const send = owner.webContents.send.bind(owner.webContents);
+  owner.webContents.send = (channel, ...args) => { if (channel === 'workspace:html-preview:turn') turns.push(args[0]); return send(channel, ...args); };
+  host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 }, true);
+  for (const [key, delta] of [['Right', 1], ['Left', -1], ['Space', 1]]) {
+    assert.equal(await press(key), '', 'slide page turns are consumed');
+    assert.equal(turns.at(-1), delta);
+  }
+  host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 });
+  assert.equal(await press('Space'), ' ', 'ordinary preview restores native keys');
   const contentsId = preview.contents.id;
   owner.showInactive();
   await preview.contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');

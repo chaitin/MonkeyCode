@@ -67,14 +67,14 @@ const host: HostApi = {
   onHotkey: listener => subscribe('app:hotkey', listener),
   htmlPreview: {
     create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
-    show: (url, bounds) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds),
+    show: (url, bounds, pageTurns) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds, pageTurns),
     hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
     capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
     onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
   },
   browser: {
-    show: (sessionId, bounds) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds),
+    show: (sessionId, bounds, pageTurnUrl) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds, pageTurnUrl),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
     close: sessionId => ipcRenderer.invoke('workspace:browser:close', sessionId),
     focusHost: () => ipcRenderer.sendSync('workspace:browser:focus-host'),
@@ -118,4 +118,3 @@ const host: HostApi = {
 }
 
 contextBridge.exposeInMainWorld('monkeyai', host)
-
