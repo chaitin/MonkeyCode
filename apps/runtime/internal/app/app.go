@@ -51,11 +51,13 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
-	opts       Options
-	router     *jsonrpc.Router
-	store      *store.Store
-	local      *store.LocalConfig
-	identity   *identity.Identity
+	opts     Options
+	router   *jsonrpc.Router
+	store    *store.Store
+	local    *store.LocalConfig
+	identity *identity.Identity
+	// handoff 是 init 交来的凭据有没有落盘：saved / unsaved；没交就是空。随 ready 报给宿主
+	handoff    string
 	api        *controlplane.API
 	configSync *configsync.ConfigSync
 	models     *models.Registry
@@ -95,10 +97,15 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.store = sessions
+	if len(opts.Credentials) > 0 && string(opts.Credentials) != "null" {
+		a.handoff = "unsaved"
+	}
 	if opts.ServerURL != "" && opts.UserID != "" {
 		a.identity = identity.New(identity.Options{ProfileDir: opts.ProfileDir, DataKey: opts.DataKey, ServerURL: opts.ServerURL, UserID: opts.UserID, Log: log})
 		if handoff := identity.ParseHandoff(opts.Credentials); handoff != nil {
-			a.identity.Adopt(handoff)
+			if err := a.identity.Adopt(handoff); err == nil {
+				a.handoff = "saved"
+			}
 		}
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
 		a.api.Rejected = a.identity.Rejected
@@ -388,3 +395,6 @@ func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) 
 func isNotEmpty(err error) bool {
 	return strings.Contains(err.Error(), "directory not empty") || strings.Contains(err.Error(), "file exists")
 }
+
+// CredentialsHandoff 报出 init 交来的凭据有没有落盘（saved / unsaved）；没交时为空。
+func (a *App) CredentialsHandoff() string { return a.handoff }

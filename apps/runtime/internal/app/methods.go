@@ -726,8 +726,9 @@ func (a *App) registerConfig() {
 				a.log("credentials reload failed: " + err.Error())
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "credentials_unavailable"}}
 			}
-		} else {
-			a.identity.Adopt(handoff)
+		} else if err := a.identity.Adopt(handoff); err != nil {
+			// 内存里已经换上，这次运行能用；没落盘要让宿主知道，它那份不能删
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Internal error", Data: map[string]any{"reason": "credentials_write_failed"}}
 		}
 		if a.configSync != nil {
 			_ = a.configSync.Refresh(ctx)

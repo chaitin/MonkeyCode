@@ -77,10 +77,18 @@ func TestReadKeyInitRequiresTheKey(t *testing.T) {
 
 func TestWriteReadyCarriesOnlyVersionAndPort(t *testing.T) {
 	var out bytes.Buffer
-	if err := WriteReady(&out, "1.2.3", 4321); err != nil {
+	if err := WriteReady(&out, "1.2.3", 4321, ""); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != `{"event":"ready","port":4321,"version":"1.2.3"}`+"\n" {
+		t.Fatalf("ready line: %q", out.String())
+	}
+	// init 交来凭据时报出它有没有落盘；只有这一个词，没有凭据本身
+	out.Reset()
+	if err := WriteReady(&out, "1.2.3", 4321, "unsaved"); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != `{"credentials":"unsaved","event":"ready","port":4321,"version":"1.2.3"}`+"\n" {
 		t.Fatalf("ready line: %q", out.String())
 	}
 }

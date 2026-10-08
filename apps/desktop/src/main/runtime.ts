@@ -85,7 +85,7 @@ type Logger = ReturnType<typeof runtimeOutputLogger>
 function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Logger): void {
   const line = raw.trim()
   if (!line) return
-  let event: { event?: unknown; port?: unknown; version?: unknown; reason?: unknown } | null = null
+  let event: { event?: unknown; port?: unknown; version?: unknown; reason?: unknown; credentials?: unknown } | null = null
   if (line.startsWith('{')) {
     try { event = JSON.parse(line) } catch { event = null }
   }
@@ -108,9 +108,11 @@ function onStdoutLine(proc: ChildProcess, token: string, raw: string, logger: Lo
   endpoint = ready
   // 启动成功：连续失败计数清零，之后的崩溃从第一级退避重新开始
   restart = recordReady()
-  // 旧凭据运行时已经接手（init 时封进了它的凭据文件）：auth.json 里不再留
+  // 旧凭据只有运行时确认写进了自己的凭据文件（ready 里 credentials 为 saved）才从 auth.json 去掉；
+  // 没写进去（磁盘满、权限不对）时它只在内存里，删掉旧副本就丢了唯一能持久恢复登录的那份，留到下次拉起再交
   if (handoff !== null) {
-    dropLegacyCredentials(handoff)
+    if (event.credentials === 'saved') dropLegacyCredentials(handoff)
+    else console.warn('[main] the runtime did not save the handed-over credentials; keeping the old copy for the next start')
     handoff = null
   }
   // 端口可以进日志，token 不行

@@ -2,7 +2,8 @@
 //
 //	serve  --profile-dir <dir> --engine-bin <path> [--permission-mode auto]
 //	       stdin 第一行收 init（serverUrl、userId、deviceName、dataKey、token、clientVersion、platform、webOrigin，
-//	       可选 credentials 交接），起本机 HTTP 面，stdout 报 {"event":"ready","version","port"}；stdin 关闭或 SIGTERM 即收尾。
+//	       可选 credentials 交接），起本机 HTTP 面，stdout 报 {"event":"ready","version","port"}；init 带了 credentials 时 ready 另有
+//	       "credentials":"saved"|"unsaved"，表示它有没有写进凭据文件（宿主只在 saved 时删自己的旧副本）。stdin 关闭或 SIGTERM 即收尾。
 //	       同一 profile 同时只有一个 serve：profile 里的 runtime.lock 由操作系统持有（进程没了就释放），
 //	       被占用时 stdout 报 {"event":"error","reason":"profile_locked","pid"} 并以 1 退出
 //	login  --server <url> [--profile-dir <dir>] [--no-browser] [--lang zh-CN|en-US] [--user <id>]
@@ -335,7 +336,7 @@ func serve(args []string) int {
 	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
 	// token 只在 init 里，不进日志
 	logf("http listening on 127.0.0.1:%d", server.Port)
-	if err := host.WriteReady(os.Stdout, app.Version, server.Port); err != nil {
+	if err := host.WriteReady(os.Stdout, app.Version, server.Port, a.CredentialsHandoff()); err != nil {
 		logf("ready: %v", err)
 		return 1
 	}

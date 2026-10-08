@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
@@ -58,5 +59,41 @@ func TestLogoutRefusesWhileAServeHoldsTheProfile(t *testing.T) {
 	}
 	if code := c.exit(t); code != 0 {
 		t.Fatalf("exit code %d", code)
+	}
+}
+
+// init 交来的凭据有没有写进凭据文件，ready 行如实报出：宿主只在 saved 时删自己的旧副本
+func TestServeReportsWhetherHandedOverCredentialsWereSaved(t *testing.T) {
+	engineBin := filepath.Join(t.TempDir(), "ohmyagent")
+	if err := os.WriteFile(engineBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ready := func(t *testing.T, blockCredentials bool) map[string]any {
+		t.Helper()
+		dir := t.TempDir()
+		if blockCredentials {
+			// 凭据文件的位置被一个非空目录占着：写不进去
+			if err := os.MkdirAll(filepath.Join(dir, "credentials.enc.json", "keep"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c := run(t, serve, "--profile-dir", dir, "--engine-bin", engineBin)
+		c.write(t, map[string]any{
+			"type": "init", "serverUrl": "http://127.0.0.1:1", "userId": "user-1", "deviceName": "test",
+			"dataKey": base64.StdEncoding.EncodeToString(make([]byte, 32)), "token": "token-1", "clientVersion": "test", "platform": "desktop", "webOrigin": "app://monkeyai",
+			"credentials": map[string]any{"server": "http://127.0.0.1:1", "tokens": map[string]any{"accessToken": "a", "refreshToken": "r", "expiresAt": "2030-01-01T00:00:00Z"}},
+		})
+		event := c.event(t)
+		_ = c.stdin.Close()
+		if code := c.exit(t); code != 0 {
+			t.Fatalf("serve exited with %d", code)
+		}
+		return event
+	}
+	if event := ready(t, false); event["event"] != "ready" || event["credentials"] != "saved" {
+		t.Fatalf("writable profile: %v", event)
+	}
+	if event := ready(t, true); event["event"] != "ready" || event["credentials"] != "unsaved" {
+		t.Fatalf("credentials file blocked: %v", event)
 	}
 }

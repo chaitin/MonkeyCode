@@ -163,9 +163,14 @@ func ReadInit(r io.Reader) (*Init, error) {
 	return &init, nil
 }
 
-// WriteReady 在 stdout 上报出本机 HTTP 面的端口。
-func WriteReady(w io.Writer, version string, port int) error {
-	line, err := json.Marshal(map[string]any{"event": "ready", "version": version, "port": port})
+// WriteReady 在 stdout 上报出本机 HTTP 面的端口。credentials 非空时一并报出 init 交来的凭据有没有落盘（"saved" / "unsaved"）：
+// 宿主只在 saved 时才删掉自己那份旧副本，不然唯一能持久恢复登录的副本就没了。
+func WriteReady(w io.Writer, version string, port int, credentials string) error {
+	event := map[string]any{"event": "ready", "version": version, "port": port}
+	if credentials != "" {
+		event["credentials"] = credentials
+	}
+	line, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}

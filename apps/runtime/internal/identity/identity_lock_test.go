@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -213,5 +214,34 @@ func TestReloadWaitsForAWriterHoldingTheLock(t *testing.T) {
 	}
 	if token, _ := identity.AccessToken(context.Background()); token != "login-access" {
 		t.Fatalf("reload read the file before the writer finished: %q", token)
+	}
+}
+
+// 宿主交来的凭据写不进凭据文件：内存里照样换上（这次运行能用），但要报错，宿主据此保留自己那份副本
+func TestAdoptReportsCredentialsItCouldNotPersist(t *testing.T) {
+	key := testKey(t)
+	dir := t.TempDir()
+	// 凭据文件的位置被一个非空目录占着：rename 覆盖不了它
+	blocked := filepath.Join(dir, CredentialsFile)
+	if err := os.MkdirAll(filepath.Join(blocked, "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	identity := New(Options{ProfileDir: dir, DataKey: key, ServerURL: "https://server.invalid", UserID: "user-1", Log: func(string) {}})
+	if err := identity.Adopt(&Credentials{Server: "https://server.invalid", UserID: "user-1", Tokens: expiring("handoff", time.Hour)}); err == nil {
+		t.Fatal("a handoff that never reached the disk was reported as saved")
+	}
+	if !identity.HasTokens() {
+		t.Fatal("the handed-over tokens should still be usable in memory")
+	}
+	// 能写的时候照常成功，文件里就是这套
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.Adopt(&Credentials{Server: "https://server.invalid", UserID: "user-1", Tokens: expiring("handoff", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := ReadCredentials(blocked, key)
+	if err != nil || stored == nil || stored.Tokens.RefreshToken != "handoff-refresh" {
+		t.Fatalf("read back: %+v %v", stored, err)
 	}
 }

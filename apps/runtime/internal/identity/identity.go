@@ -522,7 +522,8 @@ func newer(a, b *TokenSet) *TokenSet {
 }
 
 // Adopt 并入宿主交来的凭据；同一台服务器上已有的网关密钥保留，两套 token 都在时留到期晚的那套。
-func (i *Identity) Adopt(handoff *Credentials) {
+// 内存里总是换上；写不进凭据文件时返回错误，宿主据此保留自己那份副本。
+func (i *Identity) Adopt(handoff *Credentials) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.lockFile()()
@@ -545,7 +546,7 @@ func (i *Identity) Adopt(handoff *Credentials) {
 	if next.GatewayKey == nil {
 		next.GatewayKey = previousKey
 	}
-	i.saveLocked(next)
+	return i.saveLocked(next)
 }
 
 // readCredentialsLocked 在凭据锁里读文件。写入是临时文件加 rename，读到的总是完整的一份；拿锁是为了 Windows：
@@ -600,7 +601,7 @@ func (i *Identity) SetKey(key *GatewayKey) {
 		next.Tokens, next.UserID = stored.Tokens, stored.UserID
 	}
 	next.GatewayKey = key
-	i.saveLocked(next)
+	_ = i.saveLocked(next)
 	if key != nil && i.o.Ephemeral {
 		i.o.Log("gateway credential created but not persisted: set MONKEYAI_DATA_KEY to keep it across restarts")
 	}
@@ -760,7 +761,7 @@ func (i *Identity) fresh(ctx context.Context) string {
 				return stored.Tokens.AccessToken
 			}
 			rest := &Credentials{Server: i.current().Server, GatewayKey: i.current().GatewayKey}
-			i.saveLocked(rest)
+			_ = i.saveLocked(rest)
 			return ""
 		}
 		if time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() > staleGraceMs {
@@ -795,7 +796,7 @@ func (i *Identity) fresh(ctx context.Context) string {
 		// 这次续期是 401 逼出来的：换来的又被拒就不再换
 		i.renewedAfterReject = time.Now()
 	}
-	i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
+	_ = i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
 	return renewed.AccessToken
 }
 
@@ -925,7 +926,7 @@ func (i *Identity) Logout(ctx context.Context) {
 		}
 	}
 	i.signedOut++
-	i.saveLocked(nil)
+	_ = i.saveLocked(nil)
 	release()
 	server := i.o.ServerURL
 	i.mu.Unlock()
@@ -938,7 +939,8 @@ func (i *Identity) Logout(ctx context.Context) {
 	}
 }
 
-func (i *Identity) saveLocked(value *Credentials) {
+// saveLocked 换上并落盘；写失败记日志并返回错误（内存里已经换上）。
+func (i *Identity) saveLocked(value *Credentials) error {
 	// 凭据换了，被拒的那把就不再算数
 	i.rejected = ""
 	if value != nil && value.UserID == "" {
@@ -952,15 +954,19 @@ func (i *Identity) saveLocked(value *Credentials) {
 	}
 	i.state = value
 	if i.o.Ephemeral {
-		return
+		return nil
 	}
 	if value == nil {
-		_ = os.Remove(i.file)
-		return
+		if err := os.Remove(i.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
 	if err := writeCredentials(i.file, i.o.DataKey, value); err != nil {
 		i.o.Log("credentials write failed: " + err.Error())
+		return err
 	}
+	return nil
 }
 
 // RevokeStoredCredentials 由宿主或 logout 子命令调用：access token 快到期就先续一次，用它删这台设备的网关密钥，

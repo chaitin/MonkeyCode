@@ -378,7 +378,7 @@ test('sessions deleted in the runtime are reported with the account they belong 
   assert.deepEqual(deleted, [[userId, 'session-1']])
 })
 
-test('credentials the old main kept in auth.json go over in the init line and are dropped only once the runtime is ready', async t => {
+test('credentials the old main kept in auth.json go over in the init line and are dropped only once the runtime confirms it saved them', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const f = fixture(t)
   const legacy = { tokens: { accessToken: 'old-access', refreshToken: 'old-refresh', expiresAt: '2030-01-01T00:00:00.000Z' }, gatewayKey: { id: 'key-1', api_key: 'old-gateway' } }
@@ -394,15 +394,24 @@ test('credentials the old main kept in auth.json go over in the init line and ar
   await second
   assert.deepEqual(f.children[1].init.credentials, { server: 'https://server.invalid', ...legacy })
   assert.deepEqual(f.dropped, [])
-  f.children[1].ready()
-  assert.deepEqual(f.dropped, [userId], 'ready means the runtime sealed them into its own file')
+  // 就绪了但没写进凭据文件：旧副本留着，下次拉起再交
+  f.children[1].ready(52011, { credentials: 'unsaved' })
+  assert.deepEqual(f.dropped, [], 'credentials the runtime could not save are kept')
+  f.children[1].crash()
+  const retry = f.runtime.syncRuntimeToAccount()
+  await settle()
+  t.mock.timers.tick(1000)
+  await retry
+  assert.deepEqual(f.children[2].init.credentials, { server: 'https://server.invalid', ...legacy })
+  f.children[2].ready(52011, { credentials: 'saved' })
+  assert.deepEqual(f.dropped, [userId], 'only a confirmed save lets the old copy go')
   // 之后的拉起不再交接；旧凭据只走 stdin，不进日志
   f.setLegacy(null)
-  f.children[1].crash()
+  f.children[2].crash()
   const third = f.runtime.syncRuntimeToAccount()
   await settle()
   t.mock.timers.tick(1000)
   await third
-  assert.equal('credentials' in f.children[2].init, false)
+  assert.equal('credentials' in f.children[3].init, false)
   assert.equal(JSON.stringify(f.logged).includes('old-access'), false)
 })
