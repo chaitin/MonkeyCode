@@ -48,6 +48,8 @@ export interface LaunchOptions {
   profileFrom?: string
   /** 复用已有的根目录（重启后接着用同一个 profile） */
   root?: string
+  /** 被测内核；省略时按 CONTRACT_KERNEL（能力进程的集成测试固定起 Go 内核） */
+  kernel?: 'go' | 'ts'
 }
 
 export interface RuntimeProcess {
@@ -95,11 +97,13 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     ...(options.credentials ? { credentials: options.credentials } : {}),
   }
   const env = { ...inheritedEnv(), FAKE_ENGINE_LOG: engineLogFile, ...options.env }
+  const kernel = options.kernel ?? KERNEL
   let output = ''
   let proc: ChildProcess
   let ready: Promise<{ version: string; http: { port: number; token: string } }>
-  if (KERNEL === 'go') {
+  if (kernel === 'go') {
     // Go 内核：token 由宿主生成、随 init 经 stdin 交过去；stdout 一行一个状态事件
+    if (!existsSync(GO_BIN)) throw new Error(`Go runtime binary not found at ${GO_BIN}: run pnpm runtime:go first (or point MONKEYAI_RUNTIME_BIN at one)`)
     const token = randomBytes(32).toString('base64url')
     proc = spawn(GO_BIN, ['serve', '--profile-dir', profileDir, '--engine-bin', engine], { stdio: ['pipe', 'pipe', 'pipe'], env })
     proc.stderr!.on('data', (chunk) => (output += chunk))
@@ -156,7 +160,7 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   const stop = async () => {
     for (const wire of wires) await wire.close().catch(() => {})
     // 像宿主退出那样断开：TS 内核是 IPC 断开，Go 内核是 stdin 关闭
-    if (KERNEL === 'go') proc.stdin?.end()
+    if (kernel === 'go') proc.stdin?.end()
     else if (proc.connected) proc.disconnect()
     return exited
   }

@@ -82,6 +82,10 @@ jobs:
           pnpm test:runtime-go
           pnpm contract:go
 
+      # 设计能力的集成测试起上一步编出来的 Go 内核（真 runtime + 假引擎 + 控制面替身）
+      - name: Test design capability
+        run: pnpm --filter @monkeyai/design-provider test
+
       - name: Test web
         run: pnpm --filter @monkeyai/web test
 

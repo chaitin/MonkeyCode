@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 // 附件编号是十进制，第 10 个、第 44 个不能变成 ':' 和 '\'
@@ -16,6 +18,20 @@ func TestStorageNameNumbersPastNine(t *testing.T) {
 	}
 	if got := storageName("my file (1).PNG", 0); got != "1-my_file_1_.PNG" {
 		t.Fatalf("unsafe characters: %q", got)
+	}
+}
+
+// 引擎看到的附件行与画布节点行要和 TS 内核逐字相同：名字里的空白转成 \u 转义，节点字段按 id、title、nodeType、attachmentPath 排
+func TestAttachmentMessageMatchesTheDocumentedLineFormat(t *testing.T) {
+	files := []store.QueuedAttachment{{Path: ".monkeyai/uploads/attachment-1/1-hero.png", Name: "Selected hero.png", IsImage: true, CanvasNodeID: "node-1"}}
+	nodes := []store.CanvasNodeRef{{ID: "node-1", Title: "Selected hero.png", NodeType: "image"}, {ID: "node-2", Title: "Other", NodeType: "html"}}
+	got := attachmentMessage("调整这张图", files, nodes)
+	want := "调整这张图\n" +
+		"[图片] .monkeyai/uploads/attachment-1/1-hero.png\t\"Selected\\u0020hero.png\"\n" +
+		`[画布节点] {"id":"node-1","title":"Selected hero.png","nodeType":"image","attachmentPath":".monkeyai/uploads/attachment-1/1-hero.png"}` + "\n" +
+		`[画布节点] {"id":"node-2","title":"Other","nodeType":"html"}`
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 

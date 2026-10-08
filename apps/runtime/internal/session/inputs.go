@@ -170,10 +170,16 @@ func attachmentMessage(message string, files []store.QueuedAttachment, nodes []s
 		parts = append(parts, "["+kind+"] "+file.Path+"\t"+name.String())
 	}
 	for _, node := range nodes {
-		value := map[string]any{"id": node.ID, "title": node.Title, "nodeType": node.NodeType}
+		// 字段顺序与 TS 内核一致（id、title、nodeType、attachmentPath）：引擎看到的是这行文本
+		value := struct {
+			ID             string `json:"id"`
+			Title          string `json:"title"`
+			NodeType       string `json:"nodeType"`
+			AttachmentPath string `json:"attachmentPath,omitempty"`
+		}{ID: node.ID, Title: node.Title, NodeType: node.NodeType}
 		for _, file := range files {
 			if file.CanvasNodeID == node.ID {
-				value["attachmentPath"] = file.Path
+				value.AttachmentPath = file.Path
 			}
 		}
 		encoded, _ := json.Marshal(value)

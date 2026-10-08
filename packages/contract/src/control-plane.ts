@@ -10,6 +10,7 @@ export const ACCESS_TOKEN = 'contract-access'
 export const REFRESH_TOKEN = 'contract-refresh'
 export const GATEWAY_KEY = 'contract-gateway-secret'
 export const MODEL_ID = 'model'
+export const IMAGE_MODEL_ID = 'image-model'
 
 export interface RecordedRequest {
   method: string
@@ -36,6 +37,16 @@ export interface ServerResources {
 }
 
 const MODEL = { id: MODEL_ID, model: 'wire-model', display_name: 'Model', protocol: 'anthropic', ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 2000, max_output_tokens: 1000, supports_vision: false, credit_multiplier: 1 }
+/** 目录里可选的图片模型（kind=image）：能力进程经 _monkeyai/gateway/image-model 拿它和网关密钥 */
+const IMAGE_MODEL = { id: IMAGE_MODEL_ID, model: 'image-router@image-model', display_name: 'Image Model', protocol: 'image_generation', kind: 'image', ownership_type: 'system', user: { id: 'owner', name: 'Owner' }, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false, credit_multiplier: 1, image_config: { qualities: ['1K', '2K', '4K'], aspect_ratios: ['1:1', '16:9', '4:3', '3:4'], default_quality: '1K', default_aspect_ratio: '1:1', operations: ['generate', 'edit'] }, image_pricing: { base_credits_per_image: '1' } }
+
+export interface ControlPlaneOptions {
+  resources?: Partial<ServerResources>
+  /** 目录里带图片模型 */
+  imageModel?: boolean
+  /** 文本模型收不收图片；缺省不收 */
+  supportsVision?: boolean
+}
 
 export interface ControlPlane {
   url: string
@@ -49,9 +60,10 @@ export function jsonFile(value: unknown, headers?: Record<string, string>): Serv
   return { body: JSON.stringify(value), headers: { 'content-type': 'application/json', ...headers } }
 }
 
-export async function startControlPlane(options: { resources?: Partial<ServerResources> } = {}): Promise<ControlPlane> {
+export async function startControlPlane(options: ControlPlaneOptions = {}): Promise<ControlPlane> {
   const requests: RecordedRequest[] = []
   const resources: ServerResources = { rules: [], skills: [], experts: [], connectors: [], files: {}, ...options.resources }
+  const models = [{ ...MODEL, supports_vision: options.supportsVision ?? MODEL.supports_vision }, ...(options.imageModel ? [IMAGE_MODEL] : [])]
   let keys = 0
   let url = ''
   const json = (response: ServerResponse, status: number, body: unknown) => {
@@ -76,7 +88,7 @@ export async function startControlPlane(options: { resources?: Partial<ServerRes
     if (path === '/.well-known/oauth-authorization-server') return json(response, 200, { issuer: url, token_endpoint: url + '/oauth/token', revocation_endpoint: url + '/oauth/revoke' })
     if (path === '/oauth/token' && method === 'POST') return json(response, 200, { access_token: ACCESS_TOKEN + '-refreshed', refresh_token: REFRESH_TOKEN + '-refreshed', expires_in: 3600, token_type: 'Bearer' })
     if (path === '/oauth/revoke' && method === 'POST') return json(response, 200, {})
-    if (path === '/api/v1/models' && method === 'GET') return json(response, 200, { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [MODEL] })
+    if (path === '/api/v1/models' && method === 'GET') return json(response, 200, { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models })
     if (path === '/api/v1/api-keys' && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+\/rotate$/.test(path) && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+$/.test(path) && method === 'DELETE') return response.writeHead(204).end()

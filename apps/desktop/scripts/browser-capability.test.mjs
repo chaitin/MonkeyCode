@@ -1,25 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as acp from '@agentclientprotocol/sdk'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_MCP_NAME } from '@monkeyai/protocol/browser'
 import { runtimeCapabilityUrl } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { CapabilityHost } from '@monkeyai/capability-kit'
 import { BrowserService } from '../src/main/browser/service.ts'
 import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { browserCapability } from '../src/main/browser/capability.ts'
-import { CapabilityHost } from '@monkeyai/capability-kit'
-import { Runtime } from '../../../packages/runtime/src/runtime.ts'
-import { LocalConfig } from '../../../packages/runtime/src/store/local-config.ts'
-import { startHttpServer } from '../../../packages/runtime/src/http/server.ts'
+import { ACCESS_TOKEN, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
+import { launchRuntime } from '../../../packages/contract/src/launch.ts'
 
-// main 作为能力进程连真实的 runtime：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；
-// 引擎重启时 runtime 让能力换 bearer、重新注册，界面照常可用。
+// main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；
+// 引擎退出时 runtime 让能力换 bearer、重新注册，界面照常可用。
 
 class Bridge extends EventEmitter {
   welcome() {}
@@ -27,82 +23,89 @@ class Bridge extends EventEmitter {
 }
 
 async function until(check, what) {
-  const deadline = Date.now() + 5000
+  const deadline = Date.now() + 10_000
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error('timed out waiting for ' + what)
     await new Promise(resolve => setTimeout(resolve, 20))
   }
 }
 
-test('main registers the browser capability over WebSocket and the page reads its state through /cap', { timeout: 30_000 }, async t => {
-  const root = mkdtempSync(join(tmpdir(), 'monkeyai-browser-capability-'))
-  const service = new BrowserService(new Bridge(), account => new BrowserOperationStore(join(root, account)))
+/** 起 Go 内核；account 为真时带控制面与刚登录的 token（建会话要有模型） */
+async function runtime(t, { account = false } = {}) {
+  const cp = account ? await startControlPlane() : null
+  if (cp) t.after(() => cp.close())
+  const rt = await launchRuntime({
+    kernel: 'go',
+    ...(cp ? { serverUrl: cp.url, credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } : {}),
+  })
+  t.after(() => rt.dispose())
+  const page = await rt.connect()
+  await page.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
+  if (cp) await page.request(M.configSync.name, {})
+  return { rt, page }
+}
+
+test('main registers the browser capability over WebSocket and the page reads its state through /cap', { timeout: 60_000 }, async t => {
+  const { rt, page } = await runtime(t, { account: true })
+  const service = new BrowserService(new Bridge(), account => new BrowserOperationStore(join(rt.root, 'browser', account)))
   await service.start()
   service.activateRuntime('account1')
-  const engine = Object.assign(new EventEmitter(), {
-    info: { name: 'test', version: '1', protocolVersion: '1', capabilities: [] },
-    start: async () => engine.info,
-    stop: async () => {},
-    listExperts: async () => [],
-  })
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), log: () => {} })
-  const http = await startHttpServer({ origins: [], acp: stream => runtime.app.connect(stream), capability: name => runtime.capabilityTarget(name) })
-  const endpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
   const host = new CapabilityHost({ name: 'test', providers: [browserCapability(() => service, 'test')], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))
   t.after(async () => {
     host.disconnect()
-    await http.close()
-    await runtime.shutdown()
     await service.close()
-    rmSync(root, { recursive: true, force: true })
   })
-  host.connect(endpoint)
+  host.connect(rt.endpoint)
 
   // 界面：ACP 看到在线能力，MCP 经 /cap 读状态
-  const ui = acp.client({ name: 'page' }).connect(runtime.app)
-  t.after(() => ui.close())
-  await ui.agent.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
-  await until(async () => (await ui.agent.request(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'browser'), 'browser registration')
+  await until(async () => (await page.request(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'browser'), 'browser registration')
   const firstBearer = service.hostDescriptor.bearer
   const mcp = new Client({ name: 'page', version: '1' })
   const notices = []
   mcp.fallbackNotificationHandler = async notification => { if (notification.method === BROWSER_UI_CHANGED) notices.push(notification.params) }
-  await mcp.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, BROWSER_UI_MCP_NAME)), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(rt.endpoint, BROWSER_UI_MCP_NAME)), { requestInit: { headers: { Authorization: `Bearer ${rt.endpoint.token}` } } }))
   t.after(() => mcp.close())
   const state = async sessionId => (await mcp.callTool({ name: 'browser_state', arguments: { session_id: sessionId } })).structuredContent.result
   assert.equal((await state('session1')).reason, 'session_not_registered')
 
-  // runtime 发来的生命周期请求由能力映射成浏览器服务的会话登记
-  await browserCapability(() => service, 'test').session({ capability: 'browser', sessionId: 'session1', cwd: '/work', phase: 'active', mode: 'auto', model: { supportsImages: true }, stopped: false, servers: { monkeyai_browser: { enabled: true, tools: BROWSER_TOOL_NAMES } } })
-  assert.equal((await state('session1')).enabled, true)
-  await until(() => notices.some(notice => notice.sessionId === 'session1'), 'state change notification')
+  // 建会话：runtime 发来的生命周期请求由能力映射成浏览器服务的会话登记
+  const { sessionId } = await page.request('session/new', { cwd: rt.workspace, mcpServers: [], _meta: { model: MODEL_ID } })
+  await until(async () => (await state(sessionId)).enabled === true, 'session registered with the browser service')
+  await until(() => notices.some(notice => notice.sessionId === sessionId), 'state change notification')
+  // 自动装入的能力不预生成会话 id（只有页面点名能力时才有），所以按顺序取建会话的那条
+  const creates = () => rt.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/create').map(entry => entry.message.params)
+  const browserServer = params => params?.resource_config?.mcp_config?.servers?.find(item => item.name === 'monkeyai_browser')
+  assert.equal(creates().length, 1)
+  assert.equal(browserServer(creates()[0])?.headers?.Authorization, 'Bearer ' + firstBearer, 'the engine gets the browser host credential of this generation')
 
-  // 引擎重启：runtime 让能力换 bearer、重新注册；界面经 /cap 的请求换上新凭据照常可用
-  engine.emit('exit', 0)
+  // 引擎退出：runtime 让能力换 bearer、重新注册；界面经 /cap 的请求换上新凭据照常可用
+  await page.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'crash:' }] })
   await until(() => service.hostDescriptor.bearer !== firstBearer, 'bearer rotation')
-  await until(async () => (await state('session1')).reason === 'session_not_registered', 'state read with the new credentials')
+  await until(async () => (await state(sessionId)).reason === 'session_not_registered', 'state read with the new credentials')
   assert.notEqual(service.hostDescriptor.bearer, firstBearer)
+  // 下一轮引擎重新拉起来，会话按新凭据重新建
+  await page.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'after restart' }] })
+  await until(async () => (await state(sessionId)).enabled === true, 'session re-registered after the engine restart')
+  const resumed = creates().filter(params => params?.resume === sessionId)
+  assert.equal(resumed.length, 1, 'the session is resumed once in the new engine')
+  assert.equal(browserServer(resumed[0])?.headers?.Authorization, 'Bearer ' + service.hostDescriptor.bearer, 'the restarted engine gets the new credential, not the old one')
 })
 
-test('the render capability renders through /cap and refuses bad requests', { timeout: 30_000 }, async t => {
+test('the render capability renders through /cap and refuses bad requests', { timeout: 60_000 }, async t => {
   const { renderCapability } = await import('../src/main/capabilities/render.ts')
-  const root = mkdtempSync(join(tmpdir(), 'monkeyai-render-capability-'))
-  const engine = Object.assign(new EventEmitter(), { info: { name: 'test', version: '1', protocolVersion: '1', capabilities: [] }, start: async () => engine.info, stop: async () => {}, listExperts: async () => [] })
-  const runtime = new Runtime({ engine, profileDir: root, local: new LocalConfig(root, Buffer.alloc(32, 1)), log: () => {} })
-  const http = await startHttpServer({ origins: [], acp: stream => runtime.app.connect(stream), capability: name => runtime.capabilityTarget(name) })
-  const endpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
+  const { rt } = await runtime(t)
   const renders = []
   let account = 'account1'
   const render = renderCapability({ version: 'test', accountId: () => account, render: async (ownerId, scope, path, html, width, height) => { renders.push({ ownerId, scope, path, html, width, height }); return 'data:image/jpeg;base64,AAAA' } })
   await render.start()
   const host = new CapabilityHost({ name: 'test', providers: [], onSessionDeleted() {}, log() {} })
-  t.after(async () => { host.disconnect(); await render.close(); await http.close(); await runtime.shutdown(); rmSync(root, { recursive: true, force: true }) })
-  host.connect(endpoint)
+  t.after(async () => { host.disconnect(); await render.close() })
+  host.connect(rt.endpoint)
   host.addProvider(render)
   const mcp = new Client({ name: 'design', version: '1' })
   await until(async () => {
-    try { await mcp.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, 'monkeyai-render')), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } })); return true } catch { return false }
+    try { await mcp.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(rt.endpoint, 'monkeyai-render')), { requestInit: { headers: { Authorization: `Bearer ${rt.endpoint.token}` } } })); return true } catch { return false }
   }, 'render registration')
   t.after(() => mcp.close())
   const result = await mcp.callTool({ name: 'render_html', arguments: { session_id: 'session1', path: 'deck/1.html', html: '<p>hi</p>', width: 640, height: 360 } })

@@ -353,13 +353,13 @@ OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公�
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 ✅ | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
-| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；按平台放量；Windows 子程序签名；独立运行的密钥来源与 profile 锁；`packages/runtime` 删除前把 `fake-engine.ts`、`parent-port-shim.ts` 搬进契约包 | Go 成为默认 ✅；`packages/runtime` 删除 | 2 |
+| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；Windows 子程序签名 ✅（afterPack 补签，待带证书的发布实跑）；能力进程的集成测试改起 Go 内核 ✅；独立运行的密钥来源与 profile 锁；`packages/runtime` 删除前把 `fake-engine.ts`、`parent-port-shim.ts` 搬进契约包 | Go 成为默认 ✅；`packages/runtime` 删除 | 2 |
 
 合计 19–24 工程周。S3 可与 S1、S2 并行。S1 与 S2 期间新增的 runtime 方法必须同时补契约测试。
 
 ### 11.1 S3 的落地
 
-**契约套件** `packages/contract` 把 runtime 当黑盒：`src/launch.ts` 像 Electron 宿主那样起 `packages/runtime/src/index.ts`（parentPort 由 fork 的 IPC 模拟，`init` 交钥匙、`ready` 拿回地址与 token），引擎是 `fake-engine.ts`，经一个包装脚本交给 `--engine-bin`；控制面替身（`src/control-plane.ts`）在回环地址上给一个带网关的模型、空的规则/技能/专家/连接器、能建能轮换能删的网关密钥、能续期能撤销的 OAuth，并记下每个请求。客户端（`src/wire.ts`）不用 ACP SDK，直接在 `/acp` 的 WebSocket 上收发 JSON-RPC 并记下每一帧，能发畸形消息、看到原始错误对象。`scripts/check-layers.mjs` 禁止它 import runtime 的代码。
+**契约套件** `packages/contract` 把 runtime 当黑盒：`src/launch.ts` 像宿主那样起被测内核（`init` 交钥匙、`ready` 拿回地址与 token）：TS 内核 fork `packages/runtime/src/index.ts`，parentPort 由 fork 的 IPC 模拟；Go 内核 spawn `monkeyai-runtime serve`，init 行经 stdin、状态行从 stdout 读；`CONTRACT_KERNEL` 选内核，`kernel` 选项可按调用指定。引擎是 `fake-engine.ts`，经一个包装脚本交给 `--engine-bin`；控制面替身（`src/control-plane.ts`）在回环地址上给一个带网关的模型、空的规则/技能/专家/连接器、能建能轮换能删的网关密钥、能续期能撤销的 OAuth，并记下每个请求。客户端（`src/wire.ts`）不用 ACP SDK，直接在 `/acp` 的 WebSocket 上收发 JSON-RPC 并记下每一帧，能发畸形消息、看到原始错误对象。`scripts/check-layers.mjs` 禁止它 import runtime 的代码。
 
 场景与金样（`goldens/*.json`，`UPDATE_GOLDENS=1` 时改写，没有金样直接失败）：
 
@@ -402,7 +402,7 @@ S3 期间契约套件抓到并修掉的问题：runtime 入口对 `/files` 的�
 
 S3 之后的整体审查（见提交记录）补了：runtime 保管的凭据在它没法应答退出登录时由 main 撤销、同一账号重新登录改为交接不重启（7.1）；能力下线期间专家包保留、删除会话不被能力拖住、建会话失败时的清理（6.1）；界面的能力客户端只在会话失效或连接断开时换掉、取消订阅不关客户端；渲染截图有 20 秒期限与并发上限；设计能力进程重启的熔断。契约套件对应补了 `_monkeyai/auth/credentials` 的场景与设计能力进程重启的测试。
 
-S4 开工前把套件补到能当移植的验收：`workspace`、`running`、`resources`、`projector` 四组场景（见上表）；控制面替身能按场景给资源目录、技能包与专家清单（`src/control-plane.ts` 的 `resources`）；**格式冻结**——`meta.json` 的 `schema_version: 1`、`replay_version: 11` 与 `replay.jsonl` 每行的 `version: 11` 由 `storage` 场景显式断言，S4 期间不改，要改先加新的冻结 fixture。投影对拍就是 `projector` 场景：Go 内核读 `fixtures/projector-v1` 的事件日志必须得到 `goldens/projector-v1.json`，自己写出的三份文件必须对上 `goldens/projector-storage.json`。设计能力进程的测试仍在进程内起 TS runtime（`runtime-harness.ts`），没有改成黑盒：它依赖的能力协议已由 `capabilities` 与 `running` 场景覆盖，Go 内核就位后再决定是否迁。
+S4 开工前把套件补到能当移植的验收：`workspace`、`running`、`resources`、`projector` 四组场景（见上表）；控制面替身能按场景给资源目录、技能包与专家清单（`src/control-plane.ts` 的 `resources`）；**格式冻结**——`meta.json` 的 `schema_version: 1`、`replay_version: 11` 与 `replay.jsonl` 每行的 `version: 11` 由 `storage` 场景显式断言，S4 期间不改，要改先加新的冻结 fixture。投影对拍就是 `projector` 场景：Go 内核读 `fixtures/projector-v1` 的事件日志必须得到 `goldens/projector-v1.json`，自己写出的三份文件必须对上 `goldens/projector-storage.json`。设计能力进程的测试（`apps/design-provider/test/harness.ts`）与桌面端的能力进程测试（`apps/desktop/scripts/browser-capability.test.mjs`）借契约包的 `launchRuntime` 与 `startControlPlane` 起 Go 内核（`kernel: 'go'`），同样是黑盒；控制面替身可带图片模型（`imageModel`）并指定文本模型收不收图片（`supportsVision`），设计能力经 `_monkeyai/gateway/image-model` 拿到的就是它给的网关密钥。
 
 Go 阶段：在 `src/launch.ts` 加一种启动方式（stdin 交钥匙、stdout 状态行），场景与金样不动；`packages/runtime` 删除前把 `fake-engine.ts` 与 `parent-port-shim.ts` 搬进契约包。
 
@@ -419,7 +419,7 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
 
-桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。留给 S5 的：Windows 子程序签名、独立运行的密钥来源与 profile 锁、删掉 `packages/runtime`。
+桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签（有单测，待带证书的发布实跑）；设计能力与浏览器能力的集成测试都已改为起 Go 内核。留给 S5 的：独立运行的密钥来源与 profile 锁、删掉 `packages/runtime`。
 
 ## 12. 与现有代码的对应
 

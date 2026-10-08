@@ -10,7 +10,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
 import { designSelection } from '../src/task/task.ts'
-import { eventually, selection, startDesign, until } from './harness.ts'
+import { GATEWAY_KEY, eventually, selection, startDesign, until } from './harness.ts'
 
 // 设计会话的完整行为：建会话时设计能力建画布、写任务说明；界面经 /cap 改画布、做媒体处理；引擎经会话配置里的地址调画布与媒体工具。
 
@@ -19,7 +19,7 @@ function backendMediaFetch(render: (body: Record<string, any>) => Buffer | Promi
   let sequence = 0
   return async (input, init) => {
     const url = new URL(String(input))
-    assert.equal(new Headers(init?.headers).get('x-api-key'), 'gateway-secret')
+    assert.equal(new Headers(init?.headers).get('x-api-key'), GATEWAY_KEY)
     if (url.pathname === '/v1/images/inputs') return Response.json({ file_id: `file-${++sequence}` }, { status: 201 })
     if (url.pathname === '/v1/images/generations' || url.pathname === '/v1/images/edits') {
       const body = JSON.parse(String(init?.body)) as Record<string, any>
@@ -528,7 +528,7 @@ test('a legacy design session from before the split keeps its canvas and style d
   const state = await f.ui<DesignTaskState>('design_state', { sessionId: id })
   await f.close()
   // 把会话记录改回拆分之前的格式：meta.design 是整份设计状态，没有 capabilities
-  const metaPath = join(f.root, 'runtime', 'sessions', id, 'meta.json')
+  const metaPath = join(f.profileDir, 'runtime', 'sessions', id, 'meta.json')
   const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
   delete meta.capabilities
   meta.design = { ...state, styleDecision: 'skipped' }

@@ -1,22 +1,26 @@
 import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import * as acp from '@agentclientprotocol/sdk'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CapabilityHost, startLoopbackMcp, statelessMcp, structuredResult } from '@monkeyai/capability-kit'
-import { DESIGN_UI_MCP_NAME, runtimeCapabilityUrl, type CapabilitiesSnapshot } from '@monkeyai/protocol'
+import { DESIGN_UI_MCP_NAME, runtimeCapabilityUrl, type CapabilitiesSnapshot, type CapabilityManifest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-// 测试直接起真的 runtime（假引擎）；生产代码不依赖 runtime
-import { startRuntime, until } from '../../../packages/runtime/src/test-helpers/runtime-harness.ts'
-import { startHttpServer } from '../../../packages/runtime/src/http/server.ts'
+// 测试起真的 Go 运行时（假引擎）和一个控制面替身，零件借契约套件的；生产代码不依赖它们
+import { ACCESS_TOKEN, GATEWAY_KEY, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
+import { launchRuntime } from '../../../packages/contract/src/launch.ts'
+import type { Wire } from '../../../packages/contract/src/wire.ts'
 import { DesignCapability } from '../src/capability.ts'
 
-// 设计能力的黑盒夹具：真 runtime（假引擎）+ 本机 HTTP 面 + 一个假的渲染能力；设计能力经 WebSocket 连 /acp 注册，
+// 设计能力的黑盒夹具：真 runtime（Go 内核 + 假引擎）+ 回环地址上的控制面替身 + 一个假的渲染能力；设计能力经 WebSocket 连 /acp 注册，
 // 界面经 /cap 用 MCP 调它，引擎的工具调用直接打到它登记在会话配置里的地址。
 
 export const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII='
 export const EXPERT_DIR = fileURLToPath(new URL('../../../packages/design-expert/', import.meta.url))
+/** 运行时从控制面领到的网关密钥：设计能力生图时带的 x-api-key */
+export { GATEWAY_KEY }
+
+const PROTOCOL_VERSION = 1
 
 export interface RenderInput { session_id: string; path: string; html: string; width: number; height: number }
 
@@ -26,17 +30,74 @@ export interface DesignOptions {
   imageModel?: boolean
   supportsVision?: boolean
   render?(input: RenderInput): string
-  /** 沿用另一个夹具的 profile 目录（模拟重启） */
+  /** 沿用另一个夹具的根目录（profile 与工作区都在里面；模拟重启） */
   root?: string
   /** 假引擎的环境变量 */
   env?: Record<string, string>
 }
 
+export interface EngineLogEntry {
+  direction: 'in' | 'out'
+  message: { method?: string; id?: number; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code: number; message: string } }
+}
+
+/** JSON-RPC 错误照 ACP 的 RequestError 形状抛：测试按 error.data.reason 判定 */
+async function rpc<T>(wire: Wire, method: string, params?: unknown): Promise<T> {
+  const outcome = await wire.call(method, params)
+  if ('error' in outcome) throw Object.assign(new Error(`${method}: ${outcome.error.message}`), { code: outcome.error.code, data: outcome.error.data })
+  return outcome.result as T
+}
+
 export async function startDesign(t: TestContext, options: DesignOptions = {}) {
-  const h = await startRuntime(t, { imageModel: options.imageModel ?? Boolean(options.fetch), ...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }), ...(options.root ? { root: options.root } : {}), ...(options.env ? { env: options.env } : {}) })
-  const http = await startHttpServer({ origins: [], acp: stream => h.runtime.app.connect(stream), capability: name => h.runtime.capabilityTarget(name) })
-  t.after(() => http.close())
-  const endpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
+  const cp = await startControlPlane({ imageModel: options.imageModel ?? Boolean(options.fetch), ...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }) })
+  t.after(() => cp.close())
+  const rt = await launchRuntime({
+    kernel: 'go',
+    serverUrl: cp.url,
+    credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
+    ...(options.root ? { root: options.root } : {}),
+    ...(options.env ? { env: options.env } : {}),
+  })
+  t.after(() => rt.dispose())
+  const endpoint = rt.endpoint
+  // 目录拉下来之前 session/new 会因为没有模型被拒绝：等第一次同步完成
+  const setup = await rt.connect()
+  await setup.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+  await setup.request(M.configSync.name, {})
+  await setup.close()
+  const engineLog = () => rt.engineLog() as EngineLogEntry[]
+
+  /** 以能力进程身份连上运行时并注册清单；运行时让它重置（引擎重启）时原样再注册 */
+  const capability = async (manifest: CapabilityManifest) => {
+    const wire = await rt.connect({ timeoutMs: 60_000 })
+    t.after(() => wire.close())
+    wire.handle(M.capabilitySession.name, () => ({}))
+    wire.handle(M.capabilityReset.name, async () => {
+      await wire.request(M.capabilitiesRegister.name, { manifest })
+      return {}
+    })
+    await wire.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { _meta: { role: 'capability' } } })
+    await wire.request(M.capabilitiesRegister.name, { manifest })
+    return wire
+  }
+
+  /** 像界面那样连 /acp：先 init，再建会话、发消息 */
+  const client = (name: string) => {
+    const pending = rt.connect({ timeoutMs: 60_000 })
+    t.after(async () => (await pending).close())
+    const request = async <T = Record<string, unknown>>(method: string, params?: unknown): Promise<T> => rpc<T>(await pending, method, params)
+    return {
+      name,
+      agent: { request, notify: async (method: string, params?: unknown) => (await pending).notify(method, params) },
+      wire: () => pending,
+      init: () => request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} }),
+      newSession: async (meta: Record<string, unknown> = {}): Promise<string> => (await request<{ sessionId: string }>('session/new', { cwd: rt.workspace, mcpServers: [], _meta: { model: MODEL_ID, ...meta } })).sessionId,
+      prompt: (sessionId: string, message: string) => request<{ stopReason: string }>('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] }),
+      cancel: async (sessionId: string) => (await pending).notify('session/cancel', { sessionId }),
+      load: (sessionId: string) => request('session/load', { sessionId, cwd: rt.workspace, mcpServers: [] }),
+      close: async () => (await pending).close(),
+    }
+  }
 
   // 渲染能力的替身：记下截图请求，回一张 1×1 的 PNG
   const renders: RenderInput[] = []
@@ -49,7 +110,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     } }) },
   })
   t.after(() => renderServer.close())
-  await h.capability({ schema_version: 1, kind: 'capability', id: 'render', version: '1', provides: { mcp: [{ name: 'monkeyai-render', url: renderServer.url('/mcp/render'), headers: { Authorization: 'Bearer render-bearer' }, agent: false, tools: ['render_html'] }] } })
+  await capability({ schema_version: 1, kind: 'capability', id: 'render', version: '1', provides: { mcp: [{ name: 'monkeyai-render', url: renderServer.url('/mcp/render'), headers: { Authorization: 'Bearer render-bearer' }, agent: false, tools: ['render_html'] }] } })
 
   const logs: string[] = []
   let design!: DesignCapability
@@ -66,7 +127,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   }
   await launch()
   t.after(async () => { host.disconnect(); await design.close() })
-  const watcher = h.client('design-watcher')
+  const watcher = client('design-watcher')
   await watcher.init()
   const revision = async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).revision
   await eventually(async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'design'), 'design capability registration')
@@ -99,12 +160,12 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   type EngineConfig = { rules: { id: string; path: string }[]; builtin_tools?: { whitelist?: string[] }; mcp_config: { servers: { name: string; url?: string; headers?: Record<string, string>; tool_filter?: { whitelist?: string[] } }[] } }
   /** 会话建好时引擎收到的配置 */
   const created = (sessionId: string) => {
-    const entry = [...h.engineLog()].reverse().find(item => item.direction === 'in' && item.message.method === 'session/create' && item.message.params?.session_id === sessionId)
+    const entry = [...engineLog()].reverse().find(item => item.direction === 'in' && item.message.method === 'session/create' && item.message.params?.session_id === sessionId)
     return entry?.message.params as { expert_id?: string; preload_tools?: string[]; permission_mode?: string; resource_config: EngineConfig } | undefined
   }
   /** 引擎此刻拿着的会话配置：建会话时的，或之后最近一次热更新推下来的 */
   const currentConfig = (sessionId: string): EngineConfig | undefined => {
-    const entry = [...h.engineLog()].reverse().find(item => item.direction === 'in' && (item.message.method === 'session/create' || item.message.method === 'session/resources/update') && item.message.params?.session_id === sessionId)
+    const entry = [...engineLog()].reverse().find(item => item.direction === 'in' && (item.message.method === 'session/create' || item.message.method === 'session/resources/update') && item.message.params?.session_id === sessionId)
     return (entry?.message.params as { resource_config?: EngineConfig } | undefined)?.resource_config
   }
 
@@ -143,7 +204,38 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     }
   }
 
-  return { ...h, endpoint, get design() { return design }, renders, notifications, logs, ui: call, freshUi, created, currentConfig, agentTool, restartDesign }
+  /** 像宿主退出那样停掉运行时（profile 留着，可以用同一个 root 再起） */
+  const close = async (): Promise<void> => { await rt.stop() }
+
+  return {
+    root: rt.root,
+    profileDir: rt.profileDir,
+    workspace: rt.workspace,
+    endpoint,
+    runtime: rt,
+    engineLog,
+    client,
+    capability,
+    close,
+    get design() { return design },
+    renders,
+    notifications,
+    logs,
+    ui: call,
+    freshUi,
+    created,
+    currentConfig,
+    agentTool,
+    restartDesign,
+  }
+}
+
+export async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for ' + what)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
 }
 
 export async function eventually(check: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
@@ -161,5 +253,3 @@ export const selection = {
   designSystemRef: null,
   mediaModelId: null,
 } as const
-
-export { acp, until }
