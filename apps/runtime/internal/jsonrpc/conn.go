@@ -159,7 +159,7 @@ func (c *Conn) dispatch(request *Message) {
 		c.send(&Message{JSONRPC: "2.0", ID: request.ID, Error: AsError(err)})
 		return
 	}
-	encoded, marshalErr := json.Marshal(result)
+	encoded, marshalErr := json.Marshal(fillNilSlices(result))
 	if marshalErr != nil {
 		c.send(&Message{JSONRPC: "2.0", ID: request.ID, Error: Internal("result is not serializable")})
 		return
@@ -199,7 +199,7 @@ func (c *Conn) send(message *Message) {
 
 // Notify 给对端发通知。
 func (c *Conn) Notify(method string, params any) {
-	encoded, err := json.Marshal(params)
+	encoded, err := json.Marshal(fillNilSlices(params))
 	if err != nil {
 		return
 	}
@@ -208,7 +208,7 @@ func (c *Conn) Notify(method string, params any) {
 
 // Request 给对端发请求并等应答；连接断开时以 connection_closed 失败。
 func (c *Conn) Request(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	encoded, err := json.Marshal(params)
+	encoded, err := json.Marshal(fillNilSlices(params))
 	if err != nil {
 		return nil, err
 	}

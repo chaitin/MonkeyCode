@@ -51,3 +51,20 @@ test('an engine restart resets capabilities: they re-register with new credentia
   const created = rt.engineLog().filter((entry) => entry.direction === 'in' && entry.message.method === 'session/create').map((entry) => (entry.message.params as { resource_config: { mcp_config: { servers: { name: string; headers?: Record<string, string> }[] } } }).resource_config.mcp_config.servers.find((server) => server.name === 'contract-tools')?.headers?.Authorization ?? null)
   expectGolden('engine-restart', { capability: transcript(capability, n, from), engineBearers: created })
 })
+
+// 轮次刚开始、回复还没有任何内容时读历史：占位的回复消息 parts 必须是 []，客户端对它直接 .some/.at
+test('history read at the start of a turn shows the pending reply with empty parts', { timeout: 60_000 }, async (t) => {
+  const { rt } = await scenario(t)
+  const wire = await client(rt)
+  const sessionId = await newSession(wire, rt)
+  const started = wire.frames.length
+  const hanging = prompt(wire, sessionId, 'hang')
+  await turnStarted(wire, sessionId, started)
+  const page = await wire.request<{ messages: { id: string; role: string; at: number; parts: unknown[] }[] }>('_monkeyai/session/messages', { sessionId, limit: 50 })
+  const reply = page.messages.find((message) => message.role === 'assistant')
+  assert.ok(reply && Number.isInteger(reply.at), 'the reply placeholder exists as soon as the turn starts')
+  assert.deepEqual({ ...reply, at: 0 }, { id: 'a-turn-1', role: 'assistant', at: 0, parts: [] }, 'the placeholder reply is an empty array, never null')
+  assert.ok((page.messages.find((message) => message.role === 'user')?.parts.length ?? 0) > 0)
+  wire.notify('session/cancel', { sessionId })
+  assert.equal((await hanging).stopReason, 'cancelled')
+})

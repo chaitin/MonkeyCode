@@ -762,7 +762,8 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 		}
 		for _, m := range st.pending.messages {
 			copied := *m
-			copied.Parts = append([]Part(nil), m.Parts...)
+			// 占位的回复还没有内容：拷出来的 parts 必须是 []，append 到 nil 上得到的 nil 会变成 null，客户端对它直接 .some/.at
+			copied.Parts = append([]Part{}, m.Parts...)
 			if m.Origin != nil {
 				origin := *m.Origin
 				copied.Origin = &origin
