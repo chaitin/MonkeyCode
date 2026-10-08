@@ -463,10 +463,10 @@ previews/**
 
 ### 6.1 归属和目录
 
-Design Expert 由 MonkeyAI 随客户端发布，建议目录：
+Design Expert 由 MonkeyAI 随客户端发布（实际在 `packages/design-expert/`，设计能力经清单的 `provides.experts` 交给 runtime 发布）；目录结构：
 
 ```text
-packages/runtime/resources/experts/design/
+packages/design-expert/
 ├── expert.json
 ├── prompt.md
 ├── PROVENANCE.md

@@ -7,7 +7,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "export": "node scripts/export.ts",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:engine": "node --test engine/*.test.ts"
   },
   "dependencies": {
     "@monkeyai/protocol": "workspace:*"

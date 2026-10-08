@@ -1,42 +1,41 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_CANVAS_MCP_NAME, DESIGN_CANVAS_TOOLS, DESIGN_MEDIA_MCP_NAME } from '@monkeyai/protocol'
-// 设计专家包由 runtime 按能力清单装进专家目录；这里用 runtime 的真实实现核对包的内容
-import { ResourceLibrary } from '../../../packages/runtime/src/sync/resource-library.ts'
-import { loadCapabilityExpert } from '../../../packages/runtime/src/sync/capability-experts.ts'
-import { LocalConfig } from '../../../packages/runtime/src/store/local-config.ts'
+import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
-import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
-import { EXPERT_DIR } from './harness.ts'
+import { EXPERT_DIR, startDesign } from './harness.ts'
 
-// 内置设计专家（packages/design-expert）：设计能力在清单的 provides.experts 里交给 runtime。
+// 内置设计专家（packages/design-expert）：设计能力在清单的 provides.experts 里交给 runtime，runtime 校验后发布进专家目录。
+// 这里起真 runtime 让它发布，核对设置视图里的专家摘要与发布出来的包。
 
-const EXPERT_SOURCE = { id: BUILTIN_DESIGN_EXPERT_ID, dir: EXPERT_DIR, capability: 'design', tools: [...DESIGN_CANVAS_TOOLS, ...MEDIA_MCP_TOOLS], servers: [DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME] }
-
-test('bundled design expert compiles with reference, logo, poster, and greeting-card workflows and Craft skills', t => {
-  const root = mkdtempSync(join(tmpdir(), 'monkeyai-builtin-design-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const resources = new ResourceLibrary(root, new LocalConfig(root, Buffer.alloc(32)), null, () => [EXPERT_SOURCE])
-  resources.refresh()
-  const expert = resources.expert(BUILTIN_DESIGN_EXPERT_ID)!
-  assert.equal(expert.enabled, true)
+test('bundled design expert compiles with reference, logo, poster, and greeting-card workflows and Craft skills', async t => {
+  const f = await startDesign(t)
+  // 设置视图里的专家摘要：技能与可调用性（visibility: internal 的技能只做上下文，不可调用）
+  const client = f.client('expert-view')
+  await client.init()
+  const view = await client.agent.request<{ expertSummaries: { id: string; skills: { name: string; invokable?: boolean }[] }[] }>('_monkeyai/config/get', {})
+  const expert = view.expertSummaries.find(item => item.id === BUILTIN_DESIGN_EXPERT_ID)
+  assert.ok(expert, 'the design expert is published and ready')
   assert.ok(expert.skills.some(skill => skill.name === 'canvas-workflow'))
-  assert.ok(expert.skills.some(skill => skill.name === 'reference-image-style' && !skill.invokable))
+  assert.ok(expert.skills.some(skill => skill.name === 'reference-image-style' && skill.invokable === false))
   assert.ok(expert.skills.some(skill => skill.name === 'poster-design'))
   assert.ok(expert.skills.some(skill => skill.name === 'logo-design'))
-  const sourceExpert = loadCapabilityExpert(EXPERT_SOURCE)
-  assert.ok(sourceExpert.skills.some(skill => skill.name === 'image-generation' && skill.invokable))
-  assert.ok(sourceExpert.skills.some(skill => skill.name === 'ppt-designer' && skill.invokable))
+  assert.ok(expert.skills.some(skill => skill.name === 'image-generation' && skill.invokable !== false))
+  assert.ok(expert.skills.some(skill => skill.name === 'ppt-designer' && skill.invokable !== false))
   assert.ok(expert.skills.some(skill => skill.name === 'greeting-card-design'))
-  assert.ok(expert.skills.some(skill => skill.name === 'craft-typography' && !skill.invokable))
-  const manifest = JSON.parse(readFileSync(join(expert.path, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }
+  assert.ok(expert.skills.some(skill => skill.name === 'craft-typography' && skill.invokable === false))
+
+  // runtime 把能力带来的专家发布在 experts/team/local/<id>/<版本>
+  const published = join(f.profileDir, 'runtime', 'ohmyagent', 'experts', 'team', 'local', BUILTIN_DESIGN_EXPERT_ID)
+  const versions = readdirSync(published).filter(name => existsSync(join(published, name, 'expert.json')))
+  assert.equal(versions.length, 1, `one published version under ${published}`)
+  const expertPath = join(published, versions[0]!)
+  const manifest = JSON.parse(readFileSync(join(expertPath, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }
   assert.equal(manifest.id, BUILTIN_DESIGN_EXPERT_ID)
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
-  const workflowPath = join(expert.path, 'skills', 'canvas-workflow', 'workflow.json')
+  const workflowPath = join(expertPath, 'skills', 'canvas-workflow', 'workflow.json')
   assert.equal(existsSync(workflowPath), true)
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {
     routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; transitions: { manual?: Record<string, string> } }> }>
@@ -67,7 +66,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(logo.steps.find(step => step.id === 'review-round-1')?.instructions ?? '', /同一提交版本只截一次.*invalid_html_preview.*先诊断.*不能伪称已通过 Jury.*32px.*单色与反白.*SVG/)
   assert.match(logo.steps.find(step => step.id === 'commit-final')?.instructions ?? '', /集中调用一次 canvas_commit_html.*不对相同文件反复 commit/)
   assert.match(logo.steps.find(step => step.id === 'review-round-1')?.instructions ?? '', /比例与视觉焦点.*色彩依据.*跨尺寸识别.*真实预览评审/)
-  const logoSkill = readFileSync(join(expert.path, 'skills', 'logo-design', 'SKILL.md'), 'utf8')
+  const logoSkill = readFileSync(join(expertPath, 'skills', 'logo-design', 'SKILL.md'), 'utf8')
   assert.match(logoSkill, /字形与视觉方向.*实际字形结构.*单色.*favicon/s)
   assert.match(logoSkill, /生图阶段默认请求.*1:1.*用户明确要求其他比例.*最终 SVG 变体按实际展示/s)
   assert.match(logoSkill, /不改写模版 `examplePrompt` 的任何文字.*参考提示词原文（逐字保留）.*目标品牌.*仅需替换的内容.*输出/s)
@@ -87,19 +86,18 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(reference?.steps.find(step => step.id === 'build-layers')?.instructions ?? '', /不得引用底图.*复制底图/)
   const workflowText = readFileSync(workflowPath, 'utf8')
   assert.doesNotMatch(workflowText, /\bnodeId\b/, 'workflow must use the actual node.id result path')
-  const reviewSkill = readFileSync(join(expert.path, 'skills', 'design-review', 'SKILL.md'), 'utf8')
+  const reviewSkill = readFileSync(join(expertPath, 'skills', 'design-review', 'SKILL.md'), 'utf8')
   assert.match(reviewSkill, /`designer`、`critic`、`brand`、`accessibility`、`copy`/)
   assert.match(reviewSkill, /不得添加其他字段/)
   assert.match(reviewSkill, /失败不代表该轮已提交，也不消耗轮次/)
   assert.match(reviewSkill, /新的创建或精修任务都以 `round=1` 开启新的评审周期/)
   assert.match(reviewSkill, /不要添加独立的 `must_fix` 字段/)
-  const artifactContract = readFileSync(join(expert.path, 'rules', 'artifact-contract.md'), 'utf8')
+  const artifactContract = readFileSync(join(expertPath, 'rules', 'artifact-contract.md'), 'utf8')
   assert.match(artifactContract, /返回的 `node\.id`/)
-  const source = loadCapabilityExpert(EXPERT_SOURCE)
-  assert.equal(source.bundle.version, '1.6.0')
-  assert.deepEqual(source.bundle.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
-  assert.match(source.digest, /^[a-f0-9]{64}$/)
-  const publishedBundle = JSON.parse(readFileSync(join(expert.path, 'bundle.json'), 'utf8')) as { version: string }
-  assert.equal(publishedBundle.version, source.bundle.version)
+  // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
+  const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
+  assert.equal(source.version, '1.6.0')
+  assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
+  const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
+  assert.equal(publishedBundle.version, source.version)
 })
-

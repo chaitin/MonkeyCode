@@ -46,6 +46,8 @@ export interface ControlPlaneOptions {
   imageModel?: boolean
   /** 文本模型收不收图片；缺省不收 */
   supportsVision?: boolean
+  /** 模型网关地址与文本模型的协议、上下文窗口；实引擎场景把它指到回环地址上的模型替身（OpenAI chat completions），窗口要装得下真引擎的系统提示 */
+  gateway?: { baseUrl: string; protocol?: string; contextWindow?: number; maxOutput?: number }
 }
 
 export interface ControlPlane {
@@ -63,7 +65,8 @@ export function jsonFile(value: unknown, headers?: Record<string, string>): Serv
 export async function startControlPlane(options: ControlPlaneOptions = {}): Promise<ControlPlane> {
   const requests: RecordedRequest[] = []
   const resources: ServerResources = { rules: [], skills: [], experts: [], connectors: [], files: {}, ...options.resources }
-  const models = [{ ...MODEL, supports_vision: options.supportsVision ?? MODEL.supports_vision }, ...(options.imageModel ? [IMAGE_MODEL] : [])]
+  const models = [{ ...MODEL, protocol: options.gateway?.protocol ?? MODEL.protocol, context_window_tokens: options.gateway?.contextWindow ?? MODEL.context_window_tokens, max_output_tokens: options.gateway?.maxOutput ?? MODEL.max_output_tokens, supports_vision: options.supportsVision ?? MODEL.supports_vision }, ...(options.imageModel ? [IMAGE_MODEL] : [])]
+  const gateway = { base_url: options.gateway?.baseUrl ?? 'https://gateway.invalid/v1', authentication: 'api_key' }
   let keys = 0
   let url = ''
   const json = (response: ServerResponse, status: number, body: unknown) => {
@@ -88,7 +91,7 @@ export async function startControlPlane(options: ControlPlaneOptions = {}): Prom
     if (path === '/.well-known/oauth-authorization-server') return json(response, 200, { issuer: url, token_endpoint: url + '/oauth/token', revocation_endpoint: url + '/oauth/revoke' })
     if (path === '/oauth/token' && method === 'POST') return json(response, 200, { access_token: ACCESS_TOKEN + '-refreshed', refresh_token: REFRESH_TOKEN + '-refreshed', expires_in: 3600, token_type: 'Bearer' })
     if (path === '/oauth/revoke' && method === 'POST') return json(response, 200, {})
-    if (path === '/api/v1/models' && method === 'GET') return json(response, 200, { version: 'v1', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models })
+    if (path === '/api/v1/models' && method === 'GET') return json(response, 200, { version: 'v1', model_gateway: gateway, models })
     if (path === '/api/v1/api-keys' && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+\/rotate$/.test(path) && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+$/.test(path) && method === 'DELETE') return response.writeHead(204).end()

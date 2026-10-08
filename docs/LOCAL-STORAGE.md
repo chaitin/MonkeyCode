@@ -190,16 +190,11 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 
 引擎目录内仍包含会话记录，不能当作可随意删除的缓存。旧用户资源和历史不做自动转换或清除。
 
-## 验证与 stdio
+## 验证
 
-`pnpm --filter @monkeyai/runtime test` 覆盖服务端模型 CRUD、重名、身份引用、网关参数、失败与 304、主进程保存确认、配置隔离和资源恢复，也覆盖会话日志、分页、SIGKILL 后恢复、残缺尾部、重建与只读回放。
+`pnpm test:runtime-go` 跑 Go 内核的单元测试（并发读改写、身份与凭据文件、签名地址、方法表），`pnpm contract` 用假引擎跑协议与存储金样（会话日志、分页、残缺尾部、重建与只读回放、存储格式冻结），`pnpm contract:engine` 用真引擎跑工具、专家与附件场景。
 `pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
-`resource-client.test.ts` 覆盖资源方法、所有权、ETag、共享、ZIP/multipart 和连接器认证；`resource-flow.test.ts` 使用真实前端 store、ACP 与 runtime 验证保存后的目录刷新、冲突保留、MCP 网关配置及旧账号响应失效。
-
-下面是 TS 内核（`packages/runtime`）的 stdio 模式，Go 内核没有，S5 删 `packages/runtime` 时一并退役。stdio 与实际引擎冒烟同样要求服务端：设置 `MONKEYAI_SERVER_URL`、`MONKEYAI_USER_ID`、`MONKEYAI_ACCESS_TOKEN`，
-再运行 `pnpm --filter @monkeyai/runtime smoke`。不从本机引擎配置导入上游模型。
-stdio 若需要保存凭据或重用包含加密配置的 profile，另外提供固定的 base64 编码 32 字节 `MONKEYAI_DATA_KEY`。
-未提供数据密钥时新建的 stdio profile 只在当前进程持有网关调用密钥。
+资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。Go 内核没有 stdio / 环境变量入口（独立运行的密钥来源是 S5 剩下的项）。
 
 ## 诊断
 

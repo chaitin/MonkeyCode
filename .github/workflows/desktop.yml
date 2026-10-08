@@ -85,7 +85,7 @@ jobs:
           MONKEYAI_REQUIRE_ENGINE: '1'
         run: |
           pnpm engine
-          pnpm --filter @monkeyai/runtime test
+          pnpm contract:engine
           pnpm --filter @monkeyai/web test
 
       - name: Test packaging entry
@@ -95,12 +95,11 @@ jobs:
         run: node --test scripts/package-ci.test.mjs
 
       # 桌面端的能力进程测试起的是 Go 内核，先把它编出来
-      - name: Test desktop and workspace boundaries
+      - name: Test desktop
         shell: bash
         run: |
           pnpm runtime:go
           pnpm --filter @monkeyai/desktop test
-          node --test packages/runtime/src/store/workspace-files.test.ts
 
       - name: Build and package
         env:

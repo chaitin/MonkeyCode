@@ -4,7 +4,7 @@ import { expectGolden } from '../src/golden.ts'
 import { channels, client, newSession, prompt, scenario, transcript, turnStarted } from '../src/harness.ts'
 
 // 一轮对话里客户端要参与的部分：工具审批（放行、拒绝）、引擎提问、取消、出错收尾，以及待发送队列。
-// 引擎的行为由假引擎的剧本决定（packages/runtime/src/test-helpers/fake-engine.ts 开头的说明）。
+// 引擎的行为由假引擎的剧本决定（src/fake-engine.ts 开头的说明）。
 
 test('approvals are asked in default mode and the answer decides the tool outcome', { timeout: 60_000 }, async (t) => {
   const { rt, n } = await scenario(t)

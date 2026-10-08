@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CapabilityHost, startLoopbackMcp, statelessMcp, structuredResult } from '@monkeyai/capability-kit'
 import { DESIGN_UI_MCP_NAME, runtimeCapabilityUrl, type CapabilitiesSnapshot, type CapabilityManifest } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
-// 测试起真的 Go 运行时（假引擎）和一个控制面替身，零件借契约套件的；生产代码不依赖它们
+// 测试起真的运行时（Go 内核 + 假引擎）和一个控制面替身，零件借契约套件的；生产代码不依赖它们
 import { ACCESS_TOKEN, GATEWAY_KEY, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
 import { launchRuntime } from '../../../packages/contract/src/launch.ts'
 import type { Wire } from '../../../packages/contract/src/wire.ts'
@@ -52,7 +52,6 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   const cp = await startControlPlane({ imageModel: options.imageModel ?? Boolean(options.fetch), ...(options.supportsVision === undefined ? {} : { supportsVision: options.supportsVision }) })
   t.after(() => cp.close())
   const rt = await launchRuntime({
-    kernel: 'go',
     serverUrl: cp.url,
     credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
     ...(options.root ? { root: options.root } : {}),

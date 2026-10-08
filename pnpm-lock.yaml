@@ -321,37 +321,6 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
-  packages/runtime:
-    dependencies:
-      '@agentclientprotocol/sdk':
-        specifier: ^1.4.0
-        version: 1.4.0(zod@3.25.76)
-      '@modelcontextprotocol/sdk':
-        specifier: ^1.30.0
-        version: 1.30.0(zod@3.25.76)
-      js-yaml:
-        specifier: ^4.3.2
-        version: 4.3.2
-      ws:
-        specifier: ^8.21.3
-        version: 8.21.3
-    devDependencies:
-      '@monkeyai/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
-      '@types/node':
-        specifier: ^24
-        version: 24.13.3
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.2
-      typescript:
-        specifier: ~6.0.3
-        version: 6.0.3
-
   packages/ui:
     dependencies:
       '@base-ui/react':

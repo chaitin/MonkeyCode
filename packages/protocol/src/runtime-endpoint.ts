@@ -1,4 +1,4 @@
-// 运行时本机 HTTP 面的连接约定，服务端（packages/runtime/src/http）与客户端共用一处定义。
+// 运行时本机 HTTP 面的连接约定，客户端（页面、main、能力进程、契约套件）共用一处定义；服务端是 Go 内核的 internal/httpserver。
 // 见 docs/RUNTIME-ARCHITECTURE.md 第 3 节。
 
 /** ACP over WebSocket 的路径：一帧一条 JSON-RPC 文本消息 */

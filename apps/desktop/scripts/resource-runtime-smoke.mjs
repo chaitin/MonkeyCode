@@ -1,4 +1,3 @@
-import { importSkill, setExperts } from '../../../packages/runtime/src/engines/ohmyagent/config.ts'
 // Real Electron main process → Go runtime (monkeyai-runtime serve) → bundled engine. All data is temporary.
 // main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
 // 页面一侧：隐藏窗口加载 app://monkeyai，用真实 Chromium 的 WebSocket 连运行时的本机 HTTP 面；外来来源的页面必须被拒。
@@ -26,9 +25,6 @@ const profile = join(directory, 'profile')
 const skillSource = join(directory, 'skill-source')
 mkdirSync(skillSource, { recursive: true })
 writeFileSync(join(skillSource, 'SKILL.md'), '---\nname: desktop-check\ndescription: Desktop verification\n---\nCheck the desktop runtime.')
-importSkill(profile, skillSource)
-rmSync(skillSource, { recursive: true })
-setExperts(profile, [{ id: 'desktop-check', name: 'Desktop check', description: '', prompt: 'DESKTOP_EXPERT_MARKER', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }])
 const requests = []
 const authorizations = new Set()
 let url
@@ -59,7 +55,7 @@ const server = createServer(async (request, response) => {
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 url = 'http://127.0.0.1:' + server.address().port
-const options = { profile, runtime, engine, serverUrl: url }
+const options = { profile, runtime, engine, serverUrl: url, skillSource }
 writeFileSync(join(directory, 'main.cjs'), `
 const assert = require('node:assert/strict');
 assert.equal(process.type, 'browser', 'The resource check must run in the Electron browser process');
@@ -116,6 +112,9 @@ app.whenReady().then(async () => {
       await call('initialize', { protocolVersion: 1, clientCapabilities: {} });
       await call('_monkeyai/config/sync', {});
       assert.equal(require('node:fs').readFileSync(require('node:path').join(options.profile, 'runtime/ohmyagent/rules/team/11111111-1111-4111-8111-111111111111.md'), 'utf8'), 'DESKTOP_TEAM_RULE_MARKER');
+      // 本机技能与专家经 runtime 的方法导入，和设置页一样
+      await call('_monkeyai/config/skills/import', { path: options.skillSource });
+      await call('_monkeyai/config/experts/set', { experts: [{ id: 'desktop-check', name: 'Desktop check', description: '', prompt: 'DESKTOP_EXPERT_MARKER', default_model: '', builtin_tools: {}, skill_ids: [], rule_ids: [], connectors: [] }] });
       const created = await call('session/new', { cwd: options.profile, mcpServers: [], _meta: { model: 'desktop-model', profile: 'desktop-check' } });
       assert.equal(created._meta.expertId, 'desktop-check');
       const other = await call('session/new', { cwd: options.profile, mcpServers: [], _meta: { model: 'desktop-model' } });

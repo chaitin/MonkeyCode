@@ -30,12 +30,11 @@ async function until(check, what) {
   }
 }
 
-/** 起 Go 内核；account 为真时带控制面与刚登录的 token（建会话要有模型） */
+/** 起真的运行时（假引擎）；account 为真时带控制面与刚登录的 token（建会话要有模型） */
 async function runtime(t, { account = false } = {}) {
   const cp = account ? await startControlPlane() : null
   if (cp) t.after(() => cp.close())
   const rt = await launchRuntime({
-    kernel: 'go',
     ...(cp ? { serverUrl: cp.url, credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } : {}),
   })
   t.after(() => rt.dispose())

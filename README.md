@@ -10,7 +10,6 @@ apps/desktop             Electron 宿主：main / preload，加载 web 的 dev s
 apps/browser-extension   Chrome / Edge 浏览器控制扩展（MV3）
 apps/browser-native-host 浏览器与 Desktop 的本地连接程序（Go）
 apps/runtime             Agent 运行时（Go 内核，desktop 拉起的子进程，也负责登录）
-packages/runtime         TS 内核，S5 删除前保留给契约套件对照
 packages/protocol        ACP 扩展、事件类型
 packages/host-bridge     宿主能力接口（preload 实现，浏览器降级）
 packages/ui              组件、主题

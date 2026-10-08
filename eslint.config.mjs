@@ -51,7 +51,7 @@ export default [
   },
   {
     // 契约套件的场景与导出脚本也在包自己的 tsconfig 里
-    files: ['packages/contract/test/**/*.ts', 'packages/contract/scripts/**/*.ts'],
+    files: ['packages/contract/test/**/*.ts', 'packages/contract/engine/**/*.ts', 'packages/contract/scripts/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: { project: ['packages/contract/tsconfig.json'], tsconfigRootDir: import.meta.dirname },

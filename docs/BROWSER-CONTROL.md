@@ -86,7 +86,7 @@ apps/web → ACP → Runtime → OhMyAgent → MCP（monkeyai_browser）→ Brow
 
 现有 `session/load` 会恢复引擎。新增的浏览器历史查询直接读宿主记录，不调用 `session/load`，也不恢复页面授权。关闭会话只解除外部页面控制，删除会话同时删除本会话浏览器记录；用户的标签页和网站登录态由浏览器持有。
 
-完整状态和协议实现分别见 `packages/protocol/src/browser.ts`、`apps/desktop/src/main/browser/`（`capability.ts` 是清单与生命周期映射）、`packages/runtime/src/capabilities/` 和 `apps/browser-extension/src/`。
+完整状态和协议实现分别见 `packages/protocol/src/browser.ts`、`apps/desktop/src/main/browser/`（`capability.ts` 是清单与生命周期映射）、`apps/runtime/internal/session/capabilities.go` 和 `apps/browser-extension/src/`。
 
 ## 安装与打包
 

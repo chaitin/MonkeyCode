@@ -1,4 +1,4 @@
-import { fork, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,21 +8,20 @@ import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { Normalizer } from './normalize.ts'
 import { Wire, type WireOptions } from './wire.ts'
 
-// 起一个被测的 runtime 进程。TS 内核：fork packages/runtime/src/index.ts，parentPort 由
-// parent-port-shim 在 fork 的 IPC 上模拟，和 Electron 宿主一样发 init、收 ready。
-// CONTRACT_KERNEL=go 时起 Go 内核（apps/runtime）：像桌面宿主一样 stdin 第一行交 init（含 token），stdout 状态行报端口；
+// 起一个被测的 runtime 进程（Go 内核，apps/runtime）：像桌面宿主一样 stdin 第一行交 init（含 token），stdout 状态行报端口。
 // 二进制默认取 pnpm runtime:go 编到 apps/desktop/resources/bin/<os>-<arch>/ 的那份，MONKEYAI_RUNTIME_BIN 可以指定别的。
-// 引擎是假引擎（packages/runtime/src/test-helpers/fake-engine.ts），用一个包装脚本当作引擎可执行文件交给 --engine-bin。
-// 场景与金样对两个内核相同。
+// 引擎缺省是假引擎（src/fake-engine.ts），用一个包装脚本当作引擎可执行文件交给 --engine-bin；
+// engineBin 给了就用那个真引擎（engine/ 下的实引擎场景用随桌面端分发的 ohmyagent）。
 
-const RUNTIME_ENTRY = fileURLToPath(new URL('../../runtime/src/index.ts', import.meta.url))
-const PARENT_PORT_SHIM = fileURLToPath(new URL('../../runtime/src/test-helpers/parent-port-shim.ts', import.meta.url))
-export const FAKE_ENGINE = fileURLToPath(new URL('../../runtime/src/test-helpers/fake-engine.ts', import.meta.url))
-/** 被测内核：ts（默认）或 go */
-export const KERNEL = process.env.CONTRACT_KERNEL === 'go' ? 'go' : 'ts'
+export const FAKE_ENGINE = fileURLToPath(new URL('./fake-engine.ts', import.meta.url))
 const OS_NAMES: Record<string, string> = { darwin: 'mac', win32: 'win', linux: 'linux' }
 const TARGET = `${OS_NAMES[process.platform] ?? process.platform}-${process.arch}`
-const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN || fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/monkeyai-runtime${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
+const EXE = process.platform === 'win32' ? '.exe' : ''
+/** 随桌面端分发的二进制目录：Go 内核与引擎都编到这里 */
+export const RESOURCE_BIN = fileURLToPath(new URL(`../../../apps/desktop/resources/bin/${TARGET}/`, import.meta.url))
+const GO_BIN = process.env.MONKEYAI_RUNTIME_BIN || join(RESOURCE_BIN, 'monkeyai-runtime' + EXE)
+/** 随桌面端分发的真引擎（pnpm engine 编出来） */
+export const ENGINE_BIN = join(RESOURCE_BIN, 'ohmyagent' + EXE)
 
 /** 开发者 shell 里导出的 FAKE_ENGINE_*、MONKEYAI_*、OHMYAGENT_* 不能改变被测进程的行为：只传基本的几项（Windows 上 cmd.exe 跑包装脚本还要 COMSPEC、PATHEXT、SYSTEMDRIVE） */
 const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'COMSPEC', 'PATHEXT']
@@ -42,14 +41,14 @@ export interface LaunchOptions {
   userId?: string
   /** init 里交给 runtime 的凭据（刚登录的 token） */
   credentials?: Record<string, unknown>
-  /** 给 runtime 进程（以及它拉起的假引擎）加的环境变量 */
+  /** 给 runtime 进程（以及它拉起的引擎）加的环境变量 */
   env?: Record<string, string>
   /** 先把这个目录复制成 profile（读旧数据的场景） */
   profileFrom?: string
   /** 复用已有的根目录（重启后接着用同一个 profile） */
   root?: string
-  /** 被测内核；省略时按 CONTRACT_KERNEL（能力进程的集成测试固定起 Go 内核） */
-  kernel?: 'go' | 'ts'
+  /** 用这个引擎可执行文件而不是假引擎（实引擎场景） */
+  engineBin?: string
 }
 
 export interface RuntimeProcess {
@@ -60,7 +59,7 @@ export interface RuntimeProcess {
   version: string
   /** runtime 的 stdout 与 stderr */
   logs(): string
-  /** 假引擎收发的每条消息 */
+  /** 假引擎收发的每条消息（真引擎时为空） */
   engineLog(): { direction: 'in' | 'out'; message: Record<string, unknown> }[]
   connect(options?: WireOptions): Promise<Wire>
   /** 把这次运行里会变的值换成占位符 */
@@ -72,6 +71,8 @@ export interface RuntimeProcess {
 }
 
 export async function launchRuntime(options: LaunchOptions = {}): Promise<RuntimeProcess> {
+  if (!existsSync(GO_BIN)) throw new Error(`Go runtime binary not found at ${GO_BIN}: run pnpm runtime:go first (or point MONKEYAI_RUNTIME_BIN at one)`)
+  if (options.engineBin && !existsSync(options.engineBin)) throw new Error(`engine binary not found at ${options.engineBin}`)
   const root = options.root ?? realpathSync(mkdtempSync(join(tmpdir(), 'monkeyai-contract-')))
   const profileDir = join(root, 'profile')
   const workspace = join(root, 'workspace')
@@ -80,11 +81,14 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   mkdirSync(bin, { recursive: true })
   if (options.profileFrom && !existsSync(profileDir)) cpSync(options.profileFrom, profileDir, { recursive: true })
   mkdirSync(profileDir, { recursive: true })
-  // 假引擎的包装脚本：Windows 上是 .cmd（Go 内核经 os/exec 起它，cmd.exe 隐式执行；TS 内核的 Node spawn 不接受 .cmd，Windows 只跑 Go 内核），其他平台是 sh
-  const engine = join(bin, process.platform === 'win32' ? 'ohmyagent.cmd' : 'ohmyagent')
-  if (process.platform === 'win32') writeFileSync(engine, `@echo off\r\n"${process.execPath}" "${FAKE_ENGINE}" %*\r\n`)
-  else writeFileSync(engine, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ENGINE}" "$@"\n`)
-  chmodSync(engine, 0o755)
+  let engine = options.engineBin
+  if (!engine) {
+    // 假引擎的包装脚本：Windows 上是 .cmd（Go 内核经 os/exec 起它，cmd.exe 隐式执行），其他平台是 sh
+    engine = join(bin, process.platform === 'win32' ? 'ohmyagent.cmd' : 'ohmyagent')
+    if (process.platform === 'win32') writeFileSync(engine, `@echo off\r\n"${process.execPath}" "${FAKE_ENGINE}" %*\r\n`)
+    else writeFileSync(engine, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_ENGINE}" "$@"\n`)
+    chmodSync(engine, 0o755)
+  }
   const engineLogFile = join(root, 'engine.log')
 
   const init = {
@@ -99,61 +103,34 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     ...(options.credentials ? { credentials: options.credentials } : {}),
   }
   const env = { ...inheritedEnv(), FAKE_ENGINE_LOG: engineLogFile, ...options.env }
-  const kernel = options.kernel ?? KERNEL
   let output = ''
-  let proc: ChildProcess
-  let ready: Promise<{ version: string; http: { port: number; token: string } }>
-  if (kernel === 'go') {
-    // Go 内核：token 由宿主生成、随 init 经 stdin 交过去；stdout 一行一个状态事件
-    if (!existsSync(GO_BIN)) throw new Error(`Go runtime binary not found at ${GO_BIN}: run pnpm runtime:go first (or point MONKEYAI_RUNTIME_BIN at one)`)
-    const token = randomBytes(32).toString('base64url')
-    proc = spawn(GO_BIN, ['serve', '--profile-dir', profileDir, '--engine-bin', engine], { stdio: ['pipe', 'pipe', 'pipe'], env })
-    proc.stderr!.on('data', (chunk) => (output += chunk))
-    ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
-      let pending = ''
-      proc.stdout!.on('data', (chunk) => {
-        pending += chunk
-        let newline: number
-        while ((newline = pending.indexOf('\n')) !== -1) {
-          const line = pending.slice(0, newline)
-          pending = pending.slice(newline + 1)
-          output += line + '\n'
-          let event: { event?: string; version?: string; port?: number }
-          try { event = JSON.parse(line) } catch { continue }
-          if (event.event !== 'ready' || typeof event.port !== 'number') continue
-          clearTimeout(timer)
-          resolve({ version: event.version ?? '', http: { port: event.port, token } })
-        }
-      })
-      proc.once('exit', (code) => {
+  // token 由宿主生成、随 init 经 stdin 交过去；stdout 一行一个状态事件
+  const token = randomBytes(32).toString('base64url')
+  const proc: ChildProcess = spawn(GO_BIN, ['serve', '--profile-dir', profileDir, '--engine-bin', engine], { stdio: ['pipe', 'pipe', 'pipe'], env })
+  proc.stderr!.on('data', (chunk) => (output += chunk))
+  const ready = new Promise<{ version: string; http: { port: number; token: string } }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
+    let pending = ''
+    proc.stdout!.on('data', (chunk) => {
+      pending += chunk
+      let newline: number
+      while ((newline = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, newline)
+        pending = pending.slice(newline + 1)
+        output += line + '\n'
+        let event: { event?: string; version?: string; port?: number }
+        try { event = JSON.parse(line) } catch { continue }
+        if (event.event !== 'ready' || typeof event.port !== 'number') continue
         clearTimeout(timer)
-        reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
-      })
+        resolve({ version: event.version ?? '', http: { port: event.port, token } })
+      }
     })
-    proc.stdin!.write(JSON.stringify({ ...init, token }) + '\n')
-  } else {
-    proc = fork(RUNTIME_ENTRY, ['--profile-dir', profileDir, '--engine-bin', engine], {
-      execArgv: ['--import', PARENT_PORT_SHIM],
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env,
+    proc.once('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
     })
-    proc.stdout!.on('data', (chunk) => (output += chunk))
-    proc.stderr!.on('data', (chunk) => (output += chunk))
-    ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`runtime not ready in 30s:\n${output}`)), 30_000)
-      proc.on('message', (message: { type?: string; version: string; http: { port: number; token: string } }) => {
-        if (message.type !== 'ready') return
-        clearTimeout(timer)
-        resolve(message)
-      })
-      proc.once('exit', (code) => {
-        clearTimeout(timer)
-        reject(new Error(`runtime exited with ${code} before ready:\n${output}`))
-      })
-    })
-    proc.send(init)
-  }
+  })
+  proc.stdin!.write(JSON.stringify({ ...init, token }) + '\n')
   const exited = new Promise<number | null>((resolve) => proc.once('exit', resolve))
   const { version, http } = await ready
   const endpoint: RuntimeEndpoint = { httpBase: `http://127.0.0.1:${http.port}`, token: http.token }
@@ -161,9 +138,8 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
   let disposed = false
   const stop = async () => {
     for (const wire of wires) await wire.close().catch(() => {})
-    // 像宿主退出那样断开：TS 内核是 IPC 断开，Go 内核是 stdin 关闭
-    if (kernel === 'go') proc.stdin?.end()
-    else if (proc.connected) proc.disconnect()
+    // 像宿主退出那样断开：关 stdin
+    proc.stdin?.end()
     return exited
   }
   return {

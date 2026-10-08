@@ -67,20 +67,20 @@ jobs:
       - name: Test notarization credentials
         run: node --test scripts/package-ci.test.mjs
 
-      # 和发布流程一样先编译引擎，让依赖真实引擎的运行时集成测试在合并前就跑，而不是等到打 tag。
-      - name: Build engine and test runtime
+      # Go 自己的单测、方法表核对，再让契约套件（假引擎）对 Go 内核跑一遍
+      - name: Build and test the Go runtime
+        run: |
+          pnpm test:runtime-go
+          pnpm contract
+
+      # 和发布流程一样先编译引擎，让真引擎的场景（契约包 engine/ 下的工具、专家、附件）在合并前就跑，而不是等到打 tag。
+      - name: Build engine and run real-engine scenarios
         env:
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
           MONKEYAI_REQUIRE_ENGINE: '1'
         run: |
           pnpm engine
-          pnpm --filter @monkeyai/runtime test
-
-      # 桌面端跑的是 Go 内核：Go 自己的单测、方法表核对，再让契约套件对它跑一遍
-      - name: Build and test the Go runtime
-        run: |
-          pnpm test:runtime-go
-          pnpm contract:go
+          pnpm contract:engine
 
       # 设计能力的集成测试起上一步编出来的 Go 内核（真 runtime + 假引擎 + 控制面替身）
       - name: Test design capability

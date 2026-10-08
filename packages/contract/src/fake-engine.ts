@@ -1,9 +1,9 @@
-// 假引擎：按剧本回应的 OhMyAgent stdio 替身。运行时测试用它在没有 Go 二进制的机器上覆盖核心路径，
+// 假引擎：按剧本回应的 OhMyAgent stdio 替身。契约套件和能力进程的集成测试用它在没有引擎二进制的机器上覆盖核心路径，
 // 并稳定复现崩溃、假死和超时。协议形状以 vendor/ohmyagent/internal/transport/{protocol.go,wire.go,stdio.go}
 // 和 vendor/ohmyagent/docs/integration-guide.md 为准；按 Go 代码推断的地方在对应位置注明。
 //
-// 拉起方式：new OhmyagentEngine({ bin: process.execPath, args: [fakeEnginePath], env: {...} })，
-// 引擎适配器会再追加 --stdio。本文件不依赖仓库里其它模块，Node 直接剥离类型运行。
+// 拉起方式：launch.ts 写一个包装脚本（sh 或 .cmd）当作引擎可执行文件交给 runtime 的 --engine-bin，
+// 脚本里用 node 运行本文件，runtime 的引擎适配器会追加 --stdio。本文件不依赖仓库里其它模块，Node 直接剥离类型运行。
 //
 // 消息剧本（取用户消息第一行的指令）：
 //   echo:<文本>                          流式吐出文本后结束

@@ -85,7 +85,7 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 
 ## 3. 运行时内部
 
-运行时分两层：真正的 agent 是 Go 写的 OhMyAgent（`vendor/ohmyagent` 子模块，编译成内置二进制），运行时内核 `monkeyai-runtime`（`apps/runtime`，同样是 Go）以 NDJSON JSON-RPC 驱动它，自己只做会话代理、资源同步与身份。TS 内核 `packages/runtime` 在删除前保留给契约套件对照，桌面端已不依赖它。
+运行时分两层：真正的 agent 是 Go 写的 OhMyAgent（`vendor/ohmyagent` 子模块，编译成内置二进制），运行时内核 `monkeyai-runtime`（`apps/runtime`，同样是 Go）以 NDJSON JSON-RPC 驱动它，自己只做会话代理、资源同步与身份。移植前的 TS 内核已删除，契约套件与能力进程的集成测试都对 Go 内核跑。
 
 引擎内（OhMyAgent，运行时不复刻）：
 
@@ -304,11 +304,10 @@ apps/runtime             Agent 运行时（Go 内核）：serve / login / logout
 apps/design-provider     设计能力进程（TS，utilityProcess）：画布、媒体，经能力协议接入运行时
 apps/browser-extension   Chrome / Edge 控制扩展（MV3）
 apps/browser-native-host 浏览器与 desktop 的本地连接程序（Go）
-packages/runtime         TS 内核：S5 删除前保留给契约套件对照，桌面端已不依赖
-packages/protocol        ACP 扩展方法的类型、方法表与参数校验：前端、宿主与 TS 内核共用；Go 内核的方法表由导出的 methods.json 生成
+packages/protocol        ACP 扩展方法的类型、方法表与参数校验：前端与宿主共用；Go 内核的方法表由导出的 methods.json 生成
 packages/host-bridge     宿主能力接口（窗口、偏好、浏览器矩形、更新、登录唤起）：前端依赖接口，desktop 的 preload 实现，浏览器版降级实现
 packages/capability-kit  能力进程共用的能力连接与 MCP 服务端：main 与 design-provider 使用
-packages/contract        对运行时的黑盒契约套件：起进程、经 /acp 测，金样对 Go 与 TS 内核相同
+packages/contract        对运行时的黑盒契约套件：起 Go 内核进程、经 /acp 测（假引擎），engine/ 下是真引擎的场景；假引擎与起进程的零件也给能力进程的集成测试用
 packages/ui              组件、主题：前端使用
 vendor/ohmyagent         引擎子模块（Go），scripts/engine.mjs 编译进安装包
 ```
@@ -323,7 +322,6 @@ apps/desktop           → design-provider, host-bridge, protocol, capability-ki
 apps/design-provider   → protocol, capability-kit
 apps/browser-extension → protocol
 apps/runtime           → 无（Go，协议由导出的方法表与清单 schema 约束）
-packages/runtime       → protocol
 host-bridge, capability-kit, contract → protocol
 ui, protocol           → 无
 ```
@@ -362,6 +360,6 @@ ui, protocol           → 无
 | 3 | Scheduler | 无 |
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |
-| 2 / 9 | S5：删掉 `packages/runtime`、stdio 入口 | TS 内核仍在仓库（契约对照）；Go 运行时已随安装包分发，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
+| 2 / 9 | 独立运行的密钥来源（stdio / 环境变量入口） | Go 内核只有 `serve`（stdin 交钥匙）；`packages/runtime` 已删除，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
 | 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | sharp、引擎二进制、内置专家在 runtime 启动路径上，任一失败则对话全部不可用 |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |
