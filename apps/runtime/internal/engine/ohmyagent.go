@@ -484,8 +484,9 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 	late := make(chan LateReply, 1)
 	result, err := current.call(ctx, "session/create", request, "", callOptions{timeout: timeout, onLate: func(reply LateReply) { late <- reply }})
 	if err != nil {
+		// 超时和取消一样会留下一个引擎可能还在建的实例：迟到的成功回复一到就销毁它，不然它没人跟踪，同一 id 也再 resume 不了
 		var timeoutErr *TimeoutError
-		if errors.As(err, &timeoutErr) {
+		if errors.As(err, &timeoutErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			e.abandonCreate(current, id, late)
 		}
 		return nil, err

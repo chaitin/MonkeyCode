@@ -252,16 +252,17 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 	if sessionID != "" {
 		r.onExchange(Exchange{SessionID: sessionID, Direction: "out", Message: json.RawMessage(line)})
 	}
-	r.writeMu.Lock()
-	_, writeErr := r.stdin.Write(append(line, '\n'))
-	r.writeMu.Unlock()
-	if writeErr != nil {
+	// forget 放弃等待：要接迟到回复的条目留在表里，直到回复到达或引擎退出；其余的删掉，迟到的回复没人等
+	forget := func(late bool) {
 		r.mu.Lock()
-		delete(r.pending, id)
+		if current, ok := r.pending[id]; ok && current == entry {
+			if late && entry.onLate != nil {
+				entry.timedOut = true
+			} else {
+				delete(r.pending, id)
+			}
+		}
 		r.mu.Unlock()
-		r.onStderr("stdin error: " + writeErr.Error())
-		r.kill()
-		return nil, writeErr
 	}
 	var timer <-chan time.Time
 	if options.timeout > 0 {
@@ -269,27 +270,43 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 		defer t.Stop()
 		timer = t.C
 	}
+	// 写 stdin 也在超时与取消的覆盖之内：引擎不读、管道写满时，写会一直阻塞，拿着写锁的这次请求和后面等锁的请求都卡死，
+	// 连取消都发不出去。写在自己的 goroutine 里做，等不到就放弃等待；它之后写完（或写失败）时自行收尾
+	written := make(chan error, 1)
+	go func() {
+		r.writeMu.Lock()
+		_, err := r.stdin.Write(append(line, '\n'))
+		r.writeMu.Unlock()
+		if err != nil {
+			r.onStderr("stdin error: " + err.Error())
+			r.kill()
+		}
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			forget(false)
+			return nil, err
+		}
+	case <-timer:
+		forget(true)
+		return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+	case <-ctx.Done():
+		// 请求可能已经送到或稍后才送到引擎：取消的调用方同样要接迟到回复（放弃的 session/create 要销毁迟到建好的实例）
+		forget(true)
+		return nil, ctx.Err()
+	}
 	select {
 	case result := <-entry.result:
 		return result, nil
 	case err := <-entry.err:
 		return nil, err
 	case <-timer:
-		r.mu.Lock()
-		if current, ok := r.pending[id]; ok && current == entry {
-			// 要接迟到回复的条目留在表里，直到回复到达或引擎退出
-			if entry.onLate != nil {
-				entry.timedOut = true
-			} else {
-				delete(r.pending, id)
-			}
-		}
-		r.mu.Unlock()
+		forget(true)
 		return nil, &TimeoutError{Method: method, Timeout: options.timeout}
 	case <-ctx.Done():
-		r.mu.Lock()
-		delete(r.pending, id)
-		r.mu.Unlock()
+		forget(true)
 		return nil, ctx.Err()
 	}
 }
