@@ -38,6 +38,8 @@ export interface SessionSummary {
   /** 子会话：由父会话的一次 Agent 调用发起，侧栏不列，父会话的任务面板和工具卡引用 */
   parent?: SessionParent
   agent?: SessionAgent
+  /** 设计任务元数据；侧栏据此区分普通对话与设计任务。 */
+  design?: DesignTaskState
 }
 
 export type ViewToolCall = ToolCallView

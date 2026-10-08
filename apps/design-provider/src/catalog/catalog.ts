@@ -25,19 +25,16 @@ export async function loadDesignCatalog(
   const styles = params.resource === 'style' ? searchStyles(query, category, params.context ?? 'prototype') : undefined
   if (params.resource === 'style') return { templates: [], designSystems: [], styles, ohMyInspireMcpConnected: hasOhMyInspireMcp(servers) }
   const templateQuery = new URLSearchParams({ page: '1', page_size: '20' })
-  const systemQuery = new URLSearchParams({ page: '1', page_size: '100' })
   if (mode) templateQuery.set('mode', mode)
   if (category) templateQuery.set('category', category)
   if (query) templateQuery.set('q', query)
-  if (query) systemQuery.set('q', query)
-  if (category) systemQuery.set('category', category)
   if (params.resource === 'design-system') return {
     templates: [], designSystems: searchBundledSystems(query, category), ohMyInspireMcpConnected: hasOhMyInspireMcp(servers),
   }
   try {
     const [templates, designSystems] = await Promise.all([
       searchApi(getJSON, `${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/templates?${templateQuery}`, headers, 'template'),
-      searchApi(getJSON, `${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/design-systems?${systemQuery}`, headers, 'design-system'),
+      searchAllDesignSystems(getJSON, headers, query, category),
     ])
     return { templates, designSystems, ohMyInspireMcpConnected: hasOhMyInspireMcp(servers) }
   } catch (error) {
@@ -50,7 +47,7 @@ function searchBundledSystems(query: string, category: string): DesignCatalogIte
   return bundledSystems.filter(system => (!category || system.category === category)
     && (!normalized || `${system.name} ${system.description} ${system.category}`.toLocaleLowerCase().includes(normalized)))
     .map(system => {
-      const digest = `sha256:${createHash('sha256').update(JSON.stringify(system)).digest('hex')}`
+      const digest = system.digest
       return {
         ref: { kind: 'design-system' as const, id: system.id, version: `catalog-${digest.slice(7, 19)}`, digest },
         name: system.name, description: system.description, category: system.category,
@@ -61,7 +58,8 @@ function searchBundledSystems(query: string, category: string): DesignCatalogIte
 
 function searchStyles(query: string, category: string, context: string): DesignCatalogItem[] {
   const normalized = query.toLocaleLowerCase()
-  return visualStyles.filter(style => style.context === context && (!category || style.category === category)
+  const scoped = context === 'all' ? '' : context
+  return visualStyles.filter(style => (!scoped || style.context === scoped) && (!category || style.category === category)
     && (!normalized || `${style.title} ${style.description} ${style.category}`.toLocaleLowerCase().includes(normalized)))
     .map(style => {
       const digest = `sha256:${createHash('sha256').update(JSON.stringify(style)).digest('hex')}`
@@ -96,6 +94,25 @@ export async function loadDesignCatalogDetail(id: string, getJSON: CatalogGet = 
 
 function catalogDesignType(value: unknown): DesignType {
   return DESIGN_TYPES.includes(value as DesignType) ? value as DesignType : 'prototype'
+}
+
+async function searchAllDesignSystems(getJSON: CatalogGet, headers: Record<string, string>, query: string, category: string): Promise<DesignCatalogItem[]> {
+  const pageSize = 100
+  const items: DesignCatalogItem[] = []
+  const seen = new Set<string>()
+  for (let page = 1; page <= 20; page++) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+    if (query) params.set('q', query)
+    if (category) params.set('category', category)
+    const pageItems = await searchApi(getJSON, `${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/design-systems?${params}`, headers, 'design-system')
+    for (const item of pageItems) {
+      if (seen.has(item.ref.id)) continue
+      seen.add(item.ref.id)
+      items.push(item)
+    }
+    if (pageItems.length < pageSize) break
+  }
+  return items
 }
 
 async function searchApi(getJSON: CatalogGet, url: string, headers: Record<string, string>, kind: DesignResourceRef['kind']): Promise<DesignCatalogItem[]> {

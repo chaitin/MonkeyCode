@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createDecipheriv, pbkdf2Sync } from 'node:crypto'
+import { createDecipheriv, createHash, pbkdf2Sync, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { homedir } from 'node:os'
@@ -51,26 +51,34 @@ export function chromeProfileSummary(root = chromeUserDataDir()): ChromeProfileO
 
 export function hostKeys(hostname: string): string[] {
   const labels = hostname.split('.').filter(Boolean)
-  const keys = new Set<string>([hostname])
+  const keys = new Set<string>([hostname, `.${hostname}`])
   for (let index = 1; index < labels.length - 1; index++) keys.add(`.${labels.slice(index).join('.')}`)
   return [...keys]
 }
 
-export function decryptCookieValue(key: Buffer, encrypted: Buffer): string | undefined {
-  if (encrypted.length <= 3 || !['v10', 'v11', 'v20'].includes(encrypted.subarray(0, 3).toString())) return undefined
+export function decryptCookieValue(key: Buffer, encrypted: Buffer, hostKey?: string, schemaVersion = 0): string | undefined {
+  if (encrypted.length <= 3 || !['v10', 'v11'].includes(encrypted.subarray(0, 3).toString())) return undefined
   try {
+    let decrypted: Buffer | undefined
     if (key.length === 16) {
       const decipher = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '))
-      const value = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]).toString('utf8')
-      return value || undefined
+      decrypted = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()])
     }
     if (key.length === 32 && encrypted.length > 3 + 12 + 16) {
       const decipher = createDecipheriv('aes-256-gcm', key, encrypted.subarray(3, 15))
       const body = encrypted.subarray(15)
       decipher.setAuthTag(body.subarray(-16))
-      const value = Buffer.concat([decipher.update(body.subarray(0, -16)), decipher.final()]).toString('utf8')
-      return value || undefined
+      decrypted = Buffer.concat([decipher.update(body.subarray(0, -16)), decipher.final()])
     }
+    if (!decrypted) return undefined
+    if (hostKey && decrypted.length > 32) {
+      const expected = createHash('sha256').update(hostKey).digest()
+      const hasHostDigest = timingSafeEqual(decrypted.subarray(0, 32), expected)
+      if (hasHostDigest) decrypted = decrypted.subarray(32)
+      else if (schemaVersion >= 24) return undefined
+    }
+    const value = decrypted.toString('utf8')
+    return value || undefined
   } catch { /* macOS legacy CBC differs from Windows/Linux GCM */ }
   return undefined
 }
@@ -79,32 +87,49 @@ export async function readChromeCookies(pageUrl: string, root = chromeUserDataDi
   if (!root || !['darwin', 'win32', 'linux'].includes(process.platform)) return []
   const page = new URL(pageUrl)
   if (page.protocol !== 'https:' && page.protocol !== 'http:') return []
-  const profile = lastUsedProfile(root)
-  const source = join(root, profile, 'Cookies')
-  if (!existsSync(source)) return []
   const key = await chromeEncryptionKey(root)
+  let best: ImportedCookie[] = []
+  for (const profile of profileCandidates(root)) {
+    const source = cookieStore(root, profile)
+    if (!source) continue
+    const cookies = readProfileCookies(page, key, source)
+    if (cookies.length > best.length) best = cookies
+  }
+  return best
+}
+
+function profileCandidates(root: string): string[] {
+  try {
+    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: string; last_active_profiles?: string[]; info_cache?: Record<string, unknown> } }
+    return [...new Set([state.profile?.last_used, ...(state.profile?.last_active_profiles ?? []), ...Object.keys(state.profile?.info_cache ?? {}), 'Default'].filter((name): name is string => Boolean(name)))]
+  } catch { return ['Default'] }
+}
+
+export function readProfileCookies(page: URL, key: Buffer, source: string): ImportedCookie[] {
   const temp = mkdtempSync(join(tmpdir(), 'chrome-cookies-'))
+  let db: DatabaseSync | undefined
   try {
     copyFileSync(source, join(temp, 'Cookies'))
     for (const suffix of ['-wal', '-shm']) if (existsSync(source + suffix)) copyFileSync(source + suffix, join(temp, 'Cookies' + suffix))
-    const db = new DatabaseSync(join(temp, 'Cookies'), { readOnly: true })
+    db = new DatabaseSync(join(temp, 'Cookies'), { readOnly: true })
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get()) return []
+    let schemaVersion = 0
+    try {
+      schemaVersion = Number((db.prepare("SELECT value FROM meta WHERE key = 'version'").get() as { value?: unknown } | undefined)?.value ?? 0)
+    } catch { /* Newer Chrome stores may omit the legacy metadata table. */ }
     const keys = hostKeys(page.hostname)
     const placeholders = keys.map(() => '?').join(', ')
-    const rows = db.prepare(`SELECT host_key, name, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies WHERE host_key IN (${placeholders})`).all(...keys) as unknown as CookieRow[]
-    db.close()
-    return rows.flatMap(row => toCookie(page, key, row))
-  } finally {
+    const rows = db.prepare(`SELECT host_key, name, value, encrypted_value, path, CAST(expires_utc / 1000000 AS INTEGER) AS expires_seconds, is_secure, is_httponly, samesite FROM cookies WHERE host_key IN (${placeholders})`).all(...keys) as unknown as CookieRow[]
+    return rows.flatMap(row => toCookie(page, key, row, schemaVersion))
+  } catch { return [] }
+  finally {
+    db?.close()
     rmSync(temp, { recursive: true, force: true })
   }
 }
 
-function lastUsedProfile(root: string): string {
-  try {
-    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: string } }
-    const name = state.profile?.last_used
-    if (name && existsSync(join(root, name, 'Cookies'))) return name
-  } catch { /* 用默认 Profile */ }
-  return 'Default'
+function cookieStore(root: string, profile: string): string | undefined {
+  return [join(root, profile, 'Network', 'Cookies'), join(root, profile, 'Cookies')].find(existsSync)
 }
 
 async function chromeEncryptionKey(root: string): Promise<Buffer> {
@@ -131,18 +156,20 @@ async function decryptWindowsKey(encrypted: Buffer): Promise<Buffer> {
 interface CookieRow {
   host_key: string
   name: string
+  value: string
   encrypted_value: Uint8Array
   path: string
-  expires_utc: number
+  expires_seconds: number
   is_secure: number
   is_httponly: number
   samesite: number
 }
 
-function toCookie(page: URL, key: Buffer, row: CookieRow): ImportedCookie[] {
-  const value = decryptCookieValue(key, Buffer.from(row.encrypted_value))
+function toCookie(page: URL, key: Buffer, row: CookieRow, schemaVersion: number): ImportedCookie[] {
+  const value = row.value || decryptCookieValue(key, Buffer.from(row.encrypted_value), row.host_key, schemaVersion)
   if (!value) return []
-  const expirationDate = row.expires_utc > 0 ? row.expires_utc / 1_000_000 - CHROME_EPOCH_OFFSET : undefined
+  const expirationDate = row.expires_seconds > 0 ? row.expires_seconds - CHROME_EPOCH_OFFSET : undefined
+  if (expirationDate !== undefined && expirationDate <= Date.now() / 1000) return []
   return [{
     url: `${row.is_secure ? 'https:' : page.protocol}//${row.host_key.replace(/^\./, '')}${row.path || '/'}`,
     name: row.name,

@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type ImageCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
+import { bundledStyleRef } from '../src/catalog/design-resources.ts'
 import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
 import { designSelection } from '../src/task/task.ts'
 import { GATEWAY_KEY, eventually, selection, startDesign, until } from './harness.ts'
@@ -110,7 +111,7 @@ test('prototype style decision is recorded before generation and announced to ev
   const client = f.client('style-decision-ui')
   await client.init()
   const sessionId = await client.newSession(design())
-  const ref = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
+  const ref = bundledStyleRef('prototype-swiss-minimal')!
   await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'selected' }), /style_ref_required/)
   const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
   assert.equal(selected.styleDecision, 'selected')
@@ -128,7 +129,7 @@ test('slide deck style decision is recorded and bound into the task file', async
   const client = f.client('slide-style-decision')
   await client.init()
   const sessionId = await client.newSession(design({ designType: 'slide_deck' }))
-  const ref = { kind: 'style', id: 'deck-bento', version: 'catalog-v1', digest: 'sha256:' + 'b'.repeat(64) }
+  const ref = bundledStyleRef('deck-bento')!
   const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
   assert.equal(selected.styleDecision, 'selected')
   assert.equal(selected.styleRef?.id, 'deck-bento')
@@ -137,7 +138,7 @@ test('slide deck style decision is recorded and bound into the task file', async
   assert.match(task, /call Skill with the exact name `ppt-designer`/)
   assert.match(task, /do not use Bash, find, grep, Glob, ToolSearch/)
   assert.match(task, /Never infer, search for, or construct `skill_root` yourself/)
-  assert.match(task, /binding for every later page/)
+  assert.match(task, /binding local visual constraint/)
   const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
   assert.equal(context.styleDecision, 'selected')
   assert.equal(context.styleRef.id, 'deck-bento')

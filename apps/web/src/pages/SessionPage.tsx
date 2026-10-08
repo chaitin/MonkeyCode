@@ -29,6 +29,7 @@ import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
+import { hasPendingStyleChoice } from '@/features/sessions/session-status'
 import { userMessageBody } from '@/features/sessions/transcript'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
@@ -143,7 +144,10 @@ export function SessionPage() {
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const isPrototype = view.design?.designType === 'prototype'
   const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
-  const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
+  const reversedMessages = [...view.messages].reverse()
+  const lastUserOffset = reversedMessages.findIndex(message => message.role === 'user')
+  const currentTurn = lastUserOffset < 0 ? reversedMessages : reversedMessages.slice(0, lastUserOffset + 1)
+  const assistantRequestedStyle = currentTurn.some(message => message.role === 'assistant' && message.parts.some(part => part.type === 'text' && /选择.*设计风格|设计风格.*选择/.test(part.text))) || hasPendingStyleChoice(view.toolCalls)
   const styleQuestion = styleQuestionOf(view)
   const showStyleCard = styleCardVisible(view, { submitting: Boolean(view.queue?.submittingId), styleChosen: Boolean(style), styleSkipped, hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html') ?? false, assistantRequestedStyle })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
@@ -211,8 +215,6 @@ export function SessionPage() {
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
-              nodes={canvasDocument?.nodes ?? []}
-              skillCommands={skillCommands}
               disabled={!ready}
               onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}
             />}

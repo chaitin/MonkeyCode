@@ -106,9 +106,12 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.equal(menuItem('d', 'nav.unarchive').disabled, false)
   assert.equal([...link('d')!.parentElement!.querySelectorAll('button')].some(node => node.textContent === 'nav.pin'), false, 'archived rows offer no pin')
 
-  // 行菜单：归档 c 后它离开时间分组、进入归档组；取消置顶 a 后它回到时间分组
+  // 行菜单：归档会负责停止运行中的会话，所以执行中也允许点击；归档后它进入归档组
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'c' ? { ...item, status: 'running' } : item) }))
+  assert.equal(menuItem('c', 'nav.archive').disabled, false)
   await click(menuItem('c', 'nav.archive'))
   await until(() => requests.at(-1)?.params?.sessionId === 'c' && link('c')?.getAttribute('data-archived') === 'true')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'c' ? { ...item, status: 'idle' } : item) }))
   assert.deepEqual(requests.at(-1), { method: '_monkeyai/session/flags', params: { sessionId: 'c', archived: true } })
   assert.equal(link('c')!.getAttribute('data-archived'), 'true')
   assert.ok(archivedToggle().parentElement!.contains(link('c')))

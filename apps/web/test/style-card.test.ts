@@ -34,10 +34,10 @@ test('without a question the card follows the assistant text and waits for the d
   assert.equal(styleCardVisible(view(), idle), false)
 })
 
-test('a decided, submitting, failed or already-built session never shows the card', () => {
+test('a decided, submitting or already-built session hides the card while recoverable failures keep it', () => {
   const asked = view({ question: question('选个设计风格') })
   assert.equal(styleCardVisible(asked, { ...idle, submitting: true }), false)
-  assert.equal(styleCardVisible({ ...asked, status: 'error' } as SessionView, idle), false)
+  assert.equal(styleCardVisible({ ...asked, status: 'error' } as SessionView, idle), true)
   assert.equal(styleCardVisible(asked, { ...idle, styleChosen: true }), false)
   assert.equal(styleCardVisible(asked, { ...idle, styleSkipped: true }), false)
   assert.equal(styleCardVisible(asked, { ...idle, hasHtmlNodes: true }), false)

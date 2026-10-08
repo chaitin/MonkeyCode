@@ -1,5 +1,5 @@
 import { BrowserWindow, type WebContents } from 'electron'
-import type { BrowserScope } from '@monkeyai/protocol/browser'
+import { browserOrigin, type BrowserScope } from '@monkeyai/protocol/browser'
 import type { BrowserHost } from '../browser-host'
 
 export interface BrowserResearchHit {
@@ -18,10 +18,7 @@ export interface BrowserResearchResult {
   query: string
   hits: BrowserResearchHit[]
   summary: string
-  page?: BrowserResearchPage
-  verification: 'browser_page_text' | 'search_snippet_only'
-  nextStep: 'use_page_text_do_not_curl' | 'no_page_text'
-  resolvedUrl?: string
+  searchUrl: string
   pageQuery?: string
 }
 
@@ -74,10 +71,10 @@ function waitForLoad(contents: WebContents, expectedUrl: string, signal: AbortSi
       cleanup()
       resolve()
     }
-    const failed = (_event: unknown, _code: number, description: string, _url: string, isMainFrame: boolean) => {
-      if (!isMainFrame) return
+    const failed = (_event: unknown, code: number, description: string, url: string, isMainFrame: boolean) => {
+      if (!isMainFrame || code === -3) return
       cleanup()
-      reject(new Error(description || 'browser_research_load_failed'))
+      reject(new Error(description || `browser_research_load_failed:${code}:${url}`))
     }
     const cancelled = () => { cleanup(); reject(new Error('cancelled')) }
     contents.on('did-finish-load', done)
@@ -99,8 +96,10 @@ async function readSearch(contents: WebContents, requestedQuery: string): Promis
     const cards = [...document.querySelectorAll('#content_left .result, #content_left .c-container, #content_left h3')].slice(0, ${MAX_HITS})
     const hits = cards.map(node => {
       const link = node.matches('h3') ? node.querySelector('a') : node.querySelector('h3 a, h3.t a')
-      const snippet = node.querySelector?.('.c-abstract, .c-span-last, .content-right_8Zs40')
-      return { title: link?.textContent || '', url: link?.href || '', snippet: snippet?.textContent || '' }
+      const card = node.closest?.('.result, .c-container') || node
+      const snippet = card.querySelector?.('.c-abstract, .c-span-last, .content-right_8Zs40')
+      const directUrl = card.getAttribute?.('mu') || card.getAttribute?.('data-landurl') || link?.getAttribute?.('data-landurl')
+      return { title: link?.textContent || '', url: directUrl || link?.href || '', snippet: snippet?.textContent || '' }
     })
     return { pageUrl: location.href, pageQuery: input?.value || '', summary: summaryNode?.innerText || '', hits }
   })()`, true) as { pageUrl?: unknown; pageQuery?: unknown; summary?: unknown; hits?: unknown }
@@ -123,27 +122,22 @@ async function readArticle(contents: WebContents): Promise<BrowserResearchPage> 
   return { title: clean(value?.title, 512), url: clean(value?.url, 2048), text: clean(value?.text, 4000) }
 }
 
-function sourceUrl(hits: BrowserResearchHit[]): string | undefined {
-  return hits.find(hit => !/baidu\.com\/(?:s|link)\b/.test(hit.url))?.url ?? hits.find(hit => /baidu\.com\/link\b/.test(hit.url))?.url
-}
-
-async function readSourceInBrowser(owner: BrowserWindow, scope: BrowserScope, contents: WebContents, hits: BrowserResearchHit[], signal: AbortSignal): Promise<BrowserResearchPage | undefined> {
-  const url = sourceUrl(hits)
-  if (!url || !embedded) return undefined
-  try {
-    owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
-    const loading = waitForLoad(contents, url, signal)
-    embedded.navigate(owner, scope, url)
-    await loading
-    const page = await readArticle(contents)
-    return page.text ? page : undefined
-  } catch {
-    return undefined
-  }
-}
-
 export class BrowserResearch {
   constructor(private readonly ownerFor: (scope: BrowserScope) => BrowserWindow | undefined = () => BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())) {}
+
+  async open(scope: BrowserScope, value: string, signal: AbortSignal): Promise<BrowserResearchPage> {
+    if (!embedded) throw new Error('browser_unavailable')
+    browserOrigin(value)
+    const url = new URL(value)
+    const owner = this.ownerFor(scope)
+    if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
+    const contents = embedded.contents(owner, scope)
+    owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: url.href, phase: 'show' })
+    const loading = waitForLoad(contents, url.href, signal)
+    embedded.navigate(owner, scope, url.href)
+    await loading
+    return readArticle(contents)
+  }
 
   async search(scope: BrowserScope, queries: string[], signal: AbortSignal): Promise<BrowserResearchResult[]> {
     if (queries.length < 1) throw new Error('browser_research_requires_multiple_queries')
@@ -163,13 +157,13 @@ export class BrowserResearch {
         embedded.navigate(owner, scope, url)
         await loading
         const parsed = await readSearch(contents, query)
-        const page = await readSourceInBrowser(owner, scope, contents, parsed.hits, signal)
-        results.push({ query, hits: parsed.hits, summary: parsed.summary, page, verification: page ? 'browser_page_text' : 'search_snippet_only', nextStep: page ? 'use_page_text_do_not_curl' : 'no_page_text', resolvedUrl: page?.url || parsed.pageUrl, pageQuery: parsed.pageQuery })
+        results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
       }
       return results
     } finally {
-      // 中途失败也要收回浏览器，否则画布会停在搜索页
-      if (shown && !owner.isDestroyed()) owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: results.at(-1)?.resolvedUrl ?? '', phase: 'done' })
+      // 中途失败也要收回浏览器，否则画布会停在搜索页。
+      // Agent 选定来源后会通过 browser_builtin_open 再次打开浏览器。
+      if (shown && !owner.isDestroyed()) owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: results.at(-1)?.searchUrl ?? '', phase: 'done' })
     }
   }
 

@@ -3,13 +3,17 @@ import { checkDesign } from './check_design.mjs'
 
 assert.deepEqual(checkDesign(`# 色板
 主色 #061F32
-辅色 #08A6F6
-强调色 #5A0E13
+强调色 #08A6F6
+背景 #F7F8FA
 文本 #1A1A1A
 
 # 字体
 标题 苹方
 正文 苹方
+
+# 组件
+圆角 8px
+阴影 轻
 
 # 密度
 汇报

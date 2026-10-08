@@ -636,6 +636,12 @@
   line-height: 1.6;
   font-weight: var(--weight-regular);
 }
+.composer-permission-tooltip {
+  width: min(280px, calc(100vw - 24px));
+  max-width: min(280px, calc(100vw - 24px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .composer-context-detail {
   display: block;
   width: 220px;

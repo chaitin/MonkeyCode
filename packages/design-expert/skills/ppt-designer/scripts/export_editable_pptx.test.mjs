@@ -27,6 +27,33 @@ test('拒绝不连续页码及工作区外的 Artifact', () => {
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+test('把跨行业常用图表导出为 Office 原生图表和工作簿', { skip: !chrome || spawnSync('unzip', ['-v']).status !== 0 }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'pptx-native-charts-'))
+  try {
+    const artifact = join(root, 'slide')
+    mkdirSync(artifact)
+    const categorical = type => ({ type, title: type, alt: `${type} chart`, categories: ['Q1', 'Q2', 'Q3'], series: type === 'combo' ? [{ name: '收入', type: 'column', values: [12, 18, 24] }, { name: '增速', type: 'line', values: [8, 12, 10] }] : [{ name: '收入', values: [12, 18, 24] }] })
+    const points = type => ({ type, title: type, alt: `${type} chart`, series: [{ name: '样本', points: [{ x: 1, y: 4, ...(type === 'bubble' ? { size: 10 } : {}) }, { x: 2, y: 7, ...(type === 'bubble' ? { size: 20 } : {}) }] }] })
+    const types = ['column', 'bar', 'line', 'area', 'pie', 'doughnut', 'scatter', 'bubble', 'radar', 'combo']
+    const figures = types.map((type, index) => {
+      const spec = ['scatter', 'bubble'].includes(type) ? points(type) : categorical(type)
+      const left = 40 + (index % 5) * 372, top = 150 + Math.floor(index / 5) * 420
+      return `<figure data-ppt-chart style="position:absolute;left:${left}px;top:${top}px;width:340px;height:360px"><script type="application/json" data-ppt-chart-spec>${JSON.stringify(spec)}</script><svg viewBox="0 0 100 100"><text x="5" y="50">${type}</text></svg></figure>`
+    }).join('')
+    writeFileSync(join(artifact, 'index.html'), `<!doctype html><style>body{margin:0}main{position:relative;width:1920px;height:1080px;background:#fff;font-family:Arial;color:#334155}</style><main data-ppt-slide><h1 style="position:absolute;left:40px;top:30px">原生图表测试</h1>${figures}</main>`)
+    const manifest = join(root, 'manifest.json'), output = join(root, 'charts.pptx')
+    writeFileSync(manifest, JSON.stringify({ workspace: root, slides: [{ slide_index: 1, artifact_path: artifact }] }))
+    const result = spawnSync(process.execPath, [script, manifest, output], { encoding: 'utf8', env: { ...process.env, MONKEYAI_PPT_CHROMIUM: chrome } })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /"nativeCharts":10/)
+    const entries = execFileSync('unzip', ['-Z1', output], { encoding: 'utf8' }).trim().split('\n')
+    assert.equal(entries.filter(name => /^ppt\/charts\/chart\d+\.xml$/.test(name)).length, 10)
+    assert.equal(entries.filter(name => /^ppt\/embeddings\/.+\.xlsx$/.test(name)).length, 10)
+    const charts = entries.filter(name => /^ppt\/charts\/chart\d+\.xml$/.test(name)).map(name => execFileSync('unzip', ['-p', output, name], { encoding: 'utf8' })).join('\n')
+    for (const tag of ['barChart', 'lineChart', 'areaChart', 'pieChart', 'doughnutChart', 'scatterChart', 'bubbleChart', 'radarChart']) assert.match(charts, new RegExp(`<c:${tag}>`), tag)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('按 slide_index 导出原生文字和独立图片', { skip: !chrome || spawnSync('unzip', ['-v']).status !== 0 }, () => {
   const root = mkdtempSync(join(tmpdir(), 'pptx-editable-'))
   try {

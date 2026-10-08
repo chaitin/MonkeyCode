@@ -7,6 +7,7 @@ import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { HtmlPreview } from '@/features/workspace/HtmlPreview'
 import { host } from '@/services/host'
 import { fitSlidePreview } from './fit-slide-preview'
+import { guardWebPreview } from './guard-web-preview'
 import { SlidePageThumb } from './SlidePageThumb'
 
 export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId, revision, deck }: {
@@ -31,15 +32,16 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
   }
   useEffect(() => {
     if (!deck) return
+    const editable = () => document.activeElement instanceof HTMLElement && Boolean(document.activeElement.closest('input, textarea, select, [contenteditable="true"]'))
+    const turn = (delta: 1 | -1) => { if (!editable()) step(delta) }
+    const stop = host.htmlPreview.onPageTurn?.(turn)
+    if (host.kind === 'electron') return () => stop?.()
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-      const target = event.target
-      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (event.altKey || event.metaKey || event.ctrlKey || ![' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || editable()) return
       event.preventDefault()
-      step(event.key === 'ArrowLeft' ? -1 : 1)
+      turn(event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1)
     }
     window.addEventListener('keydown', onKey)
-    const stop = host.htmlPreview.onPageTurn?.(delta => step(delta))
     return () => {
       window.removeEventListener('keydown', onKey)
       stop?.()
@@ -91,7 +93,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       {!path ? <p role="status">{deck ? '等待生成幻灯片 HTML 页面' : '等待生成网页原型'}</p>
         : error ? <p role="alert">预览加载失败，请检查页面文件。</p>
           : page?.path !== path ? <p role="status">正在加载预览…</p>
-            : <div className="design-artifact-preview-frame"><HtmlPreview key={`${path}:${revision}:${refresh}`} scope={scope} path={path} pageTurns={deck} content={deck ? fitSlidePreview(page.content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : page.content} /></div>}
+            : <div className="design-artifact-preview-frame"><HtmlPreview key={`${path}:${revision}:${refresh}`} scope={scope} path={path} pageTurns={deck} content={deck ? fitSlidePreview(page.content, node?.contentWidth ?? node?.width, node?.contentHeight ?? node?.height) : guardWebPreview(page.content)} /></div>}
     </div>
     </div>
   </div>

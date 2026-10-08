@@ -29,6 +29,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
   { name: 'canvas_media', description: '对画布图片执行抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'grid_slice', 'erase'] } }, ['sessionId', 'nodeId', 'action']) },
+  { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
 ]
 if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
 
@@ -40,6 +41,7 @@ export interface UiToolOptions {
   notify(method: string, params: Record<string, unknown>): void
   /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
   mcpServers(): Promise<McpServerSummary[]>
+  resolveStyleChoice(sessionId: string): void
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -121,6 +123,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
       if (args.decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       persistDesignStyleDecision(context.cwd, current, args.decision, styleRef)
+      options.resolveStyleChoice(sessionId)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
       return design
@@ -165,6 +168,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       return { document: result.document }
     },
     canvas_media: mediaAction,
+    canvas_prepare_pptx: async args => canvas.preparePptxExport(text(args.sessionId, 'invalid_session_id')),
   }
 
   return async (name, args, context) => {

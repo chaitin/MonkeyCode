@@ -1,40 +1,75 @@
-import { useMemo, useState } from 'react'
-import type { CanvasNode, SkillCommand } from '@monkeyai/protocol'
+import { useState } from 'react'
+import { ArrowDown01Icon, ArrowRight01Icon, Cancel01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import './design-next-step.css'
 
-interface Step {
+interface ActionDefinition {
   id: string
-  title: string
-  description: string
-  prompt: string
+  titleKey: string
+  descriptionKey: string
+  promptKey: string
 }
 
-export function DesignNextStep({ nodes, skillCommands, disabled, onSelect }: {
-  nodes: CanvasNode[]
-  skillCommands: SkillCommand[]
+const action = (id: string): ActionDefinition => ({
+  id,
+  titleKey: `design.nextStep.actions.${id}.title`,
+  descriptionKey: `design.nextStep.actions.${id}.description`,
+  promptKey: `design.nextStep.prompts.${id}`,
+})
+
+export const FEATURED_DESIGN_NEXT_STEPS = [action('autoMatch'), action('visualPolish')]
+
+export const MORE_DESIGN_NEXT_STEPS = [
+  action('assetSearch'),
+  action('iconWorkflow'),
+  action('imageReplace'),
+  action('referenceExtract'),
+  action('motion'),
+  action('motionPolish'),
+  action('transitionMotion'),
+  action('planOutline'),
+  action('threejsScene'),
+  action('antiAiPolish'),
+  action('chartGen'),
+]
+
+const MORE_DESIGN_NEXT_STEP_GROUPS = [
+  { id: 'visual', items: MORE_DESIGN_NEXT_STEPS.slice(0, 4) },
+  { id: 'motion', items: MORE_DESIGN_NEXT_STEPS.slice(4, 7).concat(MORE_DESIGN_NEXT_STEPS.slice(8, 9)) },
+  { id: 'refine', items: MORE_DESIGN_NEXT_STEPS.slice(7, 8).concat(MORE_DESIGN_NEXT_STEPS.slice(9)) },
+]
+
+export function DesignNextStep({ disabled, onSelect }: {
   disabled?: boolean
   onSelect(prompt: string): void
 }) {
   const { t } = useTranslation()
   const [dismissed, setDismissed] = useState(false)
-  const steps = useMemo<Step[]>(() => {
-    const hasImages = nodes.some(node => node.type === 'image')
-    const skills = skillCommands.filter(command => /image|图片|motion|动画|动效|responsive|响应|accessib|无障碍/i.test(`${command.name} ${command.description}`)).slice(0, 2)
-    return [
-      ...(hasImages ? [] : [{ id: 'images', title: t('design.nextStep.images.title'), description: t('design.nextStep.images.description'), prompt: t('design.nextStep.prompts.images') }]),
-      { id: 'motion', title: t('design.nextStep.motion.title'), description: t('design.nextStep.motion.description'), prompt: t('design.nextStep.prompts.motion') },
-      { id: 'responsive', title: t('design.nextStep.responsive.title'), description: t('design.nextStep.responsive.description'), prompt: t('design.nextStep.prompts.responsive') },
-      ...skills.map(command => ({ id: `skill:${command.name}`, title: command.name, description: command.description || t('design.nextStep.skill.description'), prompt: `/${command.name} ` })),
-    ]
-  }, [nodes, skillCommands, t])
-  if (steps.length === 0 || dismissed) return null
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  if (dismissed) return null
+  const chooseAction = (item: ActionDefinition) => {
+    onSelect(t(item.promptKey))
+    setMoreOpen(false)
+  }
 
   return <section className="design-next-step" aria-label={t('design.nextStep.ariaLabel')}>
-    <span className="design-next-step-kicker">{t('design.nextStep.kicker')}</span>
-    <div className="design-next-step-chips">
-      {steps.map((step, index) => <button type="button" className={index === 0 ? 'is-primary' : undefined} key={step.id} title={step.description} disabled={disabled} onClick={() => onSelect(step.prompt)}>{step.title}</button>)}
+    <header className="design-next-step-header">
+      <span className="design-next-step-kicker"><HugeiconsIcon icon={SparklesIcon} size={15} strokeWidth={1.7} aria-hidden="true" />{t('design.nextStep.kicker')}</span>
+      <button type="button" className="design-next-step-close" aria-label={t('design.nextStep.dismiss')} onClick={() => setDismissed(true)}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden="true" /></button>
+    </header>
+    <div className="design-next-step-list">
+      {FEATURED_DESIGN_NEXT_STEPS.map(item => <button type="button" className="design-next-step-action" key={item.id} disabled={disabled} onClick={() => chooseAction(item)}><span className="design-next-step-copy"><span>{t(item.titleKey)}</span><small>{t(item.descriptionKey)}</small></span><HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.7} aria-hidden="true" /></button>)}
+      <button type="button" className="design-next-step-action design-next-step-more" aria-expanded={moreOpen} disabled={disabled} onClick={() => setMoreOpen(value => !value)}><span className="design-next-step-copy"><span>{t('design.nextStep.more')}</span><small>{t('design.nextStep.followupSection')}</small></span><span className="design-next-step-more-meta"><span className="design-next-step-count">{MORE_DESIGN_NEXT_STEPS.length}</span><HugeiconsIcon className={moreOpen ? 'is-open' : undefined} icon={ArrowDown01Icon} size={15} strokeWidth={1.7} aria-hidden="true" /></span></button>
     </div>
-    <button type="button" className="design-next-step-close" aria-label={t('design.nextStep.dismiss')} onClick={() => setDismissed(true)}>×</button>
+    {moreOpen && <div className="design-next-step-expanded" aria-label={t('design.nextStep.moreAria')}>
+      {MORE_DESIGN_NEXT_STEP_GROUPS.map(group => <section className="design-next-step-group" key={group.id}>
+        <span className="design-next-step-group-title">{t(`design.nextStep.groups.${group.id}`)}</span>
+        <div className="design-next-step-grid">
+          {group.items.map(item => <button type="button" key={item.id} disabled={disabled} title={t(item.descriptionKey)} onClick={() => chooseAction(item)}><span>{t(item.titleKey)}</span><small>{t(item.descriptionKey)}</small><HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.7} aria-hidden="true" /></button>)}
+        </div>
+      </section>)}
+    </div>}
   </section>
 }

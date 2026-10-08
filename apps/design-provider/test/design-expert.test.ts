@@ -96,7 +96,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.6.0')
+  assert.equal(source.version, '1.7.0')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

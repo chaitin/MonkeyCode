@@ -20,6 +20,8 @@ const ACTIONS: Record<string, string> = {
   WebSearch: 'webSearch',
   browser_research: 'webSearch',
   'mcp__monkeyai_browser__browser_research': 'webSearch',
+  browser_builtin_open: 'webFetch',
+  'mcp__monkeyai_browser__browser_builtin_open': 'webFetch',
   Skill: 'skill',
   SkillLoad: 'skillLoad',
   SkillSearch: 'skillSearch',

@@ -27,6 +27,7 @@ const host: HostApi = {
   removeAccount: (id: string, options?: RemoveAccountOptions) => ipcRenderer.invoke('accounts:remove', id, options?.deleteData === true),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
+  exportSlideDeck: (scope, request) => ipcRenderer.invoke('workspace:export-pptx', scope, request),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
   getReleaseHistory: () => ipcRenderer.invoke('update:history'),

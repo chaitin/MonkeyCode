@@ -2,6 +2,11 @@ import type { SessionNotice, SessionStatus } from './store'
 
 export type DisplayStatus = 'running' | 'success' | 'error' | 'interrupted' | 'awaitingApproval' | 'awaitingInput'
 
+export function hasPendingStyleChoice(toolCalls?: Record<string, { name?: string; status?: string }>): boolean {
+  return Object.values(toolCalls ?? {}).some(tool => ['pending', 'in_progress'].includes(tool.status ?? '')
+    && ((tool.name ?? '').endsWith('design_await_style_choice') || (tool.name ?? '').endsWith('canvas_create_html')))
+}
+
 /**
  * 侧栏圆点只表示需要看一眼的事：待处理的请求、正在执行、还没看过的结果（出错、中断、完成）。
  * 持久化的出错和中断状态本身不产生圆点，进入会话就算看过；页头文字仍由 sessionDisplayStatus 给出。

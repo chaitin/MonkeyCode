@@ -6,6 +6,28 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
 
+test('asset sidebar uses design-aware labels and hides internal workspace files', () => {
+  const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/acp': { connect: async () => ({ request: async () => ({ path: '', entries: [], nextOffset: null }) }) },
+    '@/entities/image-preview/preview': { loadImagePreview: async () => ({ kind: 'unavailable' }) },
+  })
+  const { designAssetLabels, visibleWorkspaceAssets } = loader.load(loader.source('features/design-canvas/CanvasAssetSidebar.tsx'))
+  assert.deepEqual(designAssetLabels('slide_deck'), { tab: '页面', title: '本次演示文稿', empty: '演示文稿还没有页面。', unit: '页' })
+  assert.equal(designAssetLabels('prototype').tab, '页面')
+  assert.equal(designAssetLabels('video').tab, '场景')
+  assert.equal(designAssetLabels('image').tab, '图层')
+  const entries = [
+    { name: '.monkeyai', path: '.monkeyai', kind: 'directory' },
+    { name: '参考素材', path: '参考素材', kind: 'directory' },
+    { name: 'reference.png', path: 'reference.png', kind: 'file' },
+    { name: 'notes.md', path: 'notes.md', kind: 'file' },
+    { name: 'link.jpg', path: 'link.jpg', kind: 'symlink' },
+  ]
+  assert.deepEqual(visibleWorkspaceAssets(entries).map((entry: { name: string }) => entry.name), ['参考素材', 'reference.png'])
+})
+
 test('overlapping layers have individual toolbars, drag, download, and delete actions', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

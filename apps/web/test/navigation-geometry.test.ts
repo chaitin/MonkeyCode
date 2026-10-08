@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds, fitSessionView, fitView, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
+import { bounds, fitSessionView, fitView, iframeViewportPoint, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
 
 test('navigation bounds include negative coordinates and rotated images', () => {
   const rect = nodeBounds({ id: 'one', type: 'image', source: 'assets/images/a.png', x: 0, y: 0, width: 200, height: 100, zIndex: 0, rotation: 90 })
@@ -45,4 +45,13 @@ test('revealing a layer pans without changing zoom and leaves visible nodes stil
   assert.deepEqual(revealRect({ x: 50, y: 50, width: 200, height: 100 }, size, offset, 1), offset)
   assert.deepEqual(revealRect({ x: 900, y: 700, width: 200, height: 100 }, size, offset, 1), { x: -348, y: -248 })
   assert.deepEqual(revealRect({ x: 900, y: 700, width: 1000, height: 800 }, size, offset, 1), { x: -1000, y: -800 })
+})
+
+test('scaled slide clicks map into iframe layout coordinates, not the visual offset', () => {
+  const frame = { clientWidth: 1920, clientHeight: 1080, clientLeft: 0, clientTop: 0 }
+  const rect = { left: 40, top: 20, width: 672, height: 378 }
+  const lower = iframeViewportPoint(frame, rect, 40 + 200, 20 + 300)
+  assert.equal(Math.round(lower.x), 571)
+  assert.equal(Math.round(lower.y), 857)
+  assert.ok(lower.y > 300, 'a click low on a scaled-down slide must not resolve to the upper layout band')
 })

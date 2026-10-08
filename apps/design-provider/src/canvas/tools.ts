@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { agentResult, type ToolHandler } from '@monkeyai/capability-kit'
+import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
@@ -25,9 +25,10 @@ const optionalBoolean = (value: unknown) => value === undefined ? undefined : ty
 export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_get_document', description: '读取当前设计会话的画布文档和全部节点。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；精修任务必须先调用。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；选择完成后在同一轮继续。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_create_html', description: '在画布创建 HTML 节点并返回 Agent 可写的 artifact_path。写完 index.html 后必须调用 canvas_commit_html。海报文字覆盖层应设置 pass_through=true，让底图节点可直接拖动。PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: 'PPTX 页序。slide_deck 必填且唯一；其他设计类型不要传。' } }, additionalProperties: false } },
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
-  { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' } }, required: ['node_id'], additionalProperties: false } },
+  { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；只适用于 slide_deck。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 只传 node_id。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
@@ -96,6 +97,7 @@ export class CanvasTools {
   private readonly catalogGet?: CatalogGet
   private readonly usedLogoTemplates = new Map<string, Set<string>>()
   private readonly logoBatchPending = new Map<string, Promise<void>>()
+  private readonly styleChoiceWaiters = new Map<string, Set<() => void>>()
 
   constructor(options: { service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalogGet?: CatalogGet }) {
     this.service = options.service
@@ -109,7 +111,7 @@ export class CanvasTools {
   readonly handle: ToolHandler = async (name, args, context) => {
     const sessionId = this.session(context.headers)
     try {
-      return agentResult(await this.call(sessionId, name, args))
+      return agentResult(await this.call(sessionId, name, args, context))
     } catch (error) {
       return { content: [{ type: 'text', text: errorReason(error) }], isError: true }
     }
@@ -118,6 +120,26 @@ export class CanvasTools {
   /** 会话删除：忘掉它用过的 Logo 模板 */
   forget(sessionId: string): void {
     this.usedLogoTemplates.delete(sessionId)
+    this.resolveStyleChoice(sessionId)
+  }
+
+  resolveStyleChoice(sessionId: string): void {
+    for (const resolve of this.styleChoiceWaiters.get(sessionId) ?? []) resolve()
+    this.styleChoiceWaiters.delete(sessionId)
+  }
+
+  private async awaitStyleChoice(sessionId: string, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const current = await this.service.styleChoice(sessionId)
+    if (current.decision || current.styleRef) return current
+    await new Promise<void>((resolve, reject) => {
+      const done = () => { signal.removeEventListener('abort', aborted); resolve() }
+      const aborted = () => { this.styleChoiceWaiters.get(sessionId)?.delete(done); reject(new Error('style_choice_wait_cancelled')) }
+      let waiters = this.styleChoiceWaiters.get(sessionId)
+      if (!waiters) this.styleChoiceWaiters.set(sessionId, waiters = new Set())
+      waiters.add(done)
+      signal.addEventListener('abort', aborted, { once: true })
+    })
+    return this.service.styleChoice(sessionId)
   }
 
   private async logoBatch(sessionId: string, excludeIds: string[] = []): Promise<Record<string, unknown>> {
@@ -172,7 +194,11 @@ export class CanvasTools {
     }
   }
 
-  private async call(sessionId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async call(sessionId: string, name: string, args: Record<string, unknown>, context?: ToolContext): Promise<Record<string, unknown>> {
+    if (name === 'design_await_style_choice') {
+      if (!context) throw new Error('style_choice_wait_unavailable')
+      return this.awaitStyleChoice(sessionId, context.signal)
+    }
     if (name === 'design_catalog_logo_batch') {
       if (args.exclude_ids !== undefined && (!Array.isArray(args.exclude_ids) || args.exclude_ids.length > 100 || args.exclude_ids.some(id => typeof id !== 'string' || id.length > 200))) throw new Error('invalid_design_catalog_exclude_ids')
       return this.logoBatch(sessionId, args.exclude_ids as string[] | undefined)
@@ -185,6 +211,7 @@ export class CanvasTools {
     }
     if (name === 'design_catalog_detail') {
       if (typeof args.id !== 'string' || !args.id.trim() || args.id.length > 200) throw new Error('invalid_design_catalog_id')
+      if (/^catalog-[a-f0-9]{12}$/i.test(args.id.trim())) throw new Error('invalid_design_catalog_template_id: expected templateRef.id, received a resource version')
       return { template: await loadDesignCatalogDetail(args.id, this.catalogGet) }
     }
     if (name === 'canvas_get_document') {
@@ -247,8 +274,8 @@ export class CanvasTools {
       return { manifest_path: result.manifestPath, slide_count: result.slideCount }
     }
     if (name === 'canvas_commit_html') {
-      if (typeof args.node_id !== 'string') throw new Error('invalid_canvas_node_id')
-      const result = await this.service.commitHtml(sessionId, args.node_id)
+      if (typeof args.node_id !== 'string' || (args.allow_duplicate !== undefined && typeof args.allow_duplicate !== 'boolean')) throw new Error('invalid_canvas_node_id')
+      const result = await this.service.commitHtml(sessionId, args.node_id, args.allow_duplicate === true)
       this.changed(sessionId, result.operation, result.document)
       return { node_id: args.node_id, document: result.document }
     }

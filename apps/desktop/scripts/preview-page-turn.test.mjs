@@ -15,7 +15,9 @@ const { previewPageTurn, consumePreviewPageTurn } = module.exports
 
 test('arrow and space page turns keep arriving after the first key', () => {
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight' }), 1)
+  assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowDown' }), 1)
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowLeft' }), -1)
+  assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowUp' }), -1)
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: ' ' }), 1)
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'Space' }), 1)
   assert.equal(previewPageTurn({ type: 'keyDown', key: 'Right' }), 1)
@@ -23,8 +25,8 @@ test('arrow and space page turns keep arriving after the first key', () => {
   assert.equal(previewPageTurn({ type: 'keyDown', key: 'Unidentified', code: 'Space' }), 1)
   assert.equal(previewPageTurn({ type: 'keyDown', key: 'ArrowRight' }), 1, 'Electron may report before-input-event as keyDown')
   assert.equal(previewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight', meta: true }), null)
-  assert.equal(consumePreviewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight' }), null, 'do not consume rawKeyDown; preventDefault sticks the key')
+  assert.equal(consumePreviewPageTurn({ type: 'rawKeyDown', key: 'ArrowRight' }), 1, 'some Electron versions only report rawKeyDown')
   assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowRight' }), 1)
-  assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowRight', isAutoRepeat: true }), null)
+  assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowRight', isAutoRepeat: true }), 1)
   assert.equal(consumePreviewPageTurn({ type: 'keyDown', key: 'ArrowLeft' }), -1)
 })

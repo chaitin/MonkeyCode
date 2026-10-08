@@ -61,6 +61,7 @@ export const ErrorCode = {
   invalidHtmlPreview: 'invalid_html_preview',
   previewHttpUnavailable: 'preview_http_unavailable',
   invalidPreviewBounds: 'invalid_preview_bounds',
+  editableExportEngineUnavailable: 'editable_export_engine_unavailable',
   terminalNotFound: 'terminal_not_found',
   terminalExited: 'terminal_exited',
   invalidTerminalInput: 'invalid_terminal_input',

@@ -7,7 +7,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'layouts', 'pre
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
 assert.equal(index.length, 660)
 assert.equal(new Set(index.map(layout => layout.id)).size, index.length)
+const roleCounts = Object.fromEntries([...new Set(index.map(layout => layout.role))].map(role => [role, index.filter(layout => layout.role === role).length]))
+assert.deepEqual(roleCounts, { content: 190, cover: 140, decorative: 30, ending: 108, functional: 18, title: 27, toc: 84, transition: 63 })
 for (const layout of index) {
+  assert.equal(layout.role, layout.id.split('/')[1], layout.id)
   assert.match(layout.file, /\.html$/)
   const html = await readFile(join(root, layout.file), 'utf8')
   assert.match(html, /data-layout="prepared-/)

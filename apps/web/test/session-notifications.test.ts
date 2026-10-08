@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
-import { sessionBadgeStatus, sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
+import { hasPendingStyleChoice, sessionBadgeStatus, sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
 import * as errors from '../src/shared/errors.ts'
 
 test('header and sidebar use the same request, execution, completion and error priority', () => {
@@ -17,6 +17,13 @@ test('header and sidebar use the same request, execution, completion and error p
   assert.equal(sessionDisplayStatus('idle', false, false, { kind: 'success' } as any), 'success')
   assert.equal(sessionDisplayStatus('idle', false, false, { kind: 'error' } as any), 'error')
   assert.equal(sessionDisplayStatus('idle', false, false), null)
+})
+
+test('a pending style gate is user input rather than ordinary execution', () => {
+  assert.equal(hasPendingStyleChoice({ style: { name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'in_progress' } }), true)
+  assert.equal(hasPendingStyleChoice({ create: { name: 'mcp__monkeyai-canvas__canvas_create_html', status: 'pending' } }), true)
+  assert.equal(hasPendingStyleChoice({ style: { name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'completed' } }), false)
+  assert.equal(sessionBadgeStatus('running', false, hasPendingStyleChoice({ style: { name: 'design_await_style_choice', status: 'in_progress' } })), 'awaitingInput')
 })
 
 test('the sidebar dot only reflects pending requests, execution and unread outcomes, never persisted interrupted or error states', () => {

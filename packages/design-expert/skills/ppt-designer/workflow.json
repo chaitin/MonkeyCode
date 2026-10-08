@@ -1,0 +1,188 @@
+{
+  "version": 2,
+  "write_policies": {
+    "observe": {
+      "block_tools": ["Write", "Edit", "Bash"],
+      "allow_tool_prefixes": ["mcp__"]
+    },
+    "deck-product": {
+      "product": true
+    }
+  },
+  "routes": [
+    {
+      "id": "create-deck",
+      "description": "按内容契约、设计契约和逐页评审循环创建可编辑 PPTX。",
+      "steps": [
+        {
+          "id": "understand",
+          "description": "理解目标并只补齐会改变结果的信息",
+          "instructions": "确认主题、目标、场景、受众、详略、材料忠实度和交付要求。只询问缺失且会实质改变结果的问题，一轮最多三个；信息足够则推进。此阶段不创建页面、不选模板。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"ready": "materials", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "materials",
+          "description": "读取材料并建立证据边界",
+          "instructions": "优先读取用户提供的文档、旧 PPT、表格和图片。公开主题按研究规则收集证据并写入 research.md；材料完整或用户要求仅使用材料时不要额外搜索。记录每个事实的来源和证据状态。没有材料依据的数字不得进入 STORY。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"ready": "alignment", "missing_material": "alignment", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "alignment",
+          "description": "锁定场景、详略和内容目标",
+          "instructions": "完成需求对齐后，若没有风格决策，调用 design_await_style_choice 并在同一轮等待返回；不得结束或取消当前轮次。不要在需求未明确时创建样张。风格不是内容门禁的替代品。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"ready": "story", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "story",
+          "description": "建立内容论证链和逐页契约",
+          "instructions": "先读取 docs/story-routes.md，根据任务用途选择报告/总结、产品/销售、培训/教育、路演/融资或活动/宣传，并采用对应章节流程。再读取 `references/ppt-method/story-principle.md`，根据主题、目标、受众和已验证材料构建本次专属叙事链。写工作区 STORY.md：一句核心结论；互不重复的章节判断；每页 title、type、role、rhythm、layout、visual、visual_role、density、anti_pattern、description；每页 claim、evidence、implication 和 transition。内容页标题必须是判断句，数字必须有所以呢，内容页必须规划图片、图表、图示或表格。页序必须能证明核心结论，不能是资料清单。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "story-check", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "story-check",
+          "description": "验证内容契约",
+          "instructions": "运行 check_story.mjs。检查不通过时只修 STORY.md，不得挑模板、生成图片或创建页面。只有明确得到 story_ok 才能进入设计阶段。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"passed": "design", "failed": "story", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "design",
+          "description": "建立视觉契约",
+          "instructions": "读取匹配的设计分支和页面组件资料，写 DESIGN.md：分支、包含背景色和文本色的 4–6 色全局色板、标题/正文字体、全套唯一的圆角和阴影、密度、配图风格、页面映射、视觉锚点、面积和反模式。模板的硬编码视觉必须映射到这些全局令牌，并记录统一的 data-deck-theme 与八个 --deck-* CSS 变量供逐页复用和导出检查。设计服从 STORY，不得用版式反过来决定内容。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "design-check", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "design-check",
+          "description": "验证视觉契约",
+          "instructions": "运行 check_design.mjs。检查不通过时只修 DESIGN.md。只有明确得到 design_ok 才能规划全套视觉资产。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"passed": "visual-plan", "failed": "design", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "visual-plan",
+          "description": "规划全套图片与视觉节奏",
+          "instructions": "读取 docs/visual-assets.md、STORY.md 和 DESIGN.md，创建工作区 visual-plan.json。逐页指定 visual_type、role、source 和具体 description；生成图片写 prompt，用户/研究/截图素材写 reference，原生图表写 chart_type。默认 balanced，确保每四个内容页至少一张实质图片、每个三页以上章节至少一张图片主导页、连续无图片内容页不超过三页；不得用小图标或纹理冒充图片。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "visual-plan-check", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "visual-plan-check",
+          "description": "验证全套视觉资产计划",
+          "instructions": "运行 `node {skill_root}/scripts/check_visual_plan.mjs {workspace}/STORY.md {workspace}/DESIGN.md {workspace}/visual-plan.json`。失败时只修改 visual-plan.json；若确有内容或用户约束冲突，返回 STORY/DESIGN 对应步骤。只有明确得到 visual_plan_ok 才能创建封面。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"passed": "create-cover", "failed": "visual-plan", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "create-cover",
+          "description": "创建封面 HTML 节点",
+          "instructions": "按 STORY 的 slide_index=1 创建真实 HTML 节点，并读取 visual-plan.json 的第 1 页视觉要求。使用同一套 style，封面只能服务核心结论，不要把目录或正文塞进封面。保存 Host 返回的 node.id 和 artifact_path。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"created": "build-cover", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "build-cover",
+          "description": "完成封面内容",
+          "instructions": "只在 Host 返回的 artifact_path/index.html 内写入封面。严格落实 visual-plan.json 的 visual_type、role、source 和 description；需要图片时只准备本页素材并导入为独立资产，不得生成整页图片。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "commit-cover", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "commit-cover",
+          "description": "提交封面",
+          "instructions": "调用 canvas_commit_html，确认提交成功并捕获真实预览。封面未提交成功不得开始下一页。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"committed": "review-cover", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "review-cover",
+          "description": "评审封面",
+          "instructions": "检查核心结论是否清楚、视觉锚点是否足够、风格是否符合 DESIGN.md、是否出现模板占位内容。失败时只修改封面，不进入正文。通过后进入逐页循环。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "next-slide", "revise": "revise-cover", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "revise-cover",
+          "description": "修复封面",
+          "instructions": "只修复封面评审发现的问题，重新提交并回到 review-cover。不得顺手改其他页。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"committed": "review-cover", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "next-slide",
+          "description": "决定下一页或进入导出",
+          "instructions": "读取 STORY.md 和 visual-plan.json，找到尚未提交的最小 slide_index。若仍有页面，记录当前 slide_index、角色、claim、evidence、implication、transition 及对应 visual_type、visual role、source、description 后进入 create-slide；全部页面已通过评审才进入 export。不得跳页、并页或改变 STORY/视觉资产计划的顺序。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"more": "create-slide", "complete": "export", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "create-slide",
+          "description": "创建当前页 HTML 节点",
+          "instructions": "只创建 STORY 指定的当前 slide_index。先按 role 和同一 style 运行 pick_layout，并从当前页传入 intent、density、items、image；版式必须服务当前 claim、visual 和 visual_role。内容页相邻不得复用同一骨架；transition 页必须复用第一次选中的同一模板。不得把 decorative、functional 或 title 零件展示模板当内容页。保存 node.id 和 artifact_path。内容页没有 visual 规划不得创建。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"created": "prepare-visual", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "prepare-visual",
+          "description": "准备并检查当前页视觉资产",
+          "instructions": "读取当前页 visual、visual_role 和 visual-plan.json 对应项。image/mixed 按 source 使用真实用户/研究/截图素材或只生成本页图片，并检查内容、比例、清晰度、风格和与相邻图片的差异；chart 按 native-charts.md 生成原生图表数据与 SVG 预览；diagram 用 HTML/SVG；table/number 使用真实可编辑元素。找不到计划要求的严格素材时 blocked，不得临时改成装饰卡片。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "build-slide", "blocked": "revise-slide", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "build-slide",
+          "description": "完成当前页内容和视觉",
+          "instructions": "只读取当前页需要的 component-*.md。先准备并检查当前页图片，再写 HTML。数据页必须有图表或表格；图表必须使用 data-ppt-chart 协议、真实数值和本地 SVG 预览，页面另有可编辑单位、结论和来源。页面必须包含标题判断、证据、所以呢和页码；先把底稿的字体、页面背景、颜色、圆角、阴影和页眉页脚映射到 DESIGN.md 的同一组全局令牌，再填内容；不得保留各页自己的硬编码视觉体系，不得使用占位文案或把内容拆成无意义等宽卡片。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"ready": "slide-check", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "slide-check",
+          "description": "执行当前页内容和版式检查",
+          "instructions": "检查当前页是否符合 STORY、DESIGN 和 visual-plan.json：claim、evidence、implication、transition 齐全；落实指定 visual_type、role、source 和 description；图片主导页图片占内容区通常不少于 40%，不使用标题旁小贴片冒充主视觉；没有溢出；密度合理；内容页与上一页骨架不同，过渡页与上一章节过渡页相同；颜色、字体、背景、圆角、阴影和页眉页脚与样张及 DESIGN.md 一致。失败时只回到 build-slide。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"passed": "commit-slide", "failed": "build-slide", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "commit-slide",
+          "description": "提交当前页并确认预览",
+          "instructions": "调用 canvas_commit_html 并捕获真实预览。提交成功后才允许推进 next-slide；不要一次性创建剩余页面。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"committed": "review-slide", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "review-slide",
+          "description": "评审当前页",
+          "instructions": "调用 canvas_capture_preview 获取真实预览，只传当前 node_id。按 designer、critic、brand、accessibility、copy 五个视角检查真实预览与 STORY/DESIGN/visual-plan.json 的一致性，并调用 design_jury_submit；重点检查逻辑断裂、标题空泛、图片缺失或无关、图表类型与证据不匹配、视觉角色未落实、图片构图重复、相邻骨架重复和导出不可编辑风险。Host passed=true 才进入 next-slide，失败回到 revise-slide。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "next-slide", "revise": "revise-slide", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "revise-slide",
+          "description": "只修复当前页",
+          "instructions": "只修改当前页的 HTML 和资产，优先修复逻辑和可读性问题，再修视觉问题。提交后回到 review-slide。不得修改已通过的其他页。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"committed": "review-slide", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "export",
+          "description": "导出可编辑 PPTX",
+          "instructions": "确认所有 slide_index 连续、所有页面都已提交并通过评审。调用 canvas_prepare_pptx，先运行 `node {skill_root}/scripts/check_export_manifest.mjs <manifest_path>`，通过后使用返回的 manifest_path 导出真实可编辑 PPTX。导出后检查页数、顺序、可编辑文字和整页图片风险；包含 data-ppt-chart 时还要确认图表 XML、嵌入式工作簿数量和 Office/WPS 数据编辑能力。不得用截图或整页图片兜底。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"exported": "deliver", "blocked": "deliver", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "deliver",
+          "description": "交付并报告验证状态",
+          "instructions": "报告 PPTX 路径、页数、导出状态、可编辑性、图表和图片限制、未解决问题。导出失败必须明确报告 blocker，不得声称已完成。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"completed": "completed"}}
+        }
+      ]
+    }
+  ]
+}

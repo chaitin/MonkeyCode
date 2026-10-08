@@ -439,5 +439,6 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
 
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
-  return { title: info.title ?? '', status: info.status, updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}) }
+  const design = designFromPayload(info.capabilities?.design, info.id)
+  return { title: info.title ?? '', status: info.status, updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
 }

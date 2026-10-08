@@ -236,6 +236,120 @@
 .tool-fields dd > span {
   min-width: 0;
 }
+.browser-research-results {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.browser-research-heading,
+.browser-research-query,
+.browser-research-hits > li,
+.browser-research-page {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.browser-research-heading {
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.browser-research-heading > span:last-child {
+  margin-left: auto;
+}
+.browser-research-groups,
+.browser-research-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.browser-research-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.browser-research-group {
+  min-width: 0;
+}
+.browser-research-query {
+  gap: 7px;
+  margin-bottom: 5px;
+  color: var(--foreground);
+}
+.browser-research-query > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.browser-research-query > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+.browser-research-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 21px;
+}
+.browser-research-hits > li,
+.browser-research-page {
+  gap: 8px;
+  padding: 3px 5px;
+  border-radius: 5px;
+}
+.browser-research-page {
+  margin-left: 21px;
+}
+.browser-research-source {
+  margin-bottom: 3px;
+  background: color-mix(in srgb, var(--success, #16a34a) 7%, transparent);
+}
+.browser-research-source .browser-research-site {
+  border-color: color-mix(in srgb, var(--success, #16a34a) 18%, transparent);
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, var(--background));
+  color: var(--success, #16803c);
+}
+.browser-research-source-label {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--success, #16803c);
+  font-size: 10px;
+}
+.browser-research-site {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 1px solid color-mix(in srgb, var(--primary) 12%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--background));
+  color: color-mix(in srgb, var(--primary) 72%, var(--foreground));
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+}
+.browser-research-site > svg {
+  width: 12px;
+  height: 12px;
+}
+.browser-research-hit-text {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.browser-research-hit-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-normal);
+}
+.browser-research-hit-text small {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
 .tool-section {
   min-width: 0;
 }

@@ -253,4 +253,17 @@ test('browser history renders what an operation recorded, and keeps opaque handl
   const navigated = render({ call: call('mcp__monkeyai_browser__browser_navigate', {}), operation: record({ tool: 'browser_navigate', input: { url: 'https://example.com/next' }, page: { url: 'https://example.com/next', title: '下一页', documentVersion: 'd2' } }) })
   assert.ok(navigated.includes(i18n.t('browserControl.fields.url')))
   assert.ok(navigated.includes('下一页'))
+
+  const researched = render({ call: call('mcp__monkeyai_browser__browser_research', { queries: ['品牌官网'] }), operation: record({ tool: 'browser_research', input: { queries: ['品牌官网'] }, data: [{ query: '品牌官网', hits: [{ title: '品牌官方网站', url: 'https://example.com/about', snippet: '品牌介绍' }], summary: '原始搜索摘要', page: { title: '关于品牌', url: 'https://example.com/about', text: '很长的网页正文' } }] }) })
+  assert.ok(researched.includes(i18n.t('browserControl.researchResults')))
+  assert.ok(researched.includes('品牌官网') && researched.includes('品牌官方网站') && researched.includes('关于品牌') && researched.includes('example.com'))
+  assert.ok(researched.includes(i18n.t('browserControl.researchSourceRead')), 'the page actually opened and read is distinguished from search-result links')
+  assert.ok(!researched.includes('&quot;hits&quot;') && !researched.includes('很长的网页正文') && !researched.includes('mcp__monkeyai_browser'), 'research history is a result list rather than raw JSON or an internal tool record')
+
+  const outputOnly = render({ call: call('mcp__monkeyai_browser__browser_research', { queries: ['品牌官网'] }, JSON.stringify({ data: [{ query: '品牌官网', hits: [{ title: '品牌官方网站', url: 'https://example.com/about' }] }] })), operation: null })
+  assert.ok(outputOnly.includes('品牌官方网站') && !outputOnly.includes('&quot;data&quot;'), 'historical output keeps the structured result view when its operation record is unavailable')
+
+  const opened = render({ call: call('mcp__monkeyai_browser__browser_builtin_open', { url: 'https://example.com/about' }), operation: record({ tool: 'browser_builtin_open', input: { url: 'https://example.com/about' }, data: { title: '关于品牌', url: 'https://example.com/about', text: '具体网站正文' } }) })
+  assert.ok(opened.includes(i18n.t('browserControl.researchPageRead')) && opened.includes('关于品牌') && opened.includes('example.com'))
+  assert.ok(!opened.includes('具体网站正文') && !opened.includes('mcp__monkeyai_browser'), 'visited pages show provenance and text length without dumping body text or internal names')
 })

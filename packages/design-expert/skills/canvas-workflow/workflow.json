@@ -33,14 +33,21 @@
           "id": "context-and-direction",
           "description": "锁定品牌上下文和视觉方向",
           "skills": ["visual-direction", "greeting-card-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "优先采用用户品牌和参考；宿主注入的 OhMyInspire 资源仅为可选上下文。网页原型首轮若尚无用户选定的风格，在需求足够明确后回复“请先选择一个设计风格”并停止当前轮次，等待用户从卡片选择或明确跳过；不得先创建 HTML、完成页面后再询问。用户选择或跳过后再推进。其他设计任务默认确定一个方向；仅在用户要求比较或存在重大歧义时提出少量差异化方向。",
+          "instructions": "优先采用用户品牌和参考；宿主注入的 OhMyInspire 资源仅为可选上下文。网页原型首轮若尚无用户选定的风格，在需求足够明确后调用 `design_await_style_choice` 并在同一轮等待返回；挂起的工具调用会展示卡片，不得结束或取消当前轮次，也不得先创建 HTML、完成页面后再询问。工具返回后继续当前轮。其他设计任务默认确定一个方向；仅在用户要求比较或存在重大歧义时提出少量差异化方向。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"ready": "plan-pages", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "plan-pages",
+          "description": "建立页面清单和逐页差异契约",
+          "instructions": "designType=prototype 时，在步骤证据中建立有序 page manifest；每项必须包含唯一 page_key、页面标题、route、用户目标、核心内容、主要交互和 main_content_signature。main_content_signature 只描述该页的业务职责、核心数据与动作，不是要求创造另一套视觉风格或刻意改变版式。先锁定全站共享的 visual foundation：画布尺寸、栅格、导航、字体、颜色、间距、圆角和组件模式；后续页面默认继承并复用。用户要求多页时至少两项，不得把同一份总 Brief 重复成多个页面；页面差异来自真实的信息与功能需求，同类页面允许复用相同布局和组件。结合 canvas_get_document 标记已存在或已完成页面，禁止为同一 page_key 再建节点。非网页原型只建立一个交付项。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-node", "cancelled": "cancelled"}}
         },
         {
           "id": "create-node",
-          "description": "通过 Canvas MCP 创建正确类型的节点",
-          "instructions": "HTML 必须先调用 canvas_create_html 并保存返回的 node.id 与 artifact_path。普通图片需要生成时先调用 media_generate_image，再把返回的 source_path 原样传给 canvas_create_image；仅导入已有工作区图片时才直接调用 canvas_create_image。canvas_create_image 不接受 prompt。只使用 Host 返回的标识和路径。",
+          "description": "为当前页面创建正确类型的节点",
+          "instructions": "从 page manifest 选择第一个未完成项并记录为当前页面；只为该项创建一个节点，节点标题使用唯一页面标题，不得复制上一页节点或复用上一页 artifact_path。HTML 必须先调用 canvas_create_html 并保存返回的 node.id 与 artifact_path。普通图片需要生成时先调用 media_generate_image，再把返回的 source_path 原样传给 canvas_create_image；仅导入已有工作区图片时才直接调用 canvas_create_image。canvas_create_image 不接受 prompt。只使用 Host 返回的标识和路径。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"html_created": "build-content", "image_created": "commit-node", "cancelled": "cancelled"}}
         },
@@ -48,14 +55,14 @@
           "id": "build-content",
           "description": "在受控 Artifact 内完成 HTML 内容",
           "skills": ["html-design", "greeting-card-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "只在 canvas_create_html 返回的 artifact_path 内写入完整 index.html 和相对资源。不得越界、直接改画布文档或依赖开发服务器。",
+          "instructions": "只在当前页面由 canvas_create_html 返回的 artifact_path 内写入完整 index.html 和相对资源。严格落实该页 page_key、route、用户目标、核心内容、主要交互和 main_content_signature。必须继承首个通过页面的 visual foundation，优先复用导航、页脚、栅格、间距、排版和组件；同类页面可以复用主体布局，页面差异只由真实内容和功能驱动。不得原样复制完整 HTML 后不替换页面专属的主体内容与交互。不得越界、直接改画布文档或依赖开发服务器。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
         },
         {
           "id": "commit-node",
           "description": "提交 HTML 或确认图片节点创建结果",
-          "instructions": "HTML 调用 canvas_commit_html，并确认 Host 接受提交；图片没有额外 commit 工具，只确认 canvas_create_image 的结构化结果。不得虚构提交成功。",
+          "instructions": "HTML 调用 canvas_commit_html，并确认 Host 接受提交；网页原型若返回 duplicate_prototype_html，必须重做当前页的主体内容与交互，禁止用 allow_duplicate 绕过，除非用户明确要求创建完全相同的副本。图片没有额外 commit 工具，只确认 canvas_create_image 的结构化结果。不得虚构提交成功。无论产物类型，每个当前项都单独提交。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-1", "cancelled": "cancelled"}}
         },
@@ -63,9 +70,9 @@
           "id": "review-round-1",
           "description": "执行第一轮五视角评审契约",
           "skills": ["design-review", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "调用 canvas_capture_preview 获取真实截图，只传 node_id，不要传 include_node_ids。网页原型和 PPTX 禁止海报合成；include_node_ids 只属于 poster route，会创建「合成海报」并在 prototype、slide_deck 会话被 Host 拒绝。读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。调用 design_jury_submit 提交 round=1；参数错误时修正后仍重试 round=1，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
+          "instructions": "调用 canvas_capture_preview 获取当前页面真实截图，只传 node_id，不要传 include_node_ids。网页原型和 PPTX 禁止海报合成；include_node_ids 只属于 poster route，会创建「合成海报」并在 prototype、slide_deck 会话被 Host 拒绝。读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。网页原型先检查当前页是否延续已通过页面的 visual foundation，再对照 page manifest 检查页面专属的核心内容与主要交互是否正确；相同的导航、组件或布局不是重复缺陷，只有整页或页面专属主体内容与交互实质相同才必须 revise。每个新节点都以 round=1 开启独立评审周期。参数错误时修正后仍重试原 round，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
           "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"passed": "next-page", "revise": "revise-1", "cancelled": "cancelled"}}
         },
         {
           "id": "revise-1",
@@ -79,9 +86,9 @@
           "id": "review-round-2",
           "description": "执行第二轮五视角评审契约",
           "skills": ["design-review"],
-          "instructions": "重新调用 canvas_capture_preview 获取修改后的截图，只传 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
+          "instructions": "重新调用 canvas_capture_preview 获取修改后的当前页截图，只传 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=2，并继续检查该页符合 page manifest 且不与已通过页面重复。must-fix 未清零或 Host passed=false 时继续修改。",
           "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"passed": "next-page", "revise": "revise-2", "cancelled": "cancelled"}}
         },
         {
           "id": "revise-2",
@@ -95,14 +102,21 @@
           "id": "review-round-3",
           "description": "执行第三轮及最终五视角评审契约",
           "skills": ["design-review"],
-          "instructions": "重新调用 canvas_capture_preview，只传 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
+          "instructions": "重新调用 canvas_capture_preview，只传当前 node_id，不要传 include_node_ids。再调用 design_jury_submit 提交 round=3，并继续检查该页符合 page manifest 且不与已通过页面重复。Host passed=true 才通过；否则停止当前页评审循环并记录 composite、must-fix 与风险。",
           "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"passed": "next-page", "limit_reached": "next-page", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "next-page",
+          "description": "决定下一页面或进入交付",
+          "instructions": "对照 page manifest 标记当前项的 node.id、提交状态、预览和评审结果，再选择第一个未完成项。仍有页面时进入 create-node，并为新节点从 round=1 开启评审；新页面必须继承已经确认的 visual foundation，不重新发明风格或为追求差异而改变全局布局语言。全部项均已创建并提交后才进入 deliver。不得跳页、把一个节点冒充多个页面，或原样复制已完成页面的专属主体内容。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"more": "create-node", "complete": "deliver", "cancelled": "cancelled"}}
         },
         {
           "id": "deliver",
           "description": "交付实际完成结果和验证状态",
-          "instructions": "报告节点、主要设计取舍、实际提交内容、真实预览路径、Jury 轮次、Host composite、通过状态与遗留问题。",
+          "instructions": "按 page manifest 报告每个页面的 page_key、标题、节点、主要职责、实际提交内容、真实预览路径、Jury 轮次、Host composite、通过状态与遗留问题；多页任务缺少任一计划页面时不得声称完成。",
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }

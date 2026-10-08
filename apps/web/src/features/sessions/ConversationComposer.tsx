@@ -657,8 +657,8 @@ function ComposerBody({
               {designControls}
             </div>
             <div className="composer-actions">
-              {/* 权限模式运行中也能切；模型和思考深度仍要等轮次结束。 */}
-              <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || configuring || (newSession && submitting))} onChange={async next => {
+              {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}
+              <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || (newSession && submitting))} onChange={async next => {
                 try { await onModeChange(next) }
                 catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
               }} />
@@ -718,7 +718,7 @@ function PermissionControl({ mode, disabled, onChange }: { mode: string; disable
         <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
         <span className="composer-permission-label">{label}</span>
       </TooltipTrigger>
-      <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">
+      <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
         <div className="space-y-3">
           <dl className="space-y-2">
             <div>

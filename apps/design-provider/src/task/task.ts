@@ -5,6 +5,7 @@ import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, type De
 import { RequestError } from '@agentclientprotocol/sdk'
 import { CanvasStore } from '../canvas/store.ts'
 import type { DesignContext } from '../sessions.ts'
+import { materializeDesignSystem, materializeVisualStyle, type PreparedDesignResource } from '../catalog/design-resources.ts'
 import { templateInstructions, type PreparedDesignTemplate } from './template.ts'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -12,22 +13,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
 export function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null) {
   const dir = join(cwd, design.localDesignPath)
-  try {
-    const contextPath = join(dir, 'design-context.json')
-    const context = JSON.parse(readFileSync(contextPath, 'utf8'))
-    if (isRecord(context)) {
-      context.styleDecision = decision
-      context.styleRef = styleRef
-      writeFileSync(contextPath, JSON.stringify(context, null, 2) + '\n', { mode: 0o600 })
-    }
-  } catch { /* 会话状态仍是权威记录；文件缺失时不阻断选择 */ }
-  try {
-    const taskPath = join(dir, 'DESIGN_TASK.md')
-    const reference = styleRef
-      ? `- Visual style reference: \`${styleRef.id}\` at \`${styleRef.version}\`. This selection is binding for every later page: follow its name and the user's style message for color, type, spacing, and decoration. Do not invent a different visual direction.`
-      : '- Visual style reference: none.'
-    writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
-  } catch { /* same */ }
+  const resource = styleRef ? materializeVisualStyle(dir, styleRef) : null
+  const contextPath = join(dir, 'design-context.json')
+  const context = JSON.parse(readFileSync(contextPath, 'utf8'))
+  if (isRecord(context)) {
+    context.styleDecision = decision
+    context.styleRef = styleRef
+    context.styleResources = resource
+    writeFileSync(contextPath, JSON.stringify(context, null, 2) + '\n', { mode: 0o600 })
+  }
+  const taskPath = join(dir, 'DESIGN_TASK.md')
+  const reference = styleRef && resource
+    ? visualStyleInstruction(design.localDesignPath, styleRef, resource)
+    : '- Visual style reference: none.'
+  writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
+}
+
+function visualStyleInstruction(localDesignPath: string, ref: DesignResourceRef, resource: PreparedDesignResource): string {
+  return `- Visual style reference: \`${ref.id}\` at \`${ref.version}\`. Read \`${localDesignPath}/${resource.path}/STYLE.md\` before designing and turn it into concrete project rules in \`DESIGN.md\`. This is a binding local visual constraint, not a template reference.`
+}
+
+function designSystemInstruction(localDesignPath: string, ref: DesignResourceRef, resource: PreparedDesignResource): string {
+  return `- Design System reference: \`${ref.id}\` at \`${ref.version}\`. Read and apply the complete package in \`${localDesignPath}/${resource.path}/\`: \`DESIGN.md\` is the brand contract, \`tokens.css\` supplies concrete tokens, and \`components.html\` supplies component patterns.`
 }
 
 export function resourceRef(value: unknown, kind: DesignResourceRef['kind']): DesignResourceRef | null {
@@ -103,6 +110,8 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     snapshot: { localVersion: 0, remoteVersion: 0, status: 'local' },
     provider: PROVIDER_UNAVAILABLE,
   }
+  const styleResources = state.styleRef ? materializeVisualStyle(target, state.styleRef) : null
+  const designSystemResources = state.designSystemRef ? materializeDesignSystem(target, state.designSystemRef) : null
   writeFileSync(join(target, 'design-context.json'), JSON.stringify({
     schemaVersion: 1,
     designSessionId: state.designSessionId,
@@ -113,8 +122,10 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     templateRef: state.templateRef,
     ...(template ? { templateResources: template } : {}),
     designSystemRef: state.designSystemRef,
+    designSystemResources,
     styleRef: state.styleRef ?? null,
     styleDecision: state.styleDecision ?? null,
+    styleResources,
     mediaModelId: state.mediaModelId,
     agentToolAllowlist: DESIGN_AGENT_TOOL_ALLOWLIST,
     canvasToolAllowlist: DESIGN_CANVAS_TOOLS,
@@ -126,8 +137,8 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
 - On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
 - If the requested artifact has no dedicated workflow, preserve its name and use the closest supported create workflow only after telling the user that it is a fallback.
 - Template reference: ${state.templateRef ? `\`${state.templateRef.id}\` at \`${state.templateRef.version}\`` : 'none; this does not prevent the logo workflow from searching the catalog when the user has not specified a direction; do not require a manual template selection'}.
-- Visual style reference: ${state.styleRef ? `\`${state.styleRef.id}\` at \`${state.styleRef.version}\`` : 'none'}.
-- Design System reference: ${state.designSystemRef ? `\`${state.designSystemRef.id}\` at \`${state.designSystemRef.version}\`` : 'none'}.
+${state.styleRef && styleResources ? visualStyleInstruction(state.localDesignPath, state.styleRef, styleResources) : '- Visual style reference: none.'}
+${state.designSystemRef && designSystemResources ? designSystemInstruction(state.localDesignPath, state.designSystemRef, designSystemResources) : '- Design System reference: none.'}
 - For a web prototype, first gather the essential requirements (purpose, audience, core pages and interactions). Ask only questions whose answers would materially affect the result. If no style was selected in task creation, after requirements are sufficiently clear, say exactly "请先选择一个设计风格" in your reply to reveal the in-chat card and STOP this turn. Do not create HTML, generate images, or continue work until the user chooses a style or explicitly delegates the visual direction via the card. If the request already describes a style in words, the user can delegate the catalog choice and you must honor their described direction. The Host rejects the first HTML node until the user's decision is recorded; never ask after building a prototype. The catalog design-system entry provides metadata and a palette only, not imported component code or a token package; do not claim to have imported those assets. A design system is optional and never blocks creation. Once the user selects or skips, summarize the brief and proceed. Never suggest a template unless explicitly requested.
 - Media tools automatically use the current default media model from client settings. Do not pass a \`model\` argument; changing the default takes effect on the next tool call.
 - The canvas document at \`${state.localDesignPath}/canvas.json\` is Host-owned. Never edit it directly.

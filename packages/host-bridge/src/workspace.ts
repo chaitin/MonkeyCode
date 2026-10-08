@@ -46,7 +46,7 @@ export interface BrowserHost {
   navigate(scope: BrowserTarget, url: string): Promise<BrowserState>
   action(scope: BrowserTarget, action: BrowserAction): Promise<BrowserState>
   chromeProfile?(): Promise<ChromeProfileOffer>
-  importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number }>
+  importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number; skipped: number }>
   /** 把焦点交回窗口，避免内嵌页面吃掉工具栏的第一次点击。 */
   focusHost?(): void
   onState(listener: (state: BrowserState) => void): () => void

@@ -50,7 +50,7 @@ export function setupBrowserControl(): void {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }
     return store
-  }, (scope, queries, signal) => research.search(scope, queries, signal))
+  }, (scope, queries, signal) => research.search(scope, queries, signal), (scope, url, signal) => research.open(scope, url, signal))
   const currentService = service, currentBridge = bridge
   ready = service.start()
   void ready.catch(() => {})

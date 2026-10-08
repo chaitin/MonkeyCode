@@ -30,6 +30,7 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
         if (target) {
           // 目录导入落到 index 文件（如 @/services/acp）
           if (!extname(target)) target = [target + '.tsx', target + '.ts', resolve(target, 'index.tsx'), resolve(target, 'index.ts')].find(existsSync) ?? target + '.ts'
+          if (target.endsWith('.json')) return { default: JSON.parse(readFileSync(target, 'utf8')) }
           return load(target)
         }
         return createRequire(file)(name)

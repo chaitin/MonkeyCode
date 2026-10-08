@@ -41,11 +41,13 @@ function fixture() {
     './capabilities/render': { renderCapability: () => ({ id: 'render', manifest: () => null, start: async () => {}, close: async () => {} }) },
     './browser/setup': { removeBrowserAccount: record('removeBrowserAccount') },
     './browser/research': { bindEmbeddedBrowser() {} },
+    './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')),
+    './pptx-export': { exportSlideDeck: async () => ({}) },
   })
   const windowListeners = {}, contentsListeners = {}
-  const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener } } }
+  const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener }, send: record('owner.send') } }
   module.setupWorkspaceHost().attach(window)
-  return { calls, windowListeners, contentsListeners, removal: (...args) => removal(...args) }
+  return { calls, window, windowListeners, contentsListeners, removal: (...args) => removal(...args) }
 }
 
 test('a main-frame navigation such as reload hides the browser pages and drops the previews of that window only', () => {

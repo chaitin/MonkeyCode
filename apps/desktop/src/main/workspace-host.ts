@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
@@ -13,6 +13,7 @@ import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { exportSlideDeck } from './pptx-export'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -110,6 +111,11 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })
+  handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
+    const request = args[1] as SlideDeckExportRequest | null
+    if (!request || typeof request.manifestPath !== 'string' || typeof request.outputPath !== 'string' || typeof request.fileName !== 'string') throw new Error(ErrorCode.invalidPath)
+    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName }]
+  }, async (event, value, request) => exportSlideDeck(event, (await sessionWorkspace(value)).cwd, request))
   const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
       active = browserTarget(value)

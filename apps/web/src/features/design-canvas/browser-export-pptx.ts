@@ -1,0 +1,182 @@
+import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { connect } from '@/services/acp'
+import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
+
+const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
+
+interface DomToPptxWindow extends Window {
+  domToPptx?: { exportToPptx: (slides: Element[], options: Record<string, unknown>) => Promise<Blob> }
+}
+
+function frame(): HTMLIFrameElement {
+  const value = document.createElement('iframe')
+  value.style.cssText = 'position:fixed;left:-10000px;top:0;width:1920px;height:1080px;border:0;visibility:hidden;pointer-events:none'
+  return value
+}
+
+function loaded(value: HTMLIFrameElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('pptx_render_timeout')), 30_000)
+    value.addEventListener('load', () => { clearTimeout(timer); resolve() }, { once: true })
+  })
+}
+
+function safeHtml(content: string): string {
+  return content
+    .replace(/<script\b(?![^>]*type\s*=\s*["']application\/json["'])[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+}
+
+async function styledSlide(content: string, index: number): Promise<string> {
+  const source = frame()
+  try {
+    const ready = loaded(source)
+    source.srcdoc = safeHtml(content)
+    document.body.append(source)
+    await ready
+    const doc = source.contentDocument
+    const view = source.contentWindow
+    if (!doc || !view) throw new Error('pptx_render_unavailable')
+    await doc.fonts.ready
+    await Promise.all([...doc.images].map(image => image.complete ? Promise.resolve() : new Promise<void>(resolve => {
+      image.addEventListener('load', () => resolve(), { once: true })
+      image.addEventListener('error', () => resolve(), { once: true })
+    })))
+    if ([...doc.images].some(image => !image.complete || image.naturalWidth === 0)) throw new Error(`slide_${index}_has_unavailable_image`)
+    const root = doc.querySelector('[data-ppt-slide]') ?? doc.querySelector('.slide') ?? doc.body
+    if (!root.textContent?.trim()) throw new Error(`slide_${index}_has_no_editable_text`)
+    const clone = root.cloneNode(true) as HTMLElement
+    const originals = [root, ...root.querySelectorAll('*')]
+    const copies = [clone, ...clone.querySelectorAll('*')]
+    for (let i = 0; i < originals.length; i++) {
+      const original = originals[i] as HTMLElement
+      const copy = copies[i] as HTMLElement
+      if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'FORM'].includes(original.tagName)) {
+        copy.remove()
+        continue
+      }
+      for (const attribute of [...copy.attributes]) {
+        if (/^on/i.test(attribute.name) || ['href', 'action', 'formaction'].includes(attribute.name.toLowerCase())) copy.removeAttribute(attribute.name)
+      }
+      const computed = view.getComputedStyle(original)
+      copy.setAttribute('style', [...computed].map(property => `${property}:${computed.getPropertyValue(property)};`).join(''))
+      if (original.tagName === 'IMG' && copy.tagName === 'IMG') {
+        const sourceImage = original as HTMLImageElement
+        ;(copy as HTMLImageElement).src = sourceImage.currentSrc || sourceImage.src
+      }
+    }
+    const body = view.getComputedStyle(doc.body)
+    const html = view.getComputedStyle(doc.documentElement)
+    const background = body.backgroundColor === 'rgba(0, 0, 0, 0)' ? html.backgroundColor : body.backgroundColor
+    return `<section class="slide" data-slide="${index}" style="position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;background:${background}">${clone.outerHTML}</section>`
+  } finally {
+    source.remove()
+  }
+}
+
+async function rasterizeInlineSvg(doc: Document): Promise<void> {
+  for (const svg of [...doc.querySelectorAll('svg')]) {
+    const rect = svg.getBoundingClientRect()
+    const width = Math.max(1, Math.round(rect.width || Number(svg.getAttribute('width')) || 1))
+    const height = Math.max(1, Math.round(rect.height || Number(svg.getAttribute('height')) || 1))
+    const markup = new XMLSerializer().serializeToString(svg)
+    const source = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }))
+    try {
+      const image = new Image()
+      image.decoding = 'sync'
+      const ready = new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve()
+        image.onerror = () => reject(new Error('pptx_svg_render_failed'))
+      })
+      image.src = source
+      await ready
+      const scale = Math.min(2, Math.sqrt(16_000_000 / (width * height)))
+      const canvas = doc.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(width * scale))
+      canvas.height = Math.max(1, Math.round(height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('pptx_svg_render_failed')
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const replacement = doc.createElement('img')
+      replacement.src = canvas.toDataURL('image/png')
+      replacement.alt = svg.getAttribute('aria-label') ?? ''
+      replacement.setAttribute('style', svg.getAttribute('style') ?? '')
+      replacement.style.width = `${width}px`
+      replacement.style.height = `${height}px`
+      for (const attribute of ['class', 'data-ppt-chart-id', 'data-ppt-chart-spec']) {
+        const value = svg.getAttribute(attribute)
+        if (value !== null) replacement.setAttribute(attribute, value)
+      }
+      svg.replaceWith(replacement)
+    } finally {
+      URL.revokeObjectURL(source)
+    }
+  }
+}
+
+function download(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+export async function exportSlideDeckInBrowser(input: {
+  sessionId: string
+  designPath: string
+  nodes: HtmlCanvasNode[]
+  fileName: string
+}): Promise<{ saved: true; slideCount: number }> {
+  const slides = input.nodes.filter(node => !node.hidden && node.slideIndex !== undefined).sort((a, b) => a.slideIndex! - b.slideIndex!)
+  if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new Error('invalid_pptx_slide_order')
+  if (slides.some(node => node.draft)) throw new Error('pptx_slide_not_committed')
+  const agent = await connect()
+  const read = (path: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: input.sessionId, path })
+  const fragments: string[] = []
+  for (const [index, node] of slides.entries()) {
+    const entry = `${input.designPath}/${node.entry}`
+    const preview = await read(entry)
+    if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
+    fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read), index + 1))
+  }
+  const exporter = frame()
+  try {
+    const ready = loaded(exporter)
+    exporter.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:1920px;height:1080px;overflow:hidden}</style></head><body>${fragments.join('')}</body></html>`
+    document.body.append(exporter)
+    await ready
+    const win = exporter.contentWindow as DomToPptxWindow | null
+    const doc = exporter.contentDocument
+    if (!win || !doc) throw new Error('pptx_render_unavailable')
+    const script = doc.createElement('script')
+    const scriptReady = new Promise<void>((resolve, reject) => {
+      script.onload = () => resolve()
+      script.onerror = () => reject(new Error('pptx_export_engine_unavailable'))
+    })
+    script.src = PPTX_ENGINE_PATH
+    doc.head.append(script)
+    await scriptReady
+    if (!win.domToPptx?.exportToPptx) throw new Error('pptx_export_engine_unavailable')
+    for (const element of doc.querySelectorAll('*')) {
+      const className = element.className as unknown as { baseVal?: string } | string | undefined
+      if (typeof className !== 'string') Object.defineProperty(element, 'className', { value: className?.baseVal ?? '', configurable: true })
+    }
+    await rasterizeInlineSvg(doc)
+    const blob = await win.domToPptx.exportToPptx([...doc.querySelectorAll('section.slide')], {
+      fileName: input.fileName,
+      skipDownload: true,
+      autoEmbedFonts: true,
+      svgAsVector: true,
+    })
+    if (!blob || typeof blob.size !== 'number' || blob.size < 1000) throw new Error('invalid_pptx_result')
+    download(blob as Blob, input.fileName)
+    return { saved: true, slideCount: slides.length }
+  } finally {
+    exporter.remove()
+  }
+}

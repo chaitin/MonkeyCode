@@ -1,69 +1,224 @@
 .design-next-step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  width: 100%;
   margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--background) 96%, var(--muted));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+}
+
+.design-next-step-header {
+  display: flex;
+  height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 9px 0 13px;
 }
 
 .design-next-step-kicker {
-  flex: none;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.design-next-step-chips {
-  display: flex;
-  min-width: 0;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.design-next-step-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.design-next-step-chips button {
-  flex: none;
-  height: 28px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--background);
-  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--foreground);
   font-size: 12px;
-  line-height: 1;
+  font-weight: 600;
 }
 
-.design-next-step-chips button.is-primary {
-  border-color: transparent;
-  background: var(--accent);
-  font-weight: 560;
-}
-
-.design-next-step-chips button:hover:not(:disabled) {
-  background: var(--muted);
-}
-
-.design-next-step-chips button:disabled {
-  opacity: 0.5;
+.design-next-step-kicker svg {
+  color: var(--muted-foreground);
 }
 
 .design-next-step-close {
   display: grid;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  margin-left: auto;
+  width: 26px;
+  height: 26px;
   place-items: center;
-  border-radius: 999px;
+  border-radius: 7px;
   color: var(--muted-foreground);
-  font-size: 16px;
-  line-height: 1;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .design-next-step-close:hover {
   background: var(--muted);
   color: var(--foreground);
+}
+
+.design-next-step-list {
+  display: grid;
+  border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+}
+
+.design-next-step-expanded {
+  display: grid;
+  max-height: min(430px, 54vh);
+  gap: 10px;
+  overflow-y: auto;
+  border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  background: color-mix(in srgb, var(--muted) 24%, transparent);
+  padding: 10px;
+}
+
+.design-next-step-group {
+  display: grid;
+  gap: 5px;
+}
+
+.design-next-step-group-title {
+  padding: 0 3px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+}
+
+.design-next-step-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.design-next-step-grid button {
+  position: relative;
+  display: grid;
+  min-height: 62px;
+  gap: 4px;
+  align-content: center;
+  border: 1px solid color-mix(in srgb, var(--border) 66%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  padding: 9px 28px 9px 10px;
+  text-align: left;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.design-next-step-grid button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--border) 94%, transparent);
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 5%);
+}
+
+.design-next-step-grid button:disabled {
+  opacity: 0.5;
+}
+
+.design-next-step-grid button > span {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 580;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-next-step-grid button > small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.design-next-step-grid button > svg {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transform: translate(-3px, -50%);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.design-next-step-grid button:hover > svg {
+  opacity: 0.8;
+  transform: translate(0, -50%);
+}
+
+@media (max-width: 420px) {
+  .design-next-step-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.design-next-step-action {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
+  padding: 8px 13px;
+  color: var(--muted-foreground);
+  text-align: left;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.design-next-step-action:last-child {
+  border-bottom: 0;
+}
+
+.design-next-step-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--muted) 62%, transparent);
+  color: var(--foreground);
+}
+
+.design-next-step-action:disabled {
+  opacity: 0.5;
+}
+
+.design-next-step-action > svg {
+  flex: none;
+  opacity: 0.7;
+}
+
+.design-next-step-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.design-next-step-copy > span {
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 570;
+}
+
+.design-next-step-copy small {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-next-step-more-meta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.design-next-step-more-meta > svg {
+  transition: transform 140ms ease;
+}
+
+.design-next-step-more-meta > svg.is-open {
+  transform: rotate(180deg);
+}
+
+.design-next-step-count {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--muted);
+  padding: 0 5px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }

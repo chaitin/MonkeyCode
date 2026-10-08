@@ -47,15 +47,53 @@ test('canvas and browser switch keeps a single embedded browser lease', async (t
   assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
 })
 
-test('ppt research shows the browser and returns to the canvas when search finishes', async (t) => {
+test('canvas updates restore the canvas after opening a research page', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
   const loader = createSourceLoader({
     '@/services/host': { host: { browser: { onResearch: (listener: typeof research) => { research = listener; return () => { research = undefined } } } } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active) }) },
+    '@/features/workspace/BrowserPane': { BrowserPane: () => createElement('div', { 'data-web-page': 'true' }) },
     '@/features/workspace/workspace.css': {},
-    './DesignArtifactPreview': { DesignArtifactPreview: () => null },
+    './DesignBrowserSurface': { DesignBrowserSurface: () => createElement('div', { 'data-design-preview': 'true' }) },
+  })
+  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    releaseEmbeddedBrowser('canvas:s')
+    dom.close()
+  })
+  const render = (revision: number) => root.render(createElement(DesignSessionCanvas, {
+    sessionId: 's',
+    scope: { accountId: 'a', sessionId: 's' },
+    navigation: null,
+    preview: { designPath: '.monkeyai/design', nodes: [], revision, deck: false },
+    children: createElement('div', { className: 'canvas-child' }, 'canvas'),
+  }))
+  await act(async () => render(1))
+  const toggle = () => container.querySelector('.design-surface-switch button') as HTMLButtonElement
+
+  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'show' }) })
+  assert.equal(toggle().textContent, '画布')
+
+  await act(async () => render(2))
+  assert.equal(toggle().textContent, '浏览器')
+  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
+})
+
+test('ppt research shows the web page, preserves it across canvas toggles, and restores preview when search finishes', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
+  const loader = createSourceLoader({
+    '@/services/host': { host: { browser: { onResearch: (listener: typeof research) => { research = listener; return () => { research = undefined } } } } },
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active), 'data-web-page': 'true' }) },
+    '@/features/workspace/workspace.css': {},
+    './DesignBrowserSurface': { DesignBrowserSurface: () => createElement('div', { 'data-design-preview': 'true' }) },
   })
   const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
   const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
@@ -71,14 +109,21 @@ test('ppt research shows the browser and returns to the canvas when search finis
     sessionId: 's',
     scope: { accountId: 'a', sessionId: 's' },
     navigation: null,
+    preview: { designPath: '.monkeyai/design', nodes: [], deck: true },
     children: createElement('div', { className: 'canvas-child' }, 'canvas'),
   })))
   const toggle = () => container.querySelector('.design-surface-switch button') as HTMLButtonElement
   assert.equal(toggle().textContent, '浏览器')
 
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://www.baidu.com/s?wd=trace', phase: 'show' }) })
+  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://www.pinterest.com/', phase: 'show' }) })
   assert.equal(toggle().textContent, '画布')
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]')?.className, 'design-surface-pane')
+  assert.ok(container.querySelector('[data-web-page]'))
+  assert.equal(container.querySelector('[data-design-preview]'), null)
+
+  await act(async () => { toggle().click() })
+  await act(async () => { toggle().click() })
+  assert.ok(container.querySelector('[data-web-page]'), 'returning from the canvas keeps the website instead of switching to the PPTX preview')
+  assert.equal(container.querySelector('[data-design-preview]'), null)
 
   await act(async () => { research?.({ accountId: 'a', sessionId: 'other', url: 'https://www.baidu.com/s?wd=other', phase: 'done' }) })
   assert.equal(toggle().textContent, '画布', 'another session finishing search does not leave this browser')
@@ -86,4 +131,6 @@ test('ppt research shows the browser and returns to the canvas when search finis
   await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'done' }) })
   assert.equal(toggle().textContent, '浏览器')
   assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
+  await act(async () => { toggle().click() })
+  assert.ok(container.querySelector('[data-design-preview]'), 'a completed temporary search restores the design preview mode')
 })

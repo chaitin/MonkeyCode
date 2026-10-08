@@ -45,7 +45,7 @@ test('only a visible deck enables page turns, using its published slide address'
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { pageTurnUrl?: string }) => { seen.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => published },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ navigation: published, content: '<html></html>' }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -64,7 +64,7 @@ test('only a visible deck enables page turns, using its published slide address'
   }
 })
 
-test('web prototype is selectable and PPTX stays unavailable while creating a task', async t => {
+test('web prototype and PPTX are selectable while creating a task', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: string[] = []
@@ -88,10 +88,9 @@ test('web prototype is selectable and PPTX stays unavailable while creating a ta
   await React.act(async () => prototype.click())
   assert.equal(choices.at(-1), 'prototype')
   const pptx = buttons.find(item => item.textContent === 'design.pptxDesign')!
-  assert.equal(pptx.disabled, true)
-  assert.equal(pptx.getAttribute('title'), 'design.unavailable')
+  assert.equal(pptx.disabled, false)
   await React.act(async () => pptx.click())
-  assert.equal(choices.includes('pptx'), false)
+  assert.equal(choices.includes('pptx'), true)
   for (const designType of ['prototype', 'slide_deck', 'image']) {
     await React.act(async () => root.render(React.createElement(DesignExamples, {
       value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},
@@ -144,12 +143,16 @@ test('prototype and PPTX templates play preview video on hover and autoplay deta
   assert.ok(container.querySelector('.design-example-detail-media img'), 'broken video falls back to poster')
 })
 
-test('design preview is a separate surface and releases its renderer when leaving', async t => {
+test('design preview pauses without remounting so browser tabs survive canvas switches', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let mounts = 0
   const loader = createSourceLoader({
     '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }) },
-    './DesignBrowserSurface': { DesignBrowserSurface: () => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': 'true' }) },
+    './DesignBrowserSurface': { DesignBrowserSurface: ({ active }: { active: boolean }) => {
+      const [mount] = React.useState(() => ++mounts)
+      return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) })
+    } },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
     './DesignArtifactPreview': { DesignArtifactPreview: () => React.createElement('div', { 'data-testid': 'preview-renderer' }) },
   })
@@ -164,13 +167,18 @@ test('design preview is a separate surface and releases its renderer when leavin
   assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
   assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
   const toggle = container.querySelector('.design-surface-switch button') as HTMLButtonElement
+  const browser = () => container.querySelector('[data-testid="embedded-browser"]')
   assert.equal(toggle.textContent, '浏览器')
+  assert.equal(browser()?.getAttribute('data-active'), 'false')
+  assert.equal(browser()?.getAttribute('data-mount'), '1')
   await React.act(async () => toggle.click())
-  assert.equal(container.querySelector('[data-testid="embedded-browser"]')?.getAttribute('data-active'), 'true')
-  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+  assert.equal(browser()?.getAttribute('data-active'), 'true')
+  assert.equal(browser()?.getAttribute('data-mount'), '1')
   assert.equal(toggle.textContent, '画布')
   await React.act(async () => toggle.click())
-  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
+  assert.equal(browser()?.getAttribute('data-active'), 'false')
+  assert.equal(browser()?.getAttribute('data-mount'), '1')
+  assert.equal(mounts, 1)
 })
 
 test('image slide browser preview publishes relative assets without inlining them', async t => {
@@ -178,6 +186,7 @@ test('image slide browser preview publishes relative assets without inlining the
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: string[] = []
   const published: string[] = []
+  let embedded = ''
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => ({ request: async (method: string, { path, content }: { path: string; content?: string }) => {
       if (method === '_monkeyai/workspace/publish') {
@@ -192,19 +201,55 @@ test('image slide browser preview publishes relative assets without inlining the
   const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
   function Preview() {
     const navigation = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: true }, true)
-    return React.createElement('span', null, navigation?.url)
+    embedded = navigation?.content ?? ''
+    return React.createElement('span', null, navigation?.navigation.url)
   }
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(Preview)))
-  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html'])
+  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/assets/slide.png'])
   assert.equal(published.length, 1)
   assert.match(published[0]!, /src="assets\/slide.png"/)
   assert.doesNotMatch(published[0]!, /data:image\/png/)
   assert.match(published[0]!, /data-monkeyai-fit/)
+  assert.match(embedded, /data:image\/png/)
+  assert.doesNotMatch(embedded, /data-monkeyai-fit/)
   assert.match(container.textContent ?? '', /127\.0\.0\.1/)
+})
+
+test('published browser previews add a responsive guard and never carry across conversations', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const published: string[] = []
+  let activeSession = 'first'
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string; content?: string }) => {
+      activeSession = params.sessionId
+      if (method.endsWith('/publish')) {
+        published.push(params.content ?? '')
+        return { url: `http://preview/${activeSession}` }
+      }
+      return { kind: 'html', content: '<html><head></head><body><main>session preview</main></body></html>' }
+    } }) },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview({ sessionId, hasPage }: { sessionId: string; hasPage: boolean }) {
+    const navigation = useCanvasBrowserNavigation({ accountId: 'account', sessionId }, { designPath: '.monkeyai/design/1', nodes: hasPage ? nodes : [], focusedNodeId: 'page', deck: false }, true)
+    return React.createElement('span', null, navigation?.navigation.url)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview, { sessionId: 'first', hasPage: true })))
+  assert.equal(container.textContent, 'http://preview/first')
+  assert.match(published[0]!, /name="viewport"/)
+  assert.match(published[0]!, /data-monkeyai-responsive-guard/)
+  assert.match(published[0]!, /window\.innerWidth/)
+  await React.act(async () => root.render(React.createElement(Preview, { sessionId: 'second', hasPage: false })))
+  assert.equal(container.textContent, '')
 })
 
 test('deck preview follows the slide footer, not a misleading title number', async () => {
@@ -304,10 +349,10 @@ test('slide preview keeps turning after the first arrow', async t => {
     { id: 'close', type: 'html', title: '结尾', entry: 'artifacts/close/index.html', slideIndex: 3, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
   ]
   const loader = createSourceLoader({
-    '@/features/workspace/BrowserPane': { BrowserPane: (props: { sidebar?: React.ReactNode }) => React.createElement('div', null, props.sidebar) },
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, props.sidebar, props.content) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
-    '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => null },
+    '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ content: '<html><body>slide</body></html>', navigation: { id: 1, url: 'http://localhost/slide' } }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -319,9 +364,10 @@ test('slide preview keeps turning after the first arrow', async t => {
     scope, designPath: '.monkeyai/design/1', nodes: slides, focusedNodeId: 'cover', deck: true, active: true, navigation: null, onShowCanvas: () => {},
   })))
   const current = () => container.querySelector('[aria-current="true"]')?.textContent
+  assert.equal(container.querySelector('iframe')?.getAttribute('sandbox'), 'allow-scripts')
   assert.match(current() ?? '', /封面/)
-  for (const title of ['目录', '结尾']) {
-    await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  for (const [key, title] of [['ArrowRight', '目录'], ['ArrowDown', '结尾']]) {
+    await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })))
     assert.match(current() ?? '', new RegExp(title))
   }
 })

@@ -281,17 +281,24 @@ export class BrowserHost {
     return chromeProfileSummary()
   }
 
-  async importChromeCookies(owner: BrowserWindow, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number }> {
+  async importChromeCookies(owner: BrowserWindow, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number; skipped: number }> {
     const page = this.ensure(owner, scope)
     const cookies = await readChromeCookies(pageUrl)
-    const partition = session.fromPartition('persist:monkeyai-browser-' + scope.accountId)
+    const partition = page.view.webContents.session
     let imported = 0
     for (const cookie of cookies) {
-      await partition.cookies.set(cookie)
-      imported += 1
+      try {
+        await partition.cookies.set(cookie)
+        imported += 1
+      } catch {
+        // A stale or unsupported cookie must not prevent valid auth cookies from being imported.
+      }
     }
-    if (imported > 0 && !page.view.webContents.isDestroyed()) page.view.webContents.reload()
-    return { imported }
+    if (imported > 0) {
+      await partition.cookies.flushStore()
+      if (!page.view.webContents.isDestroyed()) page.view.webContents.reload()
+    }
+    return { imported, skipped: cookies.length - imported }
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
