@@ -421,10 +421,13 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
 - **引擎 RPC 的写入也在超时与取消之内。** 引擎不读 stdin、管道写满时写会一直阻塞：写在单独的 goroutine 里做，调用方等不到就按超时或取消返回，等写锁的后续请求同样如此；堵住的那次写之后仍会完整写完，不会留下半行。超时或取消放弃的 `session/create` 都登记迟到回复处理：引擎迟一步建好的实例由 runtime 销毁，不留下无人跟踪的实例。
-- **待发送列表的落盘失败如实报告。** 增、删、改、移动在写不进磁盘时向调用方报错，被替换的附件只在存上之后才回收；状态流转里的写入失败只记日志。
+- **待发送列表的落盘失败如实报告。** 增、删、改、移动在写不进磁盘时向调用方报错，被替换的附件只在存上之后才回收。队列消息的发送占位（`dispatchingId`）必须先落盘才发给引擎，存不上就不发：发送后的出队或引擎回显后的出队没存上时，占位还在文件里，这条显示为"发送结果待确认"、队列被它挡住，不会在队首被再取出来发一遍；发送后出队失败也不自动续发下一条。自动暂停（取消、出错、待确认）写不进去时在内存里记着（`queueHeld`），队列照样停住、快照照样显示已暂停，直到用户点继续。
+- **引擎 RPC 的回复与放弃原子交接。** 回复到达与调用方放弃（超时、取消）在同一把锁里分出归属：条目还在等待表里就由放弃的一方处置（要接迟到回复的交给 onLate），已经交付就由调用方照常取走、按成功返回，回复不会两头落空。
+- **会话记录只写变了的字段。** 会话记录与管理器里的实例是同一个对象；`Store.SetState` 只写真正变了的字段，ID、cwd 这类不变的字段不被重写，管理器在锁外（调引擎前后）读它们不与状态写入竞争；会变的字段在锁内取好再用。`pnpm contract:race` 让起真运行时的测试对 `-race` 编的运行时跑，CI 里有这一步。
+- **恢复的专家会话激活前就知道专家。** 会话从磁盘恢复（运行时重启、关闭后再打开）时按记着的专家从资源库装上，激活前的 "/技能" 点名、资源面板与资源修改的校验都按它来；激活时再按资源库取一次。
 - **显式技能调用（"/名字"）。** 与 TS 内核一致：专家固定的技能直接认，别的按会话的启用偏好在本机资源库与服务端目录里找，没启用、不可直接使用、同名启用了多个都报错；发送前以引擎的 `skill/list` 与资源快照为准等它就绪（最多 20 秒），期间选择或版本变了就让用户重选。不是技能名的斜杠文本照常当普通消息。
 
-桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签，发布流程在配了证书时用 `Get-AuthenticodeSignature` 核验每个 exe；CI 另有 Windows job 跑 Go 单测与桌面端测试；设计能力与浏览器能力的集成测试都已改为起 Go 内核。`serve` 起步先拿 profile 里的 `runtime.lock`（unix 用 flock，Windows 用独占的共享模式打开；锁由操作系统持有，进程没了就释放，不怕 PID 复用），被占用时 stdout 报 `profile_locked` 退出，宿主按退避重试。留给 S5 的只剩独立运行的密钥来源。
+桌面端的接入（第 5、7 节）：`runtime.ts` 用 `child_process.spawn` 拉起 `monkeyai-runtime serve`，init 行经 stdin、ready 状态行从 stdout 读，停止时关 stdin；`runtime-cli.ts` 驱动 `login`/`logout` 子命令；`oauth.ts`、`oauth-page.ts`、`runtime-debug.ts`（Node inspector）删除，`credentials.ts` 只剩数据密钥；`apps/desktop` 不再依赖 `@monkeyai/runtime`，`smoke:resources` 改为拉起 Go 二进制。旧版本 main 存在 `auth.json` 里的凭据经 `init.credentials` 交给 runtime；`ready` 行带 `"credentials":"saved"|"unsaved"`，说明它有没有写进 `credentials.enc.json`，main 只在 `saved` 时删掉旧副本，没写进去就留到下次拉起再交。Windows 的 `Resources/bin` 子程序由 `after-pack.cjs` 在 afterPack 里补签，发布流程在配了证书时用 `Get-AuthenticodeSignature` 核验每个 exe；CI 另有 Windows job 跑 Go 单测与桌面端测试；设计能力与浏览器能力的集成测试都已改为起 Go 内核。`serve` 起步先拿 profile 里的 `runtime.lock`（unix 用 flock，Windows 用独占的共享模式打开；锁由操作系统持有，进程没了就释放，不怕 PID 复用），被占用时 stdout 报 `profile_locked` 退出，宿主按退避重试。留给 S5 的只剩独立运行的密钥来源。
 
 ## 12. 与现有代码的对应
 

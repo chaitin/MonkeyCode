@@ -118,7 +118,9 @@ type LiveSession struct {
 	turn        *activeTurn
 	submission  *submission
 	// lateSteer：用户点了插入本轮但引擎已收尾的那条队列消息
-	lateSteer       string
+	lateSteer string
+	// queueHeld：自动暂停（取消、出错、待确认）没能落盘时在内存里记着暂停，直到用户点继续；不然磁盘一恢复队列就接着发
+	queueHeld       bool
 	cancelling      chan struct{}
 	queueEdits      map[string]*queueEdit
 	announcedUserID string

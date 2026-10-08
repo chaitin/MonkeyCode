@@ -239,6 +239,13 @@ func (m *Manager) mustLocked(id string) (*LiveSession, error) {
 		return nil, jsonrpc.ResourceNotFound(id)
 	}
 	live := newLiveSession(stored, PhaseCreated)
+	// 从磁盘恢复的会话（运行时重启、关闭后再打开）先按记着的专家装上：激活之前的 "/技能" 点名、资源面板、
+	// 资源修改的校验（专家必需的工具不能关）都要知道它的专家；激活时还会按资源库再取一次。专家现在用不了就留空，交给激活报出原因
+	if stored.ExpertID != "" && m.deps.Library != nil {
+		if expert, err := m.deps.Library.Expert(stored.ExpertID); err == nil {
+			live.resourceExpert = expert
+		}
+	}
 	m.sessions[id] = live
 	return live, nil
 }
@@ -939,7 +946,7 @@ func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool
 					continue
 				}
 				_, editing := s.queueEdits[next.ID]
-				continues = !queue.Paused && next.Steer == nil && !editing
+				continues = !queue.Paused && !s.queueHeld && next.Steer == nil && !editing
 				break
 			}
 			params["queueContinues"] = continues
@@ -2163,12 +2170,13 @@ func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string,
 	if problem == "" {
 		problem = m.resources.ruleProblem(s)
 	}
+	cwd := s.stored.Cwd
 	m.mu.Unlock()
 	if problem != "" {
 		return errors.New(problem)
 	}
 	for _, file := range files {
-		info, err := os.Stat(filepath.Join(s.stored.Cwd, filepath.FromSlash(file.Path)))
+		info, err := os.Stat(filepath.Join(cwd, filepath.FromSlash(file.Path)))
 		if err != nil || !info.Mode().IsRegular() {
 			return errors.New("attachment_unavailable: " + file.Name)
 		}
@@ -2246,8 +2254,18 @@ func (m *Manager) requestedSkill(s *LiveSession, text string) (*requestedSkill, 
 	name := strings.ToLower(match[1])
 	m.mu.Lock()
 	expert := s.resourceExpert
+	expertID := s.stored.ExpertID
 	preferences := m.resources.preferences(s)
 	m.mu.Unlock()
+	if expert == nil && expertID != "" {
+		// 从磁盘恢复、还没激活的会话（关闭后再发消息）还没装上专家：按会话记着的专家去资源库取，和激活时一样，
+		// 不然专家固定的技能会被当成普通可选技能，按"未启用"误拒。专家现在用不了就不在这里下结论，交给激活报出原因
+		compiled, err := m.deps.Library.Expert(expertID)
+		if err != nil || compiled == nil {
+			return nil, nil
+		}
+		expert = compiled
+	}
 	if expert != nil {
 		for _, skill := range expert.Skills {
 			if strings.ToLower(skill.Name) != name {
@@ -2430,12 +2448,13 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		m.mu.Unlock()
 		return nil, &engine.RPCError{Code: -32000, Message: "Session is busy"}
 	}
+	cwd := s.stored.Cwd
 	m.mu.Unlock()
 	var stagedFiles *staged
 	attachments := saved
 	if saved == nil {
 		var err error
-		stagedFiles, err = stageAttachments(s.stored.Cwd, files)
+		stagedFiles, err = stageAttachments(cwd, files)
 		if err != nil {
 			return nil, err
 		}
@@ -2467,6 +2486,12 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		discard()
 		return nil, &engine.RPCError{Code: -32000, Message: "Session is busy"}
 	}
+	// 先把发送占位存上再建本轮：存不上就不发，也不留下一个没人收尾的轮次
+	if err := m.markDispatching(s, sub); err != nil {
+		m.mu.Unlock()
+		discard()
+		return nil, err
+	}
 	turn := newTurn()
 	s.turn = turn
 	s.streamed = ""
@@ -2477,11 +2502,6 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	}
 	m.writeState(s, store.StatePatch{"status": "running"}, false)
 	m.unarchive(s)
-	if err := m.markDispatching(s, sub); err != nil {
-		m.mu.Unlock()
-		discard()
-		return nil, err
-	}
 	m.mu.Unlock()
 	err := m.deps.Engine.SendMessage(ctx, s.stored.ID, attachmentMessage(text, attachments, canvasNodes))
 	m.mu.Lock()
@@ -2525,20 +2545,25 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 	}
 	sub.preparing = false
 	if sub.id != "" {
+		// 队列消息的发送占位必须先落盘：引擎收下之后出队没存上、或者进程中途退出，都靠它认出"已发出、结果待确认"，
+		// 不然同一条消息会在队首被再取出来发一遍（重复执行工具、重复扣额度）
 		queue, err := m.deps.Store.Queue(s.stored.ID)
-		if err == nil {
-			next := queue.Clone()
-			next.DispatchingID = sub.id
-			for i := range next.Messages {
-				if next.Messages[i].ID == sub.id {
-					if sub.steer {
-						next.Messages[i].Steer = &store.QueueSteer{State: "pending", Order: m.deps.Store.Sequence(s.stored.ID)}
-					} else {
-						next.Messages[i].Steer = nil
-					}
+		if err != nil {
+			return err
+		}
+		next := queue.Clone()
+		next.DispatchingID = sub.id
+		for i := range next.Messages {
+			if next.Messages[i].ID == sub.id {
+				if sub.steer {
+					next.Messages[i].Steer = &store.QueueSteer{State: "pending", Order: m.deps.Store.Sequence(s.stored.ID)}
+				} else {
+					next.Messages[i].Steer = nil
 				}
 			}
-			m.saveQueue(s, next)
+		}
+		if err := m.storeQueue(s, next); err != nil {
+			return err
 		}
 	}
 	sub.submitted = true

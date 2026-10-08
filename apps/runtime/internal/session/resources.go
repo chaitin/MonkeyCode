@@ -1096,6 +1096,8 @@ func (r *Resources) activateSession(ctx context.Context, s *LiveSession, configu
 
 func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, configuration *Configuration) (*engine.Session, error) {
 	r.deps.lock()
+	// 会话 id 在锁内取一次，整个函数都用它：下面几次放锁去调引擎、能力，会话记录可能正被别的请求（取消、改状态）改写
+	id := s.stored.ID
 	preferences := r.preferences(s)
 	expert, err := r.library().Expert(s.stored.ExpertID)
 	if err != nil {
@@ -1107,12 +1109,12 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	r.library().Retain(s.stored.ID, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
+	r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
 	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
 	if err != nil {
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		r.deps.lock()
 		s.connectorError = "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置"
 		s.connectorIssues = []map[string]any{{"code": "resolution_failed", "blocking": true}}
@@ -1124,14 +1126,14 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	r.deps.lock()
 	if r.deps.closing() || !r.deps.current(s) {
 		r.deps.unlock()
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		return nil, errors.New("Session closed during activation")
 	}
 	r.rememberConnections(s, resolved)
 	if s.connectorError != "" {
 		problem := s.connectorError
 		r.deps.unlock()
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		return nil, errors.New(problem)
 	}
 	baseRevision = 0
@@ -1146,33 +1148,33 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	// 激活按 meta 里已生效的 revision 起算，之前那个引擎实例上发过的尝试不再计入
 	s.resourceAttempt = 0
 	r.clearPending(s, false)
-	r.library().Retain(s.stored.ID, resourceConfig, expert)
+	r.library().Retain(id, resourceConfig, expert)
 	view := viewOf(s)
 	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
-	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: s.stored.ID, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
+	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: id, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
 	r.deps.unlock()
 	if r.deps.capabilities != nil {
 		if err := r.deps.capabilities.Prepare(ctx, view, resourceConfig, supportsImages); err != nil {
-			r.library().Release(s.stored.ID)
+			r.library().Release(id)
 			return nil, err
 		}
 	}
 	created, err := r.deps.engine.CreateSession(ctx, params)
 	if err != nil && engine.IsStrayInstance(err) {
 		// 引擎里有一个运行时不知道的实例。运行时的记录才是权威：销毁它重来
-		r.deps.log("session " + s.stored.ID + ": engine holds an instance the runtime does not track; destroying it before resuming")
-		_ = r.deps.engine.DestroySession(ctx, s.stored.ID)
+		r.deps.log("session " + id + ": engine holds an instance the runtime does not track; destroying it before resuming")
+		_ = r.deps.engine.DestroySession(ctx, id)
 		created, err = r.deps.engine.CreateSession(ctx, params)
 	}
 	if err != nil {
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		return nil, err
 	}
 	r.deps.lock()
 	if r.deps.closing() || !r.deps.current(s) || s.resourceInstance != instance {
 		r.deps.unlock()
 		_ = r.deps.engine.DestroySession(ctx, created.SessionID)
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		return nil, errors.New("Session closed during activation")
 	}
 	setPhase(s, PhaseReady, r.deps.log)
@@ -1205,7 +1207,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	r.deps.unlock()
 	if r.deps.capabilities != nil {
 		if err := r.deps.capabilities.Commit(ctx, view, resourceConfig, supportsImages); err != nil {
-			r.library().Release(s.stored.ID)
+			r.library().Release(id)
 			return nil, err
 		}
 	}
@@ -1213,7 +1215,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	r.deps.lock()
 	defer r.deps.unlock()
 	if r.deps.closing() || !r.deps.current(s) || s.resourceInstance != instance {
-		r.library().Release(s.stored.ID)
+		r.library().Release(id)
 		return nil, errors.New("Session closed during activation")
 	}
 	return created, nil

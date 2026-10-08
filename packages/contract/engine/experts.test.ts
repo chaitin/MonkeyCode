@@ -76,3 +76,28 @@ test('a local expert supplies its prompt, rules, skills and tool whitelist to th
   assert.ok(!JSON.stringify(last.messages).includes('EXPERT_RULE_MARKER'), 'expert rules stay scoped to the expert')
   assert.deepEqual(live.model.errors, [])
 })
+
+// 专家固定的技能用 "/名字" 点名：关闭会话后直接再发（会话从磁盘恢复、还没激活），也要按专家的技能认，不能当成没启用的普通技能拒掉
+test('an expert skill command still works after the session is closed and prompted again before it is reactivated', { timeout: 120_000 }, async (t) => {
+  if (!requireEngine(t)) return
+  const live = await liveRuntime(t, { turn: () => 'Done.' })
+  const skillDir = join(live.rt.root, 'skill-source')
+  mkdirSync(skillDir, { recursive: true })
+  writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: review\ndescription: Inspect changes carefully\n---\nREVIEW_SKILL_BODY')
+  await live.page.request('_monkeyai/config/skills/import', { path: skillDir })
+  await live.page.request('_monkeyai/config/experts/set', { experts: [{ id: 'reviewer', name: 'Reviewer', description: 'Review', prompt: 'EXPERT_PROMPT_MARKER', default_model: '', builtin_tools: {}, skill_ids: ['skill/local/review'], rule_ids: [], connectors: [] }] })
+  const created = await newSession(live.page, live.rt, { profile: 'reviewer' })
+  const reachedModel = (from: number) => live.model.requests.slice(from).some((request) => JSON.stringify(request.messages).includes('REVIEW_SKILL_BODY'))
+
+  let before = live.model.requests.length
+  assert.equal((await prompt(live.page, created.sessionId, '/review examine diff')).stopReason, 'end_turn')
+  assert.ok(reachedModel(before), 'the skill the user named ran in the first turn')
+
+  await live.page.request('session/close', { sessionId: created.sessionId })
+  before = live.model.requests.length
+  const again = await live.page.call('session/prompt', { sessionId: created.sessionId, prompt: [{ type: 'text', text: '/review examine diff again' }] })
+  assert.ok('result' in again, `the reopened session refused its own expert skill: ${JSON.stringify(again)}`)
+  assert.equal((again.result as { stopReason: string }).stopReason, 'end_turn')
+  assert.ok(reachedModel(before), 'the skill ran again after the session was restored')
+  assert.deepEqual(live.model.errors, [])
+})

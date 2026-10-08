@@ -49,7 +49,7 @@ func (m *Manager) queueSnapshot(s *LiveSession) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot := map[string]any{"paused": queue.Paused, "messages": queue.Messages}
+	snapshot := map[string]any{"paused": queue.Paused || s.queueHeld, "messages": queue.Messages}
 	if queue.DispatchingID != "" {
 		snapshot["dispatchingId"] = queue.DispatchingID
 	}
@@ -86,9 +86,25 @@ func (m *Manager) notifyQueue(s *LiveSession) map[string]any {
 	return response
 }
 
-// saveQueue 落盘并广播；状态流转里的写入失败只记日志，下一次写入会带上同样的状态。
+// saveQueue 落盘并广播；写入失败只记日志。只用于失败也不会让消息被多发的写入：
+// 发送占位与发送后的出队用 storeQueue 判断结果，自动暂停用 holdQueue。
 func (m *Manager) saveQueue(s *LiveSession, queue store.SessionQueue) {
 	_ = m.storeQueue(s, queue)
+}
+
+// holdQueue 写入一次自动暂停（取消、出错、待确认）；锁内。写不进去就在内存里记着暂停（queueHeld），
+// 队列照样停住、界面照样显示已暂停，直到用户点继续。
+func (m *Manager) holdQueue(s *LiveSession, queue store.SessionQueue) {
+	if err := m.storeQueue(s, queue); err != nil {
+		if queue.Paused && !s.queueHeld {
+			s.queueHeld = true
+			m.notifyQueue(s)
+		}
+		return
+	}
+	if queue.Paused {
+		s.queueHeld = false
+	}
 }
 
 // storeQueue 落盘并广播，失败报给调用方：用户的增删改必须知道没存上，附件也只能在存上之后回收，
@@ -115,7 +131,7 @@ func (m *Manager) pauseQueue(s *LiveSession, force bool) {
 	if !queue.Paused && (force || len(queue.Messages) > 0) {
 		next := queue.Clone()
 		next.Paused = true
-		m.saveQueue(s, next)
+		m.holdQueue(s, next)
 	}
 }
 
@@ -154,7 +170,7 @@ func (m *Manager) unconfirmSteers(s *LiveSession) {
 		return
 	}
 	next.Paused = true
-	m.saveQueue(s, next)
+	m.holdQueue(s, next)
 }
 
 // kickQueue 在会话空闲时发出队首；锁外调用。
@@ -185,7 +201,8 @@ func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
 	if wanted == "" {
 		wanted = s.lateSteer
 	}
-	immediate := queue.Paused && wanted != ""
+	paused := queue.Paused || s.queueHeld
+	immediate := paused && wanted != ""
 	var first *store.QueuedMessage
 	if immediate {
 		for i := range queue.Messages {
@@ -196,7 +213,7 @@ func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
 	} else if len(queue.Messages) > 0 {
 		first = &queue.Messages[0]
 	}
-	if (queue.Paused && !immediate) || queue.DispatchingID != "" || first == nil || first.Steer != nil {
+	if (paused && !immediate) || queue.DispatchingID != "" || first == nil || first.Steer != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -229,6 +246,8 @@ type dispatchClaim struct {
 	queue     store.SessionQueue
 	immediate bool
 	steering  bool
+	// held 是占位时内存里记着的暂停（queueHeld）：runDispatch 在锁外，不能再去读会话上的字段
+	held bool
 }
 
 // claimDispatch 校验并占住本会话的提交位，先公布准备中的条目；锁内。
@@ -257,7 +276,7 @@ func (m *Manager) claimDispatch(s *LiveSession, id string, immediate bool) (*dis
 	s.submission = sub
 	// 先公布准备中的条目
 	m.saveQueue(s, queue)
-	return &dispatchClaim{sub: sub, message: message, queue: queue, immediate: immediate, steering: immediate && m.busy(s)}, nil
+	return &dispatchClaim{sub: sub, message: message, queue: queue, immediate: immediate, steering: immediate && m.busy(s), held: s.queueHeld}, nil
 }
 
 func (m *Manager) dispatchQueued(ctx context.Context, s *LiveSession, id string, immediate bool) error {
@@ -309,7 +328,7 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				}
 			}
 		} else {
-			if !immediate && queue.Paused {
+			if !immediate && (queue.Paused || claim.held) {
 				return
 			}
 			if _, err := m.startPrompt(ctx, s, message.Text, nil, sub, message.Attachments, message.CanvasNodes); err != nil {
@@ -318,6 +337,7 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 			}
 		}
 		m.mu.Lock()
+		acknowledged := false
 		current, err := m.deps.Store.Queue(s.stored.ID)
 		if err == nil {
 			next := current.Clone()
@@ -330,10 +350,11 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				}
 			}
 			next.DispatchingID = ""
-			m.saveQueue(s, next)
+			acknowledged = m.storeQueue(s, next) == nil
 		}
 		m.mu.Unlock()
-		continueQueue = true
+		// 出队没存上：占位还留在文件里，这条显示为"发送结果待确认"，队列被它挡住；不自动续发下一条
+		continueQueue = acknowledged
 	}()
 	m.mu.Lock()
 	if dispatchErr != nil && m.sessions[s.stored.ID] == s && s.submission == sub {
@@ -375,7 +396,11 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 			if known {
 				next.DispatchingID = ""
 			}
-			m.saveQueue(s, next)
+			if pause {
+				m.holdQueue(s, next)
+			} else {
+				m.saveQueue(s, next)
+			}
 			continueQueue = busy || late || sub.aborted()
 			if late {
 				if current.Paused {
@@ -491,7 +516,11 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		}
 		next := queue.Clone()
 		next.Paused = false
-		m.saveQueue(s, next)
+		if err := m.storeQueue(s, next); err != nil {
+			m.mu.Unlock()
+			return nil, err
+		}
+		s.queueHeld = false
 		m.mu.Unlock()
 		m.kickQueue(s, "")
 		m.mu.Lock()
@@ -534,11 +563,13 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		return m.notifyQueue(s), nil
 	}
 	// 空队列的新输入不继承旧暂停
-	if request.Action == "add" && queue.Paused && len(queue.Messages) == 0 && s.submission == nil && s.cancelling == nil && len(s.queueEdits) == 0 {
+	if request.Action == "add" && (queue.Paused || s.queueHeld) && len(queue.Messages) == 0 && s.submission == nil && s.cancelling == nil && len(s.queueEdits) == 0 {
 		next := queue.Clone()
 		next.Paused = false
-		m.saveQueue(s, next)
-		queue = next
+		if m.storeQueue(s, next) == nil {
+			s.queueHeld = false
+			queue = next
+		}
 	}
 	if request.Action != "add" && message == nil {
 		m.mu.Unlock()
@@ -647,12 +678,13 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		edit.saving = true
 		edit.cancelled = false
 		s.queueEdits[id] = edit
+		cwd := s.stored.Cwd
 		m.mu.Unlock()
 		saved := false
 		var stagedFiles *staged
 		sources, err := m.attachmentSources(request.Attachments)
 		if err == nil {
-			stagedFiles, err = stageAttachments(s.stored.Cwd, sources)
+			stagedFiles, err = stageAttachments(cwd, sources)
 		}
 		if err == nil {
 			m.mu.Lock()
