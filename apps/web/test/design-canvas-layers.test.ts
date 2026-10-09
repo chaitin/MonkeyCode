@@ -271,7 +271,7 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   const prototypeToolbar = container.querySelector('[aria-label="容器工具"]')!
   assert.ok(prototypeToolbar, '进入网页交互编辑后工具栏仍应显示')
   assert.equal(prototypeToolbar.classList.contains('design-canvas-editing-toolbar'), true, '网页原型与 PPT 应共用工具栏样式')
-  assert.deepEqual([...prototypeToolbar.children].slice(0, 4).map(child => child.textContent), ['详情页', '编辑中', '预览', '完成'], '网页原型工具栏顺序应为标题、状态、预览、完成')
+  assert.deepEqual([...prototypeToolbar.children].slice(0, 3).map(child => child.textContent), ['详情页', '预览', '完成'], '网页原型工具栏顺序应为标题、预览、完成')
   contentAvailable = false
   state.documents.s.updatedAt = 2
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))

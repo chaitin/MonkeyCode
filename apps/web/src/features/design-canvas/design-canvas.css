@@ -2165,13 +2165,6 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-image-toolbar.is-below {
   transform: translateY(12px);
 }
-.design-canvas-editing-status {
-  flex: none;
-  margin-right: 4px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
 .design-canvas-editing-toolbar button,
 .design-canvas-image-toolbar button {
   display: inline-flex;
