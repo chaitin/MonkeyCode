@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, session } from 'electron'
+import { BrowserWindow, WebContentsView, session, type NativeImage } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
@@ -16,6 +16,24 @@ interface Preview extends WorkspaceScope {
 export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
+const CAPTURE_ATTEMPTS = 3
+
+function visuallyBlank(image: NativeImage): boolean {
+  const { width, height } = image.getSize()
+  const bitmap = image.toBitmap()
+  const pixels = Math.min(width * height, Math.floor(bitmap.length / 4))
+  if (!pixels) return true
+  const step = Math.max(1, Math.floor(pixels / 131_072))
+  const first = [bitmap[0]!, bitmap[1]!, bitmap[2]!]
+  let changed = 0, sampled = 0
+  for (let pixel = step; pixel < pixels; pixel += step) {
+    const offset = pixel * 4
+    sampled++
+    if (Math.abs(bitmap[offset]! - first[0]) > 12 || Math.abs(bitmap[offset + 1]! - first[1]) > 12 || Math.abs(bitmap[offset + 2]! - first[2]) > 12) changed++
+    if (changed >= 32) return false
+  }
+  return changed < Math.min(32, Math.max(1, Math.ceil(sampled * 0.001)))
+}
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
 export class HtmlPreviewHost {
@@ -153,9 +171,14 @@ export class HtmlPreviewHost {
       } finally { clearTimeout(deadline) }
       settled.catch(() => {})
       if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-      const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
-      if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-      return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+      for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
+        await renderer.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        renderer.webContents.invalidate()
+        const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
+        if (!image.isEmpty() && !visuallyBlank(image)) return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+        if (attempt + 1 < CAPTURE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
+      }
+      throw new Error(ErrorCode.htmlPreviewUnavailable)
     } finally {
       this.documents.revoke(ownerId, url)
       if (!renderer.isDestroyed()) renderer.destroy()

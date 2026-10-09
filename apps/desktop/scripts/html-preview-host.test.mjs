@@ -58,7 +58,13 @@ function fixture() {
         setWindowOpenHandler() {},
         on() {},
         executeJavaScript: async () => true,
-        capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+        invalidate() {},
+        capturePage: async () => ({
+          isEmpty: () => false,
+          getSize: () => ({ width: 2, height: 2 }),
+          toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, 255]),
+          toJPEG: () => Buffer.from('jpeg'),
+        }),
       }
     }
     async loadURL() {}

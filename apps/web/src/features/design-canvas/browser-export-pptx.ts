@@ -193,7 +193,11 @@ export async function exportSlideDeckInBrowser(input: {
         const source = await read(entry)
         if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
         const content = await hydrateHtmlAssets(entry, source.content, read)
-        imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
+        try {
+          imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
+        } catch {
+          throw new Error(`pptx_slide_render_failed: ${index + 1}`)
+        }
       } else if (node.preview) {
         const preview = await read(`${input.designPath}/${node.preview}`)
         if (preview.kind === 'image') imageUrl = preview.imageUrl

@@ -19,11 +19,16 @@ const REASONS: Record<string, string> = {
   pptx_export_bundle_unavailable: 'PPTX 导出组件加载失败，请刷新后重试',
   pptx_export_engine_unavailable: 'PPTX 导出组件启动失败，请刷新后重试',
   pptx_slide_preview_unavailable: '页面预览图尚未生成，请等待页面完成后重试',
+  pptx_slide_render_failed: '页面截图连续失败，请重试导出',
 }
 
 export function pptxExportError(error: unknown): string {
   const message = errorMessage(error)
   const reason = message.split(':')[0]?.trim() ?? message
+  if (reason === 'pptx_slide_render_failed') {
+    const page = Number(message.split(':')[1]?.trim())
+    return Number.isInteger(page) ? `第 ${page} 页截图连续失败，请重试导出` : REASONS.pptx_slide_render_failed!
+  }
   return REASONS[reason] ?? REASONS[message] ?? `导出 PPTX 失败：${message}`
 }
 
