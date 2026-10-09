@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、地址变更和凭据生命周期。
+ * [OUTPUT]: 验证账号切换、地址变更、凭据生命周期与登录前品牌查询。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ const newServer = { kind: 'private', url: 'https://new.invalid' }
 function loadModule(path, dependencies = {}) {
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module)
   return module.exports
 }
 
@@ -45,11 +45,13 @@ function fixture(t) {
   const window = { webContents, isMinimized: () => false, show() {}, focus() {} }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const opened = []
+  const brandingRequests = []
   const electron = {
     app: { getPath: () => dir, on: () => {}, getLocale: () => 'en-US', focus: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null), getAllWindows: () => [window] },
     shell: { openExternal: async url => { opened.push(url) } },
+    net: { fetch: async (url, init) => { brandingRequests.push({ url, init }); return Response.json({ product_name: '百智办公', workspace_name: '长亭科技' }) } },
     safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
@@ -87,8 +89,22 @@ function fixture(t) {
     // 账号状态常驻内存，绕过模块直接写盘后要显式重载
     accounts.reloadAccounts()
   }
-  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, runtimeCredentials, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
+  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, brandingRequests, runtimeCredentials, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
 }
+
+test('品牌 IPC 登录前可用，不创建账号或读取凭据，非法服务器被拒绝', async t => {
+  const f = fixture(t)
+  const read = server => f.handlers.get('auth:branding')({}, server)
+  assert.deepEqual(await read(oldServer), { productName: '百智办公', workspaceName: '长亭科技' })
+  assert.equal(f.brandingRequests[0].url, 'https://old.invalid/api/auth/v1/branding')
+  assert.equal(f.brandingRequests[0].init.credentials, 'omit')
+  assert.equal(f.accounts.currentAccount(), null)
+  assert.equal(existsSync(join(f.dir, 'profiles')), false)
+  assert.deepEqual(f.logins, [])
+  assert.throws(() => read({ kind: 'private', url: 'file:///tmp' }), /invalid_server/)
+  await assert.rejects(read({ kind: 'private', url: 'https://user:secret@old.invalid' }), /invalid_server/)
+  assert.equal(f.brandingRequests.length, 1)
+})
 
 test('new account IDs are exactly the stable user ID and remain unchanged across server address changes', async t => {
   const f = fixture(t)

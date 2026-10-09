@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号投影、服务器选择、品牌查询与浏览器登录流程。
+ * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面。
+ * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -13,6 +19,7 @@ import { ServerPicker } from '@/features/auth/ServerPicker'
 import { draftFrom, resolveServer } from '@/features/auth/servers'
 import { useSignIn, type SignInResult } from '@/features/auth/useSignIn'
 import { useAuth } from '@/entities/account/store'
+import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
 
 // 登录页有两种来客：没登录的（默认入口），和从设置里点"添加账号"过来的（/login?add=1，见 router）。
@@ -31,6 +38,9 @@ export function LoginPage() {
 
   const adding = account !== null
   const { server } = resolveServer(draft)
+  const pendingServer = accounts.find(a => a.id === pending)?.server
+  const branding = useBranding(pendingServer ?? server, pendingServer ? 0 : 300)
+  useBrandingTitle(branding)
   const canLogin = agreed && !signIn.busy && server !== null
   // 同一个服务器可以有多个账号，不拦截，只提醒登录同一个人会直接切过去
   const taken = server ? accounts.filter((a) => a.server.url === server.url) : []
@@ -75,9 +85,10 @@ export function LoginPage() {
         }}
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <BrandLogo alt="MonkeyAI" className="size-16" draggable={false} />
-          <div>
-            <h1 className="text-lg font-semibold">{t(adding ? 'nav.addAccount' : 'login.title')}</h1>
+          <BrandLogo alt={branding.productName} className="size-16" draggable={false} />
+          <div className="min-w-0 max-w-full break-words">
+            <h1 className="text-lg font-semibold">{adding ? t('nav.addAccount') : t('branding.signIn', { productName: branding.productName })}</h1>
+            {branding.workspaceName && <p className="mt-1 text-sm font-medium">{branding.workspaceName}</p>}
             <p className="mt-1 text-sm text-muted-foreground">{t(adding ? 'settings.account.addSwitchHint' : 'login.subtitle')}</p>
           </div>
         </div>

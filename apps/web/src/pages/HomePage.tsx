@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话、项目、设计选择与当前服务器的品牌状态。
+ * [OUTPUT]: 提供 Work 与 Design 新建会话页面。
+ * [POS]: 页面组合层；收集初始偏好后交给会话 store 创建并导航。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
@@ -10,6 +16,7 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
+import { useBranding } from '@/entities/branding/useBranding'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { host } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -30,6 +37,7 @@ import './home.css'
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
   const { t, i18n } = useTranslation()
+  const { productName } = useBranding()
   const accountId = useAuth((s) => s.account?.id)
   const { open: sidebarOpen, isMobile } = useSidebar()
   const navigate = useNavigate()
@@ -139,7 +147,7 @@ export function HomePage() {
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
-          <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} />{design ? 'MonkeyAI Design' : 'MonkeyAI Work'}</h1>
+          <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={`${productName} ${design ? 'Design' : 'Work'}`}>{productName} {design ? 'Design' : 'Work'}</span></h1>
           <DesignTaskPicker value={design} onChange={(selection) => { setDesign(selection ? { ...selection, mediaModelId: null } : undefined); if (!selection) { setDesignPrimary(undefined); setSelectedStyle(null); setSelectedSystem(null) } }} disabled={!ready || busy} />
         </div>
 

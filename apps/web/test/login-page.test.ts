@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
+ * [OUTPUT]: 验证历史账号等待与取消时的品牌、本机登录及添加账号返回。
+ * [POS]: 登录入口的交互回归；不打开系统浏览器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -11,7 +17,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { signedIn?: string } = {}) {
+async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -20,12 +26,13 @@ async function fixture(t: any, options: { signedIn?: string } = {}) {
 
   const accounts: Account[] = [
     account('li', '李四', 'private', 'https://ai.acme.com'),
-    account('wang', '王五', 'private', 'https://ai.acme.com'),
+    account('wang', '王五', 'private', options.pendingSwitch ? 'https://other.acme.com' : 'https://ai.acme.com'),
   ]
   const signedOut = new Set(['wang'])
   // signedIn：从设置里点"添加账号"过来的情况，身上还有一个当前账号
   let currentId: string | null = options.signedIn ?? null
   const calls: string[] = []
+  let cancelSwitch: ((error: Error) => void) | undefined
   const status = (): AuthStatus => {
     const current = accounts.find(a => a.id === currentId) ?? null
     return { loggedIn: current !== null, account: current, lastServer: current?.server ?? accounts[0]!.server }
@@ -33,10 +40,18 @@ async function fixture(t: any, options: { signedIn?: string } = {}) {
   const host = {
     kind: 'electron',
     getAuthStatus: async () => status(),
+    getBranding: async (server: ServerConfig) => server.url === 'https://other.acme.com'
+      ? { productName: '另一产品', workspaceName: '另一团队' }
+      : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技' } : null,
     listAccounts: async () => ({ accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }),
     login: async (server: ServerConfig) => { calls.push(`login ${server.url}`); currentId = 'li'; return status() },
-    switchAccount: async (id: string) => { calls.push(`switch ${id}`); currentId = id; return status() },
-    cancelLogin: async () => { calls.push('cancelLogin') },
+    switchAccount: async (id: string) => {
+      calls.push(`switch ${id}`)
+      if (options.pendingSwitch) return new Promise<AuthStatus>((_resolve, reject) => { cancelSwitch = reject })
+      currentId = id
+      return status()
+    },
+    cancelLogin: async () => { calls.push('cancelLogin'); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
     openExternal: async () => {},
   }
   const navigations: { to: unknown; replace: unknown }[] = []
@@ -64,6 +79,7 @@ async function fixture(t: any, options: { signedIn?: string } = {}) {
 
   return {
     calls, navigations,
+    refreshBranding: async () => { await React.act(async () => { window.dispatchEvent(new window.Event('focus')) }) },
     text: () => document.body.textContent ?? '',
     button: (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label),
     rows: () => [...document.querySelectorAll('li')].map(li => li.querySelector('button')!),
@@ -76,6 +92,32 @@ async function fixture(t: any, options: { signedIn?: string } = {}) {
     },
   }
 }
+
+test('登录品牌随所选服务器展示，切到未配置品牌的服务器立即回退', async t => {
+  const f = await fixture(t)
+  await f.refreshBranding()
+  assert.ok(f.text().includes('branding.signIn productName=百智办公'))
+  assert.ok(f.text().includes('长亭科技'))
+  assert.ok(document.querySelector('img[alt="百智办公"]'))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+  await f.click(f.button('login.official'))
+  assert.equal(document.title, 'MonkeyAI')
+  assert.ok(!f.text().includes('长亭科技'))
+  await f.refreshBranding()
+  assert.equal(document.title, 'MonkeyAI')
+})
+
+test('等待历史账号重新登录时品牌跟随该账号，取消后回到输入草稿', async t => {
+  const f = await fixture(t, { pendingSwitch: true })
+  await f.refreshBranding()
+  assert.equal(document.title, '百智办公 · 长亭科技')
+  await f.click(f.row('settings.account.reLoginAs name=王五'))
+  await f.refreshBranding()
+  assert.equal(document.title, '另一产品 · 另一团队')
+  assert.ok(!f.text().includes('长亭科技'))
+  await f.click(f.button('login.cancel'))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+})
 
 test('本机账号列在登录页上，没有凭证的那个说明要重新登录', async t => {
   const f = await fixture(t)

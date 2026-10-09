@@ -1,0 +1,14 @@
+# apps/web/src/app/shell/
+
+> L2 | 父级: [guidelines.md](../../../guidelines.md)
+
+成员清单：
+
+- `AppShell.tsx`：组合工作台布局与账号订阅；独立同步窗口标题，不依赖侧栏是否挂载。
+- `AppSidebar.tsx`：会话导航、项目操作与批量选择；品牌与项目重命名表单委托给子组件。
+- `GlobalHotkeys.tsx`：绑定工作台导航、设置和上下文面板快捷键。
+- `NameDialog.tsx`：项目名称表单；接收保存动作，不读取业务 store。
+- `SidebarBrand.tsx`：展示侧栏产品名与团队名；长名称截断，保留完整提示。
+- `sidebar.css`：定义侧栏折叠、悬停、菜单与会话行状态样式。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

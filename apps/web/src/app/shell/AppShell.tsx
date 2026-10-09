@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话投影、品牌状态、导航与工作区面板组件。
+ * [OUTPUT]: 提供工作台布局与当前账号的窗口标题同步。
+ * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useRef, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
@@ -13,11 +19,14 @@ import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 import { BillingSync } from '@/features/billing/BillingSync'
+import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
 // 桌面端由 main.tsx 的 .app-titlebar 充当标题栏，这里只按 --titlebar-height 让出高度。
 // 会话页通过 header 展开面板，新建页只保留收起侧栏后的展开按钮。
 export function AppShell() {
+  const branding = useBranding()
+  useBrandingTitle(branding)
   const { isOpen: settingsOpen, section: settingsSection } = useSettingsDialog()
   const ready = useSessions(s => s.ready)
   const billingActive = useSessions(s => s.sessions.some(session => session.status === 'running') || Object.values(s.views).some(view => view.tasks?.some(task => task.status === 'running')))

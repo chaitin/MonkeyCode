@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
+ * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主及共享品牌契约。
+ * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 宿主能力接口。前端只依赖这个接口；Electron 的 preload 实现它并挂到 window.monkeyai，
 // 浏览器版没有宿主，用 createBrowserHost() 的降级实现。
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
@@ -5,6 +11,8 @@
 
 import type { BrowserHost, HtmlPreviewHost, TerminalHost, WorkspaceScope } from './workspace'
 import type { BrowserControlHost } from './browser-control'
+import { readServerBranding, type Branding } from './branding.ts'
+export { DEFAULT_BRANDING, readServerBranding, type Branding } from './branding.ts'
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
 export { browserUrl } from './browser-url.ts'
@@ -180,6 +188,8 @@ export interface HostApi {
   /** 浅合并写入，返回合并后的全量 */
   setPrefs(patch: Prefs): Promise<Prefs>
   getAuthStatus(): Promise<AuthStatus>
+  /** 读取指定服务器的公开品牌；无需登录，读取失败返回 null。 */
+  getBranding(server: ServerConfig): Promise<Branding | null>
   /**
    * 登录到指定服务器。宿主负责整个流程：在 127.0.0.1 上临时监听回调、用系统浏览器打开授权页、
    * PKCE 换 token、拉用户信息、凭证加密落盘。前端只拿到结果；登录成功即创建或激活对应账号的 profile。
@@ -350,6 +360,7 @@ export function createBrowserHost(): HostApi {
       return next
     },
     getAuthStatus: async () => statusOf(readAccounts()),
+    getBranding: server => readServerBranding(server.url),
     login: async (server) => {
       const user: AuthUser = { id: 'demo', name: 'Demo User' }
       const f = readAccounts()

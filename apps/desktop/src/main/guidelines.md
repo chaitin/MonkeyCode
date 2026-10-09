@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `accounts.ts`：串行协调账号变更并通知 runtime；仅用户登录的安全存储前置检查失败请求恢复指引。
+- `accounts.ts`：串行协调账号变更并通知 runtime；仅用户登录的安全存储前置检查失败请求恢复指引；公开品牌 IPC 无需凭据。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：实现 browser-host 的模块边界；入口 browserTabId、BrowserHostOptions、uniqueDownloadPath、BrowserHost。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。

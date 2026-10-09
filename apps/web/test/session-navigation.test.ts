@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖侧栏、路由和流式会话替身。
+ * [OUTPUT]: 验证持续流式更新时导航能同步提交。
+ * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -37,7 +43,7 @@ test('sidebar navigation commits before the click returns while another session 
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
-    '@/entities/account/store': { useAuth: { getState: () => ({ hydrate: async () => {} }) } },
+    '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null }), { getState: () => ({ hydrate: async () => {} }) }) },
     '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
     '@/shared/i18n': { initI18n: async () => {} },
     './compose': { composeStores() {} },

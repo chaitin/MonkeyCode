@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron IPC 与 HostApi 宿主契约。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括登录前的品牌查询。
+ * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
 
@@ -19,6 +25,7 @@ const host: HostApi = {
   getPrefs: () => ipcRenderer.invoke('prefs:get'),
   setPrefs: (patch: Prefs) => ipcRenderer.invoke('prefs:set', patch),
   getAuthStatus: () => ipcRenderer.invoke('auth:status'),
+  getBranding: (server: ServerConfig) => ipcRenderer.invoke('auth:branding', server),
   login: (server: ServerConfig) => ipcRenderer.invoke('auth:login', server),
   cancelLogin: () => ipcRenderer.invoke('auth:cancelLogin'),
   logout: () => ipcRenderer.invoke('auth:logout'),

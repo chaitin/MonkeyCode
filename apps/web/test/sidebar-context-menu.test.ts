@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖侧栏组件、会话 store 与 DOM 替身。
+ * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离。
+ * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -47,7 +53,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
-    '@/entities/account/store': { useAuth: { getState: () => ({ hydrate: async () => {} }) } },
+    '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null }), { getState: () => ({ hydrate: async () => {} }) }) },
     '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
     '@/shared/i18n': { initI18n: async () => {} },
     './compose': { composeStores() {} },

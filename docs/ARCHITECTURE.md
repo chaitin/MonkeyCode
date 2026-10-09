@@ -251,6 +251,8 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
 
+品牌使用公开接口 `GET /api/auth/v1/branding`，响应直接返回 `{product_name, workspace_name}`。登录前由 `HostApi.getBranding` 查询；Electron 主进程发起不带凭据的请求，不依赖 runtime。请求禁用 HTTP 缓存，错误状态立即取消响应体。前端按服务器地址保存内存缓存；登录页优先跟随待登录历史账号，否则跟随输入草稿，工作台跟随当前账号。成功结果复用一分钟；失败保留同服务器缓存，不延长新鲜期，首次失败显示默认品牌。返回窗口或网络恢复时重新查询。产品名和团队名用于登录页、侧栏、首页、账号设置和窗口标题。安装包名称、应用 ID、钥匙串与数据目录不随品牌变化。
+
 模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。
 `models[].id` 用于客户端引用，`models[].model` 用于网关调用（统一成 `上游型号@资源id` 后送入引擎），`display_name` 可重复。
 目录里还有对话之外的模型：生图模型是 `kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0，供生图这类模式使用。它们**保留在目录里**，在设置页的模型列表中标出用途，但不参与对话——`isChatModel()`（`@monkeyai/protocol/models`）是唯一判定，模型选择器、默认模型、专家默认模型和 `runtimeConfig()` 都只认它。完全不认识的 `kind` 或协议逐条跳过并记一次日志；身份字段缺失或重复、以及对话模型的容量非法仍然让整份目录作废，不提交新版本。

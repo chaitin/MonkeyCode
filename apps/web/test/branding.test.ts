@@ -1,0 +1,147 @@
+/**
+ * [INPUT]: 依赖品牌实体、侧栏品牌组件、可控宿主与 DOM 替身。
+ * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试及网络恢复。
+ * [POS]: 桌面品牌前端回归；用迟到响应覆盖切换账号的竞态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import type { Branding, ServerConfig } from '@monkeyai/host-bridge'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const serverA: ServerConfig = { kind: 'private', url: 'https://a.invalid' }
+const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
+const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技' }
+const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队' }
+
+function fixture(t: TestContext) {
+  const dom = createMarkdownDom()
+  const requests: { server: ServerConfig; resolve: (value: Branding | null) => void; reject: (error: Error) => void }[] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
+    '@monkeyai/ui/components/sidebar': {
+      SidebarHeader: ({ children, ...props }: React.HTMLAttributes<HTMLElement>) => React.createElement('header', props, children),
+      SidebarTrigger: () => React.createElement('button', null, 'sidebar'),
+    },
+  })
+  const { useAuth } = loader.load(loader.source('entities/account/store.ts'))
+  const { useBranding, useBrandingTitle } = loader.load(loader.source('entities/branding/useBranding.ts'))
+  const { useBrandingStore } = loader.load(loader.source('entities/branding/store.ts'))
+  const { SidebarBrand } = loader.load(loader.source('app/shell/SidebarBrand.tsx'))
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  function Probe({ server, debounce = 0 }: { server?: ServerConfig | null; debounce?: number }) {
+    const branding: Branding = useBranding(server, debounce)
+    useBrandingTitle(branding)
+    return React.createElement('p', null, `${branding.productName}/${branding.workspaceName}`)
+  }
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  return {
+    requests, useBrandingStore, useAuth,
+    text: () => container.textContent ?? '',
+    async select(server: ServerConfig | null) {
+      await React.act(async () => { useAuth.setState({ account: server ? { id: server.url, server } : null }) })
+    },
+    async render(server?: ServerConfig | null, debounce = 0) {
+      await React.act(async () => root.render(React.createElement(Probe, { server, debounce })))
+    },
+    async renderSidebar() {
+      await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(SidebarBrand), React.createElement(Probe))))
+    },
+  }
+}
+
+test('侧栏产品与团队同步窗口标题；多个组件合并一次读取', async t => {
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.renderSidebar()
+  assert.equal(f.requests.length, 1)
+  assert.equal(document.title, 'MonkeyAI')
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  assert.ok(f.text().includes('百智办公'))
+  assert.ok(f.text().includes('长亭科技'))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+})
+
+test('切换服务器立即回退；旧请求晚到不覆盖新团队，退出清除展示', async t => {
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.renderSidebar()
+  await f.select(serverB)
+  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(f.requests.length, 2)
+  await React.act(async () => f.requests[1]!.resolve(brandB))
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  assert.equal(document.title, '另一产品 · 另一团队')
+  assert.ok(!f.text().includes('长亭科技'))
+  await f.select(serverA)
+  assert.equal(document.title, '百智办公 · 长亭科技')
+  assert.equal(f.requests.length, 2, '同服务器缓存仍可复用')
+  await f.select(null)
+  assert.equal(document.title, 'MonkeyAI')
+  assert.ok(!f.text().includes('长亭科技'))
+})
+
+test('登录地址输入防抖，清空地址不沿用已有账号的品牌', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(t)
+  await f.select(serverA)
+  await f.render(serverA, 300)
+  await f.render(serverB, 300)
+  assert.equal(f.requests.length, 0)
+  await React.act(async () => t.mock.timers.tick(300))
+  assert.deepEqual(f.requests.map(request => request.server.url), [serverB.url])
+  await React.act(async () => f.requests[0]!.resolve(brandB))
+  await f.render(null, 300)
+  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(f.text(), 'MonkeyAI/')
+})
+
+test('重新聚焦刷新品牌，失败保留同服务器缓存且不阻塞界面', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const f = fixture(t)
+  await f.render(serverA)
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  const focus = () => window.dispatchEvent(new window.Event('focus'))
+  await React.act(async () => { focus() })
+  assert.equal(f.requests.length, 1)
+  t.mock.timers.tick(60_000)
+  await React.act(async () => { focus() })
+  assert.equal(f.requests.length, 2)
+  await React.act(async () => f.requests[1]!.reject(new Error('offline')))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+  t.mock.timers.tick(60_000)
+  await React.act(async () => { focus() })
+  await React.act(async () => f.requests[2]!.resolve({ productName: '新产品', workspaceName: '' }))
+  assert.equal(document.title, '新产品')
+})
+
+for (const failure of ['null', 'error'] as const) {
+  test(`首次读取失败（${failure}）后立即重新聚焦可以恢复品牌`, async t => {
+    const f = fixture(t)
+    await f.render(serverA)
+    await React.act(async () => {
+      if (failure === 'null') f.requests[0]!.resolve(null)
+      else f.requests[0]!.reject(new Error('offline'))
+    })
+    assert.equal(document.title, 'MonkeyAI')
+    await React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
+    assert.equal(f.requests.length, 2, '失败不能被当作新鲜品牌，阻止立即重试')
+    await React.act(async () => f.requests[1]!.resolve(brandA))
+    assert.equal(document.title, '百智办公 · 长亭科技')
+  })
+}
+
+test('网络恢复时，保持前台的窗口也重试品牌查询', async t => {
+  const f = fixture(t)
+  await f.render(serverA)
+  await React.act(async () => f.requests[0]!.resolve(null))
+  await React.act(async () => { window.dispatchEvent(new window.Event('online')) })
+  assert.equal(f.requests.length, 2)
+  await React.act(async () => f.requests[1]!.resolve(brandA))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+})

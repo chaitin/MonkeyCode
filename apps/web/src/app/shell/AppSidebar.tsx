@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand 和名称表单。
+ * [OUTPUT]: 提供会话导航、项目操作、批量选择和设置入口。
+ * [POS]: 工作台侧栏组合层；品牌展示与项目名称表单由子组件承担。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -24,7 +30,8 @@ import {
   Search01Icon,
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
+import { SidebarBrand } from './SidebarBrand'
+import { NameDialog } from './NameDialog'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,14 +54,12 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarInput,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  SidebarTrigger,
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
@@ -399,11 +404,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
-      <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
-        <BrandLogo alt="" className="size-5 rounded-[5px]" draggable={false} />
-        <span className="text-sm font-semibold">{t('app.name')}</span>
-        <SidebarTrigger className="ml-auto" />
-      </SidebarHeader>
+      <SidebarBrand />
 
       <SidebarContent
         className="sidebar-content"
@@ -736,54 +737,6 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
         </DropdownMenuContent>
       </DropdownMenu>
     </SidebarMenuItem>
-  )
-}
-
-/** 只改一个名字的弹窗；会话那个绑定了 SessionSummary，项目用这个 */
-function NameDialog({ title, value, open, onClose, onSave }: { title: string; value: string; open: boolean; onClose: () => void; onSave: (name: string) => Promise<void> }) {
-  const { t } = useTranslation()
-  const [name, setName] = useState(value)
-  const [busy, setBusy] = useState(false)
-  // 受控打开：每次换目标就把当前名字填回去
-  useEffect(() => {
-    if (open) setName(value)
-  }, [open, value])
-  const submit = async () => {
-    const next = name.trim()
-    if (!next) return
-    setBusy(true)
-    try {
-      await onSave(next)
-      onClose()
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
-          className="flex flex-col gap-4"
-        >
-          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={busy || !name.trim()}>
-              {t('common.save')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }
 

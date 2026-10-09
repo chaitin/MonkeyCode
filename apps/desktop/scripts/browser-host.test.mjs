@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖内置浏览器宿主和窗口替身。
+ * [OUTPUT]: 验证页面键盘、重载与设计页签生命周期。
+ * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -16,7 +22,7 @@ const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 function loadModule(path, dependencies = {}) {
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module)
   return module.exports
 }
 

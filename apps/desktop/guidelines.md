@@ -16,5 +16,6 @@
 
 - [scripts/guidelines.md](scripts/guidelines.md)
 - [src/main/guidelines.md](src/main/guidelines.md)
+- [src/preload/guidelines.md](src/preload/guidelines.md)
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

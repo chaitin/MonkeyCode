@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消。
+- `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 - `accounts.test.mjs`：验证账号凭据生命周期；后台密钥重试保持静默，仅用户登录请求恢复指引。
 - `after-pack.cjs`：本目录的配置或资源文件。

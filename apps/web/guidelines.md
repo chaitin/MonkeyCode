@@ -14,9 +14,18 @@
 
 子模块：
 
+- [src/app/shell/guidelines.md](src/app/shell/guidelines.md)
+- [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
+- [src/pages/guidelines.md](src/pages/guidelines.md)
+- [src/shared/i18n/guidelines.md](src/shared/i18n/guidelines.md)
 - [src/features/reporting/guidelines.md](src/features/reporting/guidelines.md)
 - [src/pages/settings/sections/guidelines.md](src/pages/settings/sections/guidelines.md)
 - [src/services/reporting/guidelines.md](src/services/reporting/guidelines.md)
 - [src/shared/i18n/locales/guidelines.md](src/shared/i18n/locales/guidelines.md)
+- [test/guidelines.md](test/guidelines.md)
+
+产品名和团队名按服务器地址读取公开品牌接口。
+登录页、侧栏、首页、账号设置和窗口标题共用品牌实体。
+品牌失败不阻塞登录；安装包身份和设备数据目录保持稳定。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,8 +1,16 @@
+/**
+ * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
+ * [OUTPUT]: 验证面板切换保留草稿，侧栏未挂载时标题仍跟随账号。
+ * [POS]: 工作台组合层回归；会话与原生视图由替身隔离。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import { create } from 'zustand'
+import { createSourceLoader } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 
@@ -44,6 +52,11 @@ const panels = await import('react-resizable-panels')
 let visible = false
 const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
 const Empty = () => null
+const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
+const brandingLoader = createSourceLoader({
+  '@/entities/account/store': { useAuth: brandingAuth },
+  '@/services/host': { host: { getBranding: async ({ url }: { url: string }) => ({ productName: url === 'https://a.invalid' ? '百智办公' : '另一产品', workspaceName: '团队' }) } },
+})
 const dependencies: Record<string, unknown> = {
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
@@ -53,6 +66,7 @@ const dependencies: Record<string, unknown> = {
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
+  '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: Empty },
@@ -114,3 +128,14 @@ for (const initiallyVisible of [false, true]) {
     assert.deepEqual(layout(), { conversation: 100 })
   })
 }
+
+test('侧栏内容未挂载时，工作台标题仍随账号服务器切换', async t => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  document.title = 'MonkeyAI'
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  assert.equal(document.title, '百智办公 · 团队')
+  await React.act(async () => { brandingAuth.setState({ account: { server: { kind: 'private', url: 'https://b.invalid' } } }) })
+  assert.equal(document.title, '另一产品 · 团队')
+})

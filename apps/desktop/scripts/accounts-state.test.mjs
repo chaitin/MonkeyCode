@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号索引、凭据与主进程模块替身。
+ * [OUTPUT]: 验证账号缓存热路径、迁移与并发退出行为。
+ * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -21,7 +27,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 function loadModule(path, dependencies = {}) {
   const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module)
   return module.exports
 }
 

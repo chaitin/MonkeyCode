@@ -1,0 +1,19 @@
+# packages/host-bridge/src/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `branding.ts`：无凭据读取公开品牌根对象；禁用 HTTP 缓存，限制响应与超时，错误响应取消后返回 null。
+- `browser-control.ts`：定义系统浏览器连接、授权、控制与状态订阅接口。
+- `browser-url.ts`：校验浏览器目标 URL，拒绝非网页协议。
+- `hotkeys.ts`：以物理键位规范化快捷键；宿主与前端共用匹配规则。
+- `index.ts`：导出 HostApi 与账号契约；提供浏览器降级宿主，品牌查询共用 branding.ts。
+- `workspace.ts`：定义按账号和会话归属的浏览器、HTML 预览与终端接口。
+
+公开品牌使用 `GET /api/auth/v1/branding`。
+响应字段为 `product_name` 和 `workspace_name`。
+Electron 由主进程请求，渲染进程只经 HostApi 查询。
+该接口不依赖账号、OAuth 或运行时。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

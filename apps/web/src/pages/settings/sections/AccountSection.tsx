@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号状态、登录流程与统计状态组件。
+ * [INPUT]: 依赖账号与品牌状态、登录流程及统计状态组件。
  * [OUTPUT]: 提供账号设置页面。
  * [POS]: 组合账号操作和组织统计说明。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,6 +21,7 @@ import {
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
+import { useBranding } from '@/entities/branding/useBranding'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { ReportingStatus } from '@/features/reporting/ReportingStatus'
@@ -51,6 +52,7 @@ function confirmText(confirming: { kind: 'switch' | 'remove'; account: AccountSu
 // 让设置停在这一页，新账号在列表里标着"当前"。
 export function AccountSection() {
   const { t } = useTranslation()
+  const { workspaceName } = useBranding()
   const navigate = useNavigate()
   const ready = useSessions(s => s.ready)
   const account = useAuth((s) => s.account)
@@ -96,6 +98,10 @@ export function AccountSection() {
         <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
           <dt className="text-muted-foreground">{t('settings.account.user')}</dt>
           <dd>{account?.user.name ?? t('settings.account.notLoggedIn')}</dd>
+          {workspaceName && <>
+            <dt className="text-muted-foreground">{t('branding.team')}</dt>
+            <dd className="min-w-0 break-words">{workspaceName}</dd>
+          </>}
           <dt className="text-muted-foreground">{t('settings.account.server')}</dt>
           <dd>
             {account ? (
