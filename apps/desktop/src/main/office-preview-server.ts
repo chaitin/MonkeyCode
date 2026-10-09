@@ -11,6 +11,9 @@ import { ErrorCode } from '@monkeyai/protocol'
 // main 生成随机 token 作为唯一参数交过去，服务绑 127.0.0.1:0 并在 stdout 报一行 {"event":"ready","port"}，
 // 之后页面经 baseUrl/p/<id>?t=<token> 与它通信。崩溃后按和 runtime 一样的指数退避重启，连续失败熔断，
 // 退出时杀掉。二进制定位见 runtime-bin.ts。
+//
+// 开发版（!app.isPackaged）固定端口与 token，方便直接用浏览器打开预览页调试；
+// 打包版每次随机，token 不进日志、不落盘。可用 MONKEYAI_OFFICE_PREVIEW_PORT / MONKEYAI_OFFICE_PREVIEW_TOKEN 覆盖。
 
 export interface OfficePreviewEndpoint {
   baseUrl: string
@@ -19,6 +22,9 @@ export interface OfficePreviewEndpoint {
 
 /** 强杀后等待退出事件的上限（退出处理里只粗略等待，不阻塞退出） */
 const READY_TIMEOUT_MS = 15_000
+/** 开发版固定端口；避开独立 mso-preview-server 的默认 18080 */
+const DEV_PORT = 18091
+const DEV_TOKEN = 'monkeyai-office-preview-dev'
 
 let child: ChildProcess | null = null
 let endpoint: OfficePreviewEndpoint | null = null
@@ -63,6 +69,12 @@ function previewEnv(bin: string): NodeJS.ProcessEnv {
   return env
 }
 
+/** 开发版的固定端口；环境变量可覆盖，非法值退回默认 */
+function devPort(): string {
+  const value = Number(process.env.MONKEYAI_OFFICE_PREVIEW_PORT)
+  return Number.isInteger(value) && value > 0 && value <= 65535 ? String(value) : String(DEV_PORT)
+}
+
 /** ready 行里的端口；格式不对按没有处理 */
 function endpointFor(port: unknown, token: string): OfficePreviewEndpoint | null {
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
@@ -71,7 +83,8 @@ function endpointFor(port: unknown, token: string): OfficePreviewEndpoint | null
 
 function start(): void {
   if (child || stopping || timer) return
-  const token = randomBytes(24).toString('hex')
+  const dev = !app.isPackaged
+  const token = dev ? process.env.MONKEYAI_OFFICE_PREVIEW_TOKEN || DEV_TOKEN : randomBytes(24).toString('hex')
   let bin: string
   try {
     bin = officePreviewBin()
@@ -79,7 +92,10 @@ function start(): void {
     settleReadyWaiters(error instanceof Error ? error : new Error(ErrorCode.officePreviewUnavailable))
     return
   }
-  const proc = spawn(bin, [token], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: previewEnv(bin) })
+  const env = previewEnv(bin)
+  // 服务默认绑 0（系统分配端口）；开发版固定端口，页面地址稳定，便于直接在浏览器打开
+  if (dev) env.PREVIEW_PORT = devPort()
+  const proc = spawn(bin, [token], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env })
   child = proc
   proc.stderr?.on('data', (data: Buffer) => console.warn('[office-preview] ' + String(data).trim()))
   let pending = ''

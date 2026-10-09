@@ -164,6 +164,8 @@ export class OfficePreviewHost {
     const { baseUrl, token } = await ensureOfficePreview()
     const id = randomUUID().replace(/-/g, '')
     const url = `${baseUrl}/p/${id}?t=${token}`
+    // 开发版打一行预览页地址：端口与 token 固定，可直接在浏览器里打开调试
+    if (!app.isPackaged) console.log(`[office-preview] ${url}`)
     const origin = new URL(baseUrl).origin
     const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
     const preview: Preview = { ...scope, owner, id, view, visible: false }

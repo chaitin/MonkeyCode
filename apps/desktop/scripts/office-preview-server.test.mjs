@@ -23,7 +23,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture(binPath = '/bin/office-preview-server') {
+function fixture(binPath = '/bin/office-preview-server', { packaged = true } = {}) {
   const children = []
   class Child extends EventEmitter {
     stdout = new EventEmitter()
@@ -38,7 +38,7 @@ function fixture(binPath = '/bin/office-preview-server') {
   const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
   const appEvents = new Map()
   const module = loadModule(join(desktop, 'office-preview-server.ts'), {
-    electron: { app: { on: (name, handler) => appEvents.set(name, handler) } },
+    electron: { app: { isPackaged: packaged, on: (name, handler) => appEvents.set(name, handler) } },
     'node:child_process': childProcess,
     './restart-policy': loadModule(join(desktop, 'restart-policy.ts')),
     './runtime-bin': { officePreviewBin: () => binPath },
@@ -57,6 +57,7 @@ test('spawns with a fresh positional token, reads the ready port, and backs off 
   assert.equal(child.args.length, 1, 'the token is positional')
   assert.match(child.args[0], /^[a-f0-9]{48}$/)
   assert.deepEqual(child.options.stdio, ['ignore', 'pipe', 'pipe'])
+  assert.equal(child.options.env.PREVIEW_PORT, undefined, 'packaged builds let the OS pick the port')
   child.ready(54321)
   assert.deepEqual(await first, { baseUrl: 'http://127.0.0.1:54321', token: child.args[0] })
   assert.deepEqual(f.module.officePreviewEndpoint(), { baseUrl: 'http://127.0.0.1:54321', token: child.args[0] })
@@ -120,6 +121,17 @@ test('omits the font map env when no map is bundled', async () => {
   assert.equal(child.options.env.DISABLE_REMOTE_FONTS, '1')
   child.ready(41001)
   await first
+})
+
+test('dev builds pin the port and token so the preview page can be opened by hand', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const f = fixture('/bin/office-preview-server', { packaged: false })
+  const first = f.module.ensureOfficePreview()
+  const child = f.children[0]
+  assert.equal(child.args[0], 'monkeyai-office-preview-dev')
+  assert.equal(child.options.env.PREVIEW_PORT, '18091')
+  child.ready(18091)
+  assert.deepEqual(await first, { baseUrl: 'http://127.0.0.1:18091', token: 'monkeyai-office-preview-dev' })
 })
 
 test('before-quit stops the supervised process', async () => {
