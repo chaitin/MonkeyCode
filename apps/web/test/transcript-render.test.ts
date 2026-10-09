@@ -45,7 +45,7 @@ test('prototype style question is not rendered as a second question card', async
   const view = {
     ...emptyView('s', '/w'),
     design: { designType: 'prototype' },
-    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。' }] }],
+    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。设计系统「Arc Browser」：现代产品界面。' }] }],
     question: { requestId: 'q', questions: [{ header: '视觉风格', question: '请选择落地页的视觉风格', options: [{ label: '自然花艺', description: '奶油白' }], multiSelect: false }], resolve: () => {} },
   } as SessionView
   useSessions.setState({ views: { s: view } })
@@ -54,10 +54,10 @@ test('prototype style question is not rendered as a second question card', async
   assert.equal(container.querySelector('[data-interaction="question"]'), null)
   assert.equal(container.querySelector('.design-style-suggestions'), null)
   const message = container.querySelector('[data-message-id="u"]')!
-  const note = message.querySelector('[role="note"]')
-  assert.equal(note?.getAttribute('title'), '视觉风格「Aurora dark」：深色渐变。')
-  assert.equal(note?.classList.contains('message-context-chip'), true)
-  assert.equal(note?.compareDocumentPosition(message.querySelector('.bg-primary')!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  const preferenceNotes = [...message.querySelectorAll('[aria-label^="design.preference.header"]')]
+  assert.deepEqual(preferenceNotes.map(note => note.getAttribute('title')), ['视觉风格「Aurora dark」：深色渐变。', '设计系统「Arc Browser」：现代产品界面。'])
+  assert.equal(preferenceNotes.every(note => note.classList.contains('message-context-chip')), true)
+  assert.equal(preferenceNotes[0]?.compareDocumentPosition(message.querySelector('.bg-primary')!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   assert.equal(message.textContent?.includes('设计花卉网站'), true)
   assert.equal(message.querySelector('.bg-primary')?.textContent?.includes('本次设计偏好'), false)
   const bubble = message.querySelector('.bg-primary')!

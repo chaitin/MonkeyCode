@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
+import { withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
 
 test('initial prototype and slide-deck messages carry selected design resources', () => {
   const style = '视觉风格「温暖工坊」。'
@@ -13,6 +13,13 @@ test('initial prototype and slide-deck messages carry selected design resources'
   assert.equal(
     withInitialDesignPreferences('制作官网', 'prototype', '设计偏好：', style, system),
     '制作官网\n\n设计偏好：视觉风格「温暖工坊」。设计系统「Linear」。',
+  )
+})
+
+test('follow-up slide-deck messages carry switched style and design system tags', () => {
+  assert.equal(
+    withDesignPreferences('把封面调整得更简洁', 'slide_deck', '设计偏好：', '视觉风格「瑞士极简」。', '设计系统「Arc Browser」。'),
+    '把封面调整得更简洁\n\n设计偏好：视觉风格「瑞士极简」。设计系统「Arc Browser」。',
   )
 })
 

@@ -132,11 +132,14 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
   const [items, setItems] = useState<DesignCatalogItem[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [resolvedSystem, setResolvedSystem] = useState<DesignCatalogItem | null>(null)
   const load = useSessions(state => state.designCatalog)
   const { t, i18n } = useTranslation()
   const label = t(resource === 'style' ? 'design.resource.style' : 'design.resource.system')
+  const selectedId = selected?.ref.id
+  const effectiveSelected = resource === 'design-system' && resolvedSystem?.ref.id === selectedId ? resolvedSystem : selected
   const displayItem = (item: DesignCatalogItem) => localizedResource(item, resource, i18n.language)
-  const selectedDisplay = selected ? displayItem(selected) : null
+  const selectedDisplay = effectiveSelected ? displayItem(effectiveSelected) : null
   const queryType = styleTypeOf(query)
   const activeType = queryType ?? typeFilter
   const visible = items.filter(item => {
@@ -147,6 +150,17 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
     return `${item.name} ${item.description} ${item.category ?? ''} ${display.name} ${display.description} ${typeLabel?.zh ?? ''} ${typeLabel?.en ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   })
   useEffect(() => { setTypeFilter(context ?? '') }, [context])
+  useEffect(() => {
+    if (resource !== 'design-system' || !selected) {
+      setResolvedSystem(null)
+      return
+    }
+    let active = true
+    void loadBundledDesignSystems().then(systems => {
+      if (active) setResolvedSystem(systems.find(item => item.ref.id === selectedId) ?? null)
+    })
+    return () => { active = false }
+  }, [resource, selectedId])
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
@@ -197,7 +211,7 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
   }, [open, resource, load])
   return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
     <button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} title={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} onClick={() => setOpen(value => !value)}>
-      {selected ? resource === 'design-system' && selected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{selected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(selected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== selected.ref.id ? selectedDisplay.name : label}</span> : label}
+      {effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(effectiveSelected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}
       {compact && <span className="design-resource-chevron" aria-hidden="true" />}
     </button>
     {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>

@@ -1,4 +1,4 @@
-export function withInitialDesignPreferences(
+export function withDesignPreferences(
   text: string,
   designType: string | undefined,
   header: string,
@@ -8,3 +8,5 @@ export function withInitialDesignPreferences(
   if ((designType !== 'prototype' && designType !== 'slide_deck') || (!style && !designSystem)) return text
   return `${text}\n\n${header}${style}${designSystem}`
 }
+
+export const withInitialDesignPreferences = withDesignPreferences

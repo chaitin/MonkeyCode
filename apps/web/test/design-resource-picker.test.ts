@@ -64,6 +64,23 @@ test('style search matches a type label instead of returning nothing', async t =
   assert.match(document.body.textContent ?? '', /学术研究/)
 })
 
+test('design system picker resolves a saved reference into its selected system metadata', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
+  const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const selected = { ref: { kind: 'design-system', id: 'arc', version: 'saved', digest: 'sha256:saved' }, name: 'arc', description: '' }
+  await React.act(async () => root.render(React.createElement(DesignResourcePicker, { resource: 'design-system', selected, onSelect: () => {} })))
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  const trigger = container.querySelector<HTMLButtonElement>('.design-resource-trigger')!
+  assert.equal(trigger.getAttribute('aria-label'), 'Design system：Arc Browser')
+  assert.ok((trigger.querySelector('.design-resource-selected-colors')?.children.length ?? 0) >= 2)
+})
+
 test('design system picker lists bundled systems, not visual styles', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

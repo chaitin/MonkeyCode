@@ -29,6 +29,7 @@ import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { userMessageBody } from '@/features/sessions/transcript'
+import { withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
@@ -214,8 +215,8 @@ export function SessionPage() {
       }
     })().catch(error => toast.error(errorMessage(error)))
   }
-  const preferenceText = (chosenStyle: DesignCatalogItem | null, chosenSystem: DesignCatalogItem | null) =>
-    `${chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''}${chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), path: `${view.design?.localDesignPath}/resources/design-systems/${chosenSystem.ref.id}` }) : ''}`
+  const stylePreference = (chosenStyle: DesignCatalogItem | null) => chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''
+  const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), path: `${view.design?.localDesignPath}/resources/design-systems/${chosenSystem.ref.id}` }) : ''
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">
@@ -280,8 +281,7 @@ export function SessionPage() {
                 else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
                 else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
                 if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
-                const preferences = isPrototype ? preferenceText(style, designSystem) : ''
-                await send(view.id, preferences ? `${text}\n\n本次设计偏好：${preferences}` : text, files, view.design ? selected : undefined)
+                await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
               }}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
