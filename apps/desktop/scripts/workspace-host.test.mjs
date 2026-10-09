@@ -50,6 +50,12 @@ function fixture() {
   return { calls, window, windowListeners, contentsListeners, removal: (...args) => removal(...args) }
 }
 
+test('the main page forwards preview keys when focus leaves the native view', () => {
+  const f = fixture()
+  f.contentsListeners['before-input-event']({}, { type: 'keyDown', key: 'ArrowRight' })
+  assert.deepEqual(f.calls, [['owner.send', 'workspace:html-preview:turn', 1]])
+})
+
 test('a main-frame navigation such as reload hides the browser pages and drops the previews of that window only', () => {
   const f = fixture()
   f.contentsListeners['did-navigate']()

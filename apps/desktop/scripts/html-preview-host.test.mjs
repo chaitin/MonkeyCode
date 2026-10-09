@@ -82,7 +82,7 @@ function fixture() {
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 const alive = views => views.filter(view => !view.destroyed).length
 
-test('interactive HTML keeps game keys; only an explicit slide preview consumes page turns', async () => {
+test('interactive HTML keeps game keys; an explicit slide preview forwards page turns without breaking the key cycle', async () => {
   const f = fixture(), window = f.owner(1)
   const url = await f.host.create(window, scope, '/snake.html', '<canvas></canvas>')
   const area = { x: 0, y: 0, width: 400, height: 300 }
@@ -98,7 +98,7 @@ test('interactive HTML keeps game keys; only an explicit slide preview consumes 
 
   f.host.show(window, url, area, true)
   for (const [key, delta] of [['ArrowRight', 1], ['ArrowLeft', -1], [' ', 1]]) {
-    assert.equal(input(key), true)
+    assert.equal(input(key), false)
     assert.deepEqual(window.sent.at(-1), ['workspace:html-preview:turn', delta])
   }
   assert.equal(input('ArrowRight', { meta: true }), false)

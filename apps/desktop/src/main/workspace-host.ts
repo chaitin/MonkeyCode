@@ -14,6 +14,7 @@ import { bindEmbeddedBrowser } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { exportSlideDeck } from './pptx-export'
+import { consumePreviewPageTurn } from './preview-page-turn'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -200,6 +201,11 @@ export function setupWorkspaceHost() {
   return {
     attach(owner: BrowserWindow) {
       const id = owner.id
+      // 焦点在主页面时也统一转成翻页事件；具体设计页面负责判断当前是否为激活的幻灯片。
+      owner.webContents.on('before-input-event', (_event, input) => {
+        const turn = consumePreviewPageTurn(input)
+        if (turn) owner.webContents.send('workspace:html-preview:turn', turn)
+      })
       // 主页面重新加载（Cmd+R、开发时整页刷新）后，新页面不认识之前显示的原生视图，也没人再去藏它们：
       // 浏览器页面先藏起来等工作区再打开，预览视图的地址已经丢了，直接释放。终端按会话保留，不受影响。
       owner.webContents.on('did-navigate', () => {

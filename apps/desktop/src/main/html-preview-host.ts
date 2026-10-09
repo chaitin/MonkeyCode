@@ -59,7 +59,7 @@ export class HtmlPreviewHost {
       const turn = preview.visible && preview.pageTurns ? consumePreviewPageTurn(input) : null
       if (turn) {
         owner.webContents.send('workspace:html-preview:turn', turn)
-        event.preventDefault()
+        // 导航会立刻替换预览；拦截 keyDown 会让 Chromium 丢失完整按键周期，后续按键不再送达。
         return
       }
       if (forwardHotkey(owner, input)) event.preventDefault()

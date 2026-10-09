@@ -66,3 +66,4 @@ Use this skill as the post-generation pass for an existing design. It should not
 - Pair with `design-taste-frontend` or `gpt-taste` for stronger anti-slop redesign work.
 - Pair with `emilkowalski-motion` or GSAP skills for motion-specific polish.
 - Pair with `imagegen-frontend-web` when the artifact needs generated image assets rather than CSS-only decoration. Use only the Media MCP tools actually exposed in the session; do not assume video, audio, or general image-completion support.
+

@@ -37,7 +37,7 @@
 
 调用 `canvas_prepare_pptx`，由 Host 按当前画布已提交节点的 `slide_index` 生成 `slide-manifest.json` 并返回 `manifest_path`。不要手写清单。导出器拒绝不连续页码和工作区外路径。所有图片必须已导入对应 Artifact；禁止远程图片资源。
 
-画布工具栏的「导出 PPTX」优先调用 `monkeyai-design/canvas_prepare_pptx` 生成清单，再由主进程离屏 `BrowserWindow`（Electron 自带 Chromium）完成 HTML 读取、DOM 样式计算和 PPTX 组装；主进程或 preload 尚未更新、以及 Web 版运行时，页面会用同一套 `dom-to-pptx` 引擎直接生成下载文件。两条路径都不要求用户安装 `playwright`、Chromium 或 Chrome。`export_editable_pptx.mjs` 仅作为开发/CI 导出器；开发环境可设置 `MONKEYAI_PPT_CHROMIUM`，缺少依赖时报 blocker，不能转化为让用户手动执行 `playwright install`。
+画布工具栏的「导出 PPTX」优先调用 `designCanvasExportPptx` 生成清单，再由主进程离屏 `BrowserWindow`（Electron 自带 Chromium）完成 HTML 读取、DOM 样式计算和 PPTX 组装；主进程或 preload 尚未更新、以及 Web 版运行时，页面会用同一套 `dom-to-pptx` 引擎直接生成下载文件。两条路径都不要求用户安装 `playwright`、Chromium 或 Chrome。`export_editable_pptx.mjs` 仅作为开发/CI 导出器；开发环境可设置 `MONKEYAI_PPT_CHROMIUM`，缺少依赖时报 blocker，不能转化为让用户手动执行 `playwright install`。
 
 导出器先逐页在隔离的浏览器里读取 HTML 和计算样式，阻止外部网络请求，然后将页面合成临时 deck，通过 MIT 授权 `dom-to-pptx` 导出 PowerPoint 原生文本和图形。临时文件不作为创作来源。输出文件必须位于工作区。
 
