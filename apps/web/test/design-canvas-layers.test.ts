@@ -63,7 +63,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const imageToolbar = container.querySelector('[aria-label="容器工具"]')!
-  assert.deepEqual([...imageToolbar.children].slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始，并统一排列预览与完成')
+  assert.deepEqual([...imageToolbar.children].slice(0, 2).map(child => child.textContent), ['花朵', '完成'], '图片工具栏应从标题开始，且不提供浏览器预览')
+  assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), false)
   // 手势在稳定的 viewport 上捕获指针（节点在预览时会重渲染），jsdom 没有这组 API
   const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
   viewport.setPointerCapture = () => {}
@@ -279,6 +280,10 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '思考中')
   assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
+  state.documents.s = { nodes: [], updatedAt: 3 }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', agentRunning: true })))
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '思考中', '海报生图前先显示临时容器')
+  assert.equal(container.querySelector('.design-canvas-empty'), null, '生成期间不显示会与思考状态重叠的空画布提示')
 })
 
 test('clicking outside an editing container exits edit mode', async (t) => {

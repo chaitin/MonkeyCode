@@ -756,13 +756,13 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (interactionRef.current?.pointerId === event.pointerId) interactionRef.current = null; if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
+        {designType === 'image' && agentRunning && nodes.length === 0 && <div className="design-canvas-generation-placeholder"><CanvasNodePlaceholder active label="思考中" /></div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
           {nodes.map(renderNode)}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
-          {onPreview && <button type="button" className="design-canvas-image-toolbar-preview" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {editingNodeId === toolbarNode.id && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
           {selectedCanvasImage && (tool === 'grid' ? <>
             <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
@@ -895,7 +895,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         </div>}
         {loading && <div className="design-canvas-overlay">加载画布…</div>}
         {error && !document && <div className="design-canvas-overlay is-error">{error}</div>}
-        {!loading && !error && document?.nodes.length === 0 && <div className="design-canvas-empty">画布为空，生成或导入图片后可在这里编辑。</div>}
+        {!loading && !error && !agentRunning && document?.nodes.length === 0 && <div className="design-canvas-empty">画布为空，生成或导入图片后可在这里编辑。</div>}
       </div>
     </div>
   </section>
