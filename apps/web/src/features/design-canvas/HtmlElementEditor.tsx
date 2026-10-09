@@ -352,6 +352,11 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     style.dataset.monkeyaiEditorStyle = 'true'
     style.textContent = `${EDITABLE}{cursor:pointer!important}${EDITABLE}:hover{outline:1px dashed #b86e46!important;outline-offset:-1px}[data-monkeyai-selected]{outline:2px solid #ff7a16!important;outline-offset:-2px}`
     document.head.append(style)
+    // Pass-through poster layers may disable pointer hits in their source CSS. Editing uses
+    // a separate live document, so restoring hit testing here does not alter saved HTML.
+    for (const element of [document.documentElement, document.body, ...document.querySelectorAll<HTMLElement>(EDITABLE)]) {
+      element.style.setProperty('pointer-events', 'auto', 'important')
+    }
     document.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation()
       const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(EDITABLE)

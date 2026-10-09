@@ -54,7 +54,7 @@ test('the composer status line prefers background tasks, then the plan, then too
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, openFile() {}, show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, openFile() {}, show() {}, showBrowser() {}, scope: { accountId: '', sessionId: 's' } }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
     '@/features/sessions/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },

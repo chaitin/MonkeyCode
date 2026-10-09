@@ -287,6 +287,12 @@ test('workspace selection preserves all four tabs and is scoped to the current a
   useContextPanel().show()
   assert.equal(useContextPanel().view.tab, 'terminal')
   assert.equal(useContextPanel().view.changes.path, file.path)
+  useContextPanel().showBrowser('embedded')
+  assert.equal(useContextPanel().view.tab, 'browser')
+  assert.equal(useContextPanel().view.browserBackend, 'embedded')
+  useWorkspacePanel.getState().browse({ accountId: account, sessionId: session }, 'https://example.test')
+  assert.equal(useContextPanel().view.browserBackend, 'embedded')
+  assert.equal(useContextPanel().view.navigation.url, 'https://example.test')
   session = 'other'
   assert.equal(useContextPanel().visible, false)
   session = 's'

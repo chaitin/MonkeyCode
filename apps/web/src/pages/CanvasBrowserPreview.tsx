@@ -27,7 +27,7 @@ export function useCanvasBrowserNavigation(scope: WorkspaceScope, preview: { des
       return { content, url }
     }).then(({ content, url }) => {
       if (!current) return
-      setPublished(previous => ({ key: publicationKey, content, navigation: { id: previous?.key === publicationKey ? previous.navigation.id + 1 : 1, url } }))
+      setPublished(previous => ({ key: publicationKey, content, navigation: { id: (previous?.navigation.id ?? 0) + 1, url } }))
     }).catch(() => {})
     return () => { current = false }
   }, [active, path, publicationKey, preview?.revision, preview?.deck, scope.accountId, scope.sessionId])

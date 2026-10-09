@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { useMatch } from 'react-router'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
-import { EMPTY_WORKSPACE, useWorkspacePanel, type FileMode, type WorkspaceTab } from '@/features/workspace/store'
+import { EMPTY_WORKSPACE, useWorkspacePanel, type BrowserBackend, type FileMode, type WorkspaceTab } from '@/features/workspace/store'
 
 // 四个工作区入口按账号与会话隔离；对话中的摘要不依赖右栏是否打开。
 // 返回的回调按账号和会话记忆，页面把它们传给 memo 过的消息行时不会引起无谓重渲染。
@@ -28,6 +28,9 @@ export function useContextPanel() {
   const openWorkspaceFile = useCallback((path: string, mode: FileMode = 'preview') => {
     if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, mode })
   }, [sessionId, scope])
+  const showBrowser = useCallback((backend: BrowserBackend = 'personal') => {
+    if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)
+  }, [sessionId, scope])
   const openBrowser = useCallback((url: string) => { if (sessionId) useWorkspacePanel.getState().browse(scope, url) }, [sessionId, scope])
-  return { available, visible, scope, view, toggle, show, openFile, openWorkspaceFile, openBrowser, hide: close }
+  return { available, visible, scope, view, toggle, show, showBrowser, openFile, openWorkspaceFile, openBrowser, hide: close }
 }

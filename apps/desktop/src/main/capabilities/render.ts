@@ -15,6 +15,10 @@ const TOOLS = [{
 const RENDER_OWNER = -1
 /** 同时渲染的上限：每次渲染都是一个隐藏窗口（整个渲染进程），评审循环重试时不能无限制堆起来 */
 const MAX_CONCURRENT_RENDERS = 2
+// A 20 MiB source image expands to roughly 26.7 MiB when inlined as base64.
+// Keep enough room for the surrounding HTML and MCP JSON without allowing
+// unbounded local allocations across concurrent hidden-window renders.
+const MAX_RENDER_REQUEST_BYTES = 32 * 1024 * 1024
 
 export interface RenderOptions {
   version: string
@@ -40,6 +44,7 @@ export function renderCapability(options: RenderOptions): CapabilityProvider & {
       server ??= await startLoopbackMcp({
         name: RENDER_MCP_NAME,
         authenticate: token => token.length === bearer.length && timingSafeEqual(Buffer.from(token), Buffer.from(bearer)),
+        maxBodyBytes: MAX_RENDER_REQUEST_BYTES,
         routes: { '/mcp/render': statelessMcp({ name: RENDER_MCP_NAME, version: options.version, tools: TOOLS, call: async (name, args) => {
           if (name !== 'render_html') throw new Error('unsupported_tool')
           const accountId = options.accountId()

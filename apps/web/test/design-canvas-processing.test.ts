@@ -121,6 +121,45 @@ test('upscale creates and processes an independent image copy', async () => {
   assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
 })
 
+test('legacy HTML posters extract layers from their saved preview', async () => {
+  const requests: Array<{ method: string; params: any }> = []
+  let document: any = {
+    id: 'canvas',
+    nodes: [{ id: 'poster', type: 'html', title: '五仁月饼', entry: 'artifacts/poster/index.html', preview: 'previews/poster.png', x: 10, y: 20, width: 800, height: 1000, zIndex: 2 }],
+    updatedAt: 1,
+  }
+  const agent = {
+    request: async (method: string, params: any) => {
+      requests.push({ method, params })
+      if (params.operation?.type === 'node.create') {
+        document = { ...document, nodes: [...document.nodes, params.operation.node], updatedAt: 2 }
+        return { document }
+      }
+      if (params.action === 'extract_layers') return { document, nodeIds: [params.nodeId] }
+      return { selection: { nodeIds: params.nodeIds ?? [] } }
+    },
+  }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
+    '@/services/host': { host: {} },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: document } })
+
+  await useDesignCanvas.getState().split('session', 'poster')
+
+  const copy = requests.find(request => request.params.operation?.type === 'node.create')!.params.operation.node
+  const extraction = requests.find(request => request.params.action === 'extract_layers')!
+  assert.deepEqual({ type: copy.type, source: copy.source, title: copy.title }, { type: 'image', source: 'previews/poster.png', title: '五仁月饼 · 分层副本' })
+  assert.equal(copy.x, 850)
+  assert.equal(copy.y, 20)
+  assert.equal(extraction.params.nodeId, copy.id)
+  assert.equal(extraction.params.replaceNodeId, copy.id)
+  assert.equal(document.nodes[0].type, 'html', '原海报应保留')
+})
+
 test('repair creates and processes an independent image copy', async () => {
   const requests: Array<{ method: string; params: any }> = []
   let document: any = {

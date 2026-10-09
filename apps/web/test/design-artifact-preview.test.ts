@@ -40,7 +40,7 @@ test('only a visible deck enables page turns, using its published slide address'
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const published = { id: 1, url: 'http://127.0.0.1:1234/files/slide' }
-  const seen: Array<{ pageTurnUrl?: string }> = []
+  const seen: Array<{ pageTurnUrl?: string; content?: React.ReactNode }> = []
   const loader = createSourceLoader({
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { pageTurnUrl?: string }) => { seen.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
@@ -58,6 +58,7 @@ test('only a visible deck enables page turns, using its published slide address'
       scope, designPath: '.monkeyai/design/1', nodes, deck, active, navigation: null,
     })))
     assert.equal(seen.at(-1)?.pageTurnUrl, deck ? published.url : undefined)
+    assert.equal(Boolean(seen.at(-1)?.content), deck, 'prototypes use native browser navigation; only decks use embedded content')
     const event = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
     await React.act(async () => window.dispatchEvent(event))
     assert.equal(event.defaultPrevented, deck && active, 'inactive decks and prototypes must not consume space')
@@ -250,6 +251,40 @@ test('published browser previews add a responsive guard and never carry across c
   assert.match(published[0]!, /window\.innerWidth/)
   await React.act(async () => root.render(React.createElement(Preview, { sessionId: 'second', hasPage: false })))
   assert.equal(container.textContent, '')
+})
+
+test('prototype page selection uses fresh browser navigation and preserves authored site links', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const pages = [
+    { id: 'home', type: 'html', title: '首页', entry: 'artifacts/home/index.html' },
+    { id: 'detail', type: 'html', title: '商品详情', entry: 'artifacts/detail/index.html' },
+  ]
+  const published: string[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: { path: string; content?: string }) => {
+      if (method.endsWith('/publish')) {
+        published.push(params.content ?? '')
+        return { url: `http://preview/${params.path}` }
+      }
+      return { kind: 'html', content: '<nav><a href="../detail/index.html">商品详情</a></nav>' }
+    } }) },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview({ focusedNodeId }: { focusedNodeId: string }) {
+    const result = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes: pages, focusedNodeId, deck: false }, true)
+    return React.createElement('span', null, result ? `${result.navigation.id}:${result.navigation.url}` : '')
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview, { focusedNodeId: 'home' })))
+  assert.match(container.textContent ?? '', /^1:http:\/\/preview\//)
+  assert.match(published[0]!, /href="\.\.\/detail\/index\.html"/)
+  assert.doesNotMatch(published[0]!, /monkeyai:prototype:navigate|data-canvas-target/)
+  await React.act(async () => root.render(React.createElement(Preview, { focusedNodeId: 'detail' })))
+  assert.match(container.textContent ?? '', /^2:http:\/\/preview\//)
 })
 
 test('deck preview follows the slide footer, not a misleading title number', async () => {

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
+export type BrowserBackend = 'personal' | 'embedded'
 export type FileMode = 'preview' | 'content' | 'changes'
 export type ChangesSource = 'git' | 'session'
 export interface FileSelection {
@@ -17,9 +18,10 @@ export interface WorkspaceView {
   changes: FileSelection | null
   directory: string
   changesSource: ChangesSource
+  browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
 }
-export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', navigation: null }
+export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', browserBackend: 'personal', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
 
 /** 每个会话分别记住入口、文件选择；关闭面板不清除会话中的原生浏览器和 shell。 */
@@ -34,6 +36,7 @@ export const useWorkspacePanel = create<{
   fileList(scope: WorkspaceScope): void
   openDirectory(scope: WorkspaceScope, path: string): void
   changeSource(scope: WorkspaceScope, source: ChangesSource): void
+  selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
   const update = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
@@ -61,6 +64,7 @@ export const useWorkspacePanel = create<{
     },
     openDirectory: (scope, path) => update(scope, { tab: 'files', directory: path, files: null }),
     changeSource: (scope, source) => update(scope, { tab: 'changes', changesSource: source, changes: null }),
-    browse: (scope, url) => update(scope, { tab: 'browser', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
+    selectBrowser: (scope, browserBackend) => update(scope, { tab: 'browser', browserBackend }),
+    browse: (scope, url) => update(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
   }
 })

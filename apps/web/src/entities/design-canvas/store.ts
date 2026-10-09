@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection } from '@monkeyai/protocol'
+import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 
@@ -139,9 +139,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (get().processing[sessionId]?.[nodeId]) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
-    if (!source || source.type !== 'image' || source.locked) return
+    const legacyPoster = source?.type === 'html' && action === 'extract_layers' && Boolean(source.preview)
+    if (!source || source.locked || (source.type !== 'image' && !legacyPoster)) return
     const actionTitle = action === 'remove_background' ? '抠图' : action === 'upscale' ? '高清' : action === 'repair' ? '修复' : '分层'
-    const copy = retry ? source : { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · ${actionTitle}副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
+    const copy: ImageCanvasNode = retry && source.type === 'image' ? source : source.type === 'image'
+      ? { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · ${actionTitle}副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
+      : { id: crypto.randomUUID(), type: 'image', source: source.preview!, title: `${source.title ?? '海报'} · 分层副本`, x: source.x + source.width + 40, y: source.y, width: source.width, height: source.height, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
     const task: ImageTask = { nodeId: copy.id, action, status: 'running', ...(action === 'extract_layers' ? { progress: { sessionId, nodeId: copy.id, stage: 'identifying' as const } } : {}) }
     set(state => ({
       processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], true) },
