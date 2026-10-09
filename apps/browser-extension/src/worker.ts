@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 protocol/browser 的桥接协议；依赖 page、downloads 与 Chrome 扩展 API。
+ * [OUTPUT]: 注册 Native Messaging、调试器和 popup 事件入口，返回命令结果与控制状态。
+ * [POS]: 扩展后台入口；协商能力、保存操作回执，并按 grant 派发页面和下载命令。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BROWSER_ID, BROWSER_NATIVE_HOST, BROWSER_PROTOCOL_VERSION, BROWSER_EXTENSION_TOOL_NAMES, BrowserControlError, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, browserToolAccess, parseBrowserTool, type BrowserBridgeMessage, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserListedTab, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserPageController, type Cdp } from './page'
 import { BrowserDownloads } from './downloads'

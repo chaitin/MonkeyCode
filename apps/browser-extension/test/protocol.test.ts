@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 node:test、assert 与 protocol/browser 的参数、分块和能力协商函数。
+ * [OUTPUT]: 验证工具参数边界、URL、消息分块和协议兼容行为。
+ * [POS]: 扩展使用的共享协议回归测试；不连接浏览器或桌面宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'

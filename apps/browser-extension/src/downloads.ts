@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 protocol/browser 的下载契约与 URL 校验；依赖 Chrome 下载、权限与会话存储 API。
+ * [OUTPUT]: 导出 BrowserDownloads，按 grant 发起、查询、取消下载并回收遗留任务。
+ * [POS]: worker 的下载执行器；只查询本扩展记录的下载，并通过回调报告状态变化。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BROWSER_ID, BrowserControlError, browserOrigin, type BrowserDownload } from '@monkeyai/protocol/browser'
 
 type Receipt = { id: string; nativeId: number; grantId: string; createdAt: number }

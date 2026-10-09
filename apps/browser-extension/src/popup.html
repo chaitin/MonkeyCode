@@ -1,4 +1,10 @@
 <!doctype html>
+<!--
+ [INPUT]: 依赖 popup.css、构建后的 popup.js 与 icons/48.png。
+ [OUTPUT]: 提供 popup 标题、状态和操作区 DOM 容器。
+ [POS]: Chrome action 的页面入口；popup.ts 填充连接状态与操作按钮。
+ [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+-->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MonkeyAI Browser</title><link rel="stylesheet" href="popup.css"></head>
 <body><header><img class="mark" src="icons/48.png" alt=""><div><h1>MonkeyAI Browser</h1><p id="status" role="status"></p></div></header>
 <main id="main"></main><script type="module" src="popup.js"></script></body></html>

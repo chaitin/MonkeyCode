@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 node:test、assert 与 BrowserDownloads，注入 Chrome API 替身。
+ * [OUTPUT]: 验证下载权限、grant 归属、撤权取消和重启回收。
+ * [POS]: 下载执行器的单元测试；验证只查询和取消本扩展记录的下载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BrowserDownloads } from '../src/downloads.ts'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 popup.html 的 DOM 容器及 Chrome 消息、标签页与权限 API。
+ * [OUTPUT]: 展示当前页控制状态，发送连接、暂停和停止请求，申请下载权限。
+ * [POS]: 扩展 popup 的交互入口；向 worker 查询状态，文案语言跟随桌面宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // The popup answers one question: what can MonkeyAI do with the tab in front of
 // you, right now. Everything that does not apply to the current state is absent
 // rather than offered and ignored.

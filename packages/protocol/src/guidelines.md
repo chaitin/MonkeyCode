@@ -5,7 +5,7 @@
 成员清单：
 
 - `billing.ts`：实现 billing 的模块边界；入口 CreditAmount、BILLING_CATEGORIES、BILLING_MODES、CREDIT_ENTRY_TYPES。
-- `browser.ts`：实现 browser 的模块边界；入口 BROWSER_PROTOCOL_VERSION、BROWSER_MCP_NAME、BROWSER_UI_MCP_NAME、BROWSER_UI_CHANGED。
+- `browser.ts`：浏览器工具与桥接契约；统一参数校验、能力协商、消息分块与控制状态。
 - `capabilities.ts`：能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
 - `design-canvas.ts`：实现 design-canvas 的模块边界；入口 DESIGN_CANVAS_SCHEMA_VERSION、DESIGN_CANVAS_TOOLS、DESIGN_CAPABILITY_ID、DESIGN_CANVAS_MCP_NAME。
 - `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。

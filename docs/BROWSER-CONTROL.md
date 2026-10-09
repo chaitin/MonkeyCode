@@ -45,10 +45,10 @@ pnpm dev
 | 工具 | 行为 |
 |---|---|
 | `browser_tabs` | 列出浏览器里所有 http(s) 标签页；列出不等于接管 |
-| `browser_snapshot` | 主 frame 或指定 frame 的可访问性结构、元素引用和截断标记 |
+| `browser_snapshot` | 主 frame 或指定 frame 的可访问性结构、自定义点击目标、元素引用和截断标记 |
 | `browser_screenshot` | 页面 JPEG、给模型的 MCP image block、可回看的产物 |
 | `browser_navigate` | 导航到任意 http(s) 地址，复用浏览器 Cookie |
-| `browser_click` | 校验角色/名称、可见性和遮挡后派发点击 |
+| `browser_click` | 校验观察过的节点、名称、可见性和遮挡后派发点击；原生语义目标同时校验角色 |
 | `browser_fill` | 普通文本控件输入；返回是否与期望文本相符，不回传字段内容 |
 | `browser_press_key` | 枚举的页面按键，包含 Enter、Tab、方向键和全选 |
 | `browser_scroll` | 有限距离滚动及观察到的位置 |
@@ -59,7 +59,11 @@ pnpm dev
 | `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询用户选择的文件、观察文件控件并设置这些文件 |
 | `browser_download` / `browser_downloads` / `browser_cancel_download` | 发起、跟踪和取消本对话为该页发起的下载 |
 
-当前协议共 21 个工具。源码包含主 frame、Shadow DOM、iframe/OOPIF、dialog 和文件传输实现，兼容性与故障验收逐项进行。网页弹出的新页就是普通标签页，出现在 `browser_tabs` 里。坐标工具、Safari / Firefox 和内嵌浏览器的 Agent 适配属于后续设计。现有内嵌浏览器保持其独立入口。
+扩展相关工具共 21 个。源码包含主 frame、Shadow DOM、iframe/OOPIF、dialog 和文件传输实现，兼容性与故障验收逐项进行。网页弹出的新页就是普通标签页，出现在 `browser_tabs` 里。坐标工具和 Safari / Firefox 支持属于后续设计。同一 Agent MCP 另有 `browser_research` 和 `browser_builtin_open` 两个工具，用桌面内置浏览器检索或读取网页，不进入扩展能力协商。
+
+自定义 `div/span` 菜单缺少 ARIA 角色时，快照会根据 DOM 点击监听器或 `cursor: pointer` 补充 `clickable` 引用。补充目标限定在当前 frame，每次最多检查 200 个，超过上限会报告截断。手形光标是候选线索，不保证业务操作成功；点击仍需 `snapshotId + ref`，并复核同一节点的文字、可见性、禁用状态和遮挡。普通正文不会仅因含有目标文字就获得引用。
+
+候选具有可见名称后才去除重复祖先，无名装饰图标不会挤掉菜单引用。快照达到 1000 个节点或 60 KiB 节点正文上限时，优先裁减没有引用的正文，并记录 `omitted`。元素状态检查沿 Shadow DOM 宿主和插槽向上检查禁用、隐藏及 inert 状态。
 
 密码输入和验证码由用户接管。扩展默认不返回输入框值，密码字段不产生可填写引用。页面文本作为外部数据处理；工具不接受任意 JS、CDP 方法、Cookie 导出或模型指定的会话身份。
 

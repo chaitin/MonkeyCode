@@ -1,6 +1,13 @@
+/**
+ * [INPUT]: 依赖 protocol/browser 的工具契约；依赖 frames 的 CDP 与文档身份、targets 的 DOM 目标检查。
+ * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供授权页面的快照、输入、等待和文件控件操作。
+ * [POS]: 扩展的单标签页执行器；worker 派发命令，元素引用绑定快照与 frame 文档。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BrowserControlError, browserOrigin, browserToolAccess, type BrowserDialog, type BrowserExtensionGrant, type BrowserNode, type BrowserPage, type BrowserSnapshot, type BrowserToolArguments, type BrowserToolName, type BrowserUploadPath, type BrowserWireResult } from '@monkeyai/protocol/browser'
 
 import { BrowserFrames, type Cdp, type Frame } from './frames.ts'
+import { CUSTOM_TARGET_LIMIT, TARGET_STYLES, customClickCandidates, inspectTarget, type DOMSnapshot, type TargetDetails } from './targets.ts'
 export type { Cdp } from './frames.ts'
 
 interface AXNode {
@@ -19,6 +26,8 @@ interface Element { backendNodeId: number; role: string; name: string; frameHand
 interface ActionContext { signal: AbortSignal; deadline: number; mutated: boolean; focus?: Element; check(): void }
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'tab', 'slider', 'spinbutton', 'treeitem'])
 const SILENT_ROLES = new Set(['generic', 'none', 'InlineTextBox'])
+const SNAPSHOT_NODE_LIMIT = 1000
+const SNAPSHOT_BYTE_LIMIT = 60 * 1024
 const KEY_CODES: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, a: 65 }
 
 function clipped(value: unknown, limit: number): string { return String(value ?? '').slice(0, limit) }
@@ -364,17 +373,27 @@ export class BrowserPageController {
     const byId = new Map(nodes.map(node => [node.nodeId, node]))
     const output: BrowserNode[] = [], refs = new Map<string, Element>(), seen = new Set<string>()
     let bytes = 0, omitted = 0
+    const nodeBytes = (node: BrowserNode) => new TextEncoder().encode(JSON.stringify(node)).length
+    const append = (item: BrowserNode, element?: Element) => {
+      const size = nodeBytes(item)
+      // 先裁减普通正文，避免长页面挤掉已观察到的交互入口。
+      if (element) {
+        let index = output.length - 1
+        while (index >= 0 && (output.length >= SNAPSHOT_NODE_LIMIT || bytes + size > SNAPSHOT_BYTE_LIMIT)) {
+          if (!output[index].ref) { bytes -= nodeBytes(output[index]); output.splice(index, 1); omitted++ }
+          index--
+        }
+      }
+      if (output.length >= SNAPSHOT_NODE_LIMIT || bytes + size > SNAPSHOT_BYTE_LIMIT) { omitted++; return }
+      bytes += size; output.push(item)
+      if (element && item.ref) refs.set(item.ref, element)
+    }
     const visit = (node: AXNode, depth: number) => {
       if (seen.has(node.nodeId)) return
       seen.add(node.nodeId)
       const role = clipped(node.role?.value, 80), name = clipped(node.name?.value, 2048)
       if (role.toLowerCase() === 'iframe' || node.frameId && node.frameId !== frame.id) {
-        const placeholder = { role: 'iframe', name, value: 'Use browser_frames and a frame-specific snapshot to inspect this frame.', depth }
-        const size = new TextEncoder().encode(JSON.stringify(placeholder)).length
-        if (output.length < 1000 && bytes + size <= 60 * 1024) {
-          output.push(placeholder)
-          bytes += size
-        } else omitted++
+        append({ role: 'iframe', name, value: 'Use browser_frames and a frame-specific snapshot to inspect this frame.', depth })
         return
       }
       if (!node.ignored && !SILENT_ROLES.has(role) && (name || INTERACTIVE.has(role))) {
@@ -388,16 +407,32 @@ export class BrowserPageController {
         else if (checked === false || checked === 'false') item.checked = false
         else if (checked === 'mixed') item.checked = 'mixed'
         if (INTERACTIVE.has(role) && node.backendDOMNodeId && !properties.get('protected')) item.ref = 'e' + (refs.size + 1)
-        const size = new TextEncoder().encode(JSON.stringify(item)).length
-        if (output.length >= 1000 || bytes + size > 60 * 1024) omitted++
-        else {
-          bytes += size; output.push(item)
-          if (item.ref) refs.set(item.ref, { backendNodeId: node.backendDOMNodeId!, role, name, frameHandle: frame.handle })
-        }
+        append(item, item.ref ? { backendNodeId: node.backendDOMNodeId!, role, name, frameHandle: frame.handle } : undefined)
       }
       for (const id of node.childIds ?? []) { const child = byId.get(id); if (child) visit(child, Math.min(depth + 1, 40)) }
     }
     for (const node of nodes) if (!node.parentId || !byId.has(node.parentId)) visit(node, 0)
+    const semanticTargets = new Set(nodes.filter(node => INTERACTIVE.has(node.role?.value ?? '') || node.properties?.some(property => property.name === 'protected' && property.value.value)).map(node => node.backendDOMNodeId).filter((id): id is number => id !== undefined))
+    const dom = await this.read<DOMSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: TARGET_STYLES }, ctx)
+    const candidates = customClickCandidates(dom, frame.id, semanticTargets)
+    const byBackendId = new Map(candidates.map(candidate => [candidate.backendNodeId, candidate]))
+    const covered = new Set<number>()
+    let inspected = 0
+    for (const { backendNodeId, parentId } of candidates) {
+      if (covered.has(backendNodeId)) continue
+      if (inspected >= CUSTOM_TARGET_LIMIT || refs.size >= SNAPSHOT_NODE_LIMIT) { omitted++; continue }
+      inspected++
+      let details: TargetDetails
+      try { details = await this.inspect(backendNodeId, ctx, true) } catch (error) {
+        ctx.check()
+        if (error instanceof BrowserControlError && !['stale_ref', 'target_not_interactable'].includes(error.code)) throw error
+        continue // DOM 可能在两个快照之间替换；不为无法核实的节点创建引用。
+      }
+      if (!details.visible || !details.name) continue
+      const item: BrowserNode = { ref: 'e' + (refs.size + 1), role: 'clickable', name: details.name, disabled: details.disabled, depth: 0 }
+      append(item, { backendNodeId, role: item.role, name: item.name, frameHandle: frame.handle })
+      for (let parent = parentId; parent !== undefined && !covered.has(parent); parent = byBackendId.get(parent)?.parentId) covered.add(parent)
+    }
     if (document !== this.documentVersion) throw new BrowserControlError('stale_ref')
     this.snapshotId = crypto.randomUUID()
     this.refs = refs
@@ -436,22 +471,31 @@ export class BrowserPageController {
     return { snapshotId: this.snapshotId, frameId: frame.handle, nodes, truncated: search.resultCount > 200 || nodes.length === 20, omitted: Math.max(0, search.resultCount - nodes.length) }
   }
   private async locate(element: Element, ctx: ActionContext): Promise<{ x: number; y: number; editable: boolean; type: string; readOnly?: boolean }> {
-    const { nodes } = await this.read<{ nodes: AXNode[] }>('Accessibility.getPartialAXTree', { backendNodeId: element.backendNodeId, fetchRelatives: false }, ctx)
-    const node = nodes.find(n => n.backendDOMNodeId === element.backendNodeId)
-    if (!node || node.ignored || clipped(node.role?.value, 80) !== element.role || clipped(node.name?.value, 2048) !== element.name) throw new BrowserControlError('stale_ref')
+    if (element.role !== 'clickable') {
+      const { nodes } = await this.read<{ nodes: AXNode[] }>('Accessibility.getPartialAXTree', { backendNodeId: element.backendNodeId, fetchRelatives: false }, ctx)
+      const node = nodes.find(n => n.backendDOMNodeId === element.backendNodeId)
+      if (!node || node.ignored || clipped(node.role?.value, 80) !== element.role || clipped(node.name?.value, 2048) !== element.name) throw new BrowserControlError('stale_ref')
+    }
     await this.read('DOM.scrollIntoViewIfNeeded', { backendNodeId: element.backendNodeId }, ctx)
-    const { object } = await this.read<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: element.backendNodeId, executionContextId: await this.world(ctx) }, ctx)
+    const details = await this.inspect(element.backendNodeId, ctx, element.role === 'clickable')
+    if (element.role === 'clickable' && details.name !== element.name) throw new BrowserControlError('stale_ref')
+    if (!details.valid) throw new BrowserControlError('target_not_interactable')
+    const point = await this.frames.rootPoint(this.activeFrame ?? this.selectFrame(element.frameHandle), details)
+    ctx.check()
+    return { ...details, ...point }
+  }
+  private async inspect(backendNodeId: number, ctx: ActionContext, includeName: boolean): Promise<TargetDetails> {
+    const { object } = await this.read<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId, executionContextId: await this.world(ctx) }, ctx)
     if (!object.objectId) throw new BrowserControlError('stale_ref')
     try {
-      const response = await this.read<{ result: { value?: { x: number; y: number; editable: boolean; type: string; readOnly: boolean; valid: boolean } }; exceptionDetails?: unknown }>('Runtime.callFunctionOn', {
+      const response = await this.read<{ result: { value?: TargetDetails }; exceptionDetails?: unknown }>('Runtime.callFunctionOn', {
         objectId: object.objectId,
-        functionDeclaration: `function() { const r = this.getBoundingClientRect(); const s = getComputedStyle(this); const x = Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2)); const y = Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2)); const root = this.getRootNode(); const hit = root.elementFromPoint ? root.elementFromPoint(x, y) : document.elementFromPoint(x, y); return { x, y, type: String(this.type || '').toLowerCase(), readOnly: !!this.readOnly || this.getAttribute('aria-readonly') === 'true', editable: this.tagName === 'TEXTAREA' || this.isContentEditable || this.tagName === 'INPUT' && ['text','search','email','url','tel','number'].includes(String(this.type).toLowerCase()), valid: this.isConnected && !this.disabled && r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0 && (hit === this || this.contains(hit)) }; }`,
+        functionDeclaration: inspectTarget.toString(),
+        arguments: [{ value: includeName }],
         returnByValue: true,
       }, ctx)
-      if (response.exceptionDetails || !response.result.value?.valid) throw new BrowserControlError('target_not_interactable')
-      const point = await this.frames.rootPoint(this.activeFrame ?? this.selectFrame(element.frameHandle), response.result.value)
-      ctx.check()
-      return { ...response.result.value, ...point }
+      if (response.exceptionDetails || !response.result.value) throw new BrowserControlError('target_not_interactable')
+      return response.result.value
     } finally { await this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.objectId }, this.activeFrame?.sessionId).catch(() => {}) }
   }
   private async key(requested: string, ctx: ActionContext): Promise<void> {

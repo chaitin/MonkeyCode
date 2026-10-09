@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖 popup.html 与 popup.ts 创建的元素及样式类。
+ * [OUTPUT]: 提供 popup 布局、按钮状态和深浅色外观。
+ * [POS]: 扩展 popup 的唯一样式入口，与 popup.ts 的状态展示协作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 13px; color: #23352f; background: #fafcfb; }
 body { margin: 0; width: 330px; }
 header { display: flex; align-items: center; gap: 12px; padding: 20px 20px 12px; }

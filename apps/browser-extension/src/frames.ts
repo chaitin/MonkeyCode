@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 protocol/browser 的 URL 校验与错误；通过注入的 Cdp 读取 frame 和 DOM。
+ * [OUTPUT]: 导出 Cdp、FrameTree、Frame 与 BrowserFrames，提供文档句柄、隔离上下文和坐标转换。
+ * [POS]: page 的 frame 基础层；统一主文档、同进程 iframe 与 OOPIF 的文档身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BrowserControlError, browserOrigin } from '@monkeyai/protocol/browser'
 
 export interface Cdp {

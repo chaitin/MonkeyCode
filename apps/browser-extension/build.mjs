@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 esbuild、Node 文件 API、src 入口、manifest 与 icons。
+ * [OUTPUT]: 构建 dist 或 dist-dev，复制 popup 与图标并生成对应扩展清单。
+ * [POS]: 浏览器扩展构建入口；--development 切换输出目录、清单与 native host 名称。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { build } from 'esbuild'
 import { mkdir, copyFile, writeFile, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'

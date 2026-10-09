@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 node:test、assert、page 与浏览器快照契约。
+ * [OUTPUT]: 验证元素引用、页面边界、暂停恢复和文档替换的回归行为。
+ * [POS]: 页面执行器的单元测试；注入 CDP 替身，验证输入前的身份与状态检查。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BrowserPageController, type Cdp } from '../src/page.ts'
@@ -14,6 +20,7 @@ function fixture() {
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url, loaderId: 'loader' } } } as T
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 } as T
       if (method.startsWith('Accessibility.get')) return { nodes: [node()] } as T
+      if (method === 'DOMSnapshot.captureSnapshot') return { strings: [], documents: [] } as T
       if (method === 'DOM.resolveNode') return { object: { objectId: 'object' } } as T
       if (method === 'Runtime.callFunctionOn') return { result: { value: { x: 10, y: 10, valid: true, editable: false, type: '' } } } as T
       return {} as T
