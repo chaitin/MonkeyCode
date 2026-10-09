@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DesignChatSide } from '@/shared/prefs/store'
 
 interface DragSession {
@@ -9,22 +9,44 @@ interface DragSession {
   height: number
 }
 
+interface ResizeSession {
+  pointerId: number
+  startX: number
+  startWidth: number
+  width: number
+}
+
+const MIN_CHAT_WIDTH = 320
+const MAX_CHAT_WIDTH = 960
+const MIN_CANVAS_WIDTH = 320
+
 // 六个点固定在对话栏左上角。按住后整块对话栏跟着指针走，松手停到对应一侧。
-export function DesignChatDock({ side, onSideChange }: {
+export function DesignChatDock({ side, width, onSideChange, onWidthChange }: {
   side: DesignChatSide
+  width?: number
   onSideChange(side: DesignChatSide): void
+  onWidthChange(width: number): void
 }) {
   const [dragging, setDragging] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragSession | null>(null)
+  const resizeRef = useRef<ResizeSession | null>(null)
   const previewRef = useRef<DesignChatSide>(side)
   const sideRef = useRef(side)
+  const widthRef = useRef(width)
   const onSideChangeRef = useRef(onSideChange)
+  const onWidthChangeRef = useRef(onWidthChange)
   const stopDragRef = useRef<(() => void) | null>(null)
+  const stopResizeRef = useRef<(() => void) | null>(null)
   sideRef.current = side
+  widthRef.current = width
   onSideChangeRef.current = onSideChange
+  onWidthChangeRef.current = onWidthChange
 
-  useEffect(() => () => stopDragRef.current?.(), [])
+  useEffect(() => () => {
+    stopDragRef.current?.()
+    stopResizeRef.current?.()
+  }, [])
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return
@@ -68,6 +90,7 @@ export function DesignChatDock({ side, onSideChange }: {
       const nextSide = previewRef.current
       clearDockPreview(rootRef.current)
       clearChatPlacement(chatOf(rootRef.current))
+      if (widthRef.current !== undefined) setChatWidth(widthRef.current)
       setDragging(false)
       if (commit && nextSide !== sideRef.current) onSideChangeRef.current(nextSide)
     }
@@ -97,9 +120,89 @@ export function DesignChatDock({ side, onSideChange }: {
     window.addEventListener('blur', endBlur)
   }
 
+  const resizeLimit = (body: HTMLElement) => Math.max(MIN_CHAT_WIDTH, Math.min(MAX_CHAT_WIDTH, body.getBoundingClientRect().width - MIN_CANVAS_WIDTH - 8))
+  const clampWidth = (next: number, body: HTMLElement) => Math.round(Math.min(resizeLimit(body), Math.max(MIN_CHAT_WIDTH, next)))
+  const setChatWidth = (next: number) => {
+    const chat = chatOf(rootRef.current)
+    const body = rootRef.current?.closest('.design-session-body')
+    if (!chat || !(body instanceof HTMLElement)) return widthRef.current ?? MIN_CHAT_WIDTH
+    const value = clampWidth(next, body)
+    chat.style.width = `${value}px`
+    return value
+  }
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    stopResizeRef.current?.()
+    const chat = chatOf(event.currentTarget)
+    if (!chat) return
+    event.preventDefault()
+    event.stopPropagation()
+    const startWidth = chat.getBoundingClientRect().width
+    resizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth, width: startWidth }
+    document.body.classList.add('is-chat-resizing')
+    const shield = document.createElement('div')
+    shield.className = 'design-chat-resize-shield'
+    document.body.append(shield)
+
+    let settled = false
+    const finish = (commit: boolean) => {
+      if (settled) return
+      settled = true
+      const value = resizeRef.current?.width
+      resizeRef.current = null
+      stopResizeRef.current = null
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', cancel, true)
+      window.removeEventListener('blur', cancel)
+      shield.remove()
+      document.body.classList.remove('is-chat-resizing')
+      if (commit && value !== undefined) onWidthChangeRef.current(value)
+      else if (widthRef.current !== undefined) setChatWidth(widthRef.current)
+      else chat.style.removeProperty('width')
+    }
+    const move = (next: PointerEvent) => {
+      const current = resizeRef.current
+      if (!current || next.pointerId !== current.pointerId) return
+      next.preventDefault()
+      const direction = sideRef.current === 'left' ? 1 : -1
+      current.width = setChatWidth(current.startWidth + (next.clientX - current.startX) * direction)
+    }
+    const end = (next: PointerEvent) => {
+      if (next.pointerId === resizeRef.current?.pointerId) finish(true)
+    }
+    const cancel = () => finish(false)
+    stopResizeRef.current = cancel
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', end, true)
+    window.addEventListener('pointercancel', cancel, true)
+    window.addEventListener('blur', cancel)
+  }
+  const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    const direction = event.key === 'ArrowRight' ? 1 : -1
+    const panelDirection = side === 'left' ? direction : -direction
+    event.preventDefault()
+    onWidthChangeRef.current(setChatWidth((widthRef.current ?? chatOf(event.currentTarget)?.getBoundingClientRect().width ?? MIN_CHAT_WIDTH) + panelDirection * 24))
+  }
+
   return (
-    <div ref={rootRef} className="design-chat-dock">
-      <button
+    <>
+      <div
+        className="design-chat-resize-handle"
+        role="separator"
+        tabIndex={0}
+        aria-label="调整对话栏宽度"
+        aria-orientation="vertical"
+        aria-valuemin={MIN_CHAT_WIDTH}
+        aria-valuemax={MAX_CHAT_WIDTH}
+        aria-valuenow={width ? Math.round(width) : undefined}
+        title="拖动调整对话栏宽度"
+        onKeyDown={resizeWithKeyboard}
+        onPointerDown={startResize}
+      />
+      <div ref={rootRef} className="design-chat-dock">
+        <button
         id="design-chat-dock-handle"
         type="button"
         className={'design-chat-dock-handle' + (dragging ? ' is-dragging' : '')}
@@ -113,8 +216,9 @@ export function DesignChatDock({ side, onSideChange }: {
         onPointerDown={startDrag}
       >
         <GripIcon />
-      </button>
-    </div>
+        </button>
+      </div>
+    </>
   )
 }
 

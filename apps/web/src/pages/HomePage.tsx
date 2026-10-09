@@ -18,7 +18,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
-import { withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
+import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
@@ -118,6 +118,15 @@ export function HomePage() {
         { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
         attachments,
       )
+      if (selectedStyle || selectedSystem) {
+        try {
+          saveDesignPreferences(localStorage, accountId, id, {
+            ...(selectedStyle ? { style: selectedStyle } : {}),
+            ...(selectedSystem ? { designSystem: selectedSystem } : {}),
+            skipped: false,
+          })
+        } catch { /* Storage may be unavailable. */ }
+      }
       void navigate(`/sessions/${id}`, { flushSync: true })
     } catch (err) {
       setBusy(false)

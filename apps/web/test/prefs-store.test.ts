@@ -29,6 +29,14 @@ test('saved themes agree with native appearance and invalid values default to fo
   }
 })
 
+test('saved design chat widths are restored only within supported bounds', async () => {
+  for (const [value, expected] of [[520, 520], [519.6, 520], [319, undefined], [961, undefined], [Infinity, undefined], ['520', undefined]] as const) {
+    const { store } = fixture({ designChatWidth: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().designChatWidth, expected)
+  }
+})
+
 test('theme selection updates the page and forwards the same mode to the native host', () => {
   const { store, writes } = fixture({})
   for (const theme of ['dark', 'light', 'system']) {

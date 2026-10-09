@@ -29,7 +29,7 @@ import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { userMessageBody } from '@/features/sessions/transcript'
-import { withDesignPreferences } from '@/features/sessions/initial-design-preferences'
+import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
@@ -94,7 +94,7 @@ export function SessionPage() {
   const [styleExplicit, setStyleExplicit] = useState(false)
   const [systemExplicit, setSystemExplicit] = useState(false)
   const [styleSkipped, setStyleSkipped] = useState(false)
-  const preferencesKey = `design-preferences:${accountId ?? ''}:${id}`
+  const preferencesKey = designPreferencesKey(accountId, id)
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? '{}') as { style?: DesignCatalogItem | null; designSystem?: DesignCatalogItem | null; skipped?: boolean }
@@ -116,7 +116,7 @@ export function SessionPage() {
       ...(changed === 'system' || systemExplicit ? { designSystem: nextSystem } : {}),
       skipped,
     }
-    try { localStorage.setItem(preferencesKey, JSON.stringify(saved)) } catch { /* Storage may be unavailable. */ }
+    try { saveDesignPreferences(localStorage, accountId, id, saved) } catch { /* Storage may be unavailable. */ }
   }
   const designChatSide = usePrefs(s => s.designChatSide)
   const updatePrefs = usePrefs(s => s.update)

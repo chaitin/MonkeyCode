@@ -592,16 +592,62 @@
 
 /* 必须相对对话栏定位。会话区也是定位包含块，抓手会跑到画布左上角，盖住视图切换。 */
 body.is-chat-dragging iframe,
-body.is-chat-dragging webview {
+body.is-chat-dragging webview,
+body.is-chat-resizing iframe,
+body.is-chat-resizing webview {
   pointer-events: none !important;
 }
 
-.design-chat-drag-shield {
+.design-chat-drag-shield,
+.design-chat-resize-shield {
   position: fixed;
   z-index: 2147483646;
   inset: 0;
-  cursor: grabbing;
   touch-action: none;
+}
+
+.design-chat-drag-shield { cursor: grabbing; }
+.design-chat-resize-shield { cursor: col-resize; }
+
+.design-chat-resize-handle {
+  position: absolute;
+  z-index: 9;
+  top: 48px;
+  bottom: 12px;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.design-session-body.is-chat-left .design-chat-resize-handle {
+  right: -5px;
+  left: auto;
+}
+
+.design-chat-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 2px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--border);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.design-chat-resize-handle:hover::after,
+.design-chat-resize-handle:focus-visible::after,
+body.is-chat-resizing .design-chat-resize-handle::after {
+  background: var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.design-chat-resize-handle:focus-visible {
+  outline: none;
 }
 
 .design-chat-dock {

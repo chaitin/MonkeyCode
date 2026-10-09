@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
+import { designPreferencesKey, saveDesignPreferences, withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
 
 test('initial prototype and slide-deck messages carry selected design resources', () => {
   const style = '视觉风格「温暖工坊」。'
@@ -21,6 +21,21 @@ test('follow-up slide-deck messages carry switched style and design system tags'
     withDesignPreferences('把封面调整得更简洁', 'slide_deck', '设计偏好：', '视觉风格「瑞士极简」。', '设计系统「Arc Browser」。'),
     '把封面调整得更简洁\n\n设计偏好：视觉风格「瑞士极简」。设计系统「Arc Browser」。',
   )
+})
+
+test('creation selections are saved for every follow-up message in the session', () => {
+  const values = new Map<string, string>()
+  saveDesignPreferences({ setItem: (key, value) => values.set(key, value) }, 'account-1', 'session-1', {
+    style: { ref: { id: 'deck-bold-storytelling' }, name: 'Bold storytelling' },
+    designSystem: { ref: { id: 'arc' }, name: 'Arc Browser' },
+    skipped: false,
+  })
+  assert.equal(designPreferencesKey('account-1', 'session-1'), 'design-preferences:account-1:session-1')
+  assert.deepEqual(JSON.parse(values.get('design-preferences:account-1:session-1')!), {
+    style: { ref: { id: 'deck-bold-storytelling' }, name: 'Bold storytelling' },
+    designSystem: { ref: { id: 'arc' }, name: 'Arc Browser' },
+    skipped: false,
+  })
 })
 
 test('initial messages stay unchanged without applicable design resources', () => {

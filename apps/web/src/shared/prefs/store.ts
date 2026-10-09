@@ -13,6 +13,8 @@ export interface Prefs {
   sidebarOpen: boolean
   /** 设计会话里对话栏停在画布的哪一侧 */
   designChatSide: DesignChatSide
+  /** 用户拖动过的设计会话对话栏宽度；未设置时继续使用响应式默认宽度 */
+  designChatWidth?: number
   /** 改过的快捷键，动作 ID → 组合键；没改过的动作不出现在这里，用默认值 */
   shortcuts: Record<string, string>
 }
@@ -29,6 +31,9 @@ const KEYS = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]
 
 function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   const out: Partial<Prefs> = {}
+  if (typeof raw.designChatWidth === 'number' && Number.isFinite(raw.designChatWidth) && raw.designChatWidth >= 320 && raw.designChatWidth <= 960) {
+    out.designChatWidth = Math.round(raw.designChatWidth)
+  }
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
