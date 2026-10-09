@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
+ * [OUTPUT]: 导出配置加载 hook、加载提示、刷新入口、重启提示与路径行。
+ * [POS]: 设置分区的共享交互；运行时就绪后读取配置。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'

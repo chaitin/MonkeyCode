@@ -22,6 +22,6 @@
 
 子模块：
 
-- [settings/sections/guidelines.md](settings/sections/guidelines.md)：设置分区。
+- [settings/guidelines.md](settings/guidelines.md)：设置弹窗、资源列表与具体分区。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

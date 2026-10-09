@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置目录、会话资源状态与内置技能命令。
+ * [OUTPUT]: 导出 useSessionSkillCommands，推导当前会话可用的斜杠命令。
+ * [POS]: 会话输入框的命令适配器；和能力菜单共用选择规则，首次就绪时读取资源状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SkillCommand } from '@monkeyai/protocol'

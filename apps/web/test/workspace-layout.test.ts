@@ -65,6 +65,7 @@ const dependencies: Record<string, unknown> = {
   '@monkeyai/ui/components/sidebar': { SidebarProvider: Wrapper, SidebarInset: Wrapper },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
+  '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },

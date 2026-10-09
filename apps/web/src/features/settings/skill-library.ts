@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置中的技能目录和协议中的归属分类。
+ * [OUTPUT]: 导出技能索引、检索、标签筛选与排序函数。
+ * [POS]: 技能列表的纯查询层；远程技能和本地技能共用索引。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { resourceCategory } from '@monkeyai/protocol/resource-ownership'
 import type { ResourceCategory } from '@monkeyai/protocol'
 import type { ConfigView, ServerSkill } from './store'

@@ -1,0 +1,19 @@
+# apps/web/src/widgets/capabilities/
+
+> L2 | 父级: [guidelines.md](../../../guidelines.md)
+
+成员清单：
+
+- `CapabilityPickers.tsx`：能力选择面板；列表和详情开关共用凭证检查，未授权时提供配置入口。
+- `ConversationCapabilities.tsx`：组合 composer 菜单；配置前固定原有效默认值，启用动作只写当前草稿或会话，凭证请求交给工作台弹窗。
+- `capability-choices.ts`：资源选择和工具目录投影；保留失效绑定，按所选凭证隔离工具。
+- `useSessionSkillCommands.ts`：从会话资源推导斜杠命令；首次就绪时读取资源状态。
+
+菜单关闭会卸载本模块的视图。
+凭证配置请求保存在 settings 功能层。
+工作台弹窗在菜单外完成配置和会话启用。
+composer 配置凭证前固定全局的原有效默认值。
+已有显式默认偏好不覆盖。
+确认启用时只写当前草稿或会话的凭证绑定。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

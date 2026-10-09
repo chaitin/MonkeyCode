@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；连接器开启前检查凭证选择。
+ * [POS]: composer 能力菜单的交互视图；未满足凭证条件时交回协调器打开配置。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -135,7 +141,11 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
 
 type ConnectorView = { kind: 'builtin' } | { kind: 'connection'; id: string }
 
-export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { builtin: CapabilityChoice[]; connections: ToolConnection[] }) {
+export function ToolsPanel({ builtin, connections, onConfigureConnection, ...props }: ChoiceProps & {
+  builtin: CapabilityChoice[]
+  connections: ToolConnection[]
+  onConfigureConnection(connection: ToolConnection): Promise<void>
+}) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [toolQuery, setToolQuery] = useState('')
@@ -175,7 +185,10 @@ export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { b
   }, [activeKey])
   useEffect(() => { if (view?.kind === 'connection' && !connection) setView(null) }, [activeKey, Boolean(connection)])
   const open = (next: ConnectorView, search: string) => { restore.current = next; setToolQuery(search); setView(next) }
-  const saveConnection = (item: ToolConnection, enabled: boolean) => props.onChange({ ...item.change!, enabled })
+  const saveConnection = (item: ToolConnection, enabled: boolean) => {
+    if (enabled && (item.issue === 'authorizationRequired' || item.credential && !item.credential.choices.some(credential => credential.id === item.credential!.selectedId))) return onConfigureConnection(item)
+    return props.onChange({ ...item.change!, enabled })
+  }
 
   if (view && (view.kind === 'builtin' || connection)) return <Panel section="tools" onManage={props.onManage} manageLabel={needsAuth ? t('capabilities.tools.openSettings') : undefined}>
     <div className="capability-detail-header">
@@ -190,7 +203,12 @@ export function ToolsPanel({ builtin, connections, ...props }: ChoiceProps & { b
       {connection && <ResourceSwitch name={connection.name} checked={connection.selected} disabled={connection.locked || props.loading || props.disabled} save={enabled => saveConnection(connection, enabled)} />}
     </div>
     <div ref={listRef} data-composer-connector-detail={needsAuth ? undefined : true} className="capability-list">
-      {needsAuth ? <p className="capability-empty">{t('capabilities.tools.needsAuthorization')}</p> : <>
+      {needsAuth ? <div className="space-y-2 p-3">
+        <p className="text-xs text-muted-foreground">{t('capabilities.tools.needsAuthorization')}</p>
+        {credential && connection && <DropdownMenuItem closeOnClick={false} disabled={props.loading || props.disabled} onClick={() => void onConfigureConnection(connection).catch(notifyError)}>
+          {t('capabilities.tools.configureCredential')}
+        </DropdownMenuItem>}
+      </div> : <>
         {credential && (credential.choices.length > 1 || needsCredential) && <CredentialChoices value={credential} disabled={props.disabled || props.loading} onChange={async change => { await props.onChange(change); setToolQuery('') }} />}
         {needsCredential ? <p className="capability-empty">{t('capabilities.tools.chooseCredential')}</p> : <>
           {connection?.issue && <Issue value={connection.issue} />}

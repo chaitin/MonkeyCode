@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议中的资源归属、模型网关与国际化类型。
+ * [OUTPUT]: 导出资源分类、排序、所有者和共享摘要函数。
+ * [POS]: 设置资源的展示规则；归属分类复用协议实现。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { TFunction } from 'i18next'
 import type { CatalogModelProtocol, ModelListing, UserSummary, ResourceOwnership } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'

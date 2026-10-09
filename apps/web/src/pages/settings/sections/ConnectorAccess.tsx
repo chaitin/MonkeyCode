@@ -1,15 +1,22 @@
+/**
+ * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及宿主的外部浏览器入口。
+ * [OUTPUT]: 导出 ConnectorToolsDialog，提供凭证配置、授权、工具查询及可选的凭证选择启用。
+ * [POS]: 连接器分区的访问配置界面；请求头与 OAuth 共用服务端凭证目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { ConnectorCredential, CredentialDetail, CredentialPatch, MCPTool } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
+import { availableCredentials } from '@/features/settings/connector-context'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
 import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
@@ -35,30 +42,41 @@ function useCredential(id: string, credentialId?: string) {
   return { detail, error, loading: Boolean(credentialId && !detail && !error), reload: () => setRetry(n => n + 1) }
 }
 
-export function ConnectorToolsDialog({ connector, onClose }: { connector: ServerConnector; onClose(): void }) {
+export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCredentialId = '', requireCredential = false }: {
+  connector: ServerConnector
+  onClose(): void
+  onEnable?: (credentialId?: string) => Promise<void>
+  initialCredentialId?: string
+  requireCredential?: boolean
+}) {
   const { t } = useTranslation()
   const current = useSettings(s => s.config?.server.connectors.find(c => c.id === connector.id)) ?? connector
   const list = useSettings(s => s.listCredentials), test = useSettings(s => s.testConnector)
+  const refresh = useSettings(s => s.refreshConnectors)
   const independent = current.authorization_mode === 'independent'
-  const [credentials, setCredentials] = useState<ConnectorCredential[]>([]), [selected, setSelected] = useState('')
+  const [credentials, setCredentials] = useState<ConnectorCredential[]>([]), [selected, setSelected] = useState(initialCredentialId)
   const [loading, setLoading] = useState(independent), [error, setError] = useState<unknown>(null), [retry, setRetry] = useState(0)
   const [action, setAction] = useState<{ kind: 'edit' | 'oauth' | 'revoke'; id?: string } | null>(null)
   const [testing, setTesting] = useState(false)
+  const [enabling, setEnabling] = useState(false), [enableError, setEnableError] = useState<unknown>(null)
   const busy = useRef(false)
   const fingerprint = JSON.stringify(current.credentials)
   useEffect(() => {
     if (!independent) return
     let active = true
     setLoading(true); setError(null)
-    void list(connector.id).then(values => {
+    void list(connector.id).then(async values => {
+      if (!active) return
+      await refresh()
       if (!active) return
       const choices = values.filter(c => c.authorization_status !== 'revoked')
       setCredentials(choices)
       setSelected(previous => choices.some(c => c.id === previous) ? previous : choices.length === 1 ? choices[0].id : '')
     }).catch(error => { if (active) setError(error) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [connector.id, independent, fingerprint, list, retry])
+  }, [connector.id, independent, fingerprint, list, refresh, retry])
   const chosen = credentials.find(c => c.id === selected)
+  const canEnable = !independent || availableCredentials(current).some(credential => (!requireCredential || credential.id === selected) && credentials.some(value => value.id === credential.id && value.authorization_status === 'authorized'))
   const changed = () => { setAction(null); setRetry(n => n + 1) }
   async function testSelected() {
     if (busy.current) return
@@ -67,33 +85,45 @@ export function ConnectorToolsDialog({ connector, onClose }: { connector: Server
     catch (error) { toast.error(errorMessage(error)) }
     finally { busy.current = false; setTesting(false) }
   }
+  async function enable() {
+    if (!onEnable || !canEnable || busy.current) return
+    busy.current = true; setEnabling(true); setEnableError(null)
+    try { await onEnable(independent ? selected : undefined); onClose() }
+    catch (error) { setEnableError(error) }
+    finally { busy.current = false; setEnabling(false) }
+  }
   return <>
-    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <Dialog open onOpenChange={(open, event) => { if (!open) { if (enabling) event.cancel(); else onClose() } }}>
       <DialogContent className="sm:max-w-xl">
-        <DialogHeader><DialogTitle>{connector.name}</DialogTitle><DialogDescription>{t(independent ? 'settings.credentials.hint' : 'settings.tools.availableTools')}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{connector.name}</DialogTitle><DialogDescription>{t(onEnable ? requireCredential ? 'settings.credentials.enableSelectionHint' : 'settings.credentials.enableHint' : independent ? 'settings.credentials.hint' : 'settings.tools.availableTools')}</DialogDescription></DialogHeader>
         {independent && <div className="space-y-3">
-          <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant="outline" onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
+          <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant={onEnable && !canEnable ? 'default' : 'outline'} disabled={enabling} onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
           {loading && <Spinner />}
           {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="max-h-48 space-y-1 overflow-auto">
-            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary bg-accent' : 'border-transparent hover:bg-accent/50')}>
+            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary bg-accent' : 'border-transparent hover:bg-accent/50')}>
               <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
             </button>)}
           </div>
           {chosen && <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" onClick={() => setAction({ kind: 'edit', id: chosen.id })}>{t('settings.common.edit')}</Button>
-            {current.authorization_method === 'oauth' && <Button size="xs" variant="outline" onClick={() => setAction({ kind: 'oauth', id: chosen.id })}>{t('settings.credentials.reauthorize')}</Button>}
-            <Button size="xs" variant="ghost" onClick={() => setAction({ kind: 'revoke', id: chosen.id })}>{t('settings.credentials.revoke')}</Button>
+            <Button size="xs" variant="outline" disabled={enabling} onClick={() => setAction({ kind: 'edit', id: chosen.id })}>{t('settings.common.edit')}</Button>
+            {current.authorization_method === 'oauth' && <Button size="xs" variant="outline" disabled={enabling} onClick={() => setAction({ kind: 'oauth', id: chosen.id })}>{t('settings.credentials.reauthorize')}</Button>}
+            <Button size="xs" variant="ghost" disabled={enabling} onClick={() => setAction({ kind: 'revoke', id: chosen.id })}>{t('settings.credentials.revoke')}</Button>
           </div>}
         </div>}
         {(!independent || chosen) && <div className="space-y-3 border-t pt-3">
           <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.availableTools')}</p>
-            {current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
+            {current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
           </div>
           {chosen?.last_error && <p className="text-xs text-destructive">{chosen.last_error}</p>}
           <ConnectorTools key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`} />
         </div>}
+        {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{errorMessage(enableError)}</p>}
+        {onEnable && <DialogFooter>
+          <Button variant="outline" disabled={enabling} onClick={onClose}>{t('settings.common.cancel')}</Button>
+          <Button disabled={!canEnable || loading || Boolean(error) || testing || enabling} onClick={() => void enable()}>{enabling && <Spinner />}{t('settings.credentials.enable')}</Button>
+        </DialogFooter>}
       </DialogContent>
     </Dialog>
     {action?.kind === 'edit' && <CredentialEditor connector={current} credentialId={action.id} onClose={changed} />}

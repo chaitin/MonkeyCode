@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享表格、资源归属摘要和国际化文案。
+ * [OUTPUT]: 导出资源列表、列表行、所有者与创建按钮组件。
+ * [POS]: 设置资源列表的展示层；操作由分区组件注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ComponentProps, ReactNode } from 'react'
 import type { UserSummary } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'

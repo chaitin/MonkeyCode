@@ -1,4 +1,10 @@
-import { connectionDefaultEnabled } from '@/features/settings/connector-context'
+/**
+ * [INPUT]: 依赖设置仓库的连接器目录、资源偏好和本地 MCP 配置。
+ * [OUTPUT]: 导出 ToolsSection，组合连接器列表；启用前引导补齐独立授权凭证。
+ * [POS]: 设置页的连接器分区；凭证与工具交给 ConnectorAccess 展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { availableCredentials, connectionDefaultEnabled } from '@/features/settings/connector-context'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { McpServerIcon } from '@hugeicons/core-free-icons'
@@ -27,14 +33,15 @@ export function ToolsSection() {
   const userId = useAuth(s => s.account?.user.id)
   const { config, loading, error } = useSettingsData()
   const saveMcp = useSettings(s => s.saveMcp)
+  const setResourceEnabled = useSettings(s => s.setResourceEnabled)
   const testLocal = useLocalMcpTest(), testServer = useServerConnectorTest()
   const [editing, setEditing] = useState<{ id: string | null } | null>(null), [deleting, setDeleting] = useState<ServerConnector | null>(null)
   const [localEditing, setLocalEditing] = useState<{ server: McpServer | null } | null>(null), [localDeleting, setLocalDeleting] = useState<McpServer | null>(null)
-  const [tools, setTools] = useState<ServerConnector | null>(null)
+  const [tools, setTools] = useState<{ connector: ServerConnector; enable?: boolean } | null>(null)
   const [sharingId, setSharingId] = useState<string | null>(null)
   const sharing = config?.server.connectors.find(c => c.id === sharingId && c.ownership_type === 'user' && c.user?.id === userId)
   useEffect(() => { if (sharingId && config && !sharing) setSharingId(null) }, [sharingId, config, sharing])
-  useEffect(() => { if (tools && config && !config.server.connectors.some(c => c.id === tools.id)) setTools(null) }, [tools, config])
+  useEffect(() => { if (tools && config && !config.server.connectors.some(c => c.id === tools.connector.id)) setTools(null) }, [tools, config])
   const entries = useMemo<ResourceLibraryEntry<ToolEntry>[]>(() => [
     ...(config?.server.connectors ?? []).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
@@ -75,7 +82,7 @@ export function ToolsSection() {
             />
           }
           const connector = value.connector
-          return <ResourceRow key={id} icon={McpServerIcon} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools(connector)}
+          return <ResourceRow key={id} icon={McpServerIcon} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools({ connector })}
             badges={<Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>}
             metadata={[
               connector.authorization_mode === 'independent' ? '' : t('settings.tools.toolCount', { count: connector.tools?.length ?? 0 }),
@@ -86,10 +93,16 @@ export function ToolsSection() {
                 onEdit={category === 'mine' ? () => setEditing({ id: connector.id }) : undefined}
                 onShare={connector.ownership_type === 'user' && connector.user?.id === userId ? () => setSharingId(connector.id) : undefined}
                 onDelete={category === 'mine' ? () => setDeleting(connector) : undefined}>
-                <DropdownMenuItem onClick={() => setTools(connector)}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
                 {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
-              <ResourceToggle id={'mcp/' + connector.runtimeName} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector)} size="default" />
+              <ResourceToggle id={'mcp/' + connector.runtimeName} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector)} size="default" beforeEnable={async () => {
+                if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true
+                // 固定关闭偏好，避免新增唯一凭证后默认规则提前启用连接器。
+                if (config.resourcePreferences.enabled['mcp/' + connector.runtimeName] !== false) await setResourceEnabled('mcp/' + connector.runtimeName, false)
+                setTools({ connector, enable: true })
+                return false
+              }} />
             </>}
           />
         })}
@@ -98,7 +111,8 @@ export function ToolsSection() {
     {editing && <ConnectorDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
     {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'connector', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
     {deleting && <ResourceDeleteDialog key={deleting.id} kind="connector" item={deleting} onClose={() => setDeleting(null)} />}
-    {tools && <ConnectorToolsDialog key={tools.id} connector={tools} onClose={() => setTools(null)} />}
+    {tools && <ConnectorToolsDialog key={tools.connector.id} connector={tools.connector} onClose={() => setTools(null)}
+      onEnable={tools.enable ? () => setResourceEnabled('mcp/' + tools.connector.runtimeName, true) : undefined} />}
     {localEditing && <LocalToolDialog key={localEditing.server?.name ?? 'new'} server={localEditing.server} onClose={() => setLocalEditing(null)}
       onSave={server => saveMcp(localEditing.server ? config.mcp.map(item => item.name === localEditing.server!.name ? server : item) : [...config.mcp, server])} />}
     {localDeleting && <ResourceDialog title={t('settings.resources.deleteTitle', { name: localDeleting.name })} description={t('settings.tools.deleteLocalHint')} destructive

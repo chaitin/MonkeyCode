@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖资源列表状态与共享分类、检索控件。
+ * [OUTPUT]: 导出 ResourceGroup，组合来源切换、检索、默认启用筛选与分页入口。
+ * [POS]: 设置资源分组的视图框架；查询和分页交给 useResourceLibrary。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

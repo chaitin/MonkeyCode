@@ -23,6 +23,7 @@
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
 - `composer.test.ts`：回归场景包括：composer activity follows running and approval states while preserving the next draft。
 - `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back。
+- `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；用真实仓库检查有效默认值、取消和重试，切换账号或页面时取消。
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
@@ -86,12 +87,12 @@
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-update.test.ts`：回归场景包括：the sidebar entry follows what the user already decided about this version。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
-- `skill-import.test.ts`：回归场景包括：preview only reads sources and importing uses exactly the confirmed list without discovering more files。
+- `skill-import.test.ts`：通过共享加载器验证真实仓库的技能预览、串行导入、失败保留与账号隔离。
 - `skill-library.test.ts`：回归场景包括：large skill libraries use stable natural ordering within their categories。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm。
 - `terminal-pane.test.ts`：回归场景包括：shell title sequences update the toolbar during replay and streaming, with fallback and listener cleanup。
-- `thinking-preferences.test.ts`：回归场景包括：remembered thinking updates only its model after persistence and discards late account responses。
+- `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归场景包括：real detail components render translated command, file, search, and edit views without raw parameters。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归场景包括：tool summaries describe the action and target without changing protocol input or commands。

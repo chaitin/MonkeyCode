@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的连接器详情与保存接口，以及 ResourceDialog 表单框架。
+ * [OUTPUT]: 导出 ConnectorDialog，创建或修改连接地址与认证方式。
+ * [POS]: 连接器定义编辑器；个人访问凭证由 ConnectorAccess 单独配置。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UserConnectorInput } from '@monkeyai/protocol'

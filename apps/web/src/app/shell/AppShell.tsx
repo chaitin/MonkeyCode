@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、品牌状态、导航与工作区面板组件。
+ * [INPUT]: 依赖会话投影、品牌状态、导航、工作区面板与凭证配置弹窗。
  * [OUTPUT]: 提供工作台布局与当前账号的窗口标题同步。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,6 +10,7 @@ import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizab
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
+import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDialog'
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
@@ -76,6 +77,7 @@ export function AppShell() {
         </Group>
       </SidebarInset>
       <SettingsDialog />
+      <ConnectorSetupDialog />
       <BillingSync ready={ready} active={billingActive || (settingsOpen && settingsSection === 'billing')} />
       <SessionNotifications />
     </SidebarProvider>

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置目录、资源偏好、会话快照和连接器凭证解析规则。
+ * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数。
+ * [POS]: composer 的纯数据层；凭证选择决定工具目录，显式绑定失效时保留未解决状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import { isInfrastructureTool } from '@monkeyai/protocol'

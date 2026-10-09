@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置分区目录、路由 hook 和 SettingsSection。
+ * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区。
+ * [POS]: 覆盖工作台的设置入口；焦点和嵌套弹窗由共享 Dialog 协调。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'

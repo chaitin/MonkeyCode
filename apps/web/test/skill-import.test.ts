@@ -1,25 +1,16 @@
+/**
+ * [INPUT]: 依赖真实设置仓库、共享源码加载器与可控的 ACP 应答。
+ * [OUTPUT]: 验证技能预览、串行导入、失败保留和账号切换隔离。
+ * [POS]: 技能导入的数据层回归；仅替换远端请求，保留仓库内部依赖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { create } from 'zustand'
-// 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
-import * as protocol from '@monkeyai/protocol'
+import { createSourceLoader } from './helpers/load-source.ts'
 
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/features/settings/store.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText
 function fixture(request: (method: string, params: any) => Promise<unknown>) {
-  const exports: any = {}
-  new Function('require', 'exports', code)((name: string) => {
-    if (name === 'zustand') return { create }
-    if (name === '@/services/acp') return { connect: async () => ({ request }) }
-    if (name === '@monkeyai/protocol') return protocol
-    throw new Error('Unexpected dependency: ' + name)
-  }, exports)
-  return exports.useSettings
+  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request }) } })
+  return loader.load(loader.source('features/settings/store.ts')).useSettings
 }
 
 test('preview only reads sources and importing uses exactly the confirmed list without discovering more files', async () => {

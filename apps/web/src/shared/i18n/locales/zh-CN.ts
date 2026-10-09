@@ -490,7 +490,8 @@ export default {
       builtin: '内置工具', connections: '连接器', connectionCount: '{{count}} 个连接', empty: '还没有连接器，可前往设置添加。', manage: '管理连接器',
       back: '返回连接器', availableTools: '可用工具', searchOperations: '搜索工具', noAvailableTools: '暂无可用工具',
       toolCount: '包含 {{count}} 个工具',
-      needsAuthorization: '请先在连接器设置中添加或授权凭证。', chooseCredential: '选择要使用的凭证', openSettings: '打开连接器设置',
+      needsAuthorization: '此连接器需要添加或重新授权凭证。', chooseCredential: '选择要使用的凭证', openSettings: '打开连接器设置',
+      configureCredential: '配置凭证', configureConnection: '配置 {{name}} 的凭证',
       beforeStart: '文件、命令行等内置工具遵循当前权限模式。开始对话后，可以在这里逐项调整。', discover: '连接后显示可用工具。',
     },
     experts: {
@@ -506,7 +507,11 @@ export default {
     },
   },
   settings: {
-    credentials: {"title": "我的凭证", "hint": "每份凭证有独立的授权和工具。对话中可以选择使用哪一份。", "add": "添加凭证", "empty": "还没有凭证，添加后即可连接。", "select": "使用的凭证", "manage": "凭证与工具", "count": "{{count}} 份凭证", "edit": "编辑凭证", "reauthorize": "重新授权", "revoke": "撤销凭证", "revokeHint": "撤销“{{name}}”后，使用它的会话需要重新选择凭证。", "name": "凭证名称", "namePlaceholder": "例如：工作账号", "replace": "替换认证请求头", "saveHint": "保存后可单独测试连接；已有认证内容不会回填。", "toolsFor": "“{{name}}”的工具", "configureFirst": "请在工具设置中添加或重新授权凭证。", "status": {"authorized": "已授权", "authorization_required": "需要授权", "revoked": "已撤销", "unknown": "未测试", "connected": "连接正常", "error": "测试失败"}, "connectionHint": "用于连接“{{name}}”，保存后可测试连接。", "savedValueHint": "已有凭证会保留；如需更换，请填写新的完整请求头。", "valuePlaceholder": "输入凭证值", "removeHeader": "删除第 {{index}} 个请求头", "emptyHeaders": "暂无请求头", "headersHint": "按服务要求填写完整的凭证值（如 Bearer …）。"},
+    credentials: {
+      enableHint: '此连接器需要配置凭证。请添加或重新授权凭证，完成后点击“启用连接器”。',
+      enableSelectionHint: '选择可用凭证后，点击“启用连接器”用于当前对话。没有可用凭证时，请先添加或重新授权。',
+      enable: '启用连接器',
+      "title": "我的凭证", "hint": "每份凭证有独立的授权和工具。对话中可以选择使用哪一份。", "add": "添加凭证", "empty": "还没有凭证，添加后即可连接。", "select": "使用的凭证", "manage": "凭证与工具", "count": "{{count}} 份凭证", "edit": "编辑凭证", "reauthorize": "重新授权", "revoke": "撤销凭证", "revokeHint": "撤销“{{name}}”后，使用它的会话需要重新选择凭证。", "name": "凭证名称", "namePlaceholder": "例如：工作账号", "replace": "替换认证请求头", "saveHint": "保存后可单独测试连接；已有认证内容不会回填。", "toolsFor": "“{{name}}”的工具", "configureFirst": "请在工具设置中添加或重新授权凭证。", "status": {"authorized": "已授权", "authorization_required": "需要授权", "revoked": "已撤销", "unknown": "未测试", "connected": "连接正常", "error": "测试失败"}, "connectionHint": "用于连接“{{name}}”，保存后可测试连接。", "savedValueHint": "已有凭证会保留；如需更换，请填写新的完整请求头。", "valuePlaceholder": "输入凭证值", "removeHeader": "删除第 {{index}} 个请求头", "emptyHeaders": "暂无请求头", "headersHint": "按服务要求填写完整的凭证值（如 Bearer …）。"},
     liveResources: {
       local: '本机', serverNameHint: '名称不能包含空格、斜杠或连续两个下划线。',
       title: '会话资源', toggle: '启用 {{name}}', applying: '正在应用配置', applied: '配置已提交', inactive: '会话尚未运行，启动后可查看资源状态。',

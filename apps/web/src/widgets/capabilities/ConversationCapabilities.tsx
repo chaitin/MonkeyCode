@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置目录、会话偏好、草稿变更回调与凭证配置请求入口。
+ * [OUTPUT]: 导出 ConversationCapabilities，组合能力菜单并提交当前对话的资源选择。
+ * [POS]: composer 的能力协调器；配置前保留全局有效默认值，启用动作只写当前对话。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BookOpen01Icon, McpServerIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
@@ -5,9 +11,11 @@ import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
+import { useConnectorSetup } from '@/features/settings/connector-setup'
 import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySection } from './CapabilityPickers'
-import { draftPreferences, ruleChoices, skillChoices, toolChoices } from './capability-choices'
+import { draftPreferences, ruleChoices, skillChoices, toolChoices, type ToolConnection } from './capability-choices'
 import { errorMessage } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
 
 interface CapabilityProps {
   expertId?: string
@@ -35,6 +43,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const setBuiltin = useSettings(s => s.setSessionBuiltinToolEnabled)
   const confirmSkills = useSettings(s => s.confirmSessionSkills)
   const prepareSkill = useSettings(s => s.prepareSkill)
+  const preserveConnectorDefault = useSettings(s => s.preserveConnectorDefault)
+  const showConnectorSetup = useConnectorSetup(s => s.show)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
   const refresh = () => {
@@ -66,6 +76,21 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   }
   const common = { disabled: props.disabled, draft: Boolean(props.draft), loading: !config || !preferences,
     onManage: (section: CapabilitySection) => { props.onCloseMenu(); props.onManage(section) } }
+  const configureConnection = async (connection: ToolConnection) => {
+    const credential = connection.credential
+    if (!credential) { common.onManage('tools'); return }
+    const current = request.current
+    // 凭证变动会改变隐式默认值；先固定原值，已有显式偏好不覆盖。
+    await preserveConnectorDefault(credential.connectorId)
+    if (current !== request.current) return
+    // 草稿固定为关闭，避免新增唯一凭证后默认规则提前开启；已开启的可选连接先关闭。
+    if (!connection.locked && (props.draft || connection.selected)) await change({ kind: 'resource', id: 'mcp/' + connection.id, enabled: false })
+    if (current !== request.current) return
+    showConnectorSetup({ connectorId: credential.connectorId, credentialId: credential.selectedId,
+      onEnable: credentialId => change({ kind: 'connector_credential', connectorId: credential.connectorId, credentialId }) })
+    props.onCloseMenu()
+  }
+  const blockedConnection = tools.connections.find(connection => connection.selected && connection.credential && !connection.credential.choices.some(credential => credential.id === connection.credential!.selectedId))
   const failure = (error || state?.error) && <div role="alert" className="flex items-center gap-2 text-xs text-destructive"><span className="min-w-0 flex-1">{error || state?.error}</span><Button size="xs" variant="ghost" onClick={refresh}>{t('session.retry')}</Button></div>
   const feedback = (loading = common.loading) => <>
     {failure}
@@ -84,7 +109,11 @@ export function ConversationCapabilities(props: CapabilityProps & ({
         onUseSkill={props.onUseSkill ? () => { props.onCloseMenu(); props.onUseSkill?.() } : undefined} />
     </ComposerSubmenu>
     <ComposerSubmenu label={t('capabilities.tools.label')} icon={McpServerIcon} disabled={props.disabled} onOpen={refresh}>
-      {feedback()}<ToolsPanel {...common} {...tools} onChange={change} />
+      {feedback()}
+      {blockedConnection && <Button size="xs" variant="outline" className="m-2" disabled={common.disabled || common.loading} onClick={() => void configureConnection(blockedConnection).catch(notifyError)}>
+        {t('capabilities.tools.configureConnection', { name: blockedConnection.name })}
+      </Button>}
+      <ToolsPanel {...common} {...tools} onChange={change} onConfigureConnection={configureConnection} />
     </ComposerSubmenu>
   </>
 }

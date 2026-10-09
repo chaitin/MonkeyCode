@@ -1,5 +1,12 @@
+/**
+ * [INPUT]: 依赖 ACP 客户端、协议类型与 connector-context 的默认规则。
+ * [OUTPUT]: 导出 useSettings 及配置视图类型，封装设置查询与写入。
+ * [POS]: 设置功能的数据入口；串行保存和固定默认偏好，同步连接器目录，丢弃跨账号的过期响应。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
+import { connectionDefaultEnabled } from './connector-context'
 
 import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
@@ -144,6 +151,7 @@ interface SettingsState {
   receiveResources(state: SessionResourceState): void
   loadResources(sessionId: string): Promise<void>
   setResourceEnabled(id: string, enabled: boolean): Promise<void>
+  preserveConnectorDefault(connectorId: string): Promise<void>
   setToolEnabled(server: string, name: string, enabled: boolean): Promise<void>
   setBuiltinToolEnabled(name: string, enabled: boolean): Promise<void>
   config: ConfigView | null
@@ -173,6 +181,7 @@ interface SettingsState {
   saveDisplay(patch: { tool_summaries?: boolean }): Promise<void>
   saveExperts(experts: Omit<Expert, 'source'>[]): Promise<void>
   syncNow(): Promise<void>
+  refreshConnectors(): Promise<void>
   restartEngine(): Promise<void>
   getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
   saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>>
@@ -253,7 +262,8 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (current !== generation) throw new Error(STALE)
       const prefs = get().config?.resourcePreferences
       if (!prefs) throw new Error('Resource configuration is not loaded')
-      await apply('_monkeyai/resources/preferences/set', change(prefs))
+      const next = change(prefs)
+      if (next !== prefs) await apply('_monkeyai/resources/preferences/set', next)
     })
     resourceSave = task
     return task
@@ -293,6 +303,13 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (value) get().receiveResources(value)
     },
     setResourceEnabled: (id, enabled) => changeResources(p => ({ ...p, enabled: { ...p.enabled, [id]: enabled } })),
+    preserveConnectorDefault: connectorId => changeResources(prefs => {
+      const connector = get().config?.server.connectors.find(item => item.id === connectorId)
+      if (!connector) throw new Error('Connector is no longer available')
+      const id = 'mcp/' + connector.runtimeName
+      if (prefs.enabled[id] !== undefined) return prefs
+      return { ...prefs, enabled: { ...prefs.enabled, [id]: connectionDefaultEnabled(connector) } }
+    }),
     setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
     setBuiltinToolEnabled: (name, enabled) => changeResources(p => ({ ...p, builtin_tools: {
       whitelist: enabled && p.builtin_tools.whitelist?.length ? [...new Set([...p.builtin_tools.whitelist, name])] : p.builtin_tools.whitelist,
@@ -413,6 +430,11 @@ export const useSettings = create<SettingsState>((set, get) => {
     syncNow: async () => {
       await apply('_monkeyai/config/sync', {}, false)
       const error = get().config?.models.status?.error ?? Object.values(get().config?.resourceSyncStatus ?? {}).find(status => status.error)?.error
+      if (error) throw new Error(error)
+    },
+    refreshConnectors: async () => {
+      await apply('_monkeyai/config/sync', {})
+      const error = get().config?.resourceSyncStatus?.connectors?.error
       if (error) throw new Error(error)
     },
     restartEngine: async () => {

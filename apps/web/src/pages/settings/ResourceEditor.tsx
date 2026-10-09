@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
+ * [OUTPUT]: 导出资源详情 hook、操作菜单与编辑、删除、预览弹窗。
+ * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

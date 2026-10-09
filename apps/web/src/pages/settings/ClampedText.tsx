@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React 布局测量与共享 Tooltip。
+ * [OUTPUT]: 导出 ClampedText，仅在文字截断时显示全文气泡。
+ * [POS]: 设置资源的说明文字；根据实际高度判断是否截断。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 

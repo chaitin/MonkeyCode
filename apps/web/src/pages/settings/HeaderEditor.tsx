@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享表单控件与国际化文案。
+ * [OUTPUT]: 导出 HeaderEditor、请求头行类型、遮蔽值转换与校验函数。
+ * [POS]: 凭证和本地 MCP 共用的请求头编辑器；密文不回填。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Delete02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
+ * [OUTPUT]: 验证资源编辑、共享、凭证、能力选择和导入流程的交互约束。
+ * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -883,6 +889,7 @@ test('connector sharing supports adding and revoking users while received connec
     searchUsers: async () => [bob],
     shareResource: async (kind: string, id: string, ids: string[], remove = false) => { writes.push([kind, id, ids, remove]) },
     listCredentials: async () => [],
+    refreshConnectors: async () => {},
     createCredential: async (...args: unknown[]) => { credentials.push(args) },
   })
   await click(button('settings.resources.categories.mine'))

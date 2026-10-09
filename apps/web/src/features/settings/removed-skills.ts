@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话移除通知、国际化与 toast。
+ * [OUTPUT]: 导出技能移除通知的去重、标题与展示函数。
+ * [POS]: 会话资源移除的用户提示；过期通知不重复展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import i18next from 'i18next'
 import { toast } from 'sonner'
 import type { RemovedSkill, SessionResourceState } from '@monkeyai/protocol'

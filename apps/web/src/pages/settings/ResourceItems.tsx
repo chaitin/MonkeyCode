@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的专家详情、Markdown 展示与只读资源弹窗。
+ * [OUTPUT]: 导出 ExpertDetails，展示专家指令、技能、规则和连接器依赖。
+ * [POS]: 设置专家的只读预览；数据来自可见资源接口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ExpertDetailsView } from '@monkeyai/protocol'

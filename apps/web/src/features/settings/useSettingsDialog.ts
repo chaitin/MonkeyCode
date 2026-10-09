@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React Router 的当前位置和导航，以及设置分区目录。
+ * [OUTPUT]: 导出 useSettingsDialog，通过查询参数打开、切换和关闭设置。
+ * [POS]: 设置弹窗的路由入口；保持工作台和会话组件挂载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './sections'

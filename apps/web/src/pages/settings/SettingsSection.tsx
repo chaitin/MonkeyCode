@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
+ * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容。
+ * [POS]: 设置页的分区路由；外观设置在本文件组合。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'

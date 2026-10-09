@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的资源偏好写入、共享开关和错误提示。
+ * [OUTPUT]: 导出资源和工具开关；ResourceToggle 支持启用前检查。
+ * [POS]: 设置资源的通用开关；保存期间禁用交互，失败时显示统一错误。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -14,11 +20,14 @@ export function ResourceSwitch({ name, label, checked, disabled, size = 'sm', sa
   }} />
 }
 
-export function ResourceToggle({ id, name, defaultEnabled = true, size }: { id: string; name: string; defaultEnabled?: boolean; size?: 'sm' | 'default' }) {
+export function ResourceToggle({ id, name, defaultEnabled = true, size, beforeEnable }: { id: string; name: string; defaultEnabled?: boolean; size?: 'sm' | 'default'; beforeEnable?: () => boolean | Promise<boolean> }) {
   const { t } = useTranslation()
   const enabled = useSettings(s => s.config?.resourcePreferences.enabled[id] ?? defaultEnabled)
   const save = useSettings(s => s.setResourceEnabled)
-  return <ResourceSwitch name={name} label={t('settings.liveResources.defaultToggle', { name })} checked={enabled} size={size} save={value => save(id, value)} />
+  return <ResourceSwitch name={name} label={t('settings.liveResources.defaultToggle', { name })} checked={enabled} size={size} save={async value => {
+    if (value && beforeEnable && !await beforeEnable()) return
+    await save(id, value)
+  }} />
 }
 
 export function ToolToggle({ server, name }: { server: string; name: string }) {

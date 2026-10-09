@@ -1,0 +1,549 @@
+/**
+ * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
+ * [OUTPUT]: 验证凭证引导、目录同步、取消和重试，并检查后续新会话的有效默认值。
+ * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, createElement, Fragment, useState } from 'react'
+import type { StoreApi, UseBoundStore } from 'zustand'
+import type { AgentCredential } from '@monkeyai/protocol'
+import type { ServerConnector } from '../src/features/settings/store.ts'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+const gateway = { url: 'https://example.invalid/mcp', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' } as const
+const credential = (patch: Partial<AgentCredential> = {}): AgentCredential => ({
+  id: 'credential', connector_id: 'docs', user: null, name: 'Work', revision: 1,
+  authorization_status: 'authorized', connection_status: 'unknown', mcp_gateway: gateway, tools: [], ...patch,
+})
+const connector = (patch: Partial<ServerConnector> = {}): ServerConnector => ({
+  id: 'docs', runtimeName: 'documents', name: 'Documents', ownership_type: 'system',
+  authorization_mode: 'independent', authorization_method: 'http_header', capabilities: ['catalog', 'invoke'], credentials: [], ...patch,
+})
+const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+
+async function fixture(t: TestContext, item = connector(), enabled?: boolean, scope?: 'draft' | 'session') {
+  const dom = createMarkdownDom()
+  const window = document.defaultView! as Window & typeof globalThis
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent']
+  const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+  window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
+  globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
+  const writes: [string, boolean][] = [], creations: unknown[][] = [], opened: string[] = [], messages: string[] = []
+  const sessionWrites: unknown[][] = [], credentialWrites: unknown[][] = [], changes: any[] = []
+  const location = { pathname: scope === 'session' ? '/sessions/session' : '/' }
+  let account = { id: 'account', user: { id: 'me' } }
+  const failures = new Map<string, Error>()
+  let listCalls = 0, refreshCalls = 0, preferenceSaves = 0
+  let settings: UseBoundStore<StoreApi<Record<string, any>>>
+  const refresh = { run: async () => {} }
+  async function requestConfig(method: string, params: any) {
+    if (method === '_monkeyai/resources/preferences/set') {
+      preferenceSaves++
+      const previous = settings.getState().config.resourcePreferences.enabled
+      for (const [id, value] of Object.entries(params.enabled)) if (value !== previous[id]) writes.push([id, value as boolean])
+      if (failures.has('enable')) throw failures.get('enable')
+      return { ...settings.getState().config, resourcePreferences: params }
+    }
+    assert.equal(method, '_monkeyai/config/sync')
+    refreshCalls++
+    await refresh.run()
+    return { ...settings.getState().config, resourceSyncStatus: { connectors: { error: failures.get('refresh')?.message } } }
+  }
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    'react-router': { useLocation: () => location },
+    sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/features/settings/store': { useSettings: (select: any) => settings(select) },
+    '@/services/acp': { connect: async () => ({ request: requestConfig }) },
+    '@/entities/account/store': { useAuth: (select: any) => select({ account }) },
+    '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
+    '@/services/host': { host: { openExternal: async (url: string) => { opened.push(url) } } },
+  })
+  settings = loader.load(loader.source('features/settings/store.ts')).useSettings
+  settings.setState({
+    config: {
+      resourcePreferences: { enabled: enabled === undefined ? {} : { 'mcp/documents': enabled }, connector_bindings: {}, tool_states: {}, builtin_tools: {} },
+      resourceSkills: [], resourceRules: [], expertSummaries: [],
+      mcp: [], server: { connectors: [item] },
+    },
+    sessionResources: { session: { sessionId: 'session', preferences: { enabled: { 'mcp/documents': enabled ?? false }, connector_bindings: {}, tool_states: {}, builtin_tools: {} } } },
+    loadResources: async () => {},
+    setSessionResourceEnabled: async (...args: [string, string, boolean]) => {
+      sessionWrites.push(args)
+      if (failures.has('session')) throw failures.get('session')
+      const state = settings.getState().sessionResources.session
+      settings.setState({ sessionResources: { session: { ...state, error: null, preferences: { ...state.preferences, enabled: { ...state.preferences.enabled, [args[1]]: args[2] } } } } })
+    },
+    setSessionCredential: async (...args: [string, string, string]) => {
+      credentialWrites.push(args)
+      if (failures.has('session')) throw failures.get('session')
+      const state = settings.getState().sessionResources.session
+      settings.setState({ sessionResources: { session: { ...state, error: null, preferences: { ...state.preferences,
+        enabled: { ...state.preferences.enabled, 'mcp/documents': true }, connector_bindings: { docs: args[2] } } } } })
+    },
+    loading: false,
+    needsRestart: false,
+    listCredentials: async () => {
+      listCalls++
+      if (failures.has('list')) throw failures.get('list')
+      return settings.getState().config.server.connectors[0].credentials ?? []
+    },
+    getConnectorTools: async () => [],
+    getCredential: async (_id: string, credentialId: string) => ({ credential: item.credentials?.find(value => value.id === credentialId), etag: 'revision' }),
+    createCredential: async (...args: unknown[]) => {
+      creations.push(args)
+      if (failures.has('create')) throw failures.get('create')
+      publishCredential()
+      return { credential: credential(), etag: 'revision' }
+    },
+    authorizeConnector: async () => ({ id: 'authorization', authorization_url: 'https://example.invalid/oauth' }),
+    getConnectorAuthorization: async () => {
+      if (failures.has('oauth')) return { status: 'failed' }
+      publishCredential()
+      return { status: 'succeeded', credential_id: 'credential' }
+    },
+  })
+  function publishCredential() {
+    settings.setState(({ config }) => ({ config: { ...config, server: { ...config.server, connectors: [{ ...item, credentials: [credential()] }] } } }))
+  }
+  const { createRoot } = await import('react-dom/client')
+  const { ToolsSection } = loader.load(loader.source('pages/settings/sections/ToolsSection.tsx'))
+  const { ComposerMenu } = loader.load(loader.source('features/sessions/ComposerMenu.tsx'))
+  const { ConversationCapabilities } = loader.load(loader.source('widgets/capabilities/ConversationCapabilities.tsx'))
+  const { ConnectorSetupDialog } = loader.load(loader.source('pages/settings/sections/ConnectorSetupDialog.tsx'))
+  const { useConnectorSetup } = loader.load(loader.source('features/settings/connector-setup.ts'))
+  const { replaceDraftChange, draftPreferences } = loader.load(loader.source('widgets/capabilities/capability-choices.ts'))
+  let currentChanges: any[] = []
+  function Screen() {
+    const [draft, setDraft] = useState<any[]>([])
+    currentChanges = draft
+    if (!scope) return createElement(ToolsSection)
+    return createElement(Fragment, null,
+      createElement(ComposerMenu, { onAddFiles() {}, children: (close: () => void) => createElement(ConversationCapabilities, {
+        ...(scope === 'session' ? { sessionId: 'session' } : { draft: { changes: draft, onChange: (change: any) => { changes.push(change); setDraft(previous => replaceDraftChange(previous, change)) }, onExpertChange() {} } }),
+        onCloseMenu: close, onManage: (section: string) => messages.push('manage:' + section),
+      }) }),
+      createElement(ConnectorSetupDialog))
+  }
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : Reflect.deleteProperty(globalThis, name))
+    dom.close()
+  })
+  await act(async () => { root.render(createElement(Screen)); await tick() })
+  function button(label: string, parent: ParentNode = document): HTMLButtonElement {
+    const result = [...parent.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find(node => node.textContent === label)
+    assert.ok(result, `Missing button: ${label}`)
+    return result
+  }
+  const toggle = () => scope ? document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="settings.liveResources.toggle name=Documents"]')!
+    : container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="settings.liveResources.defaultToggle name=Documents"]')!
+  const click = async (element: HTMLElement) => { await act(async () => { element.click(); await tick() }); await dom.settle() }
+  const input = async (id: string, value: string) => {
+    const element = document.getElementById(id) as HTMLInputElement
+    assert.ok(element, id)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(element, value)
+      element.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+  }
+  const submit = async () => {
+    const form = document.querySelector('form')!
+    assert.ok(form)
+    await act(async () => { form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); await tick() })
+    await dom.settle()
+  }
+  const addHeaders = async () => {
+    await click(button('settings.credentials.add'))
+    await input('credential-name', 'Work')
+    await input('credential-value-0', 'Bearer secret')
+    await submit()
+  }
+  const openTools = async () => { await click(button('composer.actions')); await click(button('capabilities.tools.label')) }
+  const currentEnabled = () => scope === 'session' ? settings.getState().sessionResources.session.preferences.enabled['mcp/documents']
+    : draftPreferences(settings.getState().config, currentChanges).enabled['mcp/documents']
+  const navigate = async (pathname: string) => { location.pathname = pathname; await act(async () => root.render(createElement(Screen))) }
+  const switchAccount = async () => { account = { id: 'other', user: { id: 'other' } }; await act(async () => root.render(createElement(Screen))) }
+  return { settings, writes, creations, opened, messages, failures, listCalls: () => listCalls, toggle, button, click, input, submit, addHeaders,
+    sessionWrites, credentialWrites, changes, openTools, currentEnabled, navigate, switchAccount, setup: useConnectorSetup, refresh, refreshCalls: () => refreshCalls, preferenceSaves: () => preferenceSaves,
+    nextConversationEnabled: () => draftPreferences(settings.getState().config, []).enabled['mcp/documents'] }
+}
+
+test('missing credentials open guidance; saving headers keeps the connector off until enabled', async t => {
+  const f = await fixture(t)
+  await f.click(f.toggle())
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  assert.match(document.body.textContent!, /settings.credentials.enableHint/)
+  assert.equal(f.button('settings.credentials.enable').disabled, true)
+  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  await f.addHeaders()
+  assert.deepEqual(f.creations, [['docs', { name: 'Work', http_headers: { Authorization: 'Bearer secret' } }]])
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'a newly available unique credential must not enable through the fallback default')
+  assert.equal(f.button('settings.credentials.enable').disabled, false)
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.writes, [['mcp/documents', false], ['mcp/documents', true]])
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+for (const [name, item] of [
+  ['no authentication', connector({ authorization_mode: 'none', authorization_status: 'not_required', mcp_gateway: gateway })],
+  ['centralized authentication', connector({ authorization_mode: 'centralized', authorization_status: 'authorized', mcp_gateway: gateway })],
+  ['an available credential', connector({ credentials: [credential()] })],
+] as const) {
+  test(`${name} can be enabled directly without credential guidance`, async t => {
+    const f = await fixture(t, item, false)
+    await f.click(f.toggle())
+    assert.deepEqual(f.writes, [['mcp/documents', true]])
+    assert.equal(f.listCalls(), 0)
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+  })
+}
+
+for (const [name, value] of [
+  ['revoked', credential({ authorization_status: 'revoked' })],
+  ['authorization required', credential({ authorization_status: 'authorization_required' })],
+  ['missing gateway', credential({ mcp_gateway: undefined })],
+] as const) {
+  test(`${name} credentials do not bypass guidance and cancelling leaves the connector disabled`, async t => {
+    const f = await fixture(t, connector({ credentials: [value] }), false)
+    await f.click(f.toggle())
+    assert.equal(f.button('settings.credentials.enable').disabled, true)
+    await f.click(f.button('settings.common.cancel'))
+    assert.deepEqual(f.writes, [])
+    assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+  })
+}
+
+test('disabling a connector never requires credentials', async t => {
+  const f = await fixture(t, connector(), true)
+  await f.click(f.toggle())
+  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  assert.equal(f.listCalls(), 0)
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('cancelling after saving a credential keeps the connector disabled', async t => {
+  const f = await fixture(t)
+  await f.click(f.toggle())
+  await f.addHeaders()
+  await f.click(f.button('settings.common.cancel'))
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  await f.click(f.toggle())
+  assert.deepEqual(f.writes.at(-1), ['mcp/documents', true])
+  assert.equal(document.querySelector('[role="dialog"]'), null, 'the saved credential is reused on the next attempt')
+})
+
+test('credential save failures retain input without enabling and allow retry', async t => {
+  const f = await fixture(t, connector(), false)
+  f.failures.set('create', new Error('Credential save failed'))
+  await f.click(f.toggle())
+  await f.addHeaders()
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Credential save failed/)
+  assert.equal((document.getElementById('credential-value-0') as HTMLInputElement).value, 'Bearer secret')
+  assert.deepEqual(f.writes, [])
+  f.failures.delete('create')
+  await f.submit()
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.writes, [['mcp/documents', true]])
+  assert.equal(f.preferenceSaves(), 1)
+})
+
+test('credential loading and enable failures keep guidance open for retry', async t => {
+  const f = await fixture(t, connector(), false)
+  f.failures.set('list', new Error('Credentials unavailable'))
+  await f.click(f.toggle())
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Credentials unavailable/)
+  assert.equal(f.button('settings.credentials.enable').disabled, true)
+  f.failures.delete('list')
+  await f.click(f.button('settings.resources.reload'))
+  await f.addHeaders()
+  f.failures.set('enable', new Error('Preference save failed'))
+  await f.click(f.button('settings.credentials.enable'))
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Preference save failed/)
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  f.failures.delete('enable')
+  await f.click(f.button('settings.credentials.enable'))
+  assert.equal(f.creations.length, 1, 'retrying enable must not create another credential')
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+})
+
+test('OAuth guidance opens the host authorization flow and waits for successful authorization', async t => {
+  const f = await fixture(t, connector({ authorization_method: 'oauth' }), false)
+  await f.click(f.toggle())
+  await f.click(f.button('settings.credentials.add'))
+  assert.equal(document.getElementById('credential-value-0'), null)
+  await f.input('credential-name', 'Work')
+  await f.click(f.button('settings.tools.authorize'))
+  assert.deepEqual(f.opened, ['https://example.invalid/oauth'])
+  assert.deepEqual(f.writes, [])
+  assert.match(document.body.textContent!, /settings.tools.awaitingAuthorization/)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); await tick() })
+  assert.equal(f.button('settings.credentials.enable').disabled, false)
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.writes, [['mcp/documents', true]])
+})
+
+test('failed OAuth authorization leaves the connector off and offers reauthorization', async t => {
+  const f = await fixture(t, connector({ authorization_method: 'oauth', credentials: [credential({ authorization_status: 'authorization_required' })] }), false)
+  f.failures.set('oauth', new Error('Authorization failed'))
+  await f.click(f.toggle())
+  await f.click(f.button('settings.credentials.reauthorize'))
+  await f.click(f.button('settings.tools.authorize'))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); await tick() })
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.authorizationFailed/)
+  assert.equal(f.button('settings.tools.authorize').disabled, false)
+  assert.deepEqual(f.writes, [])
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+})
+
+for (const scope of ['draft', 'session'] as const) {
+  for (const entry of ['list', 'detail'] as const) {
+    test(`composer ${scope} ${entry} switch configures credentials before enabling only that conversation`, async t => {
+      const f = await fixture(t, connector(), undefined, scope)
+      const defaults = structuredClone(f.settings.getState().config.resourcePreferences)
+      assert.equal(f.nextConversationEnabled(), false)
+      await f.openTools()
+      if (entry === 'detail') await f.click(document.querySelector<HTMLElement>('[data-connector-id="documents"]')!)
+      await f.click(f.toggle())
+      assert.equal(document.querySelector('.composer-options-menu'), null, 'the menu closes without unmounting the credential dialog')
+      assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.credentials.enableSelectionHint/)
+      assert.equal(f.currentEnabled(), false)
+      assert.equal(f.button('settings.credentials.enable').disabled, true)
+      await f.addHeaders()
+      assert.equal(f.currentEnabled(), false, 'configuration must not implicitly enable a draft through new defaults')
+      await f.click(f.button('settings.credentials.enable'))
+      assert.equal(f.currentEnabled(), true)
+      if (scope === 'draft') assert.deepEqual(f.changes.at(-1), { kind: 'connector_credential', connectorId: 'docs', credentialId: 'credential' })
+      else assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+      assert.deepEqual(f.writes, [['mcp/documents', false]], 'the original effective default is materialized without enabling it')
+      assert.deepEqual(f.settings.getState().config.resourcePreferences, { ...defaults, enabled: { 'mcp/documents': false } })
+      assert.equal(f.nextConversationEnabled(), false)
+      await f.openTools()
+      assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+    })
+  }
+
+  test(`composer ${scope} cancellation preserves the disabled choice after credentials are saved`, async t => {
+    const f = await fixture(t, connector(), undefined, scope)
+    assert.equal(f.nextConversationEnabled(), false)
+    await f.openTools()
+    await f.click(f.toggle())
+    await f.addHeaders()
+    await f.click(f.button('settings.common.cancel'))
+    assert.equal(f.currentEnabled(), false)
+    assert.deepEqual(f.credentialWrites, [])
+    assert.deepEqual(f.writes, [['mcp/documents', false]])
+    assert.equal(f.nextConversationEnabled(), false, 'cancellation must not enable the connector in settings or future conversations')
+    assert.equal(f.setup.getState().request, null)
+    await f.openTools()
+    assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  })
+
+  test(`composer ${scope} can enable a configured connector directly and disable it without credential setup`, async t => {
+    const f = await fixture(t, connector({ credentials: [credential()] }), false, scope)
+    await f.openTools()
+    await f.click(f.toggle())
+    assert.equal(f.currentEnabled(), true)
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    await f.click(f.toggle())
+    assert.equal(f.currentEnabled(), false)
+    assert.equal(f.listCalls(), 0)
+    assert.deepEqual(f.writes, [])
+  })
+}
+
+test('composer requires an explicit credential choice when several credentials are available', async t => {
+  const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), false, 'session')
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.equal(f.button('settings.credentials.enable').disabled, true)
+  assert.deepEqual(f.sessionWrites, [], 'an unresolved credential must not enable the session')
+  await f.click([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(element => element.textContent?.includes('Personal'))!)
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'personal']])
+  assert.deepEqual(f.writes, [])
+})
+
+test('composer does not silently replace an invalid saved binding with another available credential', async t => {
+  const f = await fixture(t, connector({ credentials: [credential()] }), false, 'session')
+  const state = f.settings.getState().sessionResources.session
+  await act(async () => f.settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, connector_bindings: { docs: 'revoked' } } } } }))
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.deepEqual(f.sessionWrites, [])
+  assert.deepEqual(f.credentialWrites, [])
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+})
+
+test('an already enabled unauthorized connection offers a direct repair action instead of only retry', async t => {
+  const f = await fixture(t, connector(), true, 'session')
+  const state = f.settings.getState().sessionResources.session
+  await act(async () => f.settings.setState({ sessionResources: { session: { ...state, error: 'Documents: authorization required' } } }))
+  await f.openTools()
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Documents: authorization required/)
+  await f.click(f.button('capabilities.tools.configureConnection name=Documents'))
+  assert.deepEqual(f.sessionWrites, [['session', 'mcp/documents', false]])
+  assert.ok(document.querySelector('[role="dialog"]'))
+  await f.addHeaders()
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+  assert.equal(f.settings.getState().sessionResources.session.error, null)
+  assert.deepEqual(f.writes, [])
+})
+
+test('required connections can configure credentials without attempting to disable an expert dependency', async t => {
+  const f = await fixture(t, connector(), true, 'session')
+  const state = f.settings.getState().sessionResources.session
+  await act(async () => f.settings.setState({ sessionResources: { session: { ...state, expert: { skills: [], connectors: [{ connector_id: 'docs', required: true }] } } } }))
+  await f.openTools()
+  assert.equal(f.toggle().getAttribute('aria-disabled'), 'true')
+  await f.click(f.button('capabilities.tools.configureConnection name=Documents'))
+  assert.deepEqual(f.sessionWrites, [])
+  await f.addHeaders()
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+})
+
+test('connector details provide a configuration action even before the connection is enabled', async t => {
+  const f = await fixture(t, connector(), false, 'session')
+  await f.openTools()
+  await f.click(document.querySelector<HTMLElement>('[data-connector-id="documents"]')!)
+  await f.click(f.button('capabilities.tools.configureCredential'))
+  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.equal(document.querySelector('.composer-options-menu'), null)
+  assert.deepEqual(f.sessionWrites, [])
+  assert.deepEqual(f.writes, [])
+})
+
+test('composer OAuth configuration and session save retries do not change default switches', async t => {
+  const f = await fixture(t, connector({ authorization_method: 'oauth' }), false, 'session')
+  await f.openTools()
+  await f.click(f.toggle())
+  await f.click(f.button('settings.credentials.add'))
+  await f.input('credential-name', 'Work')
+  await f.click(f.button('settings.tools.authorize'))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); await tick() })
+  assert.equal(f.currentEnabled(), false)
+  f.failures.set('session', new Error('Session save failed'))
+  await f.click(f.button('settings.credentials.enable'))
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Session save failed/)
+  assert.equal(f.currentEnabled(), false)
+  f.failures.delete('session')
+  await f.click(f.button('settings.credentials.enable'))
+  assert.equal(f.currentEnabled(), true)
+  assert.deepEqual(f.opened, ['https://example.invalid/oauth'])
+  assert.deepEqual(f.writes, [])
+})
+
+for (const transition of ['navigate', 'switchAccount'] as const) {
+  test(`credential guidance closes on ${transition} without enabling the previous conversation`, async t => {
+    const f = await fixture(t, connector(), false, 'session')
+    await f.openTools()
+    await f.click(f.toggle())
+    if (transition === 'navigate') await f.navigate('/sessions/other')
+    else await f.switchAccount()
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    assert.equal(f.setup.getState().request, null)
+    assert.deepEqual(f.credentialWrites, [])
+  })
+}
+
+test('a failure to preserve the implicit default blocks credential configuration and can be retried', async t => {
+  const f = await fixture(t, connector(), undefined, 'draft')
+  f.failures.set('enable', new Error('Default preference save failed'))
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.equal(f.setup.getState().request, null)
+  assert.equal(f.currentEnabled(), false)
+  assert.equal(f.nextConversationEnabled(), false)
+  assert.match(f.messages.at(-1)!, /Default preference save failed/)
+  f.failures.delete('enable')
+  await f.click(f.toggle())
+  assert.ok(document.querySelector('[role="dialog"]'))
+  await f.addHeaders()
+  assert.equal(f.nextConversationEnabled(), false)
+})
+
+test('preserving a default retains explicit choices and materializes the current fallback only once', async t => {
+  const f = await fixture(t, connector({ credentials: [credential()] }))
+  assert.equal(f.nextConversationEnabled(), true)
+  await act(async () => {
+    await Promise.all([f.settings.getState().preserveConnectorDefault('docs'), f.settings.getState().preserveConnectorDefault('docs')])
+  })
+  assert.deepEqual(f.writes, [['mcp/documents', true]])
+  assert.equal(f.settings.getState().config.resourcePreferences.enabled['mcp/documents'], true)
+  await act(async () => f.settings.getState().setResourceEnabled('mcp/documents', false))
+  await act(async () => f.settings.getState().preserveConnectorDefault('docs'))
+  assert.deepEqual(f.writes, [['mcp/documents', true], ['mcp/documents', false]])
+  assert.equal(f.preferenceSaves(), 2, 'existing explicit defaults do not issue another preference write')
+  assert.equal(f.nextConversationEnabled(), false)
+})
+
+test('newly listed credentials refresh the older connector catalog before enabling', async t => {
+  const f = await fixture(t, connector(), false, 'session')
+  let unavailable = true
+  await act(async () => f.settings.setState({ listCredentials: async () => {
+    if (unavailable) throw new Error('Credential lookup failed')
+    return [credential()]
+  } }))
+  f.refresh.run = async () => {
+    const config = f.settings.getState().config
+    f.settings.setState({ config: { ...config, server: { ...config.server, connectors: [connector({ credentials: [credential()] })] } } })
+  }
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Credential lookup failed/)
+  unavailable = false
+  await f.click(f.button('settings.resources.reload'))
+  assert.ok(document.querySelector('[role="radio"][aria-checked="true"]'))
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.equal(f.button('settings.credentials.enable').disabled, false)
+  assert.ok(f.refreshCalls() > 0 && f.refreshCalls() <= 2, 'catalog updates settle without a refresh loop')
+  await f.click(f.button('settings.credentials.enable'))
+  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+  assert.deepEqual(f.writes, [])
+})
+
+test('connector catalog synchronization failures remain visible and retryable', async t => {
+  const f = await fixture(t, connector(), false, 'session')
+  f.failures.set('refresh', new Error('Connector catalog unavailable'))
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Connector catalog unavailable/)
+  assert.equal(f.button('settings.credentials.enable').disabled, true)
+  f.failures.delete('refresh')
+  await f.click(f.button('settings.resources.reload'))
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  await f.addHeaders()
+  await f.click(f.button('settings.credentials.enable'))
+  assert.equal(f.currentEnabled(), true)
+})
+
+test('unrelated model synchronization errors do not block connector credential setup', async t => {
+  const f = await fixture(t, connector(), false, 'session')
+  f.refresh.run = async () => {
+    const config = f.settings.getState().config
+    f.settings.setState({ config: { ...config, models: { status: { error: 'Models unavailable' } } } })
+  }
+  await f.openTools()
+  await f.click(f.toggle())
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  await f.addHeaders()
+  assert.equal(f.button('settings.credentials.enable').disabled, false)
+  await f.click(f.button('settings.credentials.enable'))
+  assert.equal(f.currentEnabled(), true)
+  assert.deepEqual(f.writes, [])
+})

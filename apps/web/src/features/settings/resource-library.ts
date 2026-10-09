@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React 状态、账号身份与资源目录条目。
+ * [OUTPUT]: 导出 useResourceLibrary 及条目类型，提供分类、检索与分页。
+ * [POS]: 设置列表的展示状态；账号切换时重置筛选条件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { ResourceCategory } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
