@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖运行时二进制、宿主握手与测试连接。
+ * [OUTPUT]: 提供隔离测试运行时启动器。
+ * [POS]: 黑盒契约测试的进程边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -39,6 +45,8 @@ export const DATA_KEY = Buffer.alloc(32, 7).toString('base64')
 const FAKE_ENGINE_IDS = { pattern: /\b(tc-child|tc-resume|tc|agent|sub|proc)-[0-9a-f]{8}\b/g }
 
 export interface LaunchOptions {
+  /** Enable device-bound reporting scenarios; omitted for legacy-server contracts. */
+  machineId?: string
   /** 控制面地址；省略时没有账号（只有本机功能） */
   serverUrl?: string
   userId?: string
@@ -99,6 +107,7 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     serverUrl: options.serverUrl ?? null,
     userId: options.userId ?? (options.serverUrl ? 'owner' : ''),
     deviceName: 'contract',
+    ...(options.machineId ? { machineId: options.machineId, device: { platform: 'linux', os_version: 'contract', arch: 'arm64' } } : {}),
     dataKey: DATA_KEY,
     clientVersion: 'contract',
     platform: 'desktop',

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖引擎、会话存储、资源目录与上报服务。
+ * [OUTPUT]: 提供会话创建、输入调度、取消及收尾。
+ * [POS]: 会话生命周期入口；目录由引擎创建，上报复用引擎返回的 ID。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (
@@ -17,6 +23,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -56,6 +63,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
+	Reporting    *reporting.Service
 	Engine       *engine.OhMyAgent
 	Store        *store.Store
 	Library      *Library
@@ -139,6 +147,7 @@ func NewManager(deps Deps) *Manager {
 		unlock: func() { m.mu.Unlock() },
 	})
 	m.oneShots = newOneShots(deps.Engine, deps.Log)
+	m.oneShots.reporting = deps.Reporting
 	m.bindEngine()
 	return m
 }
@@ -290,6 +299,12 @@ func (m *Manager) bindEngine() {
 		if s == nil {
 			return
 		}
+		if source != "cron" {
+			source = "notification"
+		}
+		if err := m.beginReport(s, reporting.Input{Kind: source}, ""); err != nil {
+			m.log("reporting autonomous turn: " + err.Error())
+		}
 		if s.phase == PhaseReady {
 			setPhase(s, PhaseRunning, m.log)
 		} else if s.phase != PhaseRunning {
@@ -431,6 +446,11 @@ func (m *Manager) ResetForRestart() {
 }
 
 func (m *Manager) onEngineMessage(exchange engine.Exchange) {
+	if m.deps.Reporting != nil && m.oneShots.Has(exchange.SessionID) {
+		if err := m.deps.Reporting.RecordTransient(exchange.SessionID, exchange); err != nil {
+			m.log("reporting transient log: " + err.Error())
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var message struct {
@@ -446,6 +466,12 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	}
 	if s == nil {
 		return
+	}
+	// 子代理每次开始或恢复执行，都保存独立的轮次上下文。
+	if s.stored.Parent != nil && s.stored.Status != "running" && message.Method == "event/stream" {
+		if err := m.beginReport(s, reporting.Input{Kind: "agent"}, ""); err != nil {
+			m.log("reporting child turn: " + err.Error())
+		}
 	}
 	// 已结束的子会话再收到事件就是被 SendMessage 唤醒了：先回到运行中
 	if s.stored.Parent != nil && s.stored.Status != "running" && message.Method == "event/stream" {
@@ -553,8 +579,14 @@ func (m *Manager) adoptChild(id, parentID string, params map[string]any) *LiveSe
 			return nil
 		}
 	}
+	if err := m.deps.Reporting.Register(stored, false); err != nil {
+		m.log("reporting child registration: " + err.Error())
+	}
 	live := newLiveSession(stored, PhaseCreated)
 	m.sessions[id] = live
+	if err := m.beginReport(live, reporting.Input{Kind: "agent"}, ""); err != nil {
+		m.log("reporting child turn: " + err.Error())
+	}
 	if parent.stored.Tasks != nil {
 		for i := range *parent.stored.Tasks {
 			task := &(*parent.stored.Tasks)[i]
@@ -581,6 +613,15 @@ func (m *Manager) adoptChild(id, parentID string, params map[string]any) *LiveSe
 
 // finishChild：子会话结束，由父会话收尾。
 func (m *Manager) finishChild(child *LiveSession, status string, errText string) {
+	reason := "complete"
+	if status == "error" {
+		reason = "error"
+	} else if status == "interrupted" {
+		reason = "interrupted"
+	}
+	if err := m.finishReport(child, &engine.TurnStopped{SessionID: child.stored.ID, StopReason: reason}); err != nil {
+		m.log("reporting child finish: " + err.Error())
+	}
 	if child.stored.Status != "running" && !m.deps.Store.HasPending(child.stored.ID) {
 		return
 	}
@@ -644,6 +685,9 @@ func (m *Manager) trackTasks(s *LiveSession, ev *engine.Event) {
 			}
 			m.finishChild(child, status, content)
 		} else if child != nil && task.LastToolCallID != "" && task.LastToolCallID == ev.ToolCallID {
+			if err := m.beginReport(child, reporting.Input{Kind: "agent"}, ""); err != nil {
+				m.log("reporting child resume: " + err.Error())
+			}
 			m.writeState(child, store.StatePatch{"status": "running", "lastError": store.Delete}, false)
 		}
 	}
@@ -929,6 +973,16 @@ func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool
 	if err != nil {
 		m.log("state write failed: " + err.Error())
 		return
+	}
+	if _, model := patch["model"]; model {
+		if err := m.deps.Reporting.Update(s.stored); err != nil {
+			m.log("reporting metadata: " + err.Error())
+		}
+	}
+	if _, mode := patch["mode"]; mode {
+		if err := m.deps.Reporting.Update(s.stored); err != nil {
+			m.log("reporting metadata: " + err.Error())
+		}
 	}
 	snapshot := map[string]any{}
 	for key, value := range patch {
@@ -1685,6 +1739,22 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	if err != nil {
 		return nil, err
 	}
+	if parentID, _ := meta["parentSessionId"].(string); parentID != "" {
+		if !m.deps.Clients.IsCapability(client) {
+			m.oneShots.release(ctx, sessionID)
+			return nil, jsonrpc.InvalidParams("capability_only")
+		}
+		parent, err := m.deps.Store.Get(parentID)
+		if err != nil || parent == nil || parent.Parent != nil {
+			m.oneShots.release(ctx, sessionID)
+			return nil, jsonrpc.InvalidParams("invalid_parent_session")
+		}
+		info := &store.SessionInfo{ID: sessionID, Cwd: cwd, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Model: model, Thinking: thinking, Mode: mode, Parent: &store.Parent{SessionID: parentID}}
+		if err := m.oneShots.attachReporting(sessionID, info); err != nil {
+			m.oneShots.release(ctx, sessionID)
+			return nil, err
+		}
+	}
 	return map[string]any{"sessionId": sessionID, "modes": ModeState(mode), "_meta": map[string]any{"runOnce": true, "cwd": cwd, "model": model}}, nil
 }
 
@@ -1822,7 +1892,8 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 		createdWorkspace = cwd
 	}
 	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
-	// 点名的能力按会话识别请求（X-MonkeyAI-Session-ID），要在建会话前拿到 ID
+	// 普通会话由引擎创建并返回 ID，上报在创建成功后复用它。
+	// 点名能力需要提前拿 ID，必须走 PrepareSession 同时准备引擎目录。
 	preparedID := ""
 	// 能力的 creating 已经做完：之后失败要给它发 released，让它丢掉为这个会话准备的东西
 	var creatingScope *CapabilityScope
@@ -1900,6 +1971,11 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	if _, err := m.deps.Store.Create(info); err != nil {
 		abandon(created.SessionID)
+		return nil, err
+	}
+	if err := m.deps.Reporting.Register(info, false); err != nil {
+		abandon(created.SessionID)
+		_ = m.deps.Store.Delete(created.SessionID)
 		return nil, err
 	}
 	stored, _ := m.deps.Store.Live(created.SessionID)
@@ -2061,7 +2137,7 @@ func (m *Manager) CloseSession(ctx context.Context, id string) error {
 	}
 	m.mu.Lock()
 	m.resources.onClosed(s)
-	if m.deps.Store.HasPending(id) {
+	if m.deps.Store.HasPending(id) || m.deps.Reporting.HasPending(id) {
 		m.finishTurn(s, &engine.TurnStopped{SessionID: id, StopReason: "interrupted"})
 	}
 	m.deps.Store.Release(id)
@@ -2109,6 +2185,8 @@ func (m *Manager) CloseAll(ctx context.Context) {
 	}
 	m.mu.Unlock()
 	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); m.oneShots.closeAll(ctx) }()
 	for _, id := range ids {
 		wg.Add(1)
 		go func(id string) {
@@ -2475,6 +2553,10 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 			return nil, err
 		}
 	}
+	command := ""
+	if requested, err := m.requestedSkill(s, text); err == nil && requested != nil {
+		command = requested.name
+	}
 	m.mu.Lock()
 	if err := m.currentSubmission(s, sub); err != nil {
 		m.mu.Unlock()
@@ -2486,8 +2568,22 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		discard()
 		return nil, &engine.RPCError{Code: -32000, Message: "Session is busy"}
 	}
-	// 先把发送占位存上再建本轮：存不上就不发，也不留下一个没人收尾的轮次
+	if m.deps.Reporting.HasPending(s.stored.ID) {
+		m.mu.Unlock()
+		discard()
+		return nil, errors.New("reporting_turn_pending")
+	}
+	// 统计上下文先提交；失败时输入还未发送，不能留下结果待确认的队列占位。
+	input := reporting.Input{Kind: "prompt", Attachments: len(attachments), CanvasNodes: len(canvasNodes)}
+	if err := m.beginReport(s, input, command); err != nil {
+		m.mu.Unlock()
+		discard()
+		return nil, err
+	}
 	if err := m.markDispatching(s, sub); err != nil {
+		if rollbackErr := m.deps.Reporting.Rejected(s.stored.ID); rollbackErr != nil {
+			m.log("reporting unsent input rollback: " + rollbackErr.Error())
+		}
 		m.mu.Unlock()
 		discard()
 		return nil, err
@@ -2510,6 +2606,9 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		if s.turn == turn {
 			var rpcErr *engine.RPCError
 			if errors.As(err, &rpcErr) && strings.Contains(strings.ToLower(rpcErr.Message), "busy") {
+				if reportErr := m.deps.Reporting.Rejected(s.stored.ID); reportErr != nil {
+					m.log("reporting rejected turn: " + reportErr.Error())
+				}
 				s.turn = nil
 				turn.reject(err)
 				m.writeState(s, store.StatePatch{"status": "running"}, false)
@@ -2572,6 +2671,9 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 
 // Prompt 发一轮输入。
 func (m *Manager) Prompt(ctx context.Context, id string, blocks []map[string]any, client Client) (*PromptResponse, error) {
+	if m.deps.Closing != nil && m.deps.Closing() {
+		return nil, errors.New("Runtime is shutting down")
+	}
 	if m.oneShots.Has(id) {
 		var parts []string
 		for _, block := range blocks {
@@ -2803,6 +2905,10 @@ func (m *Manager) cancelChild(ctx context.Context, child *LiveSession) error {
 
 // finishTurn 收尾一轮；锁内。
 func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
+	if err := m.finishReport(s, info); err != nil {
+		m.log("reporting finish: " + err.Error())
+		m.pauseQueue(s, false)
+	}
 	if m.restartPending {
 		go m.ApplyConfigChange(context.Background())
 	}

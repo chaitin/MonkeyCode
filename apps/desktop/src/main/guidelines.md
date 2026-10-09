@@ -1,0 +1,44 @@
+# apps/desktop/src/main/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `accounts.ts`：账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）。
+- `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
+- `browser-host.ts`：实现 browser-host 的模块边界；入口 browserTabId、BrowserHostOptions、uniqueDownloadPath、BrowserHost。
+- `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
+- `chrome-login.ts`：实现 chrome-login 的模块边界；入口 ChromeProfileOffer、ImportedCookie、chromeUserDataDir、chromeProfileSummary。
+- `credentials.ts`：main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
+- `design-provider.ts`：设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
+- `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
+- `env.d.ts`：实现 env.d 的模块边界。
+- `fonts.ts`：实现 fonts 的模块边界；入口 parseMacFonts、listSystemFonts。
+- `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
+- `html-preview-host.ts`：实现 html-preview-host 的模块边界；入口 MAX_PREVIEWS_PER_OWNER、HtmlPreviewHost。
+- `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
+- `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
+- `index.ts`：实现 index 的模块边界。
+- `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
+- `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
+- `logging.ts`：主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
+- `paths.ts`：开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/。
+- `pptx-export.ts`：校验工作区导出路径，复用设计技能导出器，通过离屏窗口生成并保存可编辑 PPTX。
+- `prefs.ts`：宿主设备身份来源；renderer 不可改写机器标识；设备偏好和稳定 machine_id。
+- `preview-navigation.ts`：实现 preview-navigation 的模块边界；入口 preventPreviewNavigation。
+- `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
+- `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
+- `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
+- `runtime-bin.ts`：两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs。
+- `runtime-cli.ts`：登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、。
+- `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备。
+- `session-notifications.ts`：发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误。
+- `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
+- `tray-menu.ts`：托盘菜单文案：主进程没有 i18n 库，中英两套按当前语言取，语言变化时重建菜单。
+- `update-controller.ts`：实现 update-controller 的模块边界；入口 REMIND_LATER_MS、UpdateCheckMode、UpdatePreferences、readUpdatePreferences。
+- `updater.ts`：实现 updater 的模块边界；入口 UpdaterHandle、setupUpdater。
+- `web-payload.ts`：前端产物缺失时的原生兜底对话框文案。渲染进程起不来，设置页和更新弹窗都不存在。
+- `web-security.ts`：实现 web-security 的模块边界；入口 WEB_SCHEME、WEB_HOST、WEB_URL、webOrigin。
+- `workspace-host.ts`：实现 workspace-host 的模块边界；入口 sessionWorkspace、setupWorkspaceHost。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

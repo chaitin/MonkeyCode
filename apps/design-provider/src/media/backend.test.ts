@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体网关适配器和请求替身。
+ * [OUTPUT]: 提供生图归属和下载边界测试。
+ * [POS]: 媒体 HTTP 契约验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { generateBackendImage } from './backend.ts'
@@ -67,4 +73,24 @@ test('backend image errors preserve nested status, code, and message', async () 
 
 test('backend image output cannot redirect the invocation key to another origin', async () => {
   await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: {} }, async () => Response.json({ id: 'task-3', status: 'succeeded', outputs: [{ url: 'https://attacker.test/image.png', mime_type: 'image/png' }] }, { status: 202 })), /media_output_invalid_origin/)
+})
+
+test('session attribution is attached to task creation only and cannot replace authentication', async () => {
+  const session = '10000000-0000-4000-8000-000000000001'
+  const parent = '20000000-0000-4000-8000-000000000001'
+  const headers = { 'X-MAI-Session-ID': session, 'X-MAI-Parent-Session-ID': parent, 'X-Api-Key': 'untrusted-key', Authorization: 'untrusted' }
+  await generateBackendImage({ ...config, headers }, { prompt: 'test', parameters: {}, images: [{ data: Buffer.from('source'), mimeType: 'image/png' }] }, async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const sent = new Headers(init?.headers)
+    assert.equal(sent.get('X-Api-Key'), 'invoke-key')
+    assert.equal(sent.get('Authorization'), null)
+    if (path.endsWith('/images/edits')) {
+      assert.equal(sent.get('X-MAI-Session-ID'), session)
+      assert.equal(sent.get('X-MAI-Parent-Session-ID'), parent)
+      return Response.json({ id: 't', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/o', mime_type: 'image/png' }] })
+    }
+    assert.equal(sent.get('X-MAI-Session-ID'), null)
+    if (path.endsWith('/images/inputs')) return Response.json({ file_id: 'f' })
+    return new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
+  })
 })

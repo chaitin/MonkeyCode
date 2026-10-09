@@ -1,0 +1,20 @@
+# apps/desktop/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `.DS_Store`：本目录的配置或资源文件。
+- `electron-builder.yml`：本目录的配置或资源文件。
+- `electron.vite.config.ts`：桌面壳只构建 main 与 preload。前端是 apps/web，开发时加载它的 dev server，打包时把它的产物装进 Resources/web。
+- `package.json`：模块命令与依赖版本。
+- `tsconfig.json`：模块 TypeScript 配置。
+- `tsconfig.node.tsbuildinfo`：本目录的配置或资源文件。
+- `tsconfig.web.tsbuildinfo`：本目录的配置或资源文件。
+
+子模块：
+
+- [scripts/guidelines.md](scripts/guidelines.md)
+- [src/main/guidelines.md](src/main/guidelines.md)
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

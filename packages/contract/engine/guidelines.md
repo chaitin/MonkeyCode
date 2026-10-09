@@ -1,0 +1,18 @@
+# packages/contract/engine/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `attachments.test.ts`：验证真实引擎读取附件路径和图片输入。
+- `experts.test.ts`：验证专家包、规则、技能和恢复后的专家身份。
+- `harness.ts`：组装真实引擎、Go runtime 和本地控制面、模型替身；可传入设备标识以启用上报。
+- `reporting.test.ts`：开启上报后验证新会话目录创建、统一会话 ID、轮次落盘和恢复。
+- `rules.test.ts`：验证规则进入真实模型请求及会话内关闭规则的行为。
+- `tools.test.ts`：验证能力工具发现、加载、调用和会话归属。
+
+会话 ID 与目录准备遵循真实引擎契约。
+普通创建由引擎生成 ID；提前指定 ID 必须先预分配。
+测试仅在临时 profile 和本地 HTTP 替身中运行。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

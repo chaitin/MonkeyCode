@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖主进程监督器和子进程替身。
+ * [OUTPUT]: 提供启动握手、退出超时及重启测试。
+ * [POS]: 宿主监督契约验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -53,7 +59,7 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
   const window = { isDestroyed: () => false, webContents }
   const appEvents = new Map(), quits = []
   const electron = {
-    app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: (name, handler) => appEvents.set(name, handler), quit: () => quits.push(true) },
+    app: { getLocale: () => 'zh-CN', getSystemLocale: () => 'zh-CN', isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: (name, handler) => appEvents.set(name, handler), quit: () => quits.push(true) },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
   }
@@ -71,7 +77,7 @@ function fixture(t, { killExits = true, runtimeBin = () => '/bin/monkeyai-runtim
     refresh() {}
     request(method, params) { capability.requests.push({ method, params }); return capability.answer(method, params) }
   }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
   const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
@@ -198,6 +204,9 @@ test('the runtime is launched as `monkeyai-runtime serve` with the init line on 
   assert.match(init.token, /^[A-Za-z0-9_-]{43}$/, 'the local connection token is generated here')
   assert.equal(init.platform, 'desktop')
   assert.equal(init.clientVersion, 'dev')
+  assert.equal(init.machineId, '20000000-0000-4000-8000-000000000001')
+  assert.ok(['macos', 'windows', 'linux'].includes(init.device.platform))
+  assert.equal(init.device.locale, 'zh-CN')
   assert.equal('credentials' in init, false, 'tokens are the runtime\'s own business now')
   assert.equal(child.options.env, undefined, 'no custom environment: the data key must not leak into child processes')
   assert.equal(child.stdin.lines.length, 1)
@@ -284,7 +293,7 @@ test('logout asks the ready runtime to revoke its credentials over ACP, stops on
   await f.runtime.syncRuntimeToAccount()
   f.children[1].ready()
   assert.equal(await f.logoutHook(), true)
-  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/logout', params: {} }])
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/auth/logout/prepare', params: {} }, { method: '_monkeyai/auth/logout', params: {} }])
   t.mock.timers.enable({ apis: ['setTimeout'] })
   t.mock.method(console, 'warn', () => {})
   f.capability.answer = () => new Promise(() => {})

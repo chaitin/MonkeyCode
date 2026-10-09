@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖指定来源的设计系统目录和现有内置目录清单。
+ * [OUTPUT]: 更新设计系统摘要和完整资源包 JSON。
+ * [POS]: 构建资源同步入口；来源 ID 必须与内置目录一致。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'

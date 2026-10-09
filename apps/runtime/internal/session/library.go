@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置。
+ * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (

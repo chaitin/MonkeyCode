@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖HTTP、OAuth 令牌提供器与 JSON。
+ * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段。
+ * [POS]: 控制面传输入口；不透传服务端错误正文。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package controlplane 是对控制面（MonkeyAI 服务端）的 HTTP 客户端：OAuth access token 做鉴权，
 // 目录按页拉取并带 ETag 缓存。模型调用的网关鉴权不在这里。
 package controlplane
@@ -13,6 +19,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +27,43 @@ import (
 
 // Error 是控制面请求的失败：Status 0 表示网络层失败。
 type Error struct {
-	Status  int
-	Message string
+	Status     int
+	Message    string
+	Code       string
+	AckedTurn  *int64
+	StateSeq   *int64
+	RetryAfter time.Duration
+}
+
+// responseError 只保留恢复字段，不透传服务端消息和任意 references。
+func responseError(response *http.Response, message string) *Error {
+	e := &Error{Status: response.StatusCode, Message: message}
+	var body struct {
+		Error struct {
+			Code       string `json:"code"`
+			References struct {
+				AckedTurn *int64 `json:"acked_turn"`
+				StateSeq  *int64 `json:"state_seq"`
+			} `json:"references"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body) == nil {
+		if len(body.Error.Code) <= 80 && strings.IndexFunc(body.Error.Code, func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') }) < 0 {
+			e.Code = body.Error.Code
+		}
+		if n := body.Error.References.AckedTurn; n != nil && *n >= 0 {
+			e.AckedTurn = n
+		}
+		if n := body.Error.References.StateSeq; n != nil && *n >= 0 {
+			e.StateSeq = n
+		}
+	}
+	if n, err := strconv.ParseInt(response.Header.Get("Retry-After"), 10, 32); err == nil && n > 0 {
+		e.RetryAfter = time.Duration(n) * time.Second
+	} else if at, err := http.ParseTime(response.Header.Get("Retry-After")); err == nil && at.After(time.Now()) {
+		e.RetryAfter = time.Until(at)
+	}
+	return e
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -141,9 +183,10 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
 	}
 	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
+		failure := responseError(response, fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode))
 		response.Body.Close()
 		release()
-		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
+		return nil, failure
 	}
 	response.Body = &releasingBody{ReadCloser: response.Body, release: release}
 	return response, nil

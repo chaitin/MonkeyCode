@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体模型配置与现有 fetch 注入。
+ * [OUTPUT]: 提供生图提交、轮询和结果读取。
+ * [POS]: 图片网关适配器；会话归属只附在任务创建请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { MediaProviderError } from './errors.ts'
 import type { GenerateImageInput, GeneratedImage, ResolvedMediaModel } from './types.ts'
 
@@ -31,7 +37,7 @@ export async function generateBackendImage(config: ResolvedMediaModel, input: Ge
       ? { model: config.model, prompt: input.prompt, images: references.map(file_id => ({ file_id })), ...parameters }
       : { model: config.model, prompt: input.prompt, ...parameters }
     const route = input.images?.length ? 'images/edits' : 'images/generations'
-    let task = await requestJson<ImageTask>(config, route, { method: 'POST', body: JSON.stringify(body) }, fetchImpl)
+    let task = await requestJson<ImageTask>(config, route, { method: 'POST', body: JSON.stringify(body), headers: sessionHeaders(config) }, fetchImpl)
     let status = task.status
     log(`media backend task accepted operation=${operation} task_id=${task.id} status=${status}`)
     while (task.status === 'pending' || task.status === 'running') {
@@ -121,4 +127,14 @@ function extension(mimeType: string): string {
   if (mimeType === 'image/jpeg') return 'jpg'
   if (mimeType === 'image/webp') return 'webp'
   return 'png'
+}
+
+/** 会话归属只用于创建图片任务，不附加到图片下载请求。 */
+function sessionHeaders(config: ResolvedMediaModel): Record<string, string> {
+  const headers: Record<string, string> = {}
+  for (const name of ['X-MAI-Session-ID', 'X-MAI-Parent-Session-ID']) {
+    const value = config.headers?.[name]
+    if (value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) headers[name] = value
+  }
+  return headers
 }

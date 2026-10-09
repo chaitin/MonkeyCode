@@ -1,0 +1,54 @@
+# apps/desktop/scripts/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
+- `accounts.test.mjs`：验证 accounts 的行为。
+- `after-pack.cjs`：本目录的配置或资源文件。
+- `after-pack.test.mjs`：验证 after-pack 的行为。
+- `attachments.test.mjs`：验证 attachments 的行为。
+- `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
+- `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
+- `browser-control.test.mjs`：验证 browser-control 的行为。
+- `browser-downloads.test.mjs`：内嵌浏览器里的下载不弹保存对话框：直接进下载目录、同名加序号、完成后通知并可定位文件，失败也提示。
+- `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
+- `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
+- `browser-registration.test.mjs`：验证 browser-registration 的行为。
+- `browser-smoke.mjs`：实现 browser-smoke 的模块边界。
+- `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
+- `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
+- `chrome-login.test.mjs`：验证 chrome-login 的行为。
+- `credentials.test.mjs`：验证 credentials 的行为。
+- `dropped-files.test.mjs`：验证 dropped-files 的行为。
+- `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
+- `electron-environment.mjs`：实现 electron-environment 的模块边界；入口 electronEnvironment。
+- `electron-environment.test.mjs`：验证 electron-environment 的行为。
+- `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
+- `hotkeys.test.mjs`：验证 hotkeys 的行为。
+- `html-preview-host.test.mjs`：每个窗口最多保留 MAX_PREVIEWS_PER_OWNER 个预览视图；超出时淘汰最早创建且没在显示的那个。
+- `html-preview-smoke.mjs`：实现 html-preview-smoke 的模块边界。
+- `html-preview.test.mjs`：验证 html-preview 的行为。
+- `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
+- `logging.test.mjs`：模块加载时会记住原始 console；先换成记录器，接管后的回显才能验证。
+- `prefs.test.mjs`：验证 prefs 的行为。
+- `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
+- `preview-navigation.test.mjs`：验证 preview-navigation 的行为。
+- `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。
+- `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。
+- `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
+- `restart-policy.test.mjs`：验证 restart-policy 的行为。
+- `runtime-cli.test.mjs`：runtime-cli.ts 驱动真实子进程：这里用 fixtures/fake-runtime-cli.mjs 演 monkeyai-runtime 的 login / logout 协议。
+- `runtime-supervisor.test.mjs`：宿主监督契约验证；启动握手、退出超时及重启测试。
+- `session-notifications.test.mjs`：验证 session-notifications 的行为。
+- `terminal-host.test.mjs`：验证 terminal-host 的行为。
+- `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
+- `updater-http-smoke.mjs`：真实 Electron HTTP + electron-updater 集成测试，只下载临时文件，绝不调用安装器。
+- `updater.test.mjs`：验证 updater 的行为。
+- `web-payload-smoke.mjs`：真 Electron 回归：前端产物损坏时窗口一片白，控制台只有一条 404，渲染进程不会发出任何 IPC。
+- `web-security.test.mjs`：运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对。
+- `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
+- `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

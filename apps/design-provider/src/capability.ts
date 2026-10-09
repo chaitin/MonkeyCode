@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
+ * [OUTPUT]: 提供设计能力及媒体依赖组装。
+ * [POS]: 设计进程组合根；凭据只在能力进程使用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -65,9 +71,9 @@ export class DesignCapability implements CapabilityProvider {
     this.canvas = new DesignCanvasService(this.sessions)
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
-      resolveModel: async () => {
-        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string } | null>(M.gatewayImageModel.name, {})
-        return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model } : null
+      resolveModel: async sessionId => {
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId) })
+        return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, headers: model.headers } : null
       },
       readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
       saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),

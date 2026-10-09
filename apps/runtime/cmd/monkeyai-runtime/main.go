@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主握手、身份子命令与 App。
+ * [OUTPUT]: 提供运行时命令入口和本机 HTTP 服务。
+ * [POS]: 将宿主设备信息交给组合根。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。子命令：
 //
 //	serve  --profile-dir <dir> --engine-bin <path> [--permission-mode auto]
@@ -300,7 +306,7 @@ func serve(args []string) int {
 	defer lock.Release()
 
 	dataKey, _ := boot.DataKeyBytes()
-	a, err := app.New(app.Options{ProfileDir: *profileDir, EngineBin: *engineBin, PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName, ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials, Log: func(line string) { logf("%s", line) }})
+	a, err := app.New(app.Options{MachineID: boot.MachineID, Device: boot.Device, ProfileDir: *profileDir, EngineBin: *engineBin, PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName, ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials, Log: func(line string) { logf("%s", line) }})
 	if err != nil {
 		logf("start failed: %v", err)
 		return 1

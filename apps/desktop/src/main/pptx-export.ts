@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作区导出清单、设计技能导出器和 Electron 离屏窗口。
+ * [OUTPUT]: 提供 exportSlideDeck，生成并保存可编辑 PPTX。
+ * [POS]: 桌面导出边界；校验文件路径并复用现有导出算法。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
 import { copyFile, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'

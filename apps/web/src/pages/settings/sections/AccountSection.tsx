@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号状态、登录流程与统计状态组件。
+ * [OUTPUT]: 提供账号设置页面。
+ * [POS]: 组合账号操作和组织统计说明。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -17,6 +23,8 @@ import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
+import { ReportingStatus } from '@/features/reporting/ReportingStatus'
+import { useSessions } from '@/features/sessions/store'
 import { notifyError } from '@/shared/notify-error'
 
 /** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号 */
@@ -44,6 +52,7 @@ function confirmText(confirming: { kind: 'switch' | 'remove'; account: AccountSu
 export function AccountSection() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const ready = useSessions(s => s.ready)
   const account = useAuth((s) => s.account)
   const accounts = useAuth((s) => s.accounts)
   const logout = useAuth((s) => s.logout)
@@ -112,6 +121,8 @@ export function AccountSection() {
           </Button>
         </div>
       </section>
+
+      <ReportingStatus ready={ready} />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.account.accounts')}</h3>

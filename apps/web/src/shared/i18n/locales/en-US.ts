@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖中文资源键结构和模块英文文案。
+ * [OUTPUT]: 提供英文界面资源。
+ * [POS]: 与中文资源保持一致的英文界面文案。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type zhCN from './zh-CN'
 import { browserControlEn } from './browser-control.ts'
 import { billingEn } from './billing.ts'
@@ -5,6 +11,7 @@ import { billingEn } from './billing.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
+  reporting: { loadingPolicy: 'Reading your organization’s reporting settings.', title: 'Session usage statistics', description: 'Your organization collects session usage statistics, excluding conversation text, tool arguments, and file contents.', paused: 'Your organization has paused reporting. Unsynced statistics remain on this device.', pending: '{{count}} turns pending across {{sessions}} sessions', synced: 'Up to date', updated: 'Last successful sync: {{date}}', held: 'Some statistics cannot be synced yet. They remain on this device.', retry: 'Statistics remain on this device and will sync when the connection recovers.' },
   browserControl: browserControlEn,
   billing: billingEn,
   app: { name: 'MonkeyAI' },

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖引擎、能力连接与上报服务。
+ * [OUTPUT]: 提供单轮临时会话执行与释放。
+ * [POS]: 设计任务的隐式子会话；不进入普通会话列表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (
@@ -8,6 +14,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -17,18 +24,21 @@ import (
 const oneShotTurnTimeout = 10 * time.Minute
 
 type oneShot struct {
-	client   Client
-	streamed string
-	started  bool
-	finish   func(info *engine.TurnStopped)
+	info      *store.SessionInfo
+	resources *engine.ResourceSnapshot
+	client    Client
+	streamed  string
+	started   bool
+	finish    func(info *engine.TurnStopped)
 }
 
 // OneShots 管理一次性会话。
 type OneShots struct {
-	mu       sync.Mutex
-	engine   *engine.OhMyAgent
-	log      func(string)
-	sessions map[string]*oneShot
+	reporting *reporting.Service
+	mu        sync.Mutex
+	engine    *engine.OhMyAgent
+	log       func(string)
+	sessions  map[string]*oneShot
 }
 
 func newOneShots(e *engine.OhMyAgent, log func(string)) *OneShots {
@@ -38,9 +48,16 @@ func newOneShots(e *engine.OhMyAgent, log func(string)) *OneShots {
 	handlers.TurnStopped = append(handlers.TurnStopped, func(info *engine.TurnStopped) {
 		o.mu.Lock()
 		session := o.sessions[info.SessionID]
+		var finish func(*engine.TurnStopped)
+		if session != nil {
+			finish = session.finish
+		}
 		o.mu.Unlock()
-		if session != nil && session.finish != nil {
-			session.finish(info)
+		if finish != nil {
+			if err := o.reporting.Finish(info.SessionID, info); err != nil {
+				o.log("run-once report: " + err.Error())
+			}
+			finish(info)
 		}
 	})
 	handlers.Exit = append(handlers.Exit, func(int) {
@@ -49,8 +66,10 @@ func newOneShots(e *engine.OhMyAgent, log func(string)) *OneShots {
 		o.sessions = map[string]*oneShot{}
 		o.mu.Unlock()
 		for id, session := range sessions {
+			info := &engine.TurnStopped{SessionID: id, StopReason: "interrupted", Error: "engine exited"}
+			o.finishReporting(id, info)
 			if session.finish != nil {
-				session.finish(&engine.TurnStopped{SessionID: id, StopReason: "interrupted", Error: "engine exited"})
+				session.finish(info)
 			}
 		}
 	})
@@ -72,7 +91,7 @@ func (o *OneShots) create(ctx context.Context, params engine.CreateSessionParams
 		return "", err
 	}
 	o.mu.Lock()
-	o.sessions[created.SessionID] = &oneShot{client: client}
+	o.sessions[created.SessionID] = &oneShot{client: client, resources: created.Resources}
 	o.mu.Unlock()
 	return created.SessionID, nil
 }
@@ -89,15 +108,17 @@ func (o *OneShots) prompt(ctx context.Context, id, message string, client Client
 		o.mu.Unlock()
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "run_once_session_used"}}
 	}
+	if session.info != nil {
+		if err := o.reporting.Begin(reporting.Begin{Info: session.info, Resources: session.resources, Input: reporting.Input{Kind: "agent"}}); err != nil {
+			o.mu.Unlock()
+			return nil, err
+		}
+	}
 	session.started = true
 	session.client = client
 	done := make(chan *engine.TurnStopped, 1)
-	session.finish = func(info *engine.TurnStopped) {
-		select {
-		case done <- info:
-		default:
-		}
-	}
+	var finishOnce sync.Once
+	session.finish = func(info *engine.TurnStopped) { finishOnce.Do(func() { done <- info }) }
 	o.mu.Unlock()
 	defer o.release(ctx, id)
 	sendErr := make(chan error, 1)
@@ -164,11 +185,16 @@ func (o *OneShots) cancel(ctx context.Context, id string) {
 // release：创建它的连接断开、或调用方放弃，不再需要它。
 func (o *OneShots) release(ctx context.Context, id string) {
 	o.mu.Lock()
-	_, ok := o.sessions[id]
+	session := o.sessions[id]
 	delete(o.sessions, id)
 	o.mu.Unlock()
-	if !ok {
+	if session == nil {
 		return
+	}
+	info := &engine.TurnStopped{SessionID: id, StopReason: "interrupted"}
+	o.finishReporting(id, info)
+	if session.finish != nil {
+		session.finish(info)
 	}
 	deleted, err := o.engine.DeleteSession(ctx, id)
 	if err != nil || !deleted {
@@ -189,4 +215,40 @@ func (o *OneShots) onEvent(ev *engine.Event) {
 	for _, update := range outcome.Updates {
 		session.client.Notify("session/update", map[string]any{"sessionId": ev.SessionID, "update": update})
 	}
+}
+
+func (o *OneShots) attachReporting(id string, info *store.SessionInfo) error {
+	if err := o.reporting.Register(info, true); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if entry := o.sessions[id]; entry != nil {
+		entry.info = info
+	}
+	return nil
+}
+
+// finishReporting 不依赖会话仍在内存表中；引擎退出与正常释放使用同一收尾路径。
+func (o *OneShots) finishReporting(id string, info *engine.TurnStopped) {
+	if err := o.reporting.Finish(id, info); err != nil {
+		o.log("run-once report: " + err.Error())
+	}
+	if err := o.reporting.Deleted(id); err != nil {
+		o.log("run-once report delete: " + err.Error())
+	}
+}
+func (o *OneShots) closeAll(ctx context.Context) {
+	o.mu.Lock()
+	ids := make([]string, 0, len(o.sessions))
+	for id := range o.sessions {
+		ids = append(ids, id)
+	}
+	o.mu.Unlock()
+	var tasks sync.WaitGroup
+	for _, id := range ids {
+		tasks.Add(1)
+		go func(id string) { defer tasks.Done(); o.release(ctx, id) }(id)
+	}
+	tasks.Wait()
 }

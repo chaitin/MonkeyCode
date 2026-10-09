@@ -1,0 +1,32 @@
+# packages/contract/test/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `capabilities.test.ts`：能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：注册与校验、会话点名能力后的生命周期请求（creating 的负载并进会话）、。
+- `client-reconnect.test.ts`：验证 client-reconnect 的行为。
+- `conformance.test.ts`：方法表里每个客户端发起的方法都要有实现：空参数与非对象参数各调一次，记下成功还是以什么原因拒绝。
+- `contract-files.test.ts`：导出的契约文件不能过期；清单的 JSON Schema 与解析器对同一批样例给出同样的结论（schema 表达不了的跨字段约束除外）。
+- `expert-restore.test.ts`：从磁盘恢复的专家会话（关闭后再打开）在激活之前就知道自己的专家：资源面板列出专家，"/技能" 点名与资源修改的校验按专家来。
+- `files.test.ts`：files 签名地址（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：工作区文件的限时地址、发布的 HTML 页面、各种越界与伪造。
+- `fixture-profile.test.ts`：用户磁盘上已有的数据：fixtures/profile-v1 是 TS 内核在 S3 时写下的 profile（两个会话、一个项目、一份草稿、偏好）。
+- `handshake.test.ts`：本机 HTTP 面与 ACP 握手（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：鉴权、Host 与 Origin 检查、各端点对外的状态码。
+- `identity.test.ts`：身份（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：宿主在 init 里交来刚登录的 token，runtime 封进自己的凭据文件。
+- `projector.test.ts`：对拍事件日志重建与缓存投影；取消前等待原始输入记录，固定金样事件顺序。
+- `queue-storage.test.ts`：待发送列表落盘失败时：改动不能报成功，列表里仍引用着的附件也不能被回收。
+- `queue.test.ts`：验证 queue 的行为。
+- `reporting.test.ts`：验证冷启动策略、离线补传、队列落盘失败和临时 Agent 的崩溃及退出收尾。
+- `resources.test.ts`：服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能。
+- `resume-cancel.test.ts`：会话还在引擎里恢复（session/create resume 没回）时用户取消：引擎迟一步建好的实例没人用，runtime 要把它销毁。
+- `run-once.test.ts`：一次性会话（docs/RUNTIME-ARCHITECTURE.md 4.5）：session/new 带 _meta.runOnce，只跑一轮；。
+- `running.test.ts`：一个客户端在跑的会话，另一个客户端中途载入：先收到回放，再跟上实时更新；取消后两边都看到收尾。
+- `sessions.test.ts`：会话的一生：新建、对话、列表、历史、大纲、改名、置顶、换模式、关闭，另一个客户端载入回放并接着对话，最后删除。
+- `sharing.test.ts`：验证 sharing 的行为。
+- `skill-commands.test.ts`：用户以 "/名字" 点名技能：没启用、不可直接使用、同名启用了多个，都要报错，不能悄悄当普通消息送给引擎；。
+- `storage.test.ts`：磁盘上的会话记录（docs/LOCAL-STORAGE.md）：别的实现要能读旧记录、写出同样的格式。
+- `text.test.ts`：移植约定（docs/RUNTIME-ARCHITECTURE.md 11.1）的测试向量：TS 的实现按 vectors/text.json 跑，别的语言的实现读同一份文件。
+- `turns.test.ts`：一轮对话里客户端要参与的部分：工具审批（放行、拒绝）、引擎提问、取消、出错收尾，以及待发送队列。
+- `workspace.test.ts`：工作区文件（docs/LOCAL-STORAGE.md）：列目录、读文件、模糊搜索、git 改动与 diff。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

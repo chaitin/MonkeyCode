@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工具调用结果和本机工作目录。
+ * [OUTPUT]: 提供成功文件改动的统一提取。
+ * [POS]: 投影与统计共同使用的文件变更规则。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package store
 
 import (
@@ -9,6 +15,11 @@ import (
 
 var errorOutput = regexp.MustCompile(`^Error(?:\b|:)`)
 var patchLine = regexp.MustCompile(`^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$`)
+
+// SuccessfulFileChanges 供本机投影和统计采集共享文件改动规则。
+func SuccessfulFileChanges(tool *ToolCall, cwd string) []FileChange {
+	return successfulFileChanges(tool, cwd, "")
+}
 
 // successfulFileChanges 从成功的 Write、Edit、NotebookEdit 和 apply_patch 调用里得出文件改动。
 func successfulFileChanges(tool *ToolCall, cwd, messageID string) []FileChange {

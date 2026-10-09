@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机文件系统、JSON 编码和 UTF-8 兼容转换。
+ * [OUTPUT]: 提供原子文件替换、JSON 读写和可确认落盘写入。
+ * [POS]: store 的共享文件工具；上报复用持久化写入保证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package store 是 profile 里的会话记录（docs/LOCAL-STORAGE.md）：events.jsonl 是唯一的真相，
 // replay.jsonl 与 meta.json 里的检查点只是缓存；项目、草稿、偏好各是一个 JSON 文件。
 package store
@@ -9,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,16 +72,48 @@ func readJSON(path string, out any) (bool, error) {
 }
 
 // writeText 原子替换：先写临时文件再改名。
-func writeText(path string, data []byte) error {
+func writeText(path string, data []byte) error { return writeFile(path, data, false) }
+
+// WriteDurable 原子替换前同步文件，替换后同步父目录。
+func WriteDurable(path string, data []byte) error { return writeFile(path, data, true) }
+
+func writeFile(path string, data []byte, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	temporary := fmt.Sprintf("%s.%s.tmp", path, uuid.NewString())
 	defer os.Remove(temporary)
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+	if durable {
+		file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(data)
+		if err == nil {
+			err = file.Sync()
+		}
+		closeErr := file.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	} else if err := os.WriteFile(temporary, data, 0600); err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	if err := os.Rename(temporary, path); err != nil {
+		return err
+	}
+	if !durable || runtime.GOOS == "windows" {
+		return nil
+	}
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Sync()
 }
 
 // writeJSON 与 writeJson 一致：两空格缩进加末尾换行。

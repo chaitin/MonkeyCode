@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
+ * [OUTPUT]: 验证账号切换、地址变更和凭据生命周期。
+ * [POS]: 桌面账号边界测试；提供设备偏好替身。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -406,9 +412,9 @@ test('runtime supervisor restarts for an address change while retaining the same
     signalCode = null
     kill() { queueMicrotask(() => { if (this.exitCode === null) { this.exitCode = 0; this.emit('exit', 0) } }); return true }
   }
-  const electron = { app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null } }
+  const electron = { app: { getLocale: () => 'zh-CN', getSystemLocale: () => 'zh-CN', isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null } }
   const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', legacyCredentials: () => null, dropLegacyCredentials: () => {}, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setReloadCredentialsHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, 'node:child_process': { spawn: (_bin, args) => { const child = new Child(); child.args = args; children.push(child); return child } }, './accounts': accounts, './runtime-bin': { runtimeBin: () => '/bin/monkeyai-runtime', engineBin: () => undefined }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': { spawn: (_bin, args) => { const child = new Child(); child.args = args; children.push(child); return child } }, './accounts': accounts, './runtime-bin': { runtimeBin: () => '/bin/monkeyai-runtime', engineBin: () => undefined }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
   await runtime.syncRuntimeToAccount()

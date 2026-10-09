@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、引擎替身、原始事件日志和投影金样。
+ * [OUTPUT]: 验证缓存投影与日志重建产生相同历史。
+ * [POS]: 会话存储契约测试；取消前等待金样要求的原始事件边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -98,6 +104,15 @@ test('a rich conversation projects the same from the replay cache and from the e
   const started = wire.frames.length
   const hanging = prompt(wire, sessionId, 'hang')
   await turnStarted(wire, sessionId, started)
+  // UI 回显可早于引擎 user_message。金样要求后者先于 cancel，显式等到日志边界。
+  const log = join(rt.profileDir, 'runtime', 'sessions', sessionId, 'events.jsonl')
+  const nativeInputRecorded = () => readFileSync(log, 'utf8').split('\n').slice(0, -1).some(line => {
+    const event = JSON.parse(line) as { message: { method?: string; params?: { type?: string; data?: { message?: string } } } }
+    return event.message.method === 'event/stream' && event.message.params?.type === 'user_message' && event.message.params.data?.message === 'hang'
+  })
+  const deadline = Date.now() + 5000
+  while (!nativeInputRecorded() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(nativeInputRecorded(), 'engine input must be recorded before cancellation')
   wire.notify('session/cancel', { sessionId })
   assert.equal((await hanging).stopReason, 'cancelled')
   await wire.request('_monkeyai/session/rename', { sessionId, title: '投影金样' })

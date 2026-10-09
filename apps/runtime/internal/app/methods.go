@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议方法表与运行时子系统。
+ * [OUTPUT]: 提供ACP 初始化、配置和宿主请求路由。
+ * [POS]: 对客户端暴露经过校验的运行时能力。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package app
 
 import (
@@ -688,7 +694,9 @@ func (a *App) registerConfig() {
 		}
 		return a.setDraft("", newSession, draft)
 	})
+	a.registerReporting()
 	a.withParams("_monkeyai/auth/logout", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		a.reporting.Pause()
 		if a.configSync != nil {
 			// 网关密钥的撤销要用 access token，先撤它再撤 token
 			a.configSync.RevokeKey(ctx)
@@ -736,6 +744,10 @@ func (a *App) registerConfig() {
 		if a.configSync != nil {
 			_ = a.configSync.Refresh(ctx)
 		}
+		a.mu.Lock()
+		a.closing = false
+		a.mu.Unlock()
+		a.reporting.Resume()
 		return map[string]any{}, nil
 	})
 	a.withParams("_monkeyai/gateway/image-model", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -755,7 +767,20 @@ func (a *App) registerConfig() {
 		if model == nil || gateway == nil || key == nil {
 			return nil, nil
 		}
-		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model}, nil
+		headers := map[string]string{}
+		if id, _ := p["sessionId"].(string); id != "" {
+			info, err := a.store.Get(id)
+			if err != nil || info == nil {
+				return nil, jsonrpc.ResourceNotFound(id)
+			}
+			if a.reporting.Enabled() && a.reporting.Enrolled(id) {
+				headers["X-MAI-Session-ID"] = id
+				if info.Parent != nil {
+					headers["X-MAI-Parent-Session-ID"] = info.Parent.SessionID
+				}
+			}
+		}
+		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "headers": headers}, nil
 	})
 	a.withParams("_monkeyai/capabilities/register", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		manifest, err := capability.Parse(p["manifest"])

@@ -667,6 +667,24 @@
       }
     },
     {
+      "name": "_monkeyai/reporting/status",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前账号的会话统计上报策略与同步状态，不含会话正文",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/auth/logout/prepare",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "宿主退出前停止新输入、收尾会话并尝试排空统计上报；未确认报告留在当前账号",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
       "name": "_monkeyai/runtime/status",
       "direction": "client→runtime",
       "kind": "request",
@@ -688,9 +706,14 @@
       "name": "_monkeyai/gateway/image-model",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "当前的图片模型与网关调用凭据 { id, baseUrl, apiKey, model }，没有时为 null；只给能力进程（_meta.role = capability）",
+      "summary": "当前的图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程",
       "params": {
-        "fields": {}
+        "fields": {
+          "sessionId": {
+            "type": "string",
+            "optional": true
+          }
+        }
       }
     },
     {

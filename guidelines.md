@@ -1,0 +1,40 @@
+# MonkeyAI - 本机 Agent 运行时与多端客户端
+
+Go 1.24 + TypeScript 6.0 + React 19 + Electron + pnpm 11
+
+<directory>
+apps/ - 可执行应用；runtime、desktop、web、design-provider 和浏览器桥接。
+packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试。
+docs/ - 架构、存储和功能规格。
+scripts/ - 构建、发布及协议生成。
+vendor/ - 上游 OhMyAgent 子模块；本次任务只读。
+patches/ - 依赖补丁。
+release-notes/ - 发布说明。
+</directory>
+
+<config>
+package.json - 工作区命令与工具版本。
+pnpm-workspace.yaml - 工作区成员。
+turbo.json - 构建任务依赖。
+tsconfig.base.json - TypeScript 共享配置。
+apps/runtime/go.mod - Go 运行时依赖。
+</config>
+
+架构边界以 [ARCHITECTURE.md](docs/ARCHITECTURE.md) 为准。
+存储布局以 [LOCAL-STORAGE.md](docs/LOCAL-STORAGE.md) 为准。
+
+模块地图：
+- [Go runtime](apps/runtime/guidelines.md)：会话、控制面和可靠上报。
+- [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
+- [Web 客户端](apps/web/guidelines.md)：ACP 查询与界面。
+- [设计能力](apps/design-provider/guidelines.md)：画布和媒体调用。
+- [协议](packages/protocol/guidelines.md)：共享类型与方法表。
+- [契约测试](packages/contract/guidelines.md)：真实进程的黑盒验证。
+- [脚本](scripts/guidelines.md)：协议生成与构建。
+
+会话统计由 runtime 汇总并使用 OAuth 上传。
+费用与网关用量以服务端记录为准。
+报告独立于会话目录，删除会话不丢弃待传统计。
+OhMyAgent 与 MonkeyCode 服务端按独立仓库维护。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

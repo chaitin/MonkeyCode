@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖身份、存储、引擎、配置同步与上报模块。
+ * [OUTPUT]: 提供App 组合根和进程生命周期。
+ * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package app 是 runtime 的组合根：对客户端讲 ACP（JSON-RPC 方法路由），对内驱动引擎、存储与同步。
 // 方法表以 packages/protocol/src/methods.ts 为准，契约套件（packages/contract）按金样核对每个方法的应答。
 package app
@@ -19,6 +25,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
@@ -35,6 +42,8 @@ const closeSessionsTimeout = 2500 * time.Millisecond
 
 // Options 是组合根的依赖。
 type Options struct {
+	MachineID      string
+	Device         reporting.Device
 	ProfileDir     string
 	EngineBin      string
 	PermissionMode string
@@ -51,11 +60,12 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
-	opts     Options
-	router   *jsonrpc.Router
-	store    *store.Store
-	local    *store.LocalConfig
-	identity *identity.Identity
+	reporting *reporting.Service
+	opts      Options
+	router    *jsonrpc.Router
+	store     *store.Store
+	local     *store.LocalConfig
+	identity  *identity.Identity
 	// handoff 是 init 交来的凭据有没有落盘：saved / unsaved；没交就是空。随 ready 报给宿主
 	handoff    string
 	api        *controlplane.API
@@ -133,6 +143,20 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.engine = eng
+	if a.api != nil && opts.MachineID != "" {
+		device := opts.Device
+		device.MachineID, device.DeviceName = opts.MachineID, opts.DeviceName
+		device.ClientType, device.ClientVersion, device.RuntimeVersion = "desktop", opts.ClientVersion, Version
+		a.reporting, err = reporting.New(reporting.Options{ProfileDir: opts.ProfileDir, API: a.api, Device: device, Log: log, EngineVersion: func() string {
+			if info := eng.Info(); info != nil {
+				return info.Version
+			}
+			return ""
+		}})
+		if err != nil {
+			return nil, err
+		}
+	}
 	handlers := eng.Handlers()
 	handlers.Dropped = append(handlers.Dropped, func(count int) { log("engine dropped " + itoa(count) + " delta events") })
 	handlers.Log = append(handlers.Log, func(line string) { log("[engine] " + line) })
@@ -160,6 +184,7 @@ func New(opts Options) (*App, error) {
 		go a.sessions.Resources().Apply(context.Background())
 	})
 	a.sessions = session.NewManager(session.Deps{
+		Reporting:    a.reporting,
 		Capabilities: a.capabilities,
 		Resources:    a.resources,
 		// 解析被 404 拒绝后立即同步一次服务端目录，再把内存视图和账号目录刷到最新
@@ -215,6 +240,7 @@ func New(opts Options) (*App, error) {
 		a.configSync.Start()
 	}
 	a.registerMethods()
+	a.reporting.Start()
 	a.sessions.Resources().RefreshCatalogs()
 	return a, nil
 }
@@ -253,6 +279,7 @@ func (a *App) ensureEngine(ctx context.Context) error {
 	info, err := a.engine.Start(ctx)
 	if err == nil {
 		a.log("engine ready: " + info.Name + " " + info.Version + " protocol " + info.ProtocolVersion)
+		a.reporting.DeviceChanged()
 	}
 	a.mu.Lock()
 	pending.err = err
@@ -317,6 +344,7 @@ func (a *App) Shutdown(ctx context.Context) {
 	}
 	a.store.FlushAll()
 	a.engine.Stop()
+	a.reporting.Stop()
 	for _, client := range a.clients.All() {
 		client.Close()
 	}
@@ -348,6 +376,9 @@ func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool
 	}
 	if err := a.capabilities.Revoke(ctx, id, true, scope); err != nil {
 		a.log("capability release failed for " + id + ": " + err.Error())
+	}
+	if err := a.reporting.Deleted(id); err != nil {
+		return err
 	}
 	if err := a.store.Delete(id); err != nil {
 		return err

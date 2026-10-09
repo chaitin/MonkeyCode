@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖引擎 JSON-RPC 数据契约。
+ * [OUTPUT]: 提供模型配置、资源、轮次与事件类型。
+ * [POS]: 引擎适配层的共享数据边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package engine 是运行时对内驱动引擎的接口与 OhMyAgent（--stdio）适配器。
 // 原始 JSON-RPC 经 Message 回调交给日志；语义事件供运行时在客户端出口适配 ACP。
 package engine
@@ -163,6 +169,7 @@ type TurnStopped struct {
 	StopReason    string
 	Error         string
 	Usage         *Usage
+	SubagentUsage *Usage
 	ContextUsed   *int64
 	ContextWindow *int64
 }

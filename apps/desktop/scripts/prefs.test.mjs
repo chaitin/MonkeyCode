@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实偏好模块、临时目录与 Electron 替身。
+ * [OUTPUT]: 验证偏好持久化、IPC 白名单和机器标识稳定性。
+ * [POS]: 宿主设备身份与界面偏好的回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -115,4 +121,24 @@ test('preference listeners receive the merged preferences and the patch that cha
   stop()
   f.set({ sidebarOpen: true })
   assert.equal(seen.length, 1, 'unsubscribed listeners are not called')
+})
+
+test('machine identity survives preference writes and restarts but cannot be changed by the renderer', t => {
+  const f = fixture(t, { locale: 'zh-CN' })
+  const id = f.api.machineId()
+  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  f.set({ locale: 'en-US' })
+  assert.equal(f.api.machineId(), id)
+  assert.equal(fixture(t, f.read()).api.machineId(), id)
+  assert.throws(() => f.set({ machine_id: 'replacement' }), /invalid_prefs/)
+  assert.equal(f.api.machineId(), id)
+})
+
+test('machine identity handles legacy preference files that are not objects', t => {
+  for (const saved of [null, [], 42, 'old-value']) {
+    const f = fixture(t, saved)
+    const id = f.api.machineId()
+    assert.match(id, /^[0-9a-f-]{36}$/)
+    assert.equal(f.api.machineId(), id)
+  }
 })

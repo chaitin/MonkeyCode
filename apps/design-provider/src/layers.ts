@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计会话、画布上下文与 ACP 请求。
+ * [OUTPUT]: 提供临时图层 Agent 的执行入口。
+ * [POS]: 临时会话归属到发起任务的设计会话。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as acp from '@agentclientprotocol/sdk'
 import type { DesignContext, DesignSessions, LayerProgress } from './sessions.ts'
 
@@ -22,7 +28,7 @@ export async function runLayerAgent(input: { request: RuntimeRequest; sessions: 
   const created = await request<acp.NewSessionResponse>(acp.methods.agent.session.new, {
     cwd: context.cwd,
     mcpServers: [],
-    _meta: { runOnce: true, model, mode: 'bypassPermissions', capabilities: { design: { ...context.payload, profile: 'layer-agent' } } },
+    _meta: { runOnce: true, parentSessionId: context.sessionId, model, mode: 'bypassPermissions', capabilities: { design: { ...context.payload, profile: 'layer-agent' } } },
   })
   const release = sessions.delegate(created.sessionId, context.sessionId, input.progress)
   try {

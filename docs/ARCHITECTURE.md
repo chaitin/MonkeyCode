@@ -243,11 +243,11 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 配置     运行时分别轮询 GET /api/v1/models、rules、skills、experts、connectors（启动后一次，之后约 5 分钟一次，支持手动刷新）
          → 各目录独立保留内存正文与 ETag → 客户端经 ACP 获取视图；不保存本地模型或上传队列
 模型凭证 系统、自有、分享模型统一走 model_gateway，鉴权用客户端替用户创建的调用密钥（POST /api/v1/api-keys，一台设备一把，到期前 rotate，退出登录时撤销）；不用 access token 调模型。本地存储见 docs/LOCAL-STORAGE.md
-设备上报 壳在登录后、启动时和定期 PUT /api/v1/devices/current（device_id、设备名、平台、版本、运行时状态）
+设备登记 宿主提供稳定 machine_id 与系统信息，runtime 启动后、引擎版本就绪及每 24 小时 PUT /api/v1/endpoints/{machine_id}
 会话     renderer ─ACP over WebSocket（运行时本机 HTTP 面）→ 运行时（唯一权威）；历史由运行时按消息分页物化，UI 只拼实时尾部
 审批     运行时 session/request_permission → 该会话最近活跃的客户端；没有在线客户端时排队，重连后重投（落到 main 发系统通知是【目标】）
 浏览器   OhMyAgent ─MCP（运行时 /cap 代理到 main 注册的浏览器能力）→ BrowserService ─Native Messaging→ 扩展/CDP；内嵌浏览器仍由用户操作
-上报     运行时 → 控制面：元数据 + 用量；本地文件内容不出机器，管理员有开关
+上报     runtime 按组织 session_reporting 设置 PUT 会话快照、POST 已完成轮次；只传统计字段，不传标题、正文、工具参数或文件内容
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
 
@@ -337,7 +337,7 @@ ui, protocol           → 无
 1. **契约**：protocol、config-schema、事件类型定型；OpenAPI 初版。
 2. **运行时 CLI**：在真实目录跑通「装配上下文 → 国产模型 → 文件与 shell 工具 → 审批 → 崩溃恢复」，评测集出基线。
 3. **壳与 UI**：supervisor、密钥库、窗口、托盘、会话视图、审批卡片、更新器。
-4. **能力与同步**：内嵌浏览器、bootstrap 热应用、定时任务、上报。
+4. **能力与同步**：内嵌浏览器、bootstrap 热应用、定时任务；统计上报一期已接入，正文审计仍待实现。
 5. **第二阶段**：Web 与手机经中继连桌面运行时，或运行时以容器宿主上服务端。
 
 ## 11. 已知风险
@@ -367,3 +367,44 @@ ui, protocol           → 无
 | 2 / 9 | 独立运行的密钥来源（stdio / 环境变量入口） | Go 内核只有 `serve`（stdin 交钥匙）；`packages/runtime` 已删除，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
 | 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | sharp、引擎二进制、内置专家在 runtime 启动路径上，任一失败则对话全部不可用 |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |
+
+
+### 会话统计上报一期
+
+`internal/reporting` 读取组织设置并使用现有 `controlplane.API` 上传。
+设置明确缺失或关闭时，不登记新会话、不采集新轮次。
+首次设置尚未返回时，新会话只在本机暂存上下文；确认开启后继续上报，确认关闭或旧服务端不支持设置时清除候选记录。
+已有轮次仍完成本地收尾；组织关闭时暂停发送。
+设置按 ETag 每五分钟轮询，不依赖积分页面是否打开。
+
+普通新会话由引擎生成 ID 并创建目录，runtime 随后用同一 ID 登记上报。
+需要提前拿 ID 的点名能力先调用 `session/generate_id`，同时预分配引擎目录。
+`session/create.session_id` 只接受已预分配的 ID，不能传入客户端自行生成的 UUID。
+
+会话调用前保存轮次序号、模型、资源和输入上下文。
+收尾先保存终态、原始日志结束偏移和冻结上下文，再清除进行中标记。
+后台生成器只读取这个固定区间；扫描日志不占用引擎事件回调或会话锁。
+报告生成后先保存不可变文件，再推进本机生成游标；上传只读取已生成的连续轮次。
+会话元数据使用单调 `state_seq`；轮次使用连续 `turn_index`。
+服务端确认游标先落盘，再删除已确认报告。
+同一账号串行上传，单批最多 50 轮；请求使用 gzip。
+429 遵守 `Retry-After`；宿主或内容冲突暂停对应会话。
+410 终止对应会话上报，不重新建立服务端记录。
+
+统计状态位于账号的 `runtime/reporting/<id>/`。
+普通会话删除先完成本地报告生成，再删除聊天目录；待传统计独立保留。
+退出登录先经宿主专用 `auth/logout/prepare` 停止新输入、收尾并限时排空，再撤销凭据。
+暂停会取消在途统计请求，并阻止后续请求；未完成的同步在同账号下次登录后继续。
+退出收尾覆盖普通会话与临时 Agent；引擎崩溃也会封存临时 Agent 的轮次。
+用户明确选择删除整个账号本机数据时，统计队列也随 profile 删除。
+
+画布临时 Agent 登记为设计会话的子会话。
+只在统计目录保留恢复需要的临时日志，不进入普通会话列表。
+设计能力从 runtime 获得生图归属头，只用于创建图片任务。
+设置页通过 `reporting/status` 显示组织策略、积压和最近成功时间。
+
+当前 Agent 自动发送模型与 MCP 会话头。
+本客户端未新增引擎请求头开关或 MCP 父会话头。
+父子关系由会话登记补齐；已有历史会话不回填统计报告。
+连接器版本汇总和 runtime 版本的历史统计仍取决于服务端契约。
+本期不上传执行中报告、转录或附件。

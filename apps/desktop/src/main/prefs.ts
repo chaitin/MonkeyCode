@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖Electron 设备目录与原子文件替换。
+ * [OUTPUT]: 提供设备偏好和稳定 machine_id。
+ * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
@@ -66,7 +73,8 @@ function applyNativeTheme(value: unknown): void {
 
 function read(): Prefs {
   try {
-    return JSON.parse(readFileSync(file(), 'utf8')) as Prefs
+    const value: unknown = JSON.parse(readFileSync(file(), 'utf8'))
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Prefs : {}
   } catch {
     return {}
   }
@@ -85,4 +93,13 @@ export function setupPrefs(): void {
   applyNativeTheme(read()?.theme)
   handle('prefs:get', none, () => read())
   handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))
+}
+
+/** 安装级机器标识由 main 保存，renderer 的偏好接口不能改写。 */
+export function machineId(): string {
+  const prefs = read()
+  if (typeof prefs.machine_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(prefs.machine_id)) return prefs.machine_id
+  const id = randomUUID()
+  write({ ...prefs, machine_id: id })
+  return id
 }

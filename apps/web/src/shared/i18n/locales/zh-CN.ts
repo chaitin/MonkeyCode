@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖浏览器与计费模块的中文文案。
+ * [OUTPUT]: 提供中文界面资源。
+ * [POS]: 全局中文文案；含统计说明与同步状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { browserControlZh } from './browser-control.ts'
 import { billingZh } from './billing.ts'
 
 export default {
+  reporting: { loadingPolicy: '正在读取组织的统计设置。', title: '会话使用统计', description: '本组织收集会话的使用统计，不包含对话正文、工具参数和文件内容。', paused: '组织已暂停统计上报，未同步的数据保留在本机。', pending: '待同步 {{count}} 轮，涉及 {{sessions}} 个会话', synced: '已同步', updated: '最近成功同步：{{date}}', held: '部分统计暂时无法同步，数据已保留在本机。', retry: '统计数据保留在本机，连接恢复后会继续同步。' },
   browserControl: browserControlZh,
   billing: billingZh,
   app: { name: 'MonkeyAI' },

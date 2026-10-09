@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
+ * [OUTPUT]: 提供实引擎场景、模型剧本及会话断言工具。
+ * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type ServerResponse } from 'node:http'
@@ -124,6 +130,8 @@ export async function startModel(turn: Turn, protocol: ModelProtocol = 'openai_c
 }
 
 export interface LiveOptions {
+  /** 提供设备标识后，runtime 可以按组织设置启用统计上报。 */
+  machineId?: string
   turn: Turn
   protocol?: ModelProtocol
   supportsVision?: boolean
@@ -146,6 +154,7 @@ export async function liveRuntime(t: TestContext, options: LiveOptions): Promise
   t.after(() => cp.close())
   const rt = await launchRuntime({
     engineBin: ENGINE_BIN,
+    ...(options.machineId ? { machineId: options.machineId } : {}),
     serverUrl: cp.url,
     credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
   })

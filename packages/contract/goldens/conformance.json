@@ -441,6 +441,29 @@
       }
     }
   },
+  "_monkeyai/reporting/status": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": "ok"
+  },
+  "_monkeyai/auth/logout/prepare": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "capability_only"
+      }
+    }
+  },
   "_monkeyai/runtime/status": {
     "notObject": {
       "code": -32602,

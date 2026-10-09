@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
+ * [OUTPUT]: 提供引擎调用和类型化生命周期事件。
+ * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package engine
 
 import (
@@ -370,11 +376,13 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 		}
 		var value struct {
 			Usage         *Usage `json:"usage"`
+			SubagentUsage *Usage `json:"subagent_usage"`
 			ContextUsed   *int64 `json:"context_used"`
 			ContextWindow *int64 `json:"context_window"`
 		}
 		_ = json.Unmarshal(raw, &value)
 		info.Usage = value.Usage
+		info.SubagentUsage = value.SubagentUsage
 		info.ContextUsed = value.ContextUsed
 		info.ContextWindow = value.ContextWindow
 		for _, handler := range e.handlers.TurnStopped {
@@ -572,7 +580,7 @@ func (e *OhMyAgent) settleAbandonedCreate(id string) error {
 	}
 }
 
-// PrepareSession 预生成会话 ID。
+// PrepareSession 预分配会话 ID 和引擎目录；显式 session_id 必须来自此接口。
 func (e *OhMyAgent) PrepareSession(ctx context.Context) (string, error) {
 	if !e.Info().Has("session/generate_id") {
 		return "", &RPCError{Code: -32601, Message: "引擎不支持预生成会话 ID，请更新引擎"}

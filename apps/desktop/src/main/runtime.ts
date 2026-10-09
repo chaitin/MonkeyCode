@@ -1,6 +1,13 @@
+/**
+ * [INPUT]: 依赖账号索引、设备偏好与子进程监督。
+ * [OUTPUT]: 提供运行时启动、停止和退出准备。
+ * [POS]: Electron 到 Go runtime 的宿主生命周期。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { hostname } from 'node:os'
+import { hostname, release } from 'node:os'
+import { machineId, readPrefs } from './prefs'
 import { app, type WebContents } from 'electron'
 import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
 import { handle, none } from './ipc'
@@ -159,7 +166,13 @@ async function start(account: Account): Promise<void> {
   // 就绪后再从 auth.json 去掉；没就绪就留着，下次拉起再交。和数据密钥一样只走 stdin
   const legacy = legacyCredentials(account.id)
   handoff = legacy ? account.id : null
-  const init = { type: 'init', serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
+  const init = { type: 'init', machineId: machineId(), device: {
+    platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
+    os_version: release(), arch: process.arch,
+    locale: typeof readPrefs().locale === 'string' ? readPrefs().locale : app.getLocale(),
+    system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    electron_version: process.versions.electron,
+  }, serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
   const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
@@ -319,6 +332,18 @@ async function logoutRuntime(): Promise<boolean> {
     await transition
     return false
   }
+  // 排空与凭据撤销分别限时；进程无响应时交给现有的离线撤销路径。
+  let prepareTimer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      capabilities.request(M.authLogoutPrepare.name, {}),
+      new Promise<never>((_, reject) => { prepareTimer = setTimeout(() => reject(new Error('timed out')), LOGOUT_TIMEOUT_MS) }),
+    ])
+  } catch (error) {
+    console.warn('[main] runtime logout preparation failed:', error instanceof Error ? error.message : 'unavailable')
+    await stop()
+    return false
+  } finally { clearTimeout(prepareTimer) }
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), LOGOUT_TIMEOUT_MS) })
   try {

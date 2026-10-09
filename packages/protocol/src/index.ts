@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议包的领域类型与常量。
+ * [OUTPUT]: 提供协议公共导出。
+ * [POS]: 各客户端共享的协议入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export const PROTOCOL_VERSION = '0.1.0'
 export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, OpenEnum, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
@@ -160,3 +166,4 @@ export type { RuntimeEndpoint } from './runtime-endpoint'
 export { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX, runtimeAcpTarget, runtimeCapabilityUrl } from './runtime-endpoint.ts'
 export type { CapabilityManifest, CapabilityMcpServer, CapabilityProfile, CapabilityRule, CapabilityPhase, CapabilityServerAccess, CapabilitySessionRequest, CapabilityCreateResponse, CapabilityResetRequest, CapabilityStatus, CapabilitiesSnapshot, CapabilityAvailability } from './capabilities'
 export { CAPABILITY_SESSION_HEADER, CAPABILITY_MANIFEST_SCHEMA, parseCapabilityManifest, isManifestError } from './capabilities.ts'
+export type { ReportingStatus } from './reporting'

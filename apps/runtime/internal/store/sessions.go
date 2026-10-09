@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机事件日志、投影与原子文件写入。
+ * [OUTPUT]: 提供会话存取、历史投影及持久化游标。
+ * [POS]: 会话存储入口；上报队列不进入 meta.json。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package store
 
 import (
@@ -645,6 +651,27 @@ func (s *Store) Flush(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushLocked(id)
+}
+
+// ReportingCursor 返回原始日志序号和偏移；成功返回前同步此前的事件。
+// 该序号不等于客户端投影的 viewSeq。
+func (s *Store) ReportingCursor(id string) (int64, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.state(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if st == nil {
+		return 0, 0, errors.New("Session not found")
+	}
+	if err := s.persist(st); err != nil {
+		return 0, 0, err
+	}
+	if err := syncFile(filepath.Join(st.path, "events.jsonl")); err != nil {
+		return 0, 0, err
+	}
+	return st.lastSeq, st.eventBytes, nil
 }
 
 // FlushAll 落盘全部已缓存的会话。

@@ -53,6 +53,12 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       events.jsonl                      原始引擎会话消息
       replay.jsonl                      可重建的 UI 历史
       queue.json                        待发送内容、暂停状态及在途提交标记（按需创建）
+    runtime/reporting/<id>/              账号隔离的会话统计；独立于聊天目录
+      state.json                        元数据序号、生成与确认游标、进行中上下文及同步状态
+      sealed/<10位轮次序号>.json         已冻结的上下文、终态与日志区间；生成报告后回收
+      turns/<10位轮次序号>.json          已固定的轮次报告；服务端确认后删除
+      snapshots/<sha256>.json            资源快照；仍有轮次引用时保留
+      events.jsonl                      仅临时 Agent 使用；固定报告后删除
     runtime/ohmyagent/                   账号资源与引擎运行数据
       <类型>/.catalog.json              资源清单：ID、名称、归属、所有者、版本、相对路径
       skills/<归属>/<资源ID>/<版本>/     服务端技能包，直接传给 agent
@@ -266,3 +272,31 @@ runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime se
 新发现的技能缺省关闭；账号显式默认值和会话内选择分别保存。已有会话的 true/false 原样迁移，写入 `skillSelectionVersion: 2`。无偏好但有 `resourceIds` 的会话按原记录迁移；两者都没有的历史会话只读浏览正常，执行前在技能菜单确认选择。
 
 包进度通过 `_monkeyai/resources/skills/packages/changed` 增量通知，不触发整份配置重载。模型目录和调用密钥独立于技能目录就绪；各类资源在 `resourceSyncStatus` 单独报告错误。更多设计和部署依赖见 [技能库方案](SKILL-LIBRARY-ON-DEMAND-PLAN.md)。
+
+
+### 会话统计的提交与恢复
+
+设备级 `prefs.json.machine_id` 由 Electron main 生成 UUIDv4。
+退出或切换账号不会更换机器标识；renderer 不能写这个键。
+宿主通过 init 将机器标识与系统信息交给 runtime。
+
+统计报告采用独立目录，不放进高频重写的 `meta.json`。
+`state.json` 的 `pending` 保存本轮模型、资源身份和原始日志偏移。
+普通会话从自己的 `events.jsonl` 恢复；临时会话从统计目录恢复。
+本地 `cwd` 和身份映射用于恢复，不进入 HTTP 上报对象。
+
+每轮收尾先保存终态和日志结束偏移，再写 sealed 文件，最后清除 pending。
+本机生成器在后台读取 sealed 指定的固定区间，写报告后才推进 built_through。
+生成器不持有会话锁；后续轮次可以开始，不能改变已封存的日志区间。
+若报告已写而生成游标未提交，恢复时复用原文件，不能改写报告内容。
+本机统计状态格式为 2，读取格式 1 时迁移生成游标；服务端 facts_version 仍为 1。
+没有终态事件的未完成轮次恢复为 interrupted，usage 为空。
+已固定的报告不因重启、资源改名或重试而重算。
+
+统计提交复用 `store.WriteDurable`：临时文件同步后原子替换，支持的平台再同步父目录。
+确认游标落盘成功后才回收报告；快照只在没有未确认轮次引用时回收。
+服务端清除会话后保留本地终止标记，防止重建。
+待传统计超过 50 MiB 或最老报告超过 7 天时告警，不自动丢弃。
+删除普通会话前先生成尚未完成的报告，以免丢掉其原始日志；不会等待网络确认。
+首次策略未知时的候选记录在确认关闭后清除；已知开启期间产生的积压仍保留。
+删除整个账号数据会删除该目录。
