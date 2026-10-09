@@ -50,3 +50,42 @@ func TestSignedLinksDecodeThePathExactlyOnce(t *testing.T) {
 		t.Fatalf("forged grant: %d", response.StatusCode)
 	}
 }
+
+// office 文件走 /files 流式下发：扩展名要映射到 OOXML 的 MIME，预览窗口才认识。
+func TestFilesServesOfficeMimeTypes(t *testing.T) {
+	workspace := t.TempDir()
+	types := map[string]string{
+		"a.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"b.pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		"c.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	}
+	for name := range types {
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte("office"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sessionID = "22222222-2222-4222-8222-222222222222"
+	files := NewWorkspaceFiles(func(string) string { return workspace })
+	server, err := Start(Options{Token: "token-for-tests", Files: files.Serve, Log: func(string) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	for name, want := range types {
+		link, err := files.Link(sessionID, name, 0, false)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d%s", server.Port, link))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", name, response.StatusCode)
+		}
+		if got := response.Header.Get("Content-Type"); got != want {
+			t.Fatalf("%s: content-type %q, want %q", name, got, want)
+		}
+	}
+}
