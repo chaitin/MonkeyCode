@@ -29,7 +29,7 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
 }) {
   const titleId = useId()
   const colorsId = useId()
-  const [colorsOpen, setColorsOpen] = useState(appearance.tone === 'custom')
+  const [colorsOpen, setColorsOpen] = useState(true)
   const preview = resolvedCanvasColor(appearance) ?? 'var(--canvas-default-bg)'
   const customColor = appearance.color ?? resolvedCanvasColor(appearance) ?? CANVAS_WARM
   const extra = CANVAS_EXTRA_COLORS.find(item => item.color.toLowerCase() === appearance.color?.toLowerCase())
@@ -81,25 +81,26 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
           </button>
         })}
       </div>
-      <button type="button" className="design-canvas-settings-more" aria-expanded={colorsOpen} aria-controls={colorsId} aria-haspopup="menu" onClick={() => setColorsOpen(open => !open)}>
-        <span>{appearance.tone === 'custom' ? extra?.label ?? '自定义' : '其他颜色'}</span>
+      <button type="button" className="design-canvas-settings-more" aria-expanded={colorsOpen} aria-controls={colorsId} onClick={() => setColorsOpen(open => !open)}>
+        其他颜色
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2 8 10.2 12 6.2" /></svg>
       </button>
-      {colorsOpen && <div id={colorsId} className="design-canvas-settings-colors" role="menu" aria-label="其他颜色">
-        {CANVAS_EXTRA_COLORS.map(item => {
-          const selected = appearance.tone === 'custom' && appearance.color?.toLowerCase() === item.color.toLowerCase()
-          return <button type="button" role="menuitemradio" aria-checked={selected} className={selected ? 'is-selected' : undefined} key={item.color} onClick={() => onChange({ pattern: appearance.pattern, tone: 'custom', color: item.color })}>
-            <i style={{ backgroundColor: item.color }} />
-            <span>{item.label}</span>
-            {selected && <Check />}
-          </button>
-        })}
-        <label className={appearance.tone === 'custom' && !extra ? 'is-selected' : undefined}>
-          <i style={{ backgroundColor: customColor }} />
-          <span>自定义</span>
+      {colorsOpen && <>
+        <div id={colorsId} className="design-canvas-settings-colors" role="radiogroup" aria-label="其他颜色">
+          {CANVAS_EXTRA_COLORS.map(item => {
+            const selected = appearance.tone === 'custom' && appearance.color?.toLowerCase() === item.color.toLowerCase()
+            return <button type="button" role="radio" aria-checked={selected} className={selected ? 'is-selected' : undefined} key={item.color} onClick={() => onChange({ pattern: appearance.pattern, tone: 'custom', color: item.color })}>
+              <i style={{ backgroundColor: item.color }} />
+              {selected && <em><Check /></em>}
+              <small>{item.label}</small>
+            </button>
+          })}
+        </div>
+        <label className={`design-canvas-settings-custom${appearance.tone === 'custom' && !extra ? ' is-selected' : ''}`}>
+          自定义
           <input type="color" aria-label="自定义背景颜色" title="选择自定义背景颜色" value={customColor} onChange={event => onChange({ pattern: appearance.pattern, tone: 'custom', color: event.target.value })} />
         </label>
-      </div>}
+      </>}
     </div>
   </section>
 }
