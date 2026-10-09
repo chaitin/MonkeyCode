@@ -29,6 +29,7 @@ import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
 import { setupAccounts } from './accounts'
+import { configureSecureStorage } from './credentials'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -43,6 +44,8 @@ import { setupSessionNotifications } from './session-notifications'
 import { listSystemFonts } from './fonts'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
+
+configureSecureStorage()
 
 protocol.registerSchemesAsPrivileged([
   { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },

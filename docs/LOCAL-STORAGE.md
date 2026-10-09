@@ -100,6 +100,42 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 模型配置视图不会暴露网关密钥。
 数据密钥用于凭据文件与本机 MCP，经 stdin 的 init 行交给 runtime（`login` 的落盘指令与 `logout` 同样走 stdin），不进参数、不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
 
+### WSL / AppImage 提示“系统安全存储不可用”
+
+WSL 中的 AppImage 使用 Linux 密钥库，不会使用 Windows 的 DPAPI。WSLg 提供窗口显示，但不是完整的 Linux 桌面会话，不能据此假定 GNOME Keyring 已启动和解锁。Electron 在无法识别桌面环境时还可能选择 `basic_text`；MonkeyAI 会拒绝这种使用固定密码的存储方式。参见 [WSLg 的桌面限制](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)和 [Electron 后端选择规则](https://www.electronjs.org/docs/latest/api/safe-storage)。
+
+MonkeyAI 启动时会为没有桌面会话的 WSL 默认选择 `gnome-libsecret`。显式的 `--password-store` 参数及已有 GNOME/KDE 等桌面会话保留原来的选择规则；此处理仍要求系统已安装并解锁密钥库。
+
+Ubuntu / Debian WSL 可按以下步骤处理。先从托盘菜单**退出 MonkeyAI**，仅关闭窗口不会结束进程；否则新的启动参数只会唤起旧实例。
+
+1. 安装依赖，在 WSL 终端进入一个 D-Bus 会话：
+
+   ```bash
+   sudo apt update
+   sudo apt install gnome-keyring libsecret-1-0 dbus-x11
+   dbus-run-session -- bash
+   ```
+
+2. 在刚打开的 Bash 中逐条执行，启动并解锁密钥库。提示时输入现有 `login` 密钥库的密码；首次使用会创建密钥库，请设置并记住非空密码。密码通过标准输入传递，不写进命令行或脚本：
+
+   ```bash
+   eval "$(gnome-keyring-daemon --start --components=secrets)"
+   read -r -s -p 'Keyring password: ' monkeyai_keyring_password
+   printf '\n'
+   printf '%s' "$monkeyai_keyring_password" | gnome-keyring-daemon --unlock
+   unset monkeyai_keyring_password
+   ```
+
+3. 仍在这个 Bash 中启动 AppImage，将路径替换为实际下载的文件。显式参数也适用于尚未包含 WSL 自动选择逻辑的旧版：
+
+   ```bash
+   ./MonkeyAI-26.1008.1-linux-x86_64.AppImage --password-store=gnome-libsecret
+   ```
+
+每次 WSL 会话重建后可能需要重新启动并解锁 Keyring，再从同一会话启动应用。已有 KWallet 配置的用户应解锁原钱包并使用对应的 `--password-store=kwallet5` 或 `kwallet6`，保持原来的密钥库。不要删除 `auth.json` 或密钥库来重试，已有数据密钥仍需原密钥库解密；`--password-store=basic` 无法通过 MonkeyAI 的安全检查。
+
+`dbus-run-session` 让子 Shell 和应用共享会话总线，退出该 Shell 后总线结束；`gnome-keyring-daemon --unlock` 从标准输入读取密码并解锁或创建 `login` 密钥库。参数说明见 [D-Bus 手册](https://dbus.freedesktop.org/doc/dbus-run-session.1.html)和 [GNOME Keyring 手册](https://manpages.debian.org/stable/gnome-keyring/gnome-keyring-daemon.1.en.html)。
+
 ## 会话日志、恢复与长会话
 
 项目通过 `_monkeyai/projects/list` 和 `_monkeyai/projects/create` 管理，按账号保存在本机。创建时选择现有文件夹和项目名称，目录规范化后禁止重复添加；名称可以相同，身份使用 UUID。侧栏可从项目创建任务，`session/new._meta.projectId` 关联项目，runtime 校验工作目录与项目一致。会话的 `projectId` 随摘要和历史返回，侧栏按该 ID 归类。侧栏项目的展开与收起通过 `_monkeyai/projects/update` 写回项目记录的 `expanded` 字段，随账号保存；没有记录过的项目只在包含当前页面时默认展开。项目名右边的排序入口同样写回这条记录的 `sort` 字段（`updated-desc`、`updated-asc`、`created-desc`、`created-asc`），每个项目各记各的，没记过按更新时间倒序；认不出来的值会被忽略，保留上一次的选择。创建任务时在 composer 左上角选择项目文件夹，已有会话的目录只在 header 展示。

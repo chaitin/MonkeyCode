@@ -10,10 +10,12 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/main/credentials.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 
-function fixture(t, platform = 'linux') {
+function fixture(t, platform = 'linux', env = {}, kernelRelease = '6.8.0-generic') {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-credentials-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const values = new Map()
+  const switches = new Map()
+  const app = { commandLine: { hasSwitch: name => switches.has(name), appendSwitch: (name, value) => switches.set(name, value) } }
   let available = true, backend = 'gnome_libsecret', encryptionFails = false
   const safeStorage = {
     isEncryptionAvailable: () => available,
@@ -30,9 +32,55 @@ function fixture(t, platform = 'linux') {
     },
   }
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', 'process', code)(id => id === 'electron' ? { safeStorage } : require(id), module.exports, module, { platform, pid: process.pid })
-  return { api: module.exports, dir, path: join(dir, 'auth.json'), setAvailable: value => { available = value }, setBackend: value => { backend = value }, failEncryption: () => { encryptionFails = true } }
+  new Function('require', 'exports', 'module', 'process', code)(id => {
+    if (id === 'electron') return { app, safeStorage }
+    if (id === 'node:os') return { release: () => kernelRelease }
+    return require(id)
+  }, module.exports, module, { platform, env, pid: process.pid })
+  return { api: module.exports, dir, switches, path: join(dir, 'auth.json'), setAvailable: value => { available = value }, setBackend: value => { backend = value }, failEncryption: () => { encryptionFails = true } }
 }
+
+test('WSL without a desktop selects libsecret before startup, including launches without WSL environment variables', t => {
+  for (const [env, kernelRelease] of [
+    [{ WSL_DISTRO_NAME: 'Ubuntu' }, '6.8.0-generic'],
+    [{ WSL_INTEROP: '/run/WSL/123_interop' }, '6.8.0-generic'],
+    [{}, '6.6.87.2-microsoft-standard-WSL2'],
+    [{}, '4.4.0-19041-Microsoft'],
+  ]) {
+    const f = fixture(t, 'linux', env, kernelRelease)
+    f.api.configureSecureStorage()
+    assert.equal(f.switches.get('password-store'), 'gnome-libsecret')
+    f.setAvailable(false)
+    assert.throws(() => f.api.requireSecureStorage(), /WSL.*D-Bus.*托盘/)
+    f.setAvailable(true)
+    f.setBackend('basic_text')
+    assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
+  }
+})
+
+test('storage setup preserves explicit backends, desktop sessions and non-WSL platforms', t => {
+  for (const backend of ['kwallet6', 'gnome-libsecret', 'basic', '']) {
+    const f = fixture(t, 'linux', { WSL_DISTRO_NAME: 'Ubuntu' })
+    f.switches.set('password-store', backend)
+    f.api.configureSecureStorage()
+    assert.equal(f.switches.get('password-store'), backend)
+  }
+  for (const env of [
+    { XDG_CURRENT_DESKTOP: 'KDE' }, { DESKTOP_SESSION: 'plasma' },
+    { KDE_FULL_SESSION: 'true' }, { GNOME_DESKTOP_SESSION_ID: 'session' },
+  ]) {
+    const f = fixture(t, 'linux', { WSL_DISTRO_NAME: 'Ubuntu', ...env })
+    f.api.configureSecureStorage()
+    assert.equal(f.switches.size, 0)
+  }
+  for (const [platform, env] of [['linux', {}], ['win32', { WSL_DISTRO_NAME: 'Ubuntu' }], ['darwin', {}]]) {
+    const f = fixture(t, platform, env)
+    f.api.configureSecureStorage()
+    assert.equal(f.switches.size, 0)
+    f.setAvailable(false)
+    assert.throws(() => f.api.requireSecureStorage(), error => !error.message.includes('WSL'))
+  }
+})
 
 test('data key writes fail closed without secure storage, including Linux basic_text and unknown backends', t => {
   const f = fixture(t)

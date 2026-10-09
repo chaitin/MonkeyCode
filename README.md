@@ -166,6 +166,8 @@ macOS 安装包需在 macOS 上构建。平台参数和原生模块回归测试�
 
 测试方式：Windows 用 UTM / Parallels 里的 Windows 11 跑 Setup.exe（未签名会弹 SmartScreen，点"仍要运行"）；Linux 把 AppImage `chmod +x` 后直接运行（需要 FUSE，Ubuntu 22.04+ 装 `libfuse2`），或 `sudo apt install ./MonkeyAI-<版本>-linux-amd64.deb`。
 
+Linux / WSL 还需可用且已解锁的系统密钥库。AppImage 提示“系统安全存储不可用”时，参照 [WSL 的 Keyring 配置与启动步骤](docs/LOCAL-STORAGE.md#wsl--appimage-提示系统安全存储不可用)。
+
 应用标识：`com.chaitin.monkeyai`。
 
 ## UI 组件（shadcn）

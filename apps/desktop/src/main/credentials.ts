@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { safeStorage } from 'electron'
+import { release } from 'node:os'
+import { app, safeStorage } from 'electron'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 
 // main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
@@ -10,6 +11,18 @@ export interface Sealed {
   cipher: 'safeStorage' | 'none'
   data: string
   version?: 1
+}
+
+function isWsl(): boolean {
+  return process.platform === 'linux' && Boolean(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP || /microsoft/i.test(release()))
+}
+
+/** 必须在 app ready 前调用；WSLg 没有桌面会话时 Chromium 可能选 basic_text，无法使用已安装的 Keyring。 */
+export function configureSecureStorage(): void {
+  if (!isWsl() || app.commandLine.hasSwitch('password-store')) return
+  // 完整桌面会话仍由 Chromium 选择后端，避免把已有 KWallet 凭据切到另一个密钥库。
+  if (process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION || process.env.KDE_FULL_SESSION || process.env.GNOME_DESKTOP_SESSION_ID) return
+  app.commandLine.appendSwitch('password-store', 'gnome-libsecret')
 }
 
 export function isSecureStorageAvailable(): boolean {
@@ -23,6 +36,9 @@ export function isSecureStorageAvailable(): boolean {
 
 export function requireSecureStorage(): void {
   if (isSecureStorageAvailable()) return
+  if (isWsl()) {
+    throw new Error('系统安全存储不可用。WSL 需要单独安装并解锁 GNOME Keyring 或 KWallet，并确保密钥库与 MonkeyAI 在同一 D-Bus 会话中运行，然后从托盘退出并重新启动 MonkeyAI。')
+  }
   throw new Error(process.platform === 'linux'
     ? '系统安全存储不可用，请启用并解锁 GNOME Keyring 或 KWallet 后重启 MonkeyAI。'
     : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启 MonkeyAI。')
