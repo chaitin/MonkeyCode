@@ -512,6 +512,21 @@ test('dropped images persist at their drop coordinates and reject fake image byt
   assert.equal(after.document.nodes.length, 1)
 })
 
+test('users can create an editable HTML container at a canvas position', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('html-container-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_html', { sessionId, x: -80, y: 240 })
+  const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
+  assert.equal(node?.type, 'html')
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 1440, 900])
+  assert.equal(node?.title, 'HTML 容器')
+  assert.equal(node?.type === 'html' ? node.draft : undefined, undefined)
+  const entry = node?.type === 'html' ? join(f.workspace, '.monkeyai/design', result.document.id, node.entry) : ''
+  assert.match(readFileSync(entry, 'utf8'), /新建 HTML 容器/)
+})
+
 test('logo session media tool reads the active user message verbatim', async t => {
   const generatedPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII='
   let sentPrompt = ''

@@ -353,12 +353,12 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; content?: string; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
       const designType = design.designType
-      if ((designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
+      if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
         && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const current = this.canvases.get(location)
       const requestedSlideIndex = input.slideIndex
@@ -376,9 +376,9 @@ export class DesignCanvasService {
       const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
       // A poster's first HTML node is the transparent text overlay. Refuse the generic
       // single-HTML path so a missed workflow route cannot silently flatten the poster.
-      const firstPosterHtml = design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
-      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' ? prototypeX : input.x ?? 0
-      const y = designType === 'slide_deck' || designType === 'prototype' ? 0 : input.y ?? 0
+      const firstPosterHtml = !input.userInitiated && design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
+      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' && !input.freeform ? prototypeX : input.x ?? 0
+      const y = (designType === 'slide_deck' || (designType === 'prototype' && !input.freeform)) ? 0 : input.y ?? 0
       if (firstPosterHtml) {
         if (input.passThrough !== true) throw new CanvasError('poster_text_layer_required')
         const background = current.nodes.some(node => node.type === 'image' && node.x === x && node.y === y && node.width === width && node.height === height)
@@ -397,11 +397,15 @@ export class DesignCanvasService {
         contentWidth: width,
         contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
-        ...(slideIndex === undefined ? {} : { slideIndex, draft: true }),
+        ...(slideIndex === undefined ? {} : { slideIndex, draft: input.draft ?? true }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }
       const artifactPath = this.canvases.createHtmlArtifact(location, nodeId)
+      if (input.content !== undefined) {
+        if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 2 * 1024 * 1024) throw new CanvasError('invalid_canvas_html_content')
+        this.canvases.updateHtmlArtifact(location, nodeId, input.content)
+      }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       const document = this.canvases.apply(location, operation)
       return { document, operation, node, artifactPath }

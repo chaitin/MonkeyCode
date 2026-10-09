@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -25,6 +25,7 @@ import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 
 interface Point { x: number; y: number }
+interface ContainerMenu { left: number; top: number; origin: Point }
 type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'grid' | 'erase'
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[]; clientStart?: Point }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -139,6 +140,8 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
 export function DesignCanvas({ sessionId, designPath, designType, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const containerToolbar = useRef<HTMLDivElement>(null)
+  const imagePicker = useRef<HTMLInputElement>(null)
+  const imageCreateOrigin = useRef<Point>({ x: 0, y: 0 })
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
   const [importBusy, setImportBusy] = useState(false)
@@ -179,6 +182,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const [editingNodeId, setEditingNodeId] = useState<string>()
   const [layerPanelOpen, setLayerPanelOpen] = useState(false)
   const [assetPanel, setAssetPanel] = useState<AssetPanelMode | null>(null)
+  const [containerMenu, setContainerMenu] = useState<ContainerMenu>()
   const splitting = useDesignCanvas(state => state.splitting[sessionId])
   const splitImage = (nodeId: string, retry = false, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' = 'extract_layers') => void useDesignCanvas.getState().split(sessionId, nodeId, retry, action).catch(error => notifyError(error, '处理失败，副本已保留，可重试'))
   const retrySplitImage = (nodeId: string, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase') => { if (action !== 'erase') splitImage(nodeId, true, action) }
@@ -275,6 +279,11 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (viewport.current?.closest('[hidden]')) return
       const target = event.target as HTMLElement | null
+      if (event.key === 'Escape' && containerMenu) {
+        event.preventDefault()
+        setContainerMenu(undefined)
+        return
+      }
       if (event.key === 'Escape' && compositionMode) {
         event.preventDefault()
         setTool('select')
@@ -345,7 +354,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [agentRunning, apply, compositionMode, cropImage, cropDraft, deleteImage, redo, select, selectedImage, selectedNode, sessionId, sliceImage, tool, undo])
+  }, [agentRunning, apply, compositionMode, containerMenu, cropImage, cropDraft, deleteImage, redo, select, selectedImage, selectedNode, sessionId, sliceImage, tool, undo])
 
   const worldPoint = (event: Pick<ReactPointerEvent, 'clientX' | 'clientY'>): Point => {
     const bounds = viewport.current?.getBoundingClientRect()
@@ -382,6 +391,34 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
       }
       if (imported) toast.success(`已导入 ${imported} 张图片`)
     } finally { importing.current = false; setImportBusy(false) }
+  }
+  const openContainerMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('[data-canvas-node], button, input, iframe, [role="menu"], .is-html-editing')) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (agentRunning) { toast.info('AI 生成完成后即可创建容器'); return }
+    const bounds = viewport.current?.getBoundingClientRect()
+    if (!bounds) return
+    setContainerMenu({
+      left: clamp(event.clientX - bounds.left, 12, Math.max(12, bounds.width - 228)),
+      top: clamp(event.clientY - bounds.top, 12, Math.max(12, bounds.height - 132)),
+      origin: worldPoint(event),
+    })
+  }
+  const chooseImageContainer = () => {
+    if (!containerMenu) return
+    imageCreateOrigin.current = containerMenu.origin
+    setContainerMenu(undefined)
+    imagePicker.current?.click()
+  }
+  const createHtmlContainer = async () => {
+    if (!containerMenu) return
+    const origin = containerMenu.origin
+    setContainerMenu(undefined)
+    try {
+      await useDesignCanvas.getState().createHtml(sessionId, origin)
+      toast.success('已创建 HTML 容器')
+    } catch (error) { notifyError(error, '创建 HTML 容器失败') }
   }
   const placeAsset = async (path: string, name: string) => {
     if (agentRunning) { toast.info('AI 生成完成后即可添加图片'); return }
@@ -775,20 +812,32 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
 
   return <section className="design-canvas" aria-label="设计画布" tabIndex={-1}>
     <div className="design-canvas-body">
-      <div ref={viewport} tabIndex={-1} data-canvas-pattern={appearance.pattern} style={canvasBackgroundVars(appearance) as CSSProperties} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${zoomHold ? ' is-zoom-holding' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDownCapture={event => {
+      <div ref={viewport} tabIndex={-1} data-canvas-pattern={appearance.pattern} style={canvasBackgroundVars(appearance) as CSSProperties} onDoubleClick={openContainerMenu} onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(WORKSPACE_IMAGE_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = agentRunning ? 'none' : 'copy'; if (!agentRunning) setDropActive(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false) }} onDrop={event => void dropImages(event)} className={`design-canvas-viewport tool-${tool}${compositionMode ? ' is-composing' : ''}${spacePan ? ' is-space-panning' : ''}${zoomHold ? ' is-zoom-holding' : ''}${interaction?.kind === 'pan' ? ' is-panning' : ''}`} onPointerDownCapture={event => {
         if (!(event.target as HTMLElement).closest('input, textarea, select, button, iframe, [contenteditable], .is-html-editing')) event.currentTarget.focus()
       }} onPointerDown={event => {
           // Pointer events from the editing iframe reach the canvas viewport as well;
           // do not interpret them as clicking empty canvas and close the editor.
           if ((event.target as HTMLElement).closest('iframe, .is-html-editing')) return
+          setContainerMenu(undefined)
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (interactionRef.current?.pointerId === event.pointerId) interactionRef.current = null; if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
+        <input ref={imagePicker} className="design-canvas-create-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          void importLocalFiles(files.slice(0, 1), imageCreateOrigin.current)
+        }} />
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
         {agentRunning && nodes.length === 0 && <div className="design-canvas-generation-placeholder" data-design-type={designType}><CanvasNodePlaceholder active label={generationStatusText(designType)} /></div>}
+        {!agentRunning && nodes.length === 0 && !containerMenu && <div className="design-canvas-create-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 3.5 19 9.2l-6.1 2.1-2.2 6.2L4.5 3.5Z" /></svg><span><strong>双击画布</strong><span>自由创建容器</span></span></div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, '--placeholder-gap': `${8 / scale}px`, '--placeholder-icon-size': `${24 / scale}px`, '--placeholder-font-size': `${14 / scale}px` } as CSSProperties}>
           {nodes.map(renderNode)}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
+        {containerMenu && <div className="design-canvas-create-menu" role="menu" aria-label="选择容器类型" style={{ left: containerMenu.left, top: containerMenu.top }} onPointerDown={event => event.stopPropagation()}>
+          <div className="design-canvas-create-menu-title">创建容器</div>
+          <button type="button" role="menuitem" onClick={chooseImageContainer}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>从本地上传图片</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>HTML 容器</strong><small>创建可编辑页面</small></span></button>
+        </div>}
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           {editingNodeId === toolbarNode.id && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
@@ -923,7 +972,6 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         </div>}
         {loading && <div className="design-canvas-overlay">加载画布…</div>}
         {error && !document && <div className="design-canvas-overlay is-error">{error}</div>}
-        {!loading && !error && !agentRunning && document?.nodes.length === 0 && <div className="design-canvas-empty">画布为空，生成或导入图片后可在这里编辑。</div>}
       </div>
     </div>
   </section>

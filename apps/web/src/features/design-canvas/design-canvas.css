@@ -1843,6 +1843,87 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   cursor: zoom-in !important;
 }
 
+.design-canvas-create-file { display: none; }
+
+.design-canvas-create-hint {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #111;
+  font-size: 16px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.design-canvas-create-hint > svg {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+  fill: #111;
+  stroke: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.24)) drop-shadow(2px 4px 4px rgb(0 0 0 / 0.28));
+  transform: translateY(2px) rotate(-8deg);
+}
+
+.design-canvas-create-hint > span { display: flex; align-items: baseline; gap: 10px; }
+.design-canvas-create-hint strong { color: inherit; font-weight: 400; }
+.design-canvas-create-hint > span > span { color: var(--muted-foreground); }
+
+.design-canvas-create-menu {
+  position: absolute;
+  z-index: 80;
+  width: 216px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+}
+
+.design-canvas-create-menu-title {
+  padding: 4px 8px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.design-canvas-create-menu > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+
+.design-canvas-create-menu > button:hover,
+.design-canvas-create-menu > button:focus-visible { background: var(--accent); }
+.design-canvas-create-menu > button > span:last-child { display: grid; min-width: 0; gap: 2px; }
+.design-canvas-create-menu strong { font-size: 12px; font-weight: 600; }
+.design-canvas-create-menu small { color: var(--muted-foreground); font-size: 10px; }
+
+.design-canvas-create-menu-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+}
+
+.design-canvas-create-menu-icon svg { width: 17px; height: 17px; }
+
 .design-canvas-world {
   position: absolute;
   inset: 0 auto auto 0;

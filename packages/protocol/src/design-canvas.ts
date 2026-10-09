@@ -35,6 +35,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_select',
   'canvas_selected_sources',
   'canvas_import_image',
+  'canvas_create_html',
   'canvas_update_html',
   'canvas_html_image_media',
   'canvas_media',
