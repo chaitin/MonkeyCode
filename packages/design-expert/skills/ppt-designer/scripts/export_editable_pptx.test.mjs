@@ -5,9 +5,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { preserveBrowserTextBounds } from './editable_export_core.mjs'
 
 const script = fileURLToPath(new URL('./export_editable_pptx.mjs', import.meta.url))
 const chrome = process.env.MONKEYAI_PPT_CHROMIUM ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined)
+
+test('固定可编辑文本框尺寸，避免 Office 自动改写浏览器布局', () => {
+  const bundle = Array.from({ length: 4 }, (_, index) => `text${index} autoFit: true,`).join('\n')
+  const patched = preserveBrowserTextBounds(bundle)
+  assert.equal(patched.includes('autoFit: true,'), false)
+  assert.equal(patched.split('autoFit: false,').length - 1, 4)
+  assert.throws(() => preserveBrowserTextBounds('autoFit: true,'), /editable_export_text_layout_hook_unavailable/)
+})
 
 test('拒绝不连续页码及工作区外的 Artifact', () => {
   const root = mkdtempSync(join(tmpdir(), 'pptx-manifest-'))
@@ -62,7 +71,7 @@ test('按 slide_index 导出原生文字和独立图片', { skip: !chrome || spa
       const dir = join(root, `slide${index}`)
       mkdirSync(dir)
       writeFileSync(join(dir, 'picture.png'), Buffer.from(tinyPng, 'base64'))
-      writeFileSync(join(dir, 'index.html'), `<!doctype html><style>body{margin:0}main{width:1920px;height:1080px;background:#fff}h1{position:absolute;left:120px;top:100px;font-size:80px}</style><main class="slide"><h1>第${index}页可编辑标题</h1><img src="picture.png" onload="document.querySelector('h1').textContent='事件不应执行'" style="position:absolute;left:120px;top:400px;width:180px;height:180px"><script>document.querySelector('h1').textContent='脚本不应执行'</script></main>`)
+      writeFileSync(join(dir, 'index.html'), `<!doctype html><style>body{margin:0}main{position:relative;width:1920px;height:1080px;overflow:hidden;background:#fff}h1{position:absolute;left:120px;top:100px;font-size:80px}</style><main class="slide"><h1>第${index}页可编辑标题</h1><img src="picture.png" onload="document.querySelector('h1').textContent='事件不应执行'" style="position:absolute;left:120px;top:400px;width:180px;height:180px"><p style="position:absolute;left:120px;top:1400px">裁剪区外文字不应导出</p><script>document.querySelector('h1').textContent='脚本不应执行'</script></main>`)
       return { slide_index: index, artifact_path: dir }
     })
     const manifest = join(root, 'manifest.json'), output = join(root, 'presentation.pptx')
@@ -74,6 +83,8 @@ test('按 slide_index 导出原生文字和独立图片', { skip: !chrome || spa
       assert.match(xml, new RegExp(`第${index}页可编辑标题`))
       assert.match(xml, /<p:sp>/, '文字应为原生形状，不是整页截图')
       assert.match(xml, /<p:pic>/, '素材应是独立图片对象')
+      assert.doesNotMatch(xml, /<a:spAutoFit\/>/, '文本框不得脱离浏览器测量边界自动伸缩')
+      assert.doesNotMatch(xml, /裁剪区外文字不应导出/, '页面边界外的元素不得泄漏到 PPT 画布')
     }
     assert.ok(readFileSync(output).length > 1000)
   } finally { rmSync(root, { recursive: true, force: true }) }

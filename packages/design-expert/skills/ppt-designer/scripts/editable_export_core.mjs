@@ -20,6 +20,13 @@ export function neutralizeSlideHtml(html) {
   return withoutScripts.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 }
 
+export function preserveBrowserTextBounds(bundle) {
+  const setting = 'autoFit: true,'
+  const count = bundle.split(setting).length - 1
+  if (count !== 4) fail('editable_export_text_layout_hook_unavailable')
+  return bundle.replaceAll(setting, 'autoFit: false,')
+}
+
 function checkEditableSlides(bytes, count, expectedCharts = 0) {
   let eocd = -1
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
@@ -74,7 +81,7 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
     if (!insideExportRoot(artifact, input) || !(await stat(input)).isFile()) fail('invalid_artifact_entry')
     slides.push({ input, index: i + 1 })
   }
-  let bundle = gunzipSync(await readFile(join(skillRoot, 'assets/dom-to-pptx.bundle.js.gz'))).toString('utf8')
+  let bundle = preserveBrowserTextBounds(gunzipSync(await readFile(join(skillRoot, 'assets/dom-to-pptx.bundle.js.gz'))).toString('utf8'))
   const chartHook = 'await processSlide(root, slide, pptx, slideOptions);'
   if (!bundle.includes(chartHook)) fail('editable_export_chart_hook_unavailable')
   bundle = bundle.replace(chartHook, `${chartHook}\n      if (typeof options.afterSlide === 'function') await options.afterSlide({ root, slide, pptx, slideIndex });`)
@@ -124,9 +131,12 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
           cloneCharts.forEach((element, chartIndex) => element.setAttribute('data-ppt-chart-id', `chart-${chartIndex + 1}`))
           const originals = [root, ...root.querySelectorAll('*')]
           const copies = [clone, ...clone.querySelectorAll('*')]
+          const rootRect = root.getBoundingClientRect()
           for (let i = 0; i < originals.length; i++) {
             const source = originals[i], target = copies[i]
             if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'FORM'].includes(source.tagName)) { target.remove(); continue }
+            const rect = source.getBoundingClientRect()
+            if (i > 0 && (rect.right <= rootRect.left || rect.left >= rootRect.right || rect.bottom <= rootRect.top || rect.top >= rootRect.bottom)) { target.remove(); continue }
             for (const attr of [...target.attributes]) {
               if (/^on/i.test(attr.name) || ['href', 'action', 'formaction'].includes(attr.name.toLowerCase())) target.removeAttribute(attr.name)
             }

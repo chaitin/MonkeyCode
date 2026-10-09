@@ -49,10 +49,16 @@ async function styledSlide(content: string, index: number): Promise<string> {
     const clone = root.cloneNode(true) as HTMLElement
     const originals = [root, ...root.querySelectorAll('*')]
     const copies = [clone, ...clone.querySelectorAll('*')]
+    const rootRect = root.getBoundingClientRect()
     for (let i = 0; i < originals.length; i++) {
       const original = originals[i] as HTMLElement
       const copy = copies[i] as HTMLElement
       if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'FORM'].includes(original.tagName)) {
+        copy.remove()
+        continue
+      }
+      const rect = original.getBoundingClientRect()
+      if (i > 0 && (rect.right <= rootRect.left || rect.left >= rootRect.right || rect.bottom <= rootRect.top || rect.top >= rootRect.bottom)) {
         copy.remove()
         continue
       }
