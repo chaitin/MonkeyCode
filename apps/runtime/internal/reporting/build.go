@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖已封存的轮次上下文、固定日志区间和统计聚合器。
  * [OUTPUT]: 在后台生成不可变报告，支持崩溃后的幂等续建。
- * [POS]: 隔离引擎事件回调与整轮日志扫描；上传和本机删除共用生成边界。
+ * [POS]: 独立生成轮次报告；构建故障不暂停元数据上传，本机删除仍等待生成完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package reporting
@@ -66,8 +66,8 @@ func (s *Service) buildLoop() {
 				s.buildRetry[id] = time.Now().Add(retryInitial)
 				if st := s.states[id]; st != nil {
 					next := cloneState(st)
-					if next.Held == "" {
-						next.Held = "local_build_failed"
+					if next.BuildError != "local_build_failed" {
+						next.BuildError = "local_build_failed"
 						if e := s.save(id, next); e != nil {
 							s.errorCode = "local_write_failed"
 						}
@@ -136,8 +136,8 @@ func (s *Service) buildThrough(ctx context.Context, id string) error {
 		next := cloneState(current)
 		next.BuiltThrough = index
 		next.Bytes += size.Size()
-		if next.Held == "local_build_failed" || next.Held == "local_recovery_failed" {
-			next.Held = ""
+		if next.BuiltThrough == readyTurn(next) {
+			next.BuildError = ""
 		}
 		err = s.save(id, next)
 		s.mu.Unlock()

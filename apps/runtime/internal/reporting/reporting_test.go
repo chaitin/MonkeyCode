@@ -248,6 +248,7 @@ func TestLostResponseReconcilesWithoutDuplicateOrContentChange(t *testing.T) {
 	if s.states[sessionID].AckedTurn != 0 {
 		t.Fatal("unconfirmed response advanced cursor")
 	}
+	delete(s.retry, uploadKey{sessionID, uploadTurns})
 	s.syncSession(context.Background(), sessionID)
 	if s.states[sessionID].AckedTurn != 1 || s.Status().PendingTurns != 0 || posts != 2 || puts != 1 {
 		t.Fatalf("cursor did not converge: %+v posts=%d puts=%d", s.Status(), posts, puts)
@@ -268,7 +269,7 @@ func TestDeletionKeepsUnsyncedFactsAndPermanentErrorsStopRetry(t *testing.T) {
 	if out.Index != 1 || s.states[sessionID].Session.DeletedAt == "" {
 		t.Fatal("delete lost statistics")
 	}
-	s.failed(sessionID, &controlplane.Error{Status: 410, Code: "session_not_registered"})
+	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 410, Code: "session_not_registered"})
 	if !s.states[sessionID].Purged || s.Status().PendingSessions != 0 {
 		t.Fatal("410 treated as missing registration")
 	}
@@ -287,19 +288,19 @@ func TestPolicyMissingAndDisabledAreCompatible(t *testing.T) {
 	if !s.Enabled() {
 		t.Fatal("stats capability not enabled")
 	}
-	s.failed(sessionID, &controlplane.Error{Status: 403, Code: "reporting_disabled"})
+	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 403, Code: "reporting_disabled"})
 	if s.Enabled() || s.etag != "" {
 		t.Fatal("disabled policy retained")
 	}
 }
 func TestBackoffUsesRetryAfterAndConflictsAreHeld(t *testing.T) {
 	s, _ := fixture(t, nil)
-	s.failed(sessionID, &controlplane.Error{Status: 429, Code: "rate_limited", RetryAfter: time.Hour})
+	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 429, Code: "rate_limited", RetryAfter: time.Hour})
 	if time.Until(s.globalRetry) < 59*time.Minute {
 		t.Fatal("Retry-After ignored")
 	}
-	s.failed(sessionID, &controlplane.Error{Status: 409, Code: "report_conflict"})
-	if s.states[sessionID].Held != "report_conflict" {
+	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 409, Code: "report_conflict"})
+	if s.states[sessionID].TurnHeld != "report_conflict" {
 		t.Fatal("conflicting report would be retried")
 	}
 }
@@ -345,7 +346,7 @@ func TestParentPurgeTerminatesChildReporting(t *testing.T) {
 	if err := s.Register(&child, false); err != nil {
 		t.Fatal(err)
 	}
-	s.failed(info.ID, &controlplane.Error{Status: 410, Code: "session_not_registered"})
+	s.failed(info.ID, uploadTurns, &controlplane.Error{Status: 410, Code: "session_not_registered"})
 	if !s.states[child.ID].Purged || s.Status().PendingSessions != 0 {
 		t.Fatal("purged parent left a child permanently queued")
 	}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Go runtime 与控制面 HTTP 替身。
- * [OUTPUT]: 验证冷启动、离线删除、队列失败和临时 Agent 收尾。
+ * [OUTPUT]: 验证标题与报告故障隔离、冷启动、离线删除及临时 Agent 收尾。
  * [POS]: 检查实际生命周期与本地报告文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,10 +73,11 @@ async function until(check: () => boolean, label: string) {
   assert.ok(check(), label)
 }
 
-test('runtime persists, uploads and deletes a session without exposing conversation contents', { timeout: 30000 }, async t => {
+test('runtime uploads the title and statistics without the rest of the conversation', { timeout: 30000 }, async t => {
   const { rt, wire, states, turns, uploads, online } = await reportingRuntime(t)
   const id = await newSession(wire, rt)
-  await prompt(wire, id, 'private-user-prompt')
+  const title = '标题'.repeat(30)
+  await prompt(wire, id, `${title}\nprivate-user-prompt`)
   const stateFile = join(rt.profileDir, 'runtime', 'reporting', id, 'state.json')
   assert.ok(existsSync(stateFile), rt.logs())
   const state = JSON.parse(readFileSync(stateFile, 'utf8')) as { pending?: unknown; next_turn: number }
@@ -92,10 +93,54 @@ test('runtime persists, uploads and deletes a session without exposing conversat
   assert.equal(turns.get(id)?.length, 1, rt.logs())
   assert.equal(turns.get(id)?.[0]?.stop_reason, 'complete')
   assert.ok(states.get(id)?.client_deleted_at)
+  assert.equal(states.get(id)?.title, title)
+  assert.equal(states.get(id)?.title_source, 'prompt')
   assert.ok(!existsSync(reportFile), 'ACK must clean the report')
   assert.ok(uploads.every(body => !body.includes('private-user-prompt') && !body.includes('Echo:')))
 })
 
+test('renaming a closed session and restoring its automatic title sync without another turn', { timeout: 30000 }, async t => {
+  const { rt, wire, states, online } = await reportingRuntime(t)
+  online()
+  const id = await newSession(wire, rt)
+  await prompt(wire, id, 'echo:automatic title')
+  await until(() => states.get(id)?.title_source === 'prompt', 'initial prompt title is uploaded')
+  const automatic = states.get(id)!.title
+  const initialSeq = states.get(id)!.state_seq as number
+  await wire.request('session/close', { sessionId: id })
+  await wire.request('_monkeyai/session/rename', { sessionId: id, title: '手动标题 🎉' })
+  await until(() => states.get(id)?.title === '手动标题 🎉', 'closed-session rename is uploaded')
+  assert.equal(states.get(id)?.title_source, 'user')
+  const renamedSeq = states.get(id)!.state_seq as number
+  assert.ok(renamedSeq > initialSeq)
+  await wire.request('_monkeyai/session/rename', { sessionId: id, title: '' })
+  await until(() => states.get(id)?.title === automatic, 'restoring the automatic title is uploaded')
+  assert.equal(states.get(id)?.title_source, 'prompt')
+  assert.ok((states.get(id)!.state_seq as number) > renamedSeq)
+})
+
+
+test('report construction failure does not block renaming and recovers without restarting', { timeout: 30000 }, async t => {
+  const { rt, wire, states, turns, online } = await reportingRuntime(t)
+  online()
+  const id = await newSession(wire, rt)
+  const directory = join(rt.profileDir, 'runtime', 'reporting', id)
+  const reportFile = join(directory, 'turns', '0000000001.json')
+  mkdirSync(reportFile, { recursive: true })
+  type State = { build_error?: string; held?: string; acked_state: number; acked_turn: number; session: { state_seq: number } }
+  const state = () => JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8')) as State
+  await prompt(wire, id, 'echo:report cannot be written')
+  await until(() => state().build_error === 'local_build_failed', 'report construction failure is recorded')
+  await wire.request('_monkeyai/session/rename', { sessionId: id, title: '统计故障期间改名' })
+  await until(() => states.get(id)?.title === '统计故障期间改名' && state().acked_state === state().session.state_seq, 'rename is uploaded and acknowledged while the report is blocked')
+  assert.equal(state().held, undefined)
+  assert.equal(state().build_error, 'local_build_failed', 'metadata ACK preserves the build failure')
+  assert.equal(state().acked_turn, 0)
+  rmSync(reportFile, { recursive: true })
+  await until(() => turns.get(id)?.length === 1 && state().acked_turn === 1, 'the builder retries and the report uploads after the local failure is fixed')
+  assert.equal(state().build_error, undefined)
+  assert.equal(states.get(id)?.title, '统计故障期间改名')
+})
 
 test('a first conversation is retained while the reporting policy is loading', { timeout: 30000 }, async t => {
   let decide!: (enabled: boolean) => void

@@ -17,7 +17,8 @@
 - `manager.go`：会话创建、输入调度、取消及收尾；普通会话由引擎生成 ID，上报复用该 ID；点名能力先预分配目录。
 - `oneshot.go`：单轮临时会话；正常释放、引擎退出和账号退出使用同一统计收尾路径。
 - `queue.go`：待发送列表：排队、编辑、立即发送（轮次进行中转成 steer）、自动续发。
-- `reporting.go`：在输入提交前保存统计上下文，收尾时封存轮次；统计聚合由后台执行。
+- `reporting.go`：同步标题及会话元数据；输入前保存统计上下文，收尾时封存轮次；后台聚合统计。
+- `reporting_test.go`：输入标题、Agent 摘要、手动改名和恢复会话的上报回归。
 - `resources.go`：实现 resources 的模块边界；入口 staleCatalog、newResources、library、decorate。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

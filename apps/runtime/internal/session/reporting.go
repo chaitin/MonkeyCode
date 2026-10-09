@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话资源、原始日志游标与上报服务。
- * [OUTPUT]: 提供轮次上报的生命周期适配。
+ * [INPUT]: 依赖会话元信息、资源、原始日志游标与上报服务。
+ * [OUTPUT]: 提供会话标题、元数据同步及轮次上报的生命周期适配。
  * [POS]: 会话包与统计包的窄接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,34 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+// setState 在管理器锁内写入本机状态，再同步发生变化的会话元数据。
+func (m *Manager) setState(id string, patch store.StatePatch, finish bool) (int64, error) {
+	seq, err := m.deps.Store.SetState(id, patch, finish)
+	if err != nil || m.deps.Reporting == nil {
+		return seq, err
+	}
+	for _, key := range []string{"title", "titleSource", "model", "mode", "expertId"} {
+		if _, changed := patch[key]; !changed {
+			continue
+		}
+		info, readErr := m.deps.Store.Live(id)
+		if readErr != nil {
+			m.log("reporting metadata read: " + readErr.Error())
+		} else if info != nil {
+			m.updateReportMetadata(info)
+		}
+		break
+	}
+	return seq, nil
+}
+
+// updateReportMetadata 只更新已登记会话；不因改名或恢复会话而回填历史统计。
+func (m *Manager) updateReportMetadata(info *store.SessionInfo) {
+	if err := m.deps.Reporting.Update(info); err != nil {
+		m.log("reporting metadata: " + err.Error())
+	}
+}
 
 func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command string) error {
 	reporter := m.deps.Reporting

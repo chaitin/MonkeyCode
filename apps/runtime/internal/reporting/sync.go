@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖控制面 OAuth 客户端与不可变报告。
- * [OUTPUT]: 提供设置轮询、设备登记、批量上传与确认。
- * [POS]: 后台传输层；网络失败不删除未确认事实。
+ * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
+ * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传。
+ * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package reporting
@@ -32,6 +32,35 @@ type batch struct {
 type ack struct {
 	StateSeq *int64 `json:"state_seq"`
 	Turn     *int64 `json:"acked_turn"`
+}
+
+type uploadKind uint8
+
+const (
+	uploadMetadata uploadKind = iota
+	uploadTurns
+)
+
+type uploadKey struct {
+	id   string
+	kind uploadKind
+}
+
+// workDue 在 mu 内检查两类请求；首次登记前不发送轮次，报告故障不阻止 PUT。
+func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
+	st := s.states[id]
+	if !s.enabled || s.paused || s.ctx.Err() != nil || now.Before(s.globalRetry) || st == nil || st.Purged || st.Excluded || st.Candidate || st.Held != "" {
+		return false, false
+	}
+	if st.Session.ParentSessionID != "" {
+		parent := s.states[st.Session.ParentSessionID]
+		if parent == nil || parent.AckedState == 0 || parent.Purged || parent.Excluded || parent.Held != "" {
+			return false, false
+		}
+	}
+	metadata = st.AckedState < st.Session.StateSeq && !now.Before(s.retry[uploadKey{id, uploadMetadata}])
+	turns = st.AckedState > 0 && st.TurnHeld == "" && st.BuiltThrough > st.AckedTurn && !now.Before(s.retry[uploadKey{id, uploadTurns}])
+	return metadata, turns
 }
 
 func (s *Service) run() {
@@ -74,14 +103,9 @@ func (s *Service) run() {
 		}
 		for _, id := range ordered {
 			s.mu.Lock()
-			st := s.states[id]
-			due := st != nil && !st.Purged && !st.Excluded && !st.Candidate && st.Held == "" && !now.Before(s.retry[id]) && (st.AckedState < st.Session.StateSeq || st.BuiltThrough > st.AckedTurn)
-			if due && st.Session.ParentSessionID != "" {
-				parent := s.states[st.Session.ParentSessionID]
-				due = parent != nil && parent.AckedState > 0 && !parent.Purged
-			}
+			metadata, turns := s.workDue(id, now)
 			s.mu.Unlock()
-			if !due {
+			if !metadata && !turns {
 				continue
 			}
 			s.syncSession(s.ctx, id)
@@ -209,42 +233,44 @@ func (s *Service) send(ctx context.Context, path, method string, data []byte, co
 	return nil
 }
 func (s *Service) syncSession(ctx context.Context, id string) {
-	if err := s.buildThrough(ctx, id); err != nil {
-		s.failed(id, err)
-		return
-	}
 	s.mu.Lock()
-	currentState := s.states[id]
-	if currentState == nil || currentState.Excluded || currentState.Purged {
+	metadata, turns := s.workDue(id, time.Now())
+	if !metadata && !turns {
 		s.mu.Unlock()
 		return
 	}
-	st := cloneState(currentState)
+	st := cloneState(s.states[id])
 	s.mu.Unlock()
 	path := "/api/v1/sessions/" + id
-	if st.AckedState < st.Session.StateSeq {
+	if metadata {
 		data, _ := json.Marshal(st.Session)
 		var response ack
 		if err := s.send(ctx, path, http.MethodPut, data, false, &response); err != nil {
-			s.failed(id, err)
+			s.failed(id, uploadMetadata, err)
 			return
 		}
 		if response.StateSeq == nil || *response.StateSeq != st.Session.StateSeq || response.Turn == nil {
-			s.failed(id, errors.New("reporting_invalid_response"))
+			s.failed(id, uploadMetadata, errors.New("reporting_invalid_response"))
 			return
 		}
 		s.mu.Lock()
 		current := cloneState(s.states[id])
 		current.AckedState = *response.StateSeq
-		if err := s.accept(id, current, *response.Turn); err != nil {
+		if err := s.accept(id, uploadMetadata, current, *response.Turn); err != nil {
 			s.mu.Unlock()
-			s.failed(id, err)
+			s.failed(id, uploadMetadata, err)
 			return
 		}
-		st = cloneState(s.states[id])
 		s.mu.Unlock()
 	}
-	if st.AckedTurn >= st.BuiltThrough {
+	// PUT 期间构建和改名仍可推进；重新检查轮次游标、暂停状态与独立退避。
+	s.mu.Lock()
+	_, turns = s.workDue(id, time.Now())
+	if turns {
+		st = cloneState(s.states[id])
+	}
+	s.mu.Unlock()
+	if !turns {
 		return
 	}
 	payload := batch{Version: 1, Snapshots: []Snapshot{}, Turns: []json.RawMessage{}}
@@ -254,21 +280,21 @@ func (s *Service) syncSession(ctx context.Context, id string) {
 	for index := st.AckedTurn + 1; index <= st.BuiltThrough && len(payload.Turns) < maxTurnsPerBatch; index++ {
 		data, err := os.ReadFile(s.reportPath(id, index))
 		if err != nil {
-			s.failed(id, errors.New("reporting_missing_report"))
+			s.failed(id, uploadTurns, errors.New("reporting_missing_report"))
 			return
 		}
 		var turn Turn
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&turn) != nil || decoder.Decode(new(any)) != io.EOF || turn.Index != index || !validSnapshotID(turn.SnapshotID) {
-			s.failed(id, errors.New("reporting_invalid_report"))
+			s.failed(id, uploadTurns, errors.New("reporting_invalid_report"))
 			return
 		}
 		candidate := batch{Version: 1, Turns: append(append([]json.RawMessage{}, payload.Turns...), data), Snapshots: append([]Snapshot{}, payload.Snapshots...)}
 		if !snapshots[turn.SnapshotID] {
 			var snapshot Snapshot
 			if readJSON(s.snapshotPath(id, turn.SnapshotID), &snapshot) != nil {
-				s.failed(id, errors.New("reporting_missing_snapshot"))
+				s.failed(id, uploadTurns, errors.New("reporting_missing_snapshot"))
 				return
 			}
 			candidate.Snapshots = append(candidate.Snapshots, snapshot)
@@ -276,12 +302,12 @@ func (s *Service) syncSession(ctx context.Context, id string) {
 		raw, _ := json.Marshal(candidate)
 		compressed, err := gzipBytes(raw)
 		if err != nil {
-			s.failed(id, err)
+			s.failed(id, uploadTurns, err)
 			return
 		}
 		if len(raw) > maxDecodedBytes || len(compressed) > maxCompressedBytes {
 			if len(payload.Turns) == 0 {
-				s.failed(id, errors.New("reporting_payload_too_large"))
+				s.failed(id, uploadTurns, errors.New("reporting_payload_too_large"))
 				return
 			}
 			break
@@ -322,19 +348,19 @@ func (s *Service) syncSession(ctx context.Context, id string) {
 			continue
 		}
 		if err != nil {
-			s.failed(id, err)
+			s.failed(id, uploadTurns, err)
 			return
 		}
 		if response.Turn == nil || *response.Turn != last {
-			s.failed(id, errors.New("reporting_invalid_response"))
+			s.failed(id, uploadTurns, errors.New("reporting_invalid_response"))
 			return
 		}
 		s.mu.Lock()
 		current := cloneState(s.states[id])
-		err = s.accept(id, current, *response.Turn)
+		err = s.accept(id, uploadTurns, current, *response.Turn)
 		s.mu.Unlock()
 		if err != nil {
-			s.failed(id, err)
+			s.failed(id, uploadTurns, err)
 		}
 		return
 	}
@@ -363,7 +389,7 @@ func gzipBytes(data []byte) ([]byte, error) {
 }
 
 // accept 在锁内先持久化确认游标，再回收报告文件。
-func (s *Service) accept(id string, st *diskState, turn int64) error {
+func (s *Service) accept(id string, kind uploadKind, st *diskState, turn int64) error {
 	if turn < st.AckedTurn || turn > st.BuiltThrough {
 		return errors.New("reporting_remote_cursor_ahead")
 	}
@@ -377,24 +403,37 @@ func (s *Service) accept(id string, st *diskState, turn int64) error {
 		st.Bytes = 0
 	}
 	st.AckedTurn = turn
-	st.OldestPending = ""
-	if turn < readyTurn(st) {
+	if turn == readyTurn(st) {
+		st.OldestPending = ""
+	} else if turn > old || st.OldestPending == "" {
+		// 标题可以先于报告构建完成确认；未生成文件时从 sealed 恢复积压起点。
+		// 若文件暂不可读，保留原起点，避免成功的元数据请求抹掉告警。
 		var next Turn
-		if readJSON(s.reportPath(id, turn+1), &next) == nil {
+		if readJSON(s.reportPath(id, turn+1), &next) == nil && next.StartedAt != "" {
 			st.OldestPending = next.StartedAt
+		} else {
+			var sealed sealedTurn
+			if readJSON(s.sealedPath(id, turn+1), &sealed) == nil && sealed.Pending != nil && sealed.Pending.Turn.StartedAt != "" {
+				st.OldestPending = sealed.Pending.Turn.StartedAt
+			}
 		}
 	}
 	st.LastSuccess = stamp()
-	st.Held = ""
+	if kind == uploadTurns {
+		st.TurnHeld = ""
+	}
 	if err := s.save(id, st); err != nil {
 		return err
 	}
 	for index := old + 1; index <= turn; index++ {
 		_ = os.Remove(s.reportPath(id, index))
 	}
-	s.attempts[id] = 0
-	delete(s.retry, id)
-	s.errorCode = ""
+	key := uploadKey{id, kind}
+	delete(s.attempts, key)
+	delete(s.retry, key)
+	if len(s.retry) == 0 {
+		s.errorCode = ""
+	}
 	s.gcSnapshots(id, st)
 	return nil
 }
@@ -414,7 +453,7 @@ func (s *Service) gcSnapshots(id string, st *diskState) {
 		}
 	}
 }
-func (s *Service) failed(id string, err error) {
+func (s *Service) failed(id string, kind uploadKind, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.paused || s.ctx.Err() != nil || errors.Is(err, errReportingPaused) {
@@ -425,10 +464,15 @@ func (s *Service) failed(id string, err error) {
 		return
 	}
 	st := cloneState(previous)
+	key := uploadKey{id, kind}
+	held := &st.Held
+	if kind == uploadTurns {
+		held = &st.TurnHeld
+	}
 	code := "unavailable"
 	wait := retryInitial
-	s.attempts[id]++
-	for i := 1; i < s.attempts[id] && wait < retryMaximum; i++ {
+	s.attempts[key]++
+	for i := 1; i < s.attempts[key] && wait < retryMaximum; i++ {
 		wait *= 2
 	}
 	if wait > retryMaximum {
@@ -444,6 +488,7 @@ func (s *Service) failed(id string, err error) {
 		case failure.Status == 410:
 			st.Purged = true
 			st.Held = ""
+			st.TurnHeld, st.BuildError = "", ""
 			code = "session_purged"
 		case failure.Code == "reporting_disabled":
 			s.enabled = false
@@ -452,13 +497,15 @@ func (s *Service) failed(id string, err error) {
 		case failure.Status == 401:
 			code = "unauthorized"
 			s.globalRetry = time.Now().Add(time.Minute)
-		case failure.Code == "cursor_mismatch" && failure.AckedTurn != nil:
+		case failure.Code == "not_host" || failure.Status == 403:
+			st.Held = code
+		case kind == uploadTurns && failure.Code == "cursor_mismatch" && failure.AckedTurn != nil:
 			if *failure.AckedTurn >= st.AckedTurn && *failure.AckedTurn <= readyTurn(st) {
-				if e := s.accept(id, st, *failure.AckedTurn); e == nil {
+				if e := s.accept(id, uploadTurns, st, *failure.AckedTurn); e == nil {
 					return
 				}
 			}
-			st.Held = "cursor_mismatch"
+			st.TurnHeld = "cursor_mismatch"
 		case failure.Status == 404 && failure.Code == "session_not_registered":
 			st.AckedState = 0
 		case failure.Status == 429:
@@ -466,20 +513,18 @@ func (s *Service) failed(id string, err error) {
 				wait = failure.RetryAfter
 			}
 			s.globalRetry = time.Now().Add(wait)
-		case failure.Code == "unknown_resources_snapshot":
-			st.Held = code // 批次已经携带快照全文；再次重试不能修复摘要冲突。
 		case failure.Status >= 400 && failure.Status < 500:
-			st.Held = code
+			*held = code
 			if code == "unavailable" {
-				st.Held = fmt.Sprintf("http_%d", failure.Status)
+				*held = fmt.Sprintf("http_%d", failure.Status)
 			}
 		}
 	} else if strings.HasPrefix(err.Error(), "reporting_") {
 		code = err.Error()
-		st.Held = code
+		*held = code
 	}
 	s.errorCode = code
-	s.retry[id] = time.Now().Add(wait)
+	s.retry[key] = time.Now().Add(wait)
 	if e := s.save(id, st); e != nil {
 		s.errorCode = "local_write_failed"
 	} else if st.Purged {
@@ -496,6 +541,7 @@ func (s *Service) purgeChildren(parentID string) {
 		st := cloneState(previous)
 		st.Purged = true
 		st.Held = ""
+		st.TurnHeld, st.BuildError = "", ""
 		if err := s.save(id, st); err != nil {
 			s.errorCode = "local_write_failed"
 		}

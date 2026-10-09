@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎资源快照与会话元信息。
- * [OUTPUT]: 提供统计协议类型与资源身份归一。
+ * [OUTPUT]: 提供含标题及来源的会话快照、统计类型与资源身份归一。
  * [POS]: 上报协议边界；字段白名单与服务端摘要算法一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,16 +47,18 @@ type Client struct {
 	RuntimeVersion string `json:"runtime_version,omitempty"`
 }
 type Session struct {
-	StateSeq        int64  `json:"state_seq"`
-	Client          Client `json:"client"`
-	SessionType     string `json:"session_type"`
-	ParentSessionID string `json:"parent_session_id,omitempty"`
-	ExpertID        string `json:"expert_id,omitempty"`
-	ModelID         string `json:"model_id,omitempty"`
-	Mode            string `json:"mode"`
-	WorkspaceKind   string `json:"workspace_kind"`
-	StartedAt       string `json:"started_at"`
-	DeletedAt       string `json:"client_deleted_at,omitempty"`
+	StateSeq        int64   `json:"state_seq"`
+	Client          Client  `json:"client"`
+	SessionType     string  `json:"session_type"`
+	ParentSessionID string  `json:"parent_session_id,omitempty"`
+	Title           *string `json:"title,omitempty"`
+	TitleSource     string  `json:"title_source,omitempty"`
+	ExpertID        string  `json:"expert_id,omitempty"`
+	ModelID         string  `json:"model_id,omitempty"`
+	Mode            string  `json:"mode"`
+	WorkspaceKind   string  `json:"workspace_kind"`
+	StartedAt       string  `json:"started_at"`
+	DeletedAt       string  `json:"client_deleted_at,omitempty"`
 }
 
 // 字段顺序与 omitempty 对齐服务端 normalizedSnapshotItem。
@@ -275,5 +277,12 @@ func sessionMetadata(info *store.SessionInfo, client Client) Session {
 	if info.Parent != nil {
 		parent = info.Parent.SessionID
 	}
-	return Session{Client: client, SessionType: "conversation", ParentSessionID: parent, ExpertID: serverID(info.ExpertID), ModelID: serverID(info.Model), Mode: info.Mode, WorkspaceKind: kind, StartedAt: info.CreatedAt}
+	metadata := Session{Client: client, SessionType: "conversation", ParentSessionID: parent, ExpertID: serverID(info.ExpertID), ModelID: serverID(info.Model), Mode: info.Mode, WorkspaceKind: kind, StartedAt: info.CreatedAt}
+	if info.Title != nil {
+		// 上报快照拥有标题副本；本机会话改名不能改写同一 state_seq 的内容。
+		title := *info.Title
+		metadata.Title = &title
+		metadata.TitleSource = info.TitleSource
+	}
+	return metadata
 }

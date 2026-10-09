@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖上报存储、引擎类型与控制面客户端。
  * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口。
- * [POS]: 会话生命周期与后台上传之间的协调层。
+ * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package reporting
@@ -41,8 +41,8 @@ type Service struct {
 	nextPolicy       time.Time
 	nextDevice       time.Time
 	lastDeviceEngine string
-	retry            map[string]time.Time
-	attempts         map[string]int
+	retry            map[uploadKey]time.Time
+	attempts         map[uploadKey]int
 	globalRetry      time.Time
 	errorCode        string
 	ctx              context.Context
@@ -71,7 +71,7 @@ type Status struct {
 func New(opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	transport, cancelTransport := context.WithCancel(ctx)
-	s := &Service{transport: transport, cancelTransport: cancelTransport, opts: opts, root: filepath.Join(opts.ProfileDir, "runtime", "reporting"), states: map[string]*diskState{}, retry: map[string]time.Time{}, attempts: map[string]int{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), buildWake: make(chan struct{}, 1), buildGate: make(chan struct{}, 1), buildRetry: map[string]time.Time{}}
+	s := &Service{transport: transport, cancelTransport: cancelTransport, opts: opts, root: filepath.Join(opts.ProfileDir, "runtime", "reporting"), states: map[string]*diskState{}, retry: map[uploadKey]time.Time{}, attempts: map[uploadKey]int{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), buildWake: make(chan struct{}, 1), buildGate: make(chan struct{}, 1), buildRetry: map[string]time.Time{}}
 	s.buildGate <- struct{}{}
 	if !validID(opts.Device.MachineID) {
 		cancel()
@@ -406,10 +406,10 @@ func (s *Service) Status() Status {
 		if st.Purged || st.Excluded {
 			continue
 		}
-		if st.Held != "" {
+		if reason := st.holdReason(); reason != "" {
 			status.HeldSessions++
 			if status.Error == "" {
-				status.Error = st.Held
+				status.Error = reason
 			}
 		}
 		count := st.NextTurn - 1 - st.AckedTurn
@@ -442,7 +442,7 @@ func (s *Service) Drain(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		status := s.Status()
-		if !status.Enabled || status.PendingSessions == 0 || status.HeldSessions > 0 {
+		if !status.Enabled || status.PendingSessions == 0 {
 			return
 		}
 		select {

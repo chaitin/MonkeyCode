@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖上报服务、HTTP 替身和可控的持久化故障。
- * [OUTPUT]: 验证暂停、首次策略、报告边界及恢复的审查回归。
+ * [OUTPUT]: 验证暂停、首次策略、报告边界、恢复与积压告警的审查回归。
  * [POS]: 覆盖正常流程测试遗漏的失败与并发路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -326,5 +326,43 @@ func TestReviewRecoveryFailureAfterSavingTerminalIsVisible(t *testing.T) {
 	defer reopened.cancel()
 	if reopened.Status().HeldSessions != 1 {
 		t.Fatalf("partially committed recovery appeared healthy: %+v", reopened.Status())
+	}
+}
+
+func TestReviewMetadataACKPreservesUnbuiltBacklogAge(t *testing.T) {
+	for _, acked := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("acked_%d", acked), func(t *testing.T) {
+			s, info := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPut {
+					t.Errorf("unbuilt report was uploaded: %s", r.Method)
+				}
+				fmt.Fprintf(w, `{"state_seq":1,"acked_turn":%d}`, acked)
+			})
+			for index := int64(0); index <= acked; index++ {
+				start(t, s, info)
+				s.states[sessionID].Pending.Turn.StartedAt = time.Now().UTC().Add(-time.Duration(9-index) * 24 * time.Hour).Format(time.RFC3339Nano)
+				if err := s.Finish(sessionID, &engine.TurnStopped{StopReason: "complete"}); err != nil {
+					t.Fatal(err)
+				}
+				if index < acked {
+					// 模拟上一轮已发送，但确认响应丢失；下一轮尚未生成报告。
+					if err := s.buildThrough(context.Background(), sessionID); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			var sealed sealedTurn
+			if err := readJSON(s.sealedPath(sessionID, acked+1), &sealed); err != nil {
+				t.Fatal(err)
+			}
+			s.syncSession(context.Background(), sessionID)
+			var stored diskState
+			if err := readJSON(s.folder(sessionID)+"/state.json", &stored); err != nil {
+				t.Fatal(err)
+			}
+			if stored.OldestPending != sealed.Pending.Turn.StartedAt || !s.Status().Warning || s.Status().PendingTurns != 1 {
+				t.Fatalf("metadata ACK lost unbuilt backlog age: %+v, status %+v", stored, s.Status())
+			}
+		})
 	}
 }

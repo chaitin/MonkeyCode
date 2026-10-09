@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、会话存储、资源目录与上报服务。
- * [OUTPUT]: 提供会话创建、输入调度、取消及收尾。
+ * [OUTPUT]: 提供会话创建、输入调度、取消、收尾与标题同步。
  * [POS]: 会话生命周期入口；目录由引擎创建，上报复用引擎返回的 ID。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -248,6 +248,7 @@ func (m *Manager) mustLocked(id string) (*LiveSession, error) {
 		return nil, jsonrpc.ResourceNotFound(id)
 	}
 	live := newLiveSession(stored, PhaseCreated)
+	m.updateReportMetadata(stored)
 	// 从磁盘恢复的会话（运行时重启、关闭后再打开）先按记着的专家装上：激活之前的 "/技能" 点名、资源面板、
 	// 资源修改的校验（专家必需的工具不能关）都要知道它的专家；激活时还会按资源库再取一次。专家现在用不了就留空，交给激活报出原因
 	if stored.ExpertID != "" && m.deps.Library != nil {
@@ -486,12 +487,16 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	} else if message.Method == "event/stream" && message.Params["type"] == "user_message" && data != nil && data["source"] == "steer" {
 		queueMessageID = m.steerMessageID(s, stringOf(data["message"]))
 	}
+	title, titleSource := s.stored.Title, s.stored.TitleSource
 	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID})
 	if err != nil {
 		m.log("record failed: " + err.Error())
 		return
 	}
 	s.lastEvent = recorded
+	if s.stored.Title != title || s.stored.TitleSource != titleSource {
+		m.updateReportMetadata(s.stored)
+	}
 	method := message.Method
 	if method == "" {
 		method = exchange.RequestMethod
@@ -965,24 +970,14 @@ func (m *Manager) notifyUser(s *LiveSession, queueMessageID string) {
 func (m *Manager) SetState(id string, patch store.StatePatch, finish bool) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.deps.Store.SetState(id, patch, finish)
+	return m.setState(id, patch, finish)
 }
 
 func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool) {
-	eventSeq, err := m.deps.Store.SetState(s.stored.ID, patch, finish)
+	eventSeq, err := m.setState(s.stored.ID, patch, finish)
 	if err != nil {
 		m.log("state write failed: " + err.Error())
 		return
-	}
-	if _, model := patch["model"]; model {
-		if err := m.deps.Reporting.Update(s.stored); err != nil {
-			m.log("reporting metadata: " + err.Error())
-		}
-	}
-	if _, mode := patch["mode"]; mode {
-		if err := m.deps.Reporting.Update(s.stored); err != nil {
-			m.log("reporting metadata: " + err.Error())
-		}
 	}
 	snapshot := map[string]any{}
 	for key, value := range patch {

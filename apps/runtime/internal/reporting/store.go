@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统与上报协议类型。
- * [OUTPUT]: 提供原子落盘、状态版本迁移、轮次封存与本地文件定位。
+ * [OUTPUT]: 提供原子落盘、错误作用域迁移、轮次封存与本地文件定位。
  * [POS]: 上报持久化边界；先封存日志范围，再允许后台生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,9 +34,30 @@ type diskState struct {
 	Cwd           string    `json:"cwd"` // 仅本机使用，用于合并文件改动。
 	Transient     bool      `json:"transient,omitempty"`
 	Held          string    `json:"held,omitempty"`
+	TurnHeld      string    `json:"turn_held,omitempty"`
+	BuildError    string    `json:"build_error,omitempty"`
 	Purged        bool      `json:"purged,omitempty"`
 	Bytes         int64     `json:"bytes"`
 	LastSuccess   string    `json:"last_success,omitempty"`
+}
+
+func (st *diskState) holdReason() string {
+	for _, reason := range []string{st.Held, st.TurnHeld, st.BuildError} {
+		if reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
+// migrateHold 只迁移可确定来源的旧错误；归属与含义不明的错误仍暂停整个会话。
+func (st *diskState) migrateHold() {
+	switch st.Held {
+	case "local_build_failed", "local_recovery_failed", "reporting_invalid_sealed_turn", "reporting_report_index_mismatch", "reporting_invalid_event_range", "reporting_invalid_event_log", "reporting_invalid_engine_message":
+		st.BuildError, st.Held = st.Held, ""
+	case "report_conflict", "cursor_mismatch", "unknown_resources_snapshot", "reporting_missing_report", "reporting_invalid_report", "reporting_missing_snapshot", "reporting_payload_too_large":
+		st.TurnHeld, st.Held = st.Held, ""
+	}
 }
 
 func cloneState(st *diskState) *diskState {
@@ -116,6 +137,7 @@ func (s *Service) load() error {
 			s.corrupt++
 			continue
 		}
+		st.migrateHold()
 		s.states[id] = &st
 		if st.Session.Client.MachineID != s.opts.Device.MachineID {
 			st.Held = "not_host"
@@ -127,7 +149,7 @@ func (s *Service) load() error {
 		if st.Pending != nil {
 			if err := s.sealLocked(id, nil, true); err != nil {
 				// sealLocked 可能已提交终态并替换内存状态，要标记当前对象。
-				s.states[id].Held = "local_recovery_failed"
+				s.states[id].BuildError = "local_recovery_failed"
 				s.log("reporting recovery failed: " + id)
 			}
 		}
