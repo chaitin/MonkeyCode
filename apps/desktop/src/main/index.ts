@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、原生窗口和恢复指引。
+ * [OUTPUT]: 启动桌面宿主，注册 IPC、托盘菜单及进程退出清理。
+ * [POS]: 桌面主进程装配入口；安全存储检测和恢复界面不依赖 renderer 或 runtime。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -28,8 +34,9 @@ import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEM
 import { webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
-import { setupAccounts } from './accounts'
+import { setupAccounts, setLoginStorageUnavailableHandler } from './accounts'
 import { configureSecureStorage } from './credentials'
+import { showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -205,6 +212,7 @@ function applyTrayMenu(status = updater?.getStatus()): void {
     checkUpdate: () => { showMainWindow(); updater?.check() },
     downloadUpdate: () => updater?.download(),
     installUpdate: () => updater?.install(),
+    ...(process.platform === 'linux' ? { secureStorageHelp: () => { void showSecureStorageHelp() } } : {}),
   }
   // 更新器没真正启用时（更新源缺失或配置有误）check/download/install 都是空实现，这一项不能出现在菜单里
   tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, actions, updater?.active ? status : undefined)))
@@ -337,6 +345,10 @@ function onReady(): void {
   // 更新器要装在窗口之前：前端产物损坏时第一个 404 紧跟着 loadURL 就到，兜底对话框那时就得能拿到更新入口
   updater = setupUpdater(applyTrayMenu)
   createWindow()
+  mainWindow?.once('ready-to-show', () => {
+    setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })
+    void showSecureStorageHelp(true)
+  })
   setupSessionNotifications(() => mainWindow)
 
   app.on('activate', showMainWindow)

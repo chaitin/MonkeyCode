@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 用户数据目录、文件系统和受校验的 IPC。
+ * [OUTPUT]: 提供分来源日志写入、轮转、刷新与诊断入口。
+ * [POS]: 桌面宿主共用的文件日志边界；收集主进程与子进程诊断，不接收凭据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { format } from 'node:util'

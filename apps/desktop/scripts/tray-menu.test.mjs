@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖原生菜单与启动恢复文案的纯数据模块。
+ * [OUTPUT]: 验证语言选择、更新入口和安全存储指引动作。
+ * [POS]: 原生托盘的行为回归；不启动 Electron 窗口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -45,6 +51,18 @@ test('tray menu labels follow the locale and keep the same actions', () => {
   zh[0].click()
   en[2].click()
   assert.deepEqual(calls, ['show', 'quit'])
+})
+
+test('secure storage help appears only when the host supplies the action and remains available without updates', () => {
+  const { calls, actions: handlers } = actions()
+  handlers.secureStorageHelp = () => calls.push('secureStorageHelp')
+  for (const [locale, label] of [['zh-CN', '安全存储设置…'], ['en-US', 'Secure Storage Settings…']]) {
+    const menu = trayMenuTemplate(locale, handlers)
+    const help = menu.find(item => item.label === label)
+    assert.ok(help)
+    help.click()
+  }
+  assert.deepEqual(calls, ['secureStorageHelp', 'secureStorageHelp'])
 })
 
 // 渲染进程挂掉（前端产物损坏白屏）时托盘是唯一的更新入口，每个状态都必须给出下一步动作。

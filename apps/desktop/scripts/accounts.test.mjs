@@ -321,6 +321,27 @@ test('unavailable secure storage prevents login and new data keys but still perm
   assert.equal(existsSync(f.runtimeCredentials(userId)), false, 'the credentials file is deleted regardless')
 })
 
+test('only an explicit login requests storage help; background key retries stay silent after dismissal', async t => {
+  const f = fixture(t)
+  f.seed(userId)
+  let notices = 0
+  f.accounts.setLoginStorageUnavailableHandler(() => { notices++ })
+  f.setStorageAvailable(false)
+  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
+  assert.equal(notices, 1)
+  // runtime 的每次后台连接都调用 getDataKey；关闭指引后继续重试也不能重新弹窗。
+  for (let attempt = 0; attempt < 3; attempt++) {
+    assert.throws(() => f.accounts.getDataKey(userId), /系统安全存储不可用/)
+    assert.throws(() => f.credentials.sealString('fixture-key'), /系统安全存储不可用/)
+  }
+  assert.equal(notices, 1)
+  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
+  assert.equal(notices, 2, 'an explicit retry can reopen the guide')
+  f.setStorageAvailable(true)
+  await f.login(newServer)
+  assert.equal(notices, 2, 'a healthy login stays silent')
+})
+
 test('logout lets the running runtime revoke first; otherwise the logout subcommand does it with the data key', async t => {
   const f = fixture(t)
   f.seed(userId)

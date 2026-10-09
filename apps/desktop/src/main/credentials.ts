@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron safeStorage、系统环境和本机 auth.json。
+ * [OUTPUT]: 提供数据密钥封装、旧凭据迁移、环境检测及安全存储前置检查。
+ * [POS]: 桌面账号与运行时之间的数据密钥边界；OAuth 凭据由 runtime 保管。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
@@ -13,7 +19,7 @@ export interface Sealed {
   version?: 1
 }
 
-function isWsl(): boolean {
+export function isWsl(): boolean {
   return process.platform === 'linux' && Boolean(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP || /microsoft/i.test(release()))
 }
 
@@ -37,10 +43,10 @@ export function isSecureStorageAvailable(): boolean {
 export function requireSecureStorage(): void {
   if (isSecureStorageAvailable()) return
   if (isWsl()) {
-    throw new Error('系统安全存储不可用。WSL 需要单独安装并解锁 GNOME Keyring 或 KWallet，并确保密钥库与 MonkeyAI 在同一 D-Bus 会话中运行，然后从托盘退出并重新启动 MonkeyAI。')
+    throw new Error('系统安全存储不可用。请打开托盘菜单中的「安全存储设置」查看安装与解锁步骤。WSL 需要让密钥库与 MonkeyAI 在同一 D-Bus 会话中运行，配置后从托盘退出并重新启动。')
   }
   throw new Error(process.platform === 'linux'
-    ? '系统安全存储不可用，请启用并解锁 GNOME Keyring 或 KWallet 后重启 MonkeyAI。'
+    ? '系统安全存储不可用，请打开托盘菜单中的「安全存储设置」，按指引安装或解锁 GNOME Keyring / KWallet 后重启 MonkeyAI。'
     : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启 MonkeyAI。')
 }
 

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 使用隔离的 safeStorage、平台环境和临时凭据文件。
+ * [OUTPUT]: 验证后端选择、写入前置检查与旧密钥迁移。
+ * [POS]: 数据密钥边界回归；不读取系统真实密钥库。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

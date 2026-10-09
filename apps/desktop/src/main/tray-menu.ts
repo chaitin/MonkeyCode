@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 接收语言、宿主动作、更新状态及可选的安全存储指引入口。
+ * [OUTPUT]: 生成原生托盘菜单和更新动作的纯数据模板。
+ * [POS]: 主进程菜单文案与状态映射；入口可在登录失败或 renderer 不可用时使用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import type { Locale } from './locale'
 
@@ -14,6 +20,7 @@ interface TrayLabels {
   downloading: (percent: number) => string
   install: (version: string) => string
   installing: string
+  secureStorageHelp: string
 }
 
 const TRAY_LABELS: Record<Locale, TrayLabels> = {
@@ -26,6 +33,7 @@ const TRAY_LABELS: Record<Locale, TrayLabels> = {
     downloading: percent => `正在下载更新 ${percent}%`,
     install: version => `重启并安装 ${version}`,
     installing: '正在安装更新…',
+    secureStorageHelp: '安全存储设置…',
   },
   'en-US': {
     show: 'Show MonkeyAI',
@@ -36,6 +44,7 @@ const TRAY_LABELS: Record<Locale, TrayLabels> = {
     downloading: percent => `Downloading Update ${percent}%`,
     install: version => `Restart and Install ${version}`,
     installing: 'Installing Update…',
+    secureStorageHelp: 'Secure Storage Settings…',
   },
 }
 
@@ -45,6 +54,7 @@ export interface TrayActions {
   checkUpdate(): void
   downloadUpdate(): void
   installUpdate(): void
+  secureStorageHelp?(): void
 }
 
 export interface TrayItem {
@@ -83,6 +93,7 @@ export function trayMenuTemplate(locale: Locale, actions: TrayActions, status?: 
   return [
     { label: labels.show, click: actions.show },
     ...(update ? [{ type: 'separator' as const }, update] : []),
+    ...(actions.secureStorageHelp ? [{ label: labels.secureStorageHelp, click: actions.secureStorageHelp }] : []),
     { type: 'separator' },
     { label: labels.quit, click: actions.quit },
   ]

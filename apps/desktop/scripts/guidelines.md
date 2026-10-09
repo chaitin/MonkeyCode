@@ -5,7 +5,7 @@
 成员清单：
 
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
-- `accounts.test.mjs`：验证 accounts 的行为。
+- `accounts.test.mjs`：验证账号凭据生命周期；后台密钥重试保持静默，仅用户登录请求恢复指引。
 - `after-pack.cjs`：本目录的配置或资源文件。
 - `after-pack.test.mjs`：验证 after-pack 的行为。
 - `attachments.test.mjs`：验证 attachments 的行为。
@@ -20,10 +20,10 @@
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证 chrome-login 的行为。
-- `credentials.test.mjs`：验证 credentials 的行为。
+- `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
-- `electron-environment.mjs`：实现 electron-environment 的模块边界；入口 electronEnvironment。
+- `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE 的各大小写形式，保证子进程以 Electron 桌面模式运行。
 - `electron-environment.test.mjs`：验证 electron-environment 的行为。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
@@ -41,6 +41,7 @@
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：runtime-cli.ts 驱动真实子进程：这里用 fixtures/fake-runtime-cli.mjs 演 monkeyai-runtime 的 login / logout 协议。
 - `runtime-supervisor.test.mjs`：宿主监督契约验证；启动握手、退出超时及重启测试。
+- `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。

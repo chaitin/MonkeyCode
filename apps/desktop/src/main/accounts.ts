@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号索引、credentials 的数据密钥封装和 runtime-cli 登录命令。
+ * [OUTPUT]: 提供账号状态、数据密钥、账号 IPC 与用户登录的安全存储故障通知。
+ * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -10,6 +16,12 @@ import { flag, handle, none, text } from './ipc'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
+
+// 仅用户发起的登录请求恢复指引；runtime 自动重连读取密钥时只返回错误。
+let onLoginStorageUnavailable: () => void = () => {}
+export function setLoginStorageUnavailableHandler(handler: () => void): void {
+  onLoginStorageUnavailable = handler
+}
 
 // 账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）
 let onAccountChanged: () => void = () => {}
@@ -257,7 +269,12 @@ function accountOperation<T>(run: (superseded: () => boolean) => Promise<T>): Pr
 async function login(server: ServerConfig, superseded: () => boolean = () => false): Promise<AuthStatus> {
   cancelAccountLogin()
   if (superseded()) throw new CodedError(ErrorCode.loginCancelled)
-  requireSecureStorage()
+  try {
+    requireSecureStorage()
+  } catch (error) {
+    onLoginStorageUnavailable()
+    throw error
+  }
   const attempt = new AbortController()
   pendingLogin = attempt
   try {

@@ -4,12 +4,12 @@
 
 成员清单：
 
-- `accounts.ts`：账号变化后由 runtime.ts 注册的回调让运行时跟随当前账号（避免循环 import）。
+- `accounts.ts`：串行协调账号变更并通知 runtime；仅用户登录的安全存储前置检查失败请求恢复指引。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：实现 browser-host 的模块边界；入口 browserTabId、BrowserHostOptions、uniqueDownloadPath、BrowserHost。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：实现 chrome-login 的模块边界；入口 ChromeProfileOffer、ImportedCookie、chromeUserDataDir、chromeProfileSummary。
-- `credentials.ts`：main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
+- `credentials.ts`：使用 safeStorage 封装 profile 数据密钥；检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
 - `design-provider.ts`：设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
@@ -18,7 +18,7 @@
 - `html-preview-host.ts`：实现 html-preview-host 的模块边界；入口 MAX_PREVIEWS_PER_OWNER、HtmlPreviewHost。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
-- `index.ts`：实现 index 的模块边界。
+- `index.ts`：装配桌面宿主、IPC、托盘与进程生命周期；Linux 主窗口就绪后检查安全存储。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
 - `logging.ts`：主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
@@ -32,9 +32,11 @@
 - `runtime-bin.ts`：两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs。
 - `runtime-cli.ts`：登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、。
 - `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备。
+- `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
+- `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误。
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
-- `tray-menu.ts`：托盘菜单文案：主进程没有 i18n 库，中英两套按当前语言取，语言变化时重建菜单。
+- `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：实现 update-controller 的模块边界；入口 REMIND_LATER_MS、UpdateCheckMode、UpdatePreferences、readUpdatePreferences。
 - `updater.ts`：实现 updater 的模块边界；入口 UpdaterHandle、setupUpdater。
 - `web-payload.ts`：前端产物缺失时的原生兜底对话框文案。渲染进程起不来，设置页和更新弹窗都不存在。

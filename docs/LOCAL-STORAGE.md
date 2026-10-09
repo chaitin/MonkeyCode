@@ -112,17 +112,59 @@ WSL 中的 AppImage 使用 Linux 密钥库，不会使用 Windows 的 DPAPI。WS
 
 MonkeyAI 启动时会为没有桌面会话的 WSL 默认选择 `gnome-libsecret`。显式的 `--password-store` 参数及已有 GNOME/KDE 等桌面会话保留原来的选择规则；此处理仍要求系统已安装并解锁密钥库。
 
+Linux 主窗口就绪后检查安全存储。
+不可用时显示原生分页指引，说明组件、解锁和重启步骤。
+用户可复制安装命令或完整步骤，也可直接退出应用。
+选择「稍后」后，后台重连和数据密钥读写失败只返回错误。
+用户再次发起登录且安全存储不可用时，指引才会重新显示。
+凭据模块不触发恢复界面；登录入口负责发出故障通知。
+托盘的「安全存储设置」也可再次打开指引。
+安全存储正常时启动不弹窗，手动打开则显示已就绪。
+macOS 与 Windows 不进入这套 Linux 指引。
+
+指引按 `/etc/os-release` 的 `ID` 和 `ID_LIKE` 选择命令。
+文件缺失时读取 `/usr/lib/os-release`。
+目前预设 Debian/Ubuntu 的 apt、Fedora 的 dnf、Arch 的 pacman 命令。
+未知发行版及检测到 OSTree 的系统只显示软件管理器指引。
+安装命令仅供复制，MonkeyAI 不执行安装或提权。
+包名依据 [Ubuntu](https://packages.ubuntu.com/noble/seahorse)、[Fedora](https://packages.fedoraproject.org/pkgs/gnome-keyring/gnome-keyring/) 与 [Arch](https://archlinux.org/packages/extra/x86_64/seahorse/) 的软件包信息。
+
+可执行文件提供组件线索，Electron 后端用于保留钱包选择。
+这些线索不表示密钥库已经解锁。
+检测到已有组件时先提示检查解锁与服务状态。
+缺少 Seahorse 等工具时提供补齐说明。
+已有 KWallet 配置时，指引要求启用并解锁原钱包。
+该路径不生成切换到 GNOME Keyring 的命令。
+WSL 指引要求密钥库和应用从同一 D-Bus 会话启动。
+指引先检查环境变量及用户运行目录中的总线 socket。
+它通过 `dbus-send --bus=…` 只读查询 Secret Service 是否存在。
+单次查询限时 1.5 秒，不使用可能自动启动总线的 `--session`。
+优先复用已承载密钥库的总线；否则复用可达且没有旧密钥库控制 socket 的总线。
+已有地址不可达、缺少查询工具或发现无法归属的控制 socket 时，要求用户回到原会话排查。
+只有没有发现总线地址、用户总线 socket 和控制 socket 时，才提供新建会话步骤。
+用户从组件安装页进入下一步时，指引重新检测环境。
+AppImage 启动命令使用原安装文件路径，并对路径单独作 shell 引用。
+
 Ubuntu / Debian WSL 可按以下步骤处理。先从托盘菜单**退出 MonkeyAI**，仅关闭窗口不会结束进程；否则新的启动参数只会唤起旧实例。
 
-1. 安装依赖，在 WSL 终端进入一个 D-Bus 会话：
+1. 在 WSL 终端安装缺少的依赖：
 
    ```bash
    sudo apt update
    sudo apt install gnome-keyring libsecret-1-0 dbus-x11
-   dbus-run-session -- bash
    ```
 
-2. 在刚打开的 Bash 中逐条执行，启动并解锁密钥库。提示时输入现有 `login` 密钥库的密码；首次使用会创建密钥库，请设置并记住非空密码。密码通过标准输入传递，不写进命令行或脚本：
+2. 优先复用原密钥库所在的 D-Bus 会话。已有 `DBUS_SESSION_BUS_ADDRESS` 时保留它；应用指引找到其他有效地址时，使用指引中的 `export` 命令。变量为空且系统提供用户总线时，可在 Bash 中执行：
+
+   ```bash
+   if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "/run/user/$(id -u)/bus" ]; then
+     export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+   fi
+   ```
+
+   已有 Keyring 但无法连接时，回到启动它的原桌面或终端排查。只有确认没有已有会话和运行中的密钥库时，才执行 `dbus-run-session -- bash` 创建新会话。不要为一个仅被锁定的密钥库另建会话。
+
+3. 在同一 Bash 中逐条执行，启动并解锁密钥库。提示时输入现有 `login` 密钥库的密码；首次使用会创建密钥库，请设置并记住非空密码。密码通过标准输入传递，不写进命令行或脚本：
 
    ```bash
    eval "$(gnome-keyring-daemon --start --components=secrets)"
@@ -132,7 +174,7 @@ Ubuntu / Debian WSL 可按以下步骤处理。先从托盘菜单**退出 Monkey
    unset monkeyai_keyring_password
    ```
 
-3. 仍在这个 Bash 中启动 AppImage，将路径替换为实际下载的文件。显式参数也适用于尚未包含 WSL 自动选择逻辑的旧版：
+4. 仍在这个 Bash 中启动 AppImage，将路径替换为实际下载的文件。显式参数也适用于尚未包含 WSL 自动选择逻辑的旧版：
 
    ```bash
    ./MonkeyAI-26.1008.1-linux-x86_64.AppImage --password-store=gnome-libsecret
