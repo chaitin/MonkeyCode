@@ -340,6 +340,51 @@ test('slide list appears only when a deck has pages', async t => {
   assert.equal(container.querySelector('[aria-label="幻灯片列表"]'), null)
 })
 
+test('slide preview keeps the previous frame until the next frame has loaded', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const slides = [
+    { id: 'cover', type: 'html', title: '封面', entry: 'cover.html', slideIndex: 1, width: 1920, height: 1080 },
+    { id: 'agenda', type: 'html', title: '目录', entry: 'agenda.html', slideIndex: 2, width: 1920, height: 1080 },
+  ]
+  let readyId = 'cover'
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ sidebar, content }: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, sidebar, content) },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
+    '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => preview.focusedNodeId === readyId ? {
+      key: readyId,
+      content: `<main>${readyId}</main>`,
+      navigation: { id: readyId === 'cover' ? 1 : 2, url: `http://localhost/${readyId}` },
+    } : null },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const props = { scope, designPath: '.monkeyai/design/1', nodes: slides, focusedNodeId: 'cover', deck: true, active: true, navigation: null }
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, props)))
+  assert.equal(container.querySelectorAll('iframe').length, 1)
+  assert.match(container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /cover/)
+
+  await React.act(async () => (container.querySelectorAll('.design-artifact-preview-pages button')[1] as HTMLButtonElement).click())
+  assert.equal(container.querySelectorAll('iframe').length, 1, 'the current slide remains while publication is pending')
+  assert.match(container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /cover/)
+
+  readyId = 'agenda'
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, props)))
+  const loadingFrame = [...container.querySelectorAll('iframe')].find(frame => frame.title === '正在加载幻灯片')
+  if (loadingFrame) {
+    assert.match(loadingFrame.getAttribute('srcdoc') ?? '', /agenda/)
+    assert.match(container.querySelector('iframe[title="幻灯片预览"]')?.getAttribute('srcdoc') ?? '', /cover/)
+    await React.act(async () => loadingFrame.dispatchEvent(new window.Event('load')))
+  }
+  assert.equal(container.querySelectorAll('iframe').length, 1)
+  assert.match(container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /agenda/)
+})
+
 test('slide preview keeps turning after the first arrow', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
