@@ -496,21 +496,26 @@ export const useSessions = create<SessionsState>((set, get) => {
       const r = await agent.request(methods.agent.session.list, {})
       if (!connection.current(current)) return
       set({
-        sessions: r.sessions.map((s) => ({
-          id: s.sessionId,
-          projectId: typeof s._meta?.projectId === 'string' ? s._meta.projectId : undefined,
-          cwd: s.cwd,
-          isDefaultWorkspace: s._meta?.isDefaultWorkspace === true,
-          title: s.title ?? '',
-          ...(s._meta?.titleSource === 'user' || s._meta?.titleSource === 'agent' || s._meta?.titleSource === 'prompt' ? { titleSource: s._meta.titleSource } : {}),
-          status: ((s._meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
-          ...(typeof s._meta?.createdAt === 'string' ? { createdAt: s._meta.createdAt } : {}),
-          updatedAt: s.updatedAt ?? '',
-          ...(s._meta?.pinned === true ? { pinned: true } : {}),
-          ...(typeof s._meta?.archivedAt === 'string' ? { archivedAt: s._meta.archivedAt } : {}),
-          ...(s._meta?.parent ? { parent: s._meta.parent as SessionParent } : {}),
-          ...(s._meta?.agent ? { agent: s._meta.agent as SessionAgent } : {}),
-        })),
+        sessions: r.sessions.map((s) => {
+          const meta = s._meta as typeof s._meta & { capabilities?: Record<string, Record<string, unknown>> }
+          const design = designFromPayload(meta?.capabilities?.design, s.sessionId)
+          return {
+            id: s.sessionId,
+            projectId: typeof meta?.projectId === 'string' ? meta.projectId : undefined,
+            cwd: s.cwd,
+            isDefaultWorkspace: meta?.isDefaultWorkspace === true,
+            title: s.title ?? '',
+            ...(meta?.titleSource === 'user' || meta?.titleSource === 'agent' || meta?.titleSource === 'prompt' ? { titleSource: meta.titleSource } : {}),
+            status: ((meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
+            ...(typeof meta?.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
+            updatedAt: s.updatedAt ?? '',
+            ...(meta?.pinned === true ? { pinned: true } : {}),
+            ...(typeof meta?.archivedAt === 'string' ? { archivedAt: meta.archivedAt } : {}),
+            ...(meta?.parent ? { parent: meta.parent as SessionParent } : {}),
+            ...(meta?.agent ? { agent: meta.agent as SessionAgent } : {}),
+            ...(design ? { design } : {}),
+          }
+        }),
       })
       for (const session of get().sessions) if (session.status === 'running' && !session.parent) attention.running.add(session.id)
     },
@@ -573,6 +578,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       const id = r.sessionId
       const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>> }
       const workspace = meta.cwd ?? cwd
+      const design = designFromPayload(meta.capabilities?.design, id)
       set((st) => ({
         views: {
           ...st.views,
@@ -583,7 +589,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             model: meta.model,
             expertId: meta.expertId,
             thinking: meta.thinking ?? null,
-            design: designFromPayload(meta.capabilities?.design, id),
+            design,
             mode: r.modes?.currentModeId ?? 'auto',
           },
         },
@@ -598,6 +604,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             // 运行时刚刚按同一时刻建好它；这里先填上，按创建时间排的项目才不会把新任务甩到最后
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
+            ...(design ? { design } : {}),
           },
           ...st.sessions,
         ],

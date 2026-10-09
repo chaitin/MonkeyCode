@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import type { SessionHistoryPage, ModelThinking } from '@monkeyai/protocol'
+import type { DesignTaskSelection, SessionHistoryPage, ModelThinking } from '@monkeyai/protocol'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
 import * as errors from '../src/shared/errors.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -110,6 +110,15 @@ test('ordinary conversation creation uses the runtime workspace and queues its f
   assert.equal(added.params.action, 'add')
   assert.equal(added.params.text, 'Hello')
   assert.equal(f.store.getState().views.plain.sending, false)
+})
+
+test('new design sessions expose their design type to the sidebar immediately', async () => {
+  const f = fixture()
+  const selection: DesignTaskSelection = { designType: 'prototype', designTypeSource: 'user', templateRef: null, designSystemRef: null, mediaModelId: null }
+  f.setResponder(method => method === methods.agent.session.new ? { sessionId: 'design', _meta: { cwd: '/workspace', capabilities: { design: { ...selection, canvasId: 'canvas' } } } } : {})
+  await f.store.getState().create('/workspace', 'Design it', { design: selection })
+  assert.equal(f.store.getState().sessions[0].design?.designType, 'prototype')
+  assert.equal(f.store.getState().sessions[0].design?.canvasId, 'canvas')
 })
 
 test('title notifications update sidebar entries even before their conversation is opened', () => {
@@ -460,6 +469,15 @@ test('project associations survive sidebar refresh and opening task history', as
   await f.store.getState().open('s')
   assert.equal(f.store.getState().sessions[0].projectId, 'project')
   assert.equal(f.store.getState().views.s.projectId, 'project')
+})
+
+test('sidebar refresh restores design metadata without opening the session', async () => {
+  const f = fixture()
+  f.setResponder(() => ({ sessions: [{ sessionId: 'design', cwd: '/workspace', _meta: { status: 'idle', capabilities: { design: { designType: 'image', canvasId: 'canvas' } } } }] }))
+  await f.store.getState().refresh()
+  assert.equal(f.store.getState().sessions[0].design?.designType, 'image')
+  assert.equal(f.store.getState().sessions[0].design?.canvasId, 'canvas')
+  assert.deepEqual(f.store.getState().views, {}, 'the icon does not depend on opening the session')
 })
 
 test('file-only queue submissions report failures without changing the running turn or creating a false user message', async () => {
