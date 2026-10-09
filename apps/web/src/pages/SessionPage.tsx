@@ -119,6 +119,7 @@ export function SessionPage() {
     try { saveDesignPreferences(localStorage, accountId, id, saved) } catch { /* Storage may be unavailable. */ }
   }
   const designChatSide = usePrefs(s => s.designChatSide)
+  const designChatWidth = usePrefs(s => s.designChatWidth)
   const updatePrefs = usePrefs(s => s.update)
   // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
   const reuseMessage = useCallback((message: ViewMessage) => {
@@ -351,8 +352,8 @@ export function SessionPage() {
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} />
         </DesignSessionCanvas>
-        <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>
-          <DesignChatDock side={designChatSide} onSideChange={side => updatePrefs({ designChatSide: side })} />{sessionHeader}{conversation}
+        <div id="design-session-chat" className="design-session-chat" style={designChatWidth ? { width: designChatWidth } : undefined} hidden={designChatCollapsed}>
+          <DesignChatDock side={designChatSide} width={designChatWidth} onSideChange={side => updatePrefs({ designChatSide: side })} onWidthChange={width => updatePrefs({ designChatWidth: width })} />{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>
