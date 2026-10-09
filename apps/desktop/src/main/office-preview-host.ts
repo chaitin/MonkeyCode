@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
 import { basename, extname, join } from 'node:path'
-import { app, session, WebContentsView, type BrowserWindow } from 'electron'
+import { app, nativeTheme, session, WebContentsView, type BrowserWindow } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
@@ -43,6 +43,23 @@ interface Upload {
 
 function clientFor(url: URL): typeof http {
   return url.protocol === 'https:' ? (https as unknown as typeof http) : http
+}
+
+// 应用主题通过 nativeTheme 落成 prefers-color-scheme，但已加载的视图（尤其是沙箱 iframe）
+// 不保证实时重算。这里用 CDP Emulation.setEmulatedMedia 显式把当前主题推给预览视图，
+// 主题变化时重设，页面内的 @media (prefers-color-scheme: dark) 因此立即跟随。
+function applyColorScheme(view: WebContentsView): void {
+  const wc = view.webContents
+  if (!wc || wc.isDestroyed()) return
+  const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  try {
+    const dbg = wc.debugger
+    if (!dbg) return
+    if (!dbg.isAttached()) dbg.attach('1.3')
+    void dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
+  } catch {
+    // debugger 不可用时退回 nativeTheme 的默认行为
+  }
 }
 
 /** 从 runtime 的 /files 地址流式下载到临时文件 */
@@ -100,6 +117,11 @@ export class OfficePreviewHost {
   private partitions = new Set<string>()
   private uploads = new Map<string, Upload>()
 
+  constructor() {
+    // 主题变化时把所有在用预览视图切过去（页面已加载，需要显式重设）
+    nativeTheme.on('updated', () => { for (const preview of this.views.values()) applyColorScheme(preview.view) })
+  }
+
   private isolated(accountId: string) {
     const partition = 'persist:monkeyai-office-' + accountId
     const isolated = session.fromPartition(partition)
@@ -148,6 +170,7 @@ export class OfficePreviewHost {
     this.views.set(url, preview)
     owner.contentView.addChildView(view)
     view.setVisible(false)
+    applyColorScheme(view)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.webContents.on('before-input-event', (event, input) => { if (forwardHotkey(owner, input)) event.preventDefault() })
     view.webContents.on('will-navigate', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })

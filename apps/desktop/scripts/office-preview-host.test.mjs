@@ -61,6 +61,7 @@ function fixture() {
       this.listeners = {}
       views.push(this)
       const view = this
+      this.emulated = []
       this.webContents = {
         isDestroyed: () => view.destroyed,
         setWindowOpenHandler: handler => { view.windowOpen = handler },
@@ -69,6 +70,11 @@ function fixture() {
         focus() {},
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+        debugger: {
+          isAttached: () => false,
+          attach() {},
+          sendCommand: async (method, params) => { view.emulated.push({ method, params }) },
+        },
       }
     }
     setVisible(value) { this.visible = value }
@@ -96,7 +102,7 @@ function fixture() {
   const cache = loadModule(join(desktop, 'office-preview-cache.ts'))
   const http = httpMock()
   const module = loadModule(join(desktop, 'office-preview-host.ts'), {
-    electron: { WebContentsView, session, app: { getPath: () => dir } },
+    electron: { WebContentsView, session, nativeTheme: { shouldUseDarkColors: false, on: () => {} }, app: { getPath: () => dir } },
     './runtime': { runtimeRequest },
     './office-preview-server': { ensureOfficePreview: async () => endpoint, officePreviewEndpoint: () => endpoint },
     './office-preview-cache': cache,
@@ -206,6 +212,16 @@ test('revoke aborts the in-flight upload instead of leaving an orphaned POST', a
   assert.equal(f.http.posts[0].request.destroyed, true, 'the in-flight POST is destroyed on revoke')
   await settle()
   assert.equal(f.http.deletes.length, 1, 'the session is still released')
+})
+
+test('the preview view gets the current color scheme pushed via CDP', async () => {
+  const f = fixture()
+  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const host = new f.module.OfficePreviewHost()
+  await host.create(f.owner(), scope, '/a.docx')
+  const call = f.views[0].emulated.find(entry => entry.method === 'Emulation.setEmulatedMedia')
+  assert.ok(call, 'Emulation.setEmulatedMedia was sent on create')
+  assert.deepEqual(call.params.features, [{ name: 'prefers-color-scheme', value: 'light' }])
 })
 
 test('a window keeps at most the per-owner limit and evicts the oldest hidden view', async () => {
