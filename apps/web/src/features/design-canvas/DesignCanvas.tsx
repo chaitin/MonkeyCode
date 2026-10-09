@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -53,6 +53,19 @@ function imagePoint(node: ImageCanvasNode, point: Point): Point {
 }
 
 
+
+function generationStatusText(designType: DesignType | undefined, nodeType?: CanvasNode['type']): string {
+  if (nodeType === 'image' || designType === 'image') return '图片生成中'
+  if (designType === 'slide_deck') return '演示文稿生成中'
+  if (designType === 'document') return '文档生成中'
+  if (designType === 'video' || designType === 'hyperframes') return '视频生成中'
+  if (designType === 'audio') return '音频生成中'
+  if (designType === 'brand') return '品牌设计生成中'
+  if (designType === 'design_system') return '设计系统生成中'
+  if (designType === 'mobile') return '移动端原型生成中'
+  if (designType === 'wireframe') return '线框图生成中'
+  return '网页原型生成中'
+}
 
 function CanvasNodePlaceholder({ active, label }: { active: boolean; label?: string }) {
   return <div className={`design-canvas-node-state ${active ? 'is-loading' : 'is-idle'}`} aria-hidden="true">
@@ -125,6 +138,7 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
 
 export function DesignCanvas({ sessionId, designPath, designType, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
+  const containerToolbar = useRef<HTMLDivElement>(null)
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
   const [importBusy, setImportBusy] = useState(false)
@@ -687,10 +701,24 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     top: Math.max(12, offset.y + Math.min(...containerLayers.map(node => node.y)) * scale),
   } : undefined
   const selectedNodeProcessing = Boolean(toolbarNode && (agentRunning || processing?.[toolbarNode.id]))
+  const [containerToolbarCentered, setContainerToolbarCentered] = useState(false)
+  useLayoutEffect(() => {
+    const element = containerToolbar.current
+    if (!element || !toolbarNode) {
+      setContainerToolbarCentered(false)
+      return
+    }
+    const update = () => setContainerToolbarCentered(element.scrollWidth > toolbarNode.width * scale)
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
   const selectedNodeTop = toolbarNode ? offset.y + toolbarNode.y * scale : 0
   const containerToolbarBelow = Boolean(toolbarNode && selectedNodeTop < 58)
   const containerToolbarStyle: CSSProperties | undefined = toolbarNode ? {
-    left: offset.x + toolbarNode.x * scale,
+    left: offset.x + (toolbarNode.x + (containerToolbarCentered ? toolbarNode.width / 2 : 0)) * scale,
     top: containerToolbarBelow ? selectedNodeTop + toolbarNode.height * scale : selectedNodeTop,
   } : undefined
 
@@ -731,7 +759,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }}>
       <div className="design-canvas-node-label" hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
-        <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} statusText={task?.status === 'running' ? processingText : agentRunning ? '思考中' : undefined} onDone={() => setEditingHtmlId(undefined)} />
+        <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} statusText={task?.status === 'running' ? processingText : agentRunning ? generationStatusText(designType, node.type) : undefined} onDone={() => setEditingHtmlId(undefined)} />
       </div>
       {task?.status === 'running' && node.type === 'image' && <div className="design-image-processing is-running" role="status" aria-live="polite" aria-label={`${processingText}…`}><div className={'design-image-processing-pill' + (compactProcessing ? ' is-compact' : '')} style={processingPillStyle}><span className="design-image-processing-spinner" aria-hidden="true" /><span>{compactProcessing ? compactProcessingText : `${processingText}…`}</span></div></div>}
       {task?.status === 'failed' && <div className="design-image-failure" role="alert" onPointerDown={event => event.stopPropagation()}><span title={task.error}>{task.action === 'extract_layers' ? '图层分离失败' : '图片处理失败'}</span>{task.action !== 'erase' && <button type="button" onClick={() => retrySplitImage(node.id, task.action)}>重试</button>}<button type="button" onClick={() => dismissSplitFailure(sessionId, node.id)}>关闭</button></div>}
@@ -756,12 +784,12 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (interactionRef.current?.pointerId === event.pointerId) interactionRef.current = null; if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
-        {designType === 'image' && agentRunning && nodes.length === 0 && <div className="design-canvas-generation-placeholder"><CanvasNodePlaceholder active label="思考中" /></div>}
-        <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}>
+        {agentRunning && nodes.length === 0 && <div className="design-canvas-generation-placeholder" data-design-type={designType}><CanvasNodePlaceholder active label={generationStatusText(designType)} /></div>}
+        <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, '--placeholder-gap': `${8 / scale}px`, '--placeholder-icon-size': `${24 / scale}px`, '--placeholder-font-size': `${14 / scale}px` } as CSSProperties}>
           {nodes.map(renderNode)}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
-        {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           {editingNodeId === toolbarNode.id && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
           {selectedCanvasImage && (tool === 'grid' ? <>
@@ -830,9 +858,10 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
             </DropdownMenuContent>
           </DropdownMenu>}
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
-          {onPreview && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+          {onPreview && (designType === 'prototype' || designType === 'slide_deck') && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+          {designType === 'image' && toolbarNode.preview && <button type="button" title="从旧海报的预览图生成可独立移动的图层" disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
           {editingHtmlId === toolbarNode.id
             ? <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>
             : <button type="button" onClick={() => beginEditing(toolbarNode)}>编辑</button>}

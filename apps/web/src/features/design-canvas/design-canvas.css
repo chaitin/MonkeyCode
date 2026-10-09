@@ -2165,6 +2165,14 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-image-toolbar.is-below {
   transform: translateY(12px);
 }
+.design-canvas-editing-toolbar.is-centered,
+.design-canvas-image-toolbar.is-centered {
+  transform: translate(-50%, calc(-100% - 12px));
+}
+.design-canvas-editing-toolbar.is-centered.is-below,
+.design-canvas-image-toolbar.is-centered.is-below {
+  transform: translate(-50%, 12px);
+}
 .design-canvas-editing-toolbar button,
 .design-canvas-image-toolbar button {
   display: inline-flex;
@@ -2189,6 +2197,14 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-editing-toolbar button.is-exit:hover,
 .design-canvas-image-toolbar button.is-exit:hover { background: var(--foreground); color: var(--background); }
 
+.design-canvas-generation-placeholder,
+.design-canvas-node:has(.design-canvas-node-state) {
+  overflow: hidden;
+  border: 1px solid rgb(45 42 38 / 0.08);
+  border-radius: 10px;
+  background: #f8f8f6;
+  box-shadow: 0 2px 8px rgb(40 36 32 / 0.035), inset 0 1px 0 rgb(255 255 255 / 0.7);
+}
 .design-canvas-generation-placeholder {
   position: absolute;
   top: 50%;
@@ -2196,23 +2212,28 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   width: min(58%, 720px);
   max-height: 72%;
   aspect-ratio: 4 / 5;
-  overflow: hidden;
-  border: 1px solid rgb(72 58 48 / 0.15);
-  border-radius: 4px;
-  background: #f5f5f4;
-  box-shadow: 0 10px 28px rgb(40 30 24 / 0.1);
   pointer-events: none;
   transform: translate(-50%, -50%);
+}
+.design-canvas-generation-placeholder:is([data-design-type='prototype'], [data-design-type='web_clone'], [data-design-type='wireframe'], [data-design-type='live_artifact']) {
+  aspect-ratio: 3 / 2;
+}
+.design-canvas-generation-placeholder[data-design-type='slide_deck'] {
+  aspect-ratio: 16 / 9;
+}
+.design-canvas-generation-placeholder[data-design-type='mobile'] {
+  width: min(38%, 420px);
+  aspect-ratio: 9 / 16;
 }
 .design-canvas-node-state {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #f5f5f4;
+  background: inherit;
 }
 .design-canvas-node-state.is-idle {
-  background: #faf9f8;
+  background: inherit;
 }
 .design-canvas-node-thinking {
   position: absolute;
@@ -2220,29 +2241,33 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   left: 50%;
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px 0 10px;
-  border: 1px solid rgb(0 0 0 / 0.06);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.94);
-  color: #343434;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.08), inset 0 1px 0 white;
+  gap: 8px;
+  color: #686866;
   transform: translate(-50%, -50%);
 }
 .design-canvas-node-thinking img {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   flex: none;
   object-fit: contain;
-  filter: brightness(0) opacity(0.72);
+  opacity: 0.72;
 }
 .design-canvas-node-thinking strong {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.2;
   white-space: nowrap;
+}
+.design-canvas-world .design-canvas-node-thinking {
+  gap: var(--placeholder-gap);
+}
+.design-canvas-world .design-canvas-node-thinking img {
+  width: var(--placeholder-icon-size);
+  height: var(--placeholder-icon-size);
+}
+.design-canvas-world .design-canvas-node-thinking strong {
+  font-size: var(--placeholder-font-size);
 }
 
 .design-canvas-resize {

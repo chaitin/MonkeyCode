@@ -29,6 +29,29 @@ test('web prototype and slide deck previews cannot create a composite poster', a
   await assert.rejects(poster.previewTarget('session', html.node.id, ['missing']), (error: Error) => !error.message.includes('canvas_composite_not_allowed'))
 })
 
+test('an initial poster requires an aligned image background and transparent HTML text layer', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'poster-layer-gate-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Poster' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'image', initialArtifactType: 'poster' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+
+  await assert.rejects(canvas.createHtml('session', { title: 'Flattened poster', width: 1080, height: 1440 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_text_layer_required')
+  await assert.rejects(canvas.createHtml('session', { title: 'Text', width: 1080, height: 1440, passThrough: true }), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+
+  writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
+  const background = await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Poster background', width: 1080, height: 1440 })
+  const text = await canvas.createHtml('session', { title: 'Poster text', width: 1080, height: 1440, passThrough: true })
+  assert.equal(text.node.passThrough, true)
+  writeFileSync(join(text.artifactPath, 'index.html'), '<!doctype html><style>html,body{background:transparent}</style><h1>真实文字</h1>')
+  canvases.apply({ workspace, canvasId: 'test-canvas' }, { type: 'node.delete', nodeId: background.node.id })
+  await assert.rejects(canvas.commitHtml('session', text.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+  await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Replacement background', width: 1080, height: 1440 })
+  const committed = await canvas.commitHtml('session', text.node.id)
+  assert.equal(committed.document.nodes.find(node => node.id === text.node.id)?.type, 'html')
+})
+
 test('a new web prototype cannot be created before a user style decision', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'prototype-style-gate-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

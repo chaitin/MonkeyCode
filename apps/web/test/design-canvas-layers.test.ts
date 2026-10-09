@@ -62,9 +62,14 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
-  const imageToolbar = container.querySelector('[aria-label="容器工具"]')!
+  const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
   assert.deepEqual([...imageToolbar.children].slice(0, 2).map(child => child.textContent), ['花朵', '完成'], '图片工具栏应从标题开始，且不提供浏览器预览')
   assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), false)
+  Object.defineProperty(imageToolbar, 'scrollWidth', { configurable: true, value: 500 })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const centeredToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
+  assert.equal(centeredToolbar.classList.contains('is-centered'), true, '工具栏宽于容器时应以容器为中心展示')
+  assert.equal(centeredToolbar.style.left, '100px', '窄容器工具栏的定位锚点应从左上角移至水平中心')
   // 手势在稳定的 viewport 上捕获指针（节点在预览时会重渲染），jsdom 没有这组 API
   const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
   viewport.setPointerCapture = () => {}
@@ -229,7 +234,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
 test('web prototype toolbar remains visible while its HTML container is being edited', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const node = { id: 'page', type: 'html', title: '详情页', entry: 'artifacts/page/index.html', x: 0, y: 80, width: 1440, height: 1800, zIndex: 0 }
+  const node = { id: 'page', type: 'html', title: '详情页', entry: 'artifacts/page/index.html', preview: 'previews/page.png', x: 0, y: 80, width: 1440, height: 1800, zIndex: 0 }
   let contentAvailable = true
   const state: any = { documents: { s: { nodes: [node], updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['page'], focusedNodeId: 'page' } },
     load: async () => {}, apply: async () => {}, importImage: async () => {}, media: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {} }
@@ -272,18 +277,24 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   assert.ok(prototypeToolbar, '进入网页交互编辑后工具栏仍应显示')
   assert.equal(prototypeToolbar.classList.contains('design-canvas-editing-toolbar'), true, '网页原型与 PPT 应共用工具栏样式')
   assert.deepEqual([...prototypeToolbar.children].slice(0, 3).map(child => child.textContent), ['详情页', '预览', '完成'], '网页原型工具栏顺序应为标题、预览、完成')
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', onPreview: () => {} })))
+  assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '预览'), false, '海报的 HTML 文字图层不应显示浏览器预览')
+  assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '图像分层'), true, '旧海报可从已保存的预览图生成分层副本')
   contentAvailable = false
   state.documents.s.updatedAt = 2
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
   assert.equal(container.textContent?.includes('内容不可用'), false)
   assert.ok(container.querySelector('.design-canvas-node-state.is-loading'), '未就绪网页在 Agent 运行时持续显示动态占位')
-  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '思考中')
+  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '网页原型生成中')
   assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
   state.documents.s = { nodes: [], updatedAt: 3 }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', agentRunning: true })))
-  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '思考中', '海报生图前先显示临时容器')
-  assert.equal(container.querySelector('.design-canvas-empty'), null, '生成期间不显示会与思考状态重叠的空画布提示')
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '图片生成中', '海报生图前先显示统一占位容器')
+  assert.equal(container.querySelector('.design-canvas-empty'), null, '生成期间不显示会与生成状态重叠的空画布提示')
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'slide_deck', agentRunning: true })))
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder')?.getAttribute('data-design-type'), 'slide_deck')
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '演示文稿生成中', '演示文稿空画布复用统一占位容器')
 })
 
 test('clicking outside an editing container exits edit mode', async (t) => {

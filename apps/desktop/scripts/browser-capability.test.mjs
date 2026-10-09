@@ -115,6 +115,10 @@ test('the render capability renders through /cap and refuses bad requests', { ti
   const result = await mcp.callTool({ name: 'render_html', arguments: { session_id: 'session1', path: 'deck/1.html', html: '<p>hi</p>', width: 640, height: 360 } })
   assert.deepEqual(result.structuredContent.result, { data_url: 'data:image/jpeg;base64,AAAA' })
   assert.deepEqual(renders, [{ ownerId: -1, scope: { accountId: 'account1', sessionId: 'session1' }, path: 'deck/1.html', html: '<p>hi</p>', width: 640, height: 360 }])
+  const largeHtml = `<img src="data:image/png;base64,${'A'.repeat(5 * 1024 * 1024)}">`
+  const large = await mcp.callTool({ name: 'render_html', arguments: { session_id: 'session1', path: 'poster/index.html', html: largeHtml, width: 1080, height: 1440 } })
+  assert.deepEqual(large.structuredContent.result, { data_url: 'data:image/jpeg;base64,AAAA' })
+  assert.equal(renders[1].html.length, largeHtml.length, 'render accepts an inlined poster payload larger than the generic 4 MiB MCP default')
   await assert.rejects(mcp.callTool({ name: 'render_html', arguments: { session_id: '../x', path: 'a', html: '', width: 640, height: 360 } }), /invalid_render_request/)
   await assert.rejects(mcp.callTool({ name: 'render_html', arguments: { session_id: 's', path: 'a', html: '', width: 20000, height: 360 } }), /invalid_preview_bounds/)
   account = null

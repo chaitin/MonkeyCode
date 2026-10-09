@@ -374,14 +374,24 @@ export class DesignCanvasService {
       const height = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
       const prototypePages = designType === 'prototype' ? current.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') : []
       const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
+      // A poster's first HTML node is the transparent text overlay. Refuse the generic
+      // single-HTML path so a missed workflow route cannot silently flatten the poster.
+      const firstPosterHtml = design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
+      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' ? prototypeX : input.x ?? 0
+      const y = designType === 'slide_deck' || designType === 'prototype' ? 0 : input.y ?? 0
+      if (firstPosterHtml) {
+        if (input.passThrough !== true) throw new CanvasError('poster_text_layer_required')
+        const background = current.nodes.some(node => node.type === 'image' && node.x === x && node.y === y && node.width === width && node.height === height)
+        if (!background) throw new CanvasError('poster_background_required')
+      }
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
         title: input.title?.trim() || 'HTML',
         // Multipage artifacts must remain individually visible on the infinite canvas.
         // Ignore model-supplied coordinates so repeated x/y values cannot stack pages.
-        x: designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' ? prototypeX : input.x ?? 0,
-        y: designType === 'slide_deck' || designType === 'prototype' ? 0 : input.y ?? 0,
+        x,
+        y,
         width,
         height,
         contentWidth: width,
@@ -530,12 +540,19 @@ export class DesignCanvasService {
 
   async commitHtml(sessionId: string, nodeId: string, allowDuplicate = false): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
     const location = await this.location(sessionId)
+    const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
       const entry = this.canvases.commitHtmlArtifact(location, nodeId)
       const document = this.canvases.get(location)
       const node = document.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
+      const firstHtml = document.nodes.find(candidate => candidate.type === 'html')
+      if (design.initialArtifactType === 'poster' && firstHtml?.id === node.id) {
+        if (!node.passThrough) throw new CanvasError('poster_text_layer_required')
+        const background = document.nodes.some(candidate => candidate.type === 'image' && candidate.x === node.x && candidate.y === node.y && candidate.width === node.width && candidate.height === node.height)
+        if (!background) throw new CanvasError('poster_background_required')
+      }
       if (location.designType === 'prototype' && !allowDuplicate) {
         const content = normalizedPrototypeHtml(readFileSync(entry, 'utf8'))
         const duplicate = document.nodes.find(candidate => {

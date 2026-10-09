@@ -43,7 +43,7 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     const iframe = container.querySelector('iframe') as HTMLIFrameElement
     const frameDocument = iframe.contentDocument!
     frameDocument.open()
-    frameDocument.write('<!doctype html><html><head></head><body><div data-monkeyai-element="0"><span data-monkeyai-element="1"><em data-monkeyai-element="2">岭南</em></span></div></body></html>')
+    frameDocument.write('<!doctype html><html><head></head><body style="pointer-events:none"><div data-monkeyai-element="0"><span data-monkeyai-element="1" style="pointer-events:none!important"><em data-monkeyai-element="2">岭南</em></span></div></body></html>')
     frameDocument.close()
     const span = frameDocument.querySelector('span') as HTMLElement
     Object.defineProperty(iframe, 'clientWidth', { configurable: true, value: 400 })
@@ -54,6 +54,9 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     Object.defineProperty(span, 'offsetTop', { configurable: true, value: 50 })
     span.getBoundingClientRect = () => ({ x: 100, y: 50, left: 100, top: 50, right: 200, bottom: 90, width: 100, height: 40, toJSON: () => ({}) })
     await React.act(async () => iframe.dispatchEvent(new dom.window.Event('load')))
+    assert.equal(frameDocument.body.style.getPropertyValue('pointer-events'), 'auto', '编辑态应恢复穿透层根节点的指针命中')
+    assert.equal(span.style.getPropertyValue('pointer-events'), 'auto', '编辑态应覆盖元素自身的 pointer-events:none')
+    assert.equal(span.style.getPropertyPriority('pointer-events'), 'important')
     await React.act(async () => span.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 50, clientY: 40 })))
 
     const panel = dom.window.document.body.querySelector('.html-element-editor') as HTMLElement

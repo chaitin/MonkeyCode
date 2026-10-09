@@ -35,6 +35,23 @@ test('selected design system materializes the complete bundled OpenDesign packag
   assert.throws(() => materializeDesignSystem(root, { ...ref, version: 'catalog-stale' }), /catalog_or_has_changed/)
 })
 
+test('an initial poster task mandates the poster workflow and layered delivery', t => {
+  const cwd = temporary(t)
+  const state = initializeDesignTask(cwd, 'poster-session', {
+    designType: 'image',
+    designTypeSource: 'user',
+    initialArtifactType: 'poster',
+    templateRef: null,
+    designSystemRef: null,
+    mediaModelId: null,
+  })
+  const task = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /initial `poster` task.*before calling any media or Canvas write tool.*load the `canvas-workflow` skill with Skill.*select its `poster` route with Workflow/s)
+  assert.match(task, /independent image background.*transparent HTML text overlay.*`pass_through=true`/s)
+  assert.match(task, /`canvas_capture_preview`.*`include_node_ids`.*`合成海报`/s)
+  assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
+})
+
 test('design task binds materialized style and system files into agent instructions', t => {
   const cwd = temporary(t)
   const styleRef = bundledStyleRef('prototype-quiet-saas')!
