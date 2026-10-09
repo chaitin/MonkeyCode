@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Apple 公证配置、签名证书入口与 Node 私钥解析。
+ * [OUTPUT]: 提供 withNotarizationEnvironment，校验配置并隔离临时私钥。
+ * [POS]: 发行预检与打包共用的公证边界；结束时删除临时密钥文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createPrivateKey } from 'node:crypto'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +15,11 @@ export async function withNotarizationEnvironment(run, source = process.env, tem
   const key = source.APPLE_API_KEY_P8?.trim()
   const keyId = source.APPLE_API_KEY_ID?.trim()
   const issuer = source.APPLE_API_ISSUER?.trim()
-  if (!key && !keyId && !issuer) return run(env)
+  if (!key && !keyId && !issuer) {
+    const legacy = [source.APPLE_ID, source.APPLE_APP_SPECIFIC_PASSWORD, source.APPLE_TEAM_ID].map(value => Boolean(value?.trim()))
+    if (legacy.some(Boolean) && !legacy.every(Boolean)) throw new Error('邮箱公证需要同时配置 APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD 和 APPLE_TEAM_ID。')
+    return run(env)
+  }
   if (!key || !keyId || !issuer) throw new Error('API Key 公证需要同时配置 APPLE_API_KEY_P8、APPLE_API_KEY_ID 和 APPLE_API_ISSUER。')
   if (!/^[A-Z0-9]{10}$/.test(keyId)) throw new Error('APPLE_API_KEY_ID 应为 Apple 提供的 10 位大写字母或数字。')
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(issuer)) throw new Error('APPLE_API_ISSUER 应为团队密钥页面上的 Issuer ID（UUID）。')

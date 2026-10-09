@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖公证环境、CI 打包入口与临时子进程替身。
+ * [OUTPUT]: 验证配置校验、密钥生命周期、参数转发和失败退出码。
+ * [POS]: CI 发行执行边界回归；所有密钥均为测试生成的数据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
@@ -86,6 +92,7 @@ test('the CI entry forwards build arguments and exit codes while cleaning the ke
   mkdirSync(scratch)
   copyFileSync(new URL('./package-ci.mjs', import.meta.url), join(scripts, 'package-ci.mjs'))
   copyFileSync(new URL('./notarization.mjs', import.meta.url), join(scripts, 'notarization.mjs'))
+  copyFileSync(new URL('./package-config.mjs', import.meta.url), join(scripts, 'package-config.mjs'))
   writeFileSync(join(scripts, 'package.mjs'), `
     import { existsSync, writeFileSync } from 'node:fs';
     writeFileSync(process.env.MONKEYAI_NOTARIZATION_REPORT, JSON.stringify({ args: process.argv.slice(2), keyFile: process.env.APPLE_API_KEY, keyExists: existsSync(process.env.APPLE_API_KEY), hasRawKey: Object.hasOwn(process.env, 'APPLE_API_KEY_P8'), hasAppleId: Object.hasOwn(process.env, 'APPLE_ID') }));
@@ -93,7 +100,7 @@ test('the CI entry forwards build arguments and exit codes while cleaning the ke
   `)
   for (const exitCode of [0, 7]) {
     const report = join(root, 'report.json')
-    const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), '--mac', '--arm64'], { encoding: 'utf8', env: { ...process.env, ...credentials, APPLE_ID: 'legacy@example.invalid', RUNNER_TEMP: scratch, MONKEYAI_NOTARIZATION_REPORT: report, MONKEYAI_NOTARIZATION_EXIT: String(exitCode) } })
+    const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), '--mac', '--arm64'], { encoding: 'utf8', env: { ...process.env, ...credentials, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', APPLE_ID: 'legacy@example.invalid', RUNNER_TEMP: scratch, MONKEYAI_NOTARIZATION_REPORT: report, MONKEYAI_NOTARIZATION_EXIT: String(exitCode) } })
     assert.ifError(child.error)
     assert.equal(child.status, exitCode, child.stderr)
     const result = JSON.parse(readFileSync(report, 'utf8'))
@@ -105,4 +112,12 @@ test('the CI entry forwards build arguments and exit codes while cleaning the ke
     assert.deepEqual(readdirSync(scratch), [])
     assert.ok(!(child.stdout + child.stderr).includes(privateKey))
   }
+})
+
+test('incomplete Apple ID notarization is rejected before executing the build', async t => {
+  const root = temporary(t)
+  for (const source of [{ APPLE_ID: 'fixture@example.test' }, { APPLE_TEAM_ID: 'TEAM123456' }, { APPLE_ID: 'fixture@example.test', APPLE_APP_SPECIFIC_PASSWORD: 'fixture' }]) {
+    await assert.rejects(withNotarizationEnvironment(() => assert.fail('partial credentials must not reach packaging'), source, root), /同时配置 APPLE_ID/)
+  }
+  assert.deepEqual(readdirSync(root), [])
 })

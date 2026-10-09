@@ -16,7 +16,7 @@
 - `env.d.ts`：实现 env.d 的模块边界。
 - `fonts.ts`：实现 fonts 的模块边界；入口 parseMacFonts、listSystemFonts。
 - `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
-- `html-preview-host.ts`：实现 html-preview-host 的模块边界；入口 MAX_PREVIEWS_PER_OWNER、HtmlPreviewHost。
+- `html-preview-host.ts`：隔离 HTML 预览与离屏截图；高分辨率截图失败时回退，使用共享预览错误码。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
 - `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储。

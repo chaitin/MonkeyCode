@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 RPC 传输、真实管道与显式并发同步。
+ * [OUTPUT]: 验证阻塞写入的取消和超时、迟到回复的唯一归属。
+ * [POS]: 引擎传输边界回归；先确认写入开始，再验证写锁等待。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package engine
 
 import (
@@ -9,9 +15,21 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+type observedPipeWriter struct {
+	*os.File
+	started chan struct{}
+	once    sync.Once
+}
+
+func (w *observedPipeWriter) Write(data []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	return w.File.Write(data)
+}
 
 // 引擎不读 stdin、管道写满时，请求的写入会阻塞：超时与取消必须也盖住写入阶段，等写锁的后一个请求也一样，
 // 不然拿着写锁的请求永远不返回，后面的取消也发不出去。写入最终完成时每条请求仍是完整的一行。
@@ -22,27 +40,41 @@ func TestCallGivesUpWhenTheEnginePipeIsBlocked(t *testing.T) {
 	}
 	defer reader.Close()
 	defer writer.Close()
-	r := &rpc{cmd: &exec.Cmd{}, stdin: writer, pending: map[int64]*pending{}, exited: make(chan struct{}), onExchange: func(Exchange) {}, onNotification: func(string, json.RawMessage, json.RawMessage) {}, onStderr: func(string) {}, onExit: func(int) {}}
+	observed := &observedPipeWriter{File: writer, started: make(chan struct{})}
+	r := &rpc{cmd: &exec.Cmd{}, stdin: observed, pending: map[int64]*pending{}, exited: make(chan struct{}), onExchange: func(Exchange) {}, onNotification: func(string, json.RawMessage, json.RawMessage) {}, onStderr: func(string) {}, onExit: func(int) {}}
 	// 一条比管道缓冲区大得多的请求：没人读，写到一半就堵住
 	big := strings.Repeat("x", 4<<20)
-	call := func(method string, params map[string]any) (time.Duration, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-		defer cancel()
-		started := time.Now()
-		_, err := r.call(ctx, method, params, "", callOptions{timeout: 30 * time.Millisecond})
-		return time.Since(started), err
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.call(ctx, "session/sendMessage", map[string]any{"message": big}, "", callOptions{})
+		done <- err
+	}()
+	// 序列化可能超过请求超时；必须先确认写锁已被占用，不能依赖 goroutine 调度顺序。
+	select {
+	case <-observed.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first request never started writing to the pipe")
 	}
-	took, err := call("session/sendMessage", map[string]any{"message": big})
-	if err == nil || took > 500*time.Millisecond {
-		t.Fatalf("the blocked write returned after %v with %v; it must give up within its timeout", took, err)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the blocked write returned %v after cancellation", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("cancellation did not release the caller blocked on the pipe")
 	}
 	// 写锁还被堵住的那次拿着：后面的取消也要在自己的超时内返回，而不是等那次写完
-	took, err = call("session/cancel", map[string]any{"session_id": "s"})
+	started := time.Now()
+	_, err = r.call(context.Background(), "session/cancel", map[string]any{"session_id": "s"}, "", callOptions{timeout: 30 * time.Millisecond})
+	took := time.Since(started)
 	if err == nil || took > 500*time.Millisecond {
 		t.Fatalf("a call waiting for the write lock returned after %v with %v", took, err)
 	}
 	var timeoutErr *TimeoutError
-	if !errors.As(err, &timeoutErr) && !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.As(err, &timeoutErr) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	r.mu.Lock()

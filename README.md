@@ -44,13 +44,13 @@ pnpm package:mac   # macOS 的 dmg 和 zip，默认当前机器架构
 
 在工作区「浏览器 → 系统浏览器」或「设置 → 浏览器」点击「开始连接」，按引导安装扩展后，即可在对话中让 MonkeyAI 使用已登录的网页。「AI 使用的网页」可以查看、暂停或停止网页操作。开发和发行版本使用独立的扩展身份，安装及验证步骤见 [浏览器控制](docs/BROWSER-CONTROL.md)，架构、接口与实施路线见 [技术方案](docs/BROWSER-CONTROL-PLAN.md)。
 
-本机没有签名证书、也不需要更新源时：
+本机没有签名证书、也不需要更新源时，生成目录用于测试：
 
 ```bash
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package --no-update
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package --dir
 ```
 
-打包一开始就检查 `MONKEYAI_UPDATE_BASE_URL`；没有它的包收不到自动更新，所以本地试装要用 `--no-update` 明说。
+打包一开始就检查 `MONKEYAI_UPDATE_BASE_URL`。Windows、Linux 的本地试装包可使用 `--no-update`；macOS 未签名测试使用 `--dir`，正式安装包必须签名。
 
 ### 版本号与产物名
 
@@ -127,10 +127,11 @@ https://updates.example.com/
 更新日志默认读取 `release-notes/<版本>.md`，打包后嵌入更新索引的 `releaseNotes`。也可用 `MONKEYAI_RELEASE_NOTES` 指定文件。
 配置了真实更新根目录的构建必须有日志，防止误发空白或其他版本的内容。
 
-GitHub Actions 使用仓库变量 `MONKEYAI_UPDATE_BASE_URL`。签名通过 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`、
-`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets 配置；macOS 公证使用 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。
+GitHub Actions 优先读取仓库 Secret `MONKEYAI_UPDATE_BASE_URL`，兼容同名 Variable；两者同时配置时 Secret 优先。签名通过 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`、
+`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets 配置。macOS 公证使用 `APPLE_API_KEY_P8`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER`，或完整的 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。
 macOS 要发布可自动升级的版本，不能继续使用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 的未签名测试流程。
-缺少证书的平台照常出未签名包并写入更新源；未签名包的更新只有 sha512 校验，没有发布者校验，更新目录的写权限要管好。artifact 包含 `updates/` 和 `SHA256SUMS-*.txt`。
+macOS 发行必须配置正式 Developer ID 签名。Windows 证书可选；未签名包的更新只有 sha512 校验，没有发布者校验。artifact 包含 `updates/` 和 `SHA256SUMS-*.txt`。
+tag 工作流在安装依赖前检查版本、更新根地址、签名和公证配置；预检与打包使用同一份环境映射。该流程只归档 artifact，不部署更新服务器。
 除了 tag 触发的打包，`ci.yml` 会在每个 PR 和 main 的每次推送上运行类型检查与全部测试。
 
 版本比较按 semver，所以 `26.904.2` 之后只能发更大的号；灰度可在 `latest*.yml` 里加 `stagingPercentage`。
@@ -143,14 +144,14 @@ macOS 要发布可自动升级的版本，不能继续使用 `CSC_IDENTITY_AUTO_
 pnpm package:linux                               # Linux x64：AppImage + deb
 pnpm package -l --x64                             # 同上；--linux 也可以
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package:win # Windows x64
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package:mac # macOS，默认本机架构
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --x64 # 指定 Intel Mac
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package -m --arm64 # 指定 Apple Silicon Mac
+pnpm package:mac                                 # macOS，默认本机架构；需要正式签名
+pnpm package -m --x64                            # 指定 Intel Mac
+pnpm package -m --arm64                          # 指定 Apple Silicon Mac
 pnpm package -l --x64 --dir                       # 只生成未封装的安装目录
 pnpm package -l --x64 --no-update                 # 不配更新源的本地试装包
 ```
 
-上面这些命令都要先设置 `MONKEYAI_UPDATE_BASE_URL`，或者按最后一行显式声明这次不要更新源。
+发行包需要设置 `MONKEYAI_UPDATE_BASE_URL`。`--dir` 和 `--no-update` 仅用于本地测试，tag 流程不接受这两个参数。
 一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go。OhMyAgent 已作为 `vendor/ohmyagent`
 子模块锁定到经过验证的 commit，首次使用先运行 `git submodule update --init --recursive`，或克隆时加 `--recurse-submodules`。
 默认构建要求子模块干净且与记录的版本一致；高级开发可通过 `MONKEYAI_OHMYAGENT_SRC` 使用独立源码，改动版本标记为 `-dirty`。

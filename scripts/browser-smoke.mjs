@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Web 预览夹具、Vite 与桌面浏览器烟测入口。
+ * [OUTPUT]: 启动预览服务，执行真实浏览器验收并转发退出状态。
+ * [POS]: 根目录浏览器烟测入口；结束时关闭临时预览服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'

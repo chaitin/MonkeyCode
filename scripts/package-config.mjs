@@ -1,0 +1,68 @@
+/**
+ * [INPUT]: 依赖 Node 参数解析与构建环境变量，无第三方依赖。
+ * [OUTPUT]: 提供打包参数、环境规范化、更新地址与发行环境校验。
+ * [POS]: 预检与打包共用的配置规则；可在安装依赖之前执行。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { parseArgs } from 'node:util'
+
+export function packageEnvironment(environment = process.env) {
+  const env = { ...environment }
+  // CI 缺失的 Secret 会变成空串；electron-builder 会把空 CSC_LINK 当成文件路径。
+  for (const key of ['CSC_LINK', 'CSC_INSTALLER_LINK']) {
+    if (env[key]?.trim() === '') delete env[key]
+  }
+  return env
+}
+
+export function parsePackageArgs(args, host = process) {
+  const { values } = parseArgs({ args, options: {
+    linux: { type: 'boolean', short: 'l' },
+    mac: { type: 'boolean', short: 'm' },
+    win: { type: 'boolean', short: 'w' },
+    x64: { type: 'boolean' },
+    arm64: { type: 'boolean' },
+    dir: { type: 'boolean' },
+    'no-update': { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  } })
+  const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
+  const architectures = ['x64', 'arm64'].filter(name => values[name])
+  if (platforms.length > 1 || architectures.length > 1) throw new Error('一次指定一个平台和架构，例如 pnpm package -l --x64。')
+  const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
+  const arch = architectures[0] ?? host.arch
+  if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
+  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help) }
+}
+
+// 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
+// 而这件事要等用户装完才看得出来。所以除了本地试装，打包一开始就要求把更新根目录交出来。
+export function resolveUpdateFeed(base, target) {
+  // CI 里未配置的仓库变量会变成空串，跟没写一样，不能当成配置过。
+  const configured = base?.trim()
+  if (configured) return updateFeedUrl(configured, target)
+  if (!target.dir && !target.noUpdate) throw new Error('未设置 MONKEYAI_UPDATE_BASE_URL，安装包只会带占位更新地址，装上之后永远收不到更新。\n发布请指定更新根目录：MONKEYAI_UPDATE_BASE_URL=https://updates.example.com pnpm package…\n确实只是本地试装，用 --no-update 或 --dir。')
+  console.log('[package] 未设置 MONKEYAI_UPDATE_BASE_URL：产物带占位更新地址，只能本地试装，不能分发')
+  return undefined
+}
+
+export function updateFeedUrl(base, { os, arch }) {
+  if (!base) return undefined
+  const url = new URL(base)
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || url.search || url.hash) {
+    throw new Error('MONKEYAI_UPDATE_BASE_URL 应为不含凭据、查询参数的 HTTPS 根目录；本机测试可用 http://127.0.0.1。')
+  }
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${os}/${arch}/`
+  return url.href
+}
+
+/** CI 发行入口使用显式证书；本地打包仍可使用系统钥匙串。 */
+export function validateReleaseEnvironment(environment, target) {
+  if (target.dir || target.noUpdate) throw new Error('tag 发行不接受 --dir 或 --no-update；本地试装请使用 pnpm package。')
+  const feed = resolveUpdateFeed(environment.MONKEYAI_UPDATE_BASE_URL, target)
+  if (target.os === 'mac' && !environment.CSC_LINK?.trim()) {
+    throw new Error('macOS 发行需要配置 MAC_CSC_LINK；证书有密码时同时配置 MAC_CSC_KEY_PASSWORD。安装包必须使用正式 Developer ID 签名。')
+  }
+  return feed
+}

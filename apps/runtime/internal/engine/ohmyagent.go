@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供引擎调用和类型化生命周期事件。
+ * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；新建与恢复共享初始化预算。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,10 +26,10 @@ const (
 	readyTimeout = 20 * time.Second
 	// 取消、销毁、切模式、审批回复：引擎假死时不能拖住关停和界面
 	quickTimeout = 5 * time.Second
-	// 新建会话、资源更新与查询：可能要准备资源包，给得宽一些；发消息不设超时，靠取消结束
+	// 资源更新与查询；发消息不设超时，靠取消结束。
 	slowTimeout = 30 * time.Second
-	// 恢复会话：要重建上下文、拉起 MCP 子进程、和连接器握手，网络慢时远不止 30 秒
-	resumeTimeout = 120 * time.Second
+	// 新建与恢复都要校验专家资源并初始化工具；调用方的 context 仍限定剩余总预算。
+	sessionInitTimeout = 120 * time.Second
 	// 手动压缩要跑一次完整的摘要模型调用
 	compactTimeout = 180 * time.Second
 	// 引擎自身 shutdownGrace 是 5s，宿主预算要严格大于它
@@ -437,10 +437,7 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 	}
 	timeout := e.opts.CreateTimeout
 	if timeout <= 0 {
-		timeout = slowTimeout
-		if params.Resume != "" {
-			timeout = resumeTimeout
-		}
+		timeout = sessionInitTimeout
 	}
 	id := params.Resume
 	if id == "" {

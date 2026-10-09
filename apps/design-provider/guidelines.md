@@ -10,5 +10,6 @@
 子模块：
 
 - [src/guidelines.md](src/guidelines.md)
+- [test/guidelines.md](test/guidelines.md)
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

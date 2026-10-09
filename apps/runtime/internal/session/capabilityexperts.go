@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力清单声明、本机专家目录与资源包发布函数。
+ * [OUTPUT]: 将校验后的能力专家加入资源目录，保留读取或发布失败原因。
+ * [POS]: Library.Refresh 的专家编译步骤；能力专家不能覆盖同 ID 的账号专家。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (

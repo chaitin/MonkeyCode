@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖引擎子进程的 NDJSON 管道、context 与 UTF-8 修复。
+ * [OUTPUT]: 提供可取消的 RPC 调用、通知及迟到回复分派。
+ * [POS]: 引擎适配器的传输层；写锁保护完整帧，等待表确定回复归属。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package engine
 
 import (

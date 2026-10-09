@@ -1,3 +1,7 @@
+# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、Go 运行时与真实引擎。
+# [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试。
+# [POS]: 日常校验入口；发行配置与公证单测由 test:package 统一覆盖。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
 name: ci
 
@@ -63,9 +67,6 @@ jobs:
 
       - name: Test packaging scripts
         run: pnpm test:package
-
-      - name: Test notarization credentials
-        run: node --test scripts/package-ci.test.mjs
 
       # Go 自己的单测、方法表核对，再让契约套件（假引擎）对 Go 内核跑一遍
       - name: Build and test the Go runtime

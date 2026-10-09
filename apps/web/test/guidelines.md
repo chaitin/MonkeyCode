@@ -15,7 +15,7 @@
 - `billing.test.ts`：回归场景包括：credit display preserves all six digits, signs, large values, and zero。
 - `branding.test.ts`：验证品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复与标题同步。
 - `browser-control-preview.html`：系统浏览器连接界面预览的 HTML 入口。
-- `browser-control-preview.ts`：装配系统浏览器连接界面的预览数据。
+- `browser-control-preview.ts`：装配浏览器连接界面预览；经 MCP 提供会话状态和变化通知，ACP 提供资源开关。
 - `browser-control-ui.test.ts`：回归场景包括：connecting opens installation, and checking queries the host without claiming an unconnected browser is ready。
 - `browser-pane.test.ts`：回归场景包括：design preview refreshes stay on the preview tab while the user edits a new tab address。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。
@@ -104,6 +104,6 @@
 - `workspace-files.test.ts`：回归场景包括：workspace paths produce clickable ancestors and retain workspace boundaries across platforms。
 - `workspace-layout.test.ts`：验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
 
-`helpers/` 提供源码加载、DOM 和运行时替身。
+[helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖契约运行时、设计能力与本地控制面、渲染和媒体替身。
+ * [OUTPUT]: 提供已注册能力且专家目录就绪的设计会话测试夹具。
+ * [POS]: 设计能力跨进程测试的组合入口；显式等待专家发布，不依赖请求时序。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +16,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { ACCESS_TOKEN, GATEWAY_KEY, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
 import { launchRuntime } from '../../../packages/contract/src/launch.ts'
 import type { Wire } from '../../../packages/contract/src/wire.ts'
-import { DesignCapability } from '../src/capability.ts'
+import { BUILTIN_DESIGN_EXPERT_ID, DesignCapability } from '../src/capability.ts'
 
 // 设计能力的黑盒夹具：真 runtime（Go 内核 + 假引擎）+ 回环地址上的控制面替身 + 一个假的渲染能力；设计能力经 WebSocket 连 /acp 注册，
 // 界面经 /cap 用 MCP 调它，引擎的工具调用直接打到它登记在会话配置里的地址。
@@ -130,6 +136,11 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   await watcher.init()
   const revision = async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).revision
   await eventually(async () => (await watcher.agent.request<CapabilitiesSnapshot>(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'design'), 'design capability registration')
+  // 能力清单可见时，专家目录可能仍在发布；建会话前等待界面实际使用的专家视图。
+  await eventually(async () => {
+    const view = await watcher.agent.request<{ expertSummaries: { id: string }[] }>(M.configGet.name, {})
+    return view.expertSummaries.some(expert => expert.id === BUILTIN_DESIGN_EXPERT_ID)
+  }, 'design expert publication')
   /** 像 main 重启设计能力进程那样：旧的断开，新的注册上来（新凭据） */
   const restartDesign = async () => {
     const before = await revision()

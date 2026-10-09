@@ -70,7 +70,11 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 
 同一组织下的仓库也不会共享默认 `GITHUB_TOKEN` 的权限；该 token 只覆盖包含工作流的仓库。参见 [GitHub token 权限说明](https://docs.github.com/en/actions/concepts/security/github_token) 和 [checkout 私有仓库说明](https://github.com/actions/checkout#checkout-multiple-repos-private)。
 
-配置入口：[仓库 Actions secrets](https://github.com/chaitin/MonkeyAI/settings/secrets/actions)。实际更新源用仓库 Actions variable `MONKEYAI_UPDATE_BASE_URL` 指定：这个变量没配（或配成空值）时，tag 触发的打包会在编译开始前就失败，而不是发出一批永远收不到更新的安装包。签名与公证仍使用 README 中列出的 secrets；未配置签名时生成未签名包，更新源照常写入。
+配置入口：[仓库 Actions secrets](https://github.com/chaitin/MonkeyAI/settings/secrets/actions)。更新根地址优先读取 Secret `MONKEYAI_UPDATE_BASE_URL`，兼容同名 Actions Variable；两者同时存在时 Secret 优先。已有 Secret 无需搬到 Variables。
+
+tag 工作流在安装依赖前运行 `scripts/release-preflight.mjs`，校验版本、发布说明、更新根地址和平台签名、公证配置。预检与打包复用同一份环境映射。缺少或错误的配置会直接停止该平台构建，错误信息不输出 Secret 内容。
+
+macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提供 `MAC_CSC_LINK`；证书有密码时同时配置 `MAC_CSC_KEY_PASSWORD`。Windows 的 `WIN_CSC_LINK` 可选。Apple API Key 公证需要三个字段完整；邮箱方式需要 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 完整。只配置签名证书时不执行公证。tag 流程不接受本地试装参数 `--no-update` 或 `--dir`。
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 隔离视图、HTML 资源协议、快捷键转发与共享错误码。
+ * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图和视图回收。
+ * [POS]: 主进程 HTML 预览宿主；高分辨率截图失败时回退到 capturePage。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BrowserWindow, WebContentsView, nativeImage, session, type NativeImage, type WebContents } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
@@ -33,7 +39,7 @@ async function captureHighResolution(contents: WebContents, width: number, heigh
       captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: CAPTURE_SCALE },
     }) as { data?: string }
-    if (!result.data) throw new Error('empty_capture')
+    if (!result.data) throw new Error(ErrorCode.htmlPreviewUnavailable)
     return nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
   } catch {
     return contents.capturePage({ x: 0, y: 0, width, height })

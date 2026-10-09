@@ -1,4 +1,9 @@
-// Development-only visual fixture. No real browser or account is connected.
+/**
+ * [INPUT]: 依赖真实浏览器控制界面、ACP/MCP 预览传输与宿主替身。
+ * [OUTPUT]: 渲染浏览器连接和会话操作的可视化验收页面。
+ * [POS]: 浏览器烟测的界面夹具；状态经 MCP 读取和推送，不连接真实账号。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createElement, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
@@ -6,11 +11,11 @@ import { Toaster } from '@monkeyai/ui/components/sonner'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import type { BrowserHostStatus, BrowserSessionState } from '@monkeyai/protocol/browser'
-import { BROWSER_TOOL_NAMES } from '@monkeyai/protocol/browser'
+import { BROWSER_EXTENSION_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_MCP_NAME } from '@monkeyai/protocol/browser'
 import '../src/app/styles.css'
-import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 
-const hostState: BrowserHostStatus = { available: true, instance: 'preview', stateVersion: 1, registered: true, extensionId: 'preview', connections: [{ id: 'browser', installationId: 'fixture', browser: 'Google Chrome', version: '1.0.0', connectedAt: Date.now(), protocol: 3, tools: BROWSER_TOOL_NAMES }] }
+const hostState: BrowserHostStatus = { available: true, instance: 'preview', stateVersion: 1, registered: true, extensionId: 'preview', connections: [{ id: 'browser', installationId: 'fixture', browser: 'Google Chrome', version: '1.0.0', connectedAt: Date.now(), protocol: 3, tools: BROWSER_EXTENSION_TOOL_NAMES }] }
 const sessionState: BrowserSessionState = { sessionId: 'preview-session', instance: 'preview', stateVersion: 1, available: true, enabled: false, mode: 'auto', tabs: [] }
 const preview = new URLSearchParams(location.search)
 const scenario = preview.get('scenario')
@@ -18,9 +23,9 @@ hostState.extensionPath = '/Applications/MonkeyAI.app/Contents/Resources/browser
 if (scenario === 'setup' || scenario === 'install') { hostState.connections = []; hostState.registered = scenario === 'install' }
 if (scenario === 'ready') sessionState.enabled = true
 const listeners = new Set<(state: BrowserHostStatus) => void>()
-const runtime = installPreviewRuntime(request => {
+installPreviewRuntime(request => {
   if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
-  if (request.method === '_monkeyai/session/browser/state') return structuredClone(sessionState)
+  if (request.method === '_monkeyai/capabilities/list') return { revision: 1, capabilities: [] }
   if (request.method === '_monkeyai/session/resources/set') {
     sessionState.enabled = request.params.change.enabled
     // The agent reaches for a page as soon as it has the tools.
@@ -29,10 +34,14 @@ const runtime = installPreviewRuntime(request => {
   } else if (request.method === 'session/set_mode') { sessionState.mode = request.params.modeId; changed() }
   return {}
 })
+const capability = installPreviewCapability(BROWSER_UI_MCP_NAME, (name, args) => {
+  if (name !== 'browser_state' || args.session_id !== sessionState.sessionId) throw new Error('Unexpected preview browser request')
+  return structuredClone(sessionState)
+})
 function changed() {
   hostState.stateVersion++; sessionState.stateVersion++
   for (const listener of listeners) listener(structuredClone(hostState))
-  runtime.notify('_monkeyai/session/browser/changed', structuredClone(sessionState))
+  capability.notify(BROWSER_UI_CHANGED, { sessionId: sessionState.sessionId })
 }
 window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',

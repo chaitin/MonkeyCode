@@ -1,5 +1,9 @@
+# [INPUT]: 依赖版本 tag、锁定引擎、更新根地址及平台签名与公证配置。
+# [OUTPUT]: 构建并校验四个平台安装包，上传 artifact。
+# [POS]: tag 发行入口；依赖安装前校验配置，不部署更新服务器。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
-# 配置签名 secrets 后生成签名的发布包；未配置时生成未签名包，更新源照常写入。
+# 正式发行必须配置更新根地址；macOS 必须签名，Windows 签名可选。
 name: desktop
 
 on:
@@ -53,16 +57,28 @@ jobs:
         with:
           cache: true
 
-      - name: Verify release tag and notes
-        shell: bash
-        run: node scripts/verify-release.mjs "$GITHUB_REF_NAME"
-
       - name: Verify pinned engine source
         id: engine
         shell: bash
         run: |
           revision="$(node scripts/engine-source.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release configuration
+        shell: bash
+        env: &release_environment
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY_P8: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+          MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
+          MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
+        run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }}
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -91,9 +107,6 @@ jobs:
       - name: Test packaging entry
         run: pnpm test:package
 
-      - name: Test notarization credentials
-        run: node --test scripts/package-ci.test.mjs
-
       # 桌面端的能力进程测试起的是 Go 内核，先把它编出来
       - name: Test desktop
         shell: bash
@@ -102,18 +115,7 @@ jobs:
           pnpm --filter @monkeyai/desktop test
 
       - name: Build and package
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
-          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_API_KEY_P8: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
-          APPLE_API_KEY_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
-          MONKEYAI_UPDATE_BASE_URL: ${{ vars.MONKEYAI_UPDATE_BASE_URL }}
-          MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
+        env: *release_environment
         run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }}
 
       # 配了 Windows 证书时，主程序、Resources/bin 下的三个 Go 二进制和安装包都必须带有效的 Authenticode 签名：

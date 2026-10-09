@@ -19,7 +19,7 @@
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
-- `browser-smoke.mjs`：实现 browser-smoke 的模块边界。
+- `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证 chrome-login 的行为。

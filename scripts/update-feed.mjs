@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖打包产物、发布说明、YAML 与 semver。
+ * [OUTPUT]: 提供发布说明读取、更新地址导出与更新文件整理。
+ * [POS]: 构建后的更新目录校验器；地址规则由 package-config 定义。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+export { updateFeedUrl } from './package-config.mjs'
 import { createHash } from 'node:crypto'
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -35,17 +42,6 @@ export function releaseNotesHistory(project, targetVersion, currentNotes) {
   const current = Array.isArray(currentNotes) ? currentNotes.find(entry => entry?.version === targetVersion)?.note : currentNotes
   if (typeof current === 'string' && current.trim()) notes.set(targetVersion, current.trim())
   return [...notes].sort(([a], [b]) => rcompare(a, b)).map(([version, note]) => ({ version, note }))
-}
-
-export function updateFeedUrl(base, { os, arch }) {
-  if (!base) return undefined
-  const url = new URL(base)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || url.search || url.hash) {
-    throw new Error('MONKEYAI_UPDATE_BASE_URL 应为不含凭据、查询参数的 HTTPS 根目录；本机测试可用 http://127.0.0.1。')
-  }
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${os}/${arch}/`
-  return url.href
 }
 
 export function stageUpdateFeed(project, target) {

@@ -1,5 +1,9 @@
-// Real Chrome for Testing + production extension + native helper + authenticated
-// MCP. Uses a disposable profile, a unique native host name and a renamed helper.
+/**
+ * [INPUT]: 依赖真实 Chrome、浏览器扩展、Native Host 与已认证的 MCP 服务。
+ * [OUTPUT]: 验证扩展工具和桌面控制界面，保存截图与失败诊断。
+ * [POS]: 浏览器端到端验收；只要求覆盖扩展工具，宿主内置浏览器由桌面测试验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -14,7 +18,7 @@ import { NativeBrowserBridge } from '../src/main/browser/native-bridge.ts'
 import { BrowserService } from '../src/main/browser/service.ts'
 import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { browserExtensionId } from '../src/main/browser/native-registration.ts'
-import { BROWSER_TOOL_NAMES } from '@monkeyai/protocol/browser'
+import { BROWSER_EXTENSION_TOOL_NAMES } from '@monkeyai/protocol/browser'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const require = createRequire(join(root, 'apps/browser-extension/package.json'))
@@ -123,7 +127,7 @@ const operations = new BrowserOperationStore(join(directory, 'operations'))
 const service = new BrowserService(bridge, () => operations)
 await bridge.start(); await service.start()
 const descriptor = service.activateRuntime('test-account')
-service.register({ sessionId: 'test-session', mode: 'auto', enabled: true, tools: BROWSER_TOOL_NAMES, supportsImages: true })
+service.register({ sessionId: 'test-session', mode: 'auto', enabled: true, tools: BROWSER_EXTENSION_TOOL_NAMES, supportsImages: true })
 let stderr = '', cdp, browser
 const artifacts = resolve(process.env.MONKEYAI_BROWSER_ARTIFACT_DIR ?? join(root, '.cache/browser-tests'), suffix)
 mkdirSync(artifacts, { recursive: true })
@@ -272,8 +276,8 @@ try {
   await tool('browser_snapshot', { tabId: tab.id }, 'paused-read', 'paused')
   await service.control({ accountId: 'test-account', sessionId: 'test-session' }, tab.id, 'resume')
   await tool('browser_snapshot', { tabId: tab.id })
-  assert.deepEqual([...exercisedTools].sort(), [...BROWSER_TOOL_NAMES].sort(), 'every browser tool must run successfully against the real extension')
-  const verified = ['extension connection', 'native messaging', 'MCP identity', 'every browser tool', 'same-origin, nested and cross-process frames', 'dialogs', 'new tabs and ownership', 'scoped immutable upload', 'authenticated managed download and cancellation', 'password filtering', 'input verification', 'closed Shadow DOM', 'deduplication', 'existing login session', 'stale reference rejection', 'pause and resume']
+  assert.deepEqual([...exercisedTools].sort(), [...BROWSER_EXTENSION_TOOL_NAMES].sort(), 'every extension browser tool must run successfully against the real extension')
+  const verified = ['extension connection', 'native messaging', 'MCP identity', 'every extension browser tool', 'same-origin, nested and cross-process frames', 'dialogs', 'new tabs and ownership', 'scoped immutable upload', 'authenticated managed download and cancellation', 'password filtering', 'input verification', 'closed Shadow DOM', 'deduplication', 'existing login session', 'stale reference rejection', 'pause and resume']
   if (process.env.MONKEYAI_BROWSER_PREVIEW_URL) {
     await tool('browser_download', { tabId: tab.id, url: url + 'slow-download', filename: 'revoked-download.bin' })
     await service.control({ accountId: 'test-account', sessionId: 'test-session' }, tab.id, 'revoke')

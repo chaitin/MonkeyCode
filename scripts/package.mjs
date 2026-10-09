@@ -1,55 +1,23 @@
+/**
+ * [INPUT]: 依赖 package-config 的输入校验、各平台构建器与产物校验器。
+ * [OUTPUT]: 提供打包命令、产物验证函数及本地打包入口。
+ * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parseArgs } from 'node:util'
 import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
-import { releaseNotesFile, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
+import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
+import { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 
+export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-export function packageEnvironment(environment = process.env) {
-  const env = { ...environment }
-  // Missing CI secrets become empty strings; electron-builder treats an empty CSC_LINK as a file path.
-  for (const key of ['CSC_LINK', 'CSC_INSTALLER_LINK']) {
-    if (env[key]?.trim() === '') delete env[key]
-  }
-  return env
-}
-
-export function parsePackageArgs(args, host = process) {
-  const { values } = parseArgs({ args, options: {
-    linux: { type: 'boolean', short: 'l' },
-    mac: { type: 'boolean', short: 'm' },
-    win: { type: 'boolean', short: 'w' },
-    x64: { type: 'boolean' },
-    arm64: { type: 'boolean' },
-    dir: { type: 'boolean' },
-    'no-update': { type: 'boolean' },
-    help: { type: 'boolean', short: 'h' },
-  } })
-  const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
-  const architectures = ['x64', 'arm64'].filter(name => values[name])
-  if (platforms.length > 1 || architectures.length > 1) throw new Error('一次指定一个平台和架构，例如 pnpm package -l --x64。')
-  const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
-  const arch = architectures[0] ?? host.arch
-  if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
-  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help) }
-}
-
-// 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
-// 而这件事要等用户装完才看得出来。所以除了本地试装，打包一开始就要求把更新根目录交出来。
-export function resolveUpdateFeed(base, target) {
-  // CI 里未配置的仓库变量会变成空串，跟没写一样，不能当成配置过。
-  const configured = base?.trim()
-  if (configured) return updateFeedUrl(configured, target)
-  if (!target.dir && !target.noUpdate) throw new Error('未设置 MONKEYAI_UPDATE_BASE_URL，安装包只会带占位更新地址，装上之后永远收不到更新。\n发布请指定更新根目录：MONKEYAI_UPDATE_BASE_URL=https://updates.example.com pnpm package…\n确实只是本地试装，用 --no-update 或 --dir。')
-  console.log('[package] 未设置 MONKEYAI_UPDATE_BASE_URL：产物带占位更新地址，只能本地试装，不能分发')
-  return undefined
-}
 
 export function packageCommands(project, target, feedUrl, notesFile) {
   return [
