@@ -80,6 +80,7 @@ interface SessionsState {
   /** 归档或取消归档；归档同时取消置顶 */
   setArchived(id: string, archived: boolean): Promise<void>
   designStyleDecision(id: string, decision: 'selected' | 'skipped', styleRef?: DesignResourceRef): Promise<void>
+  designSystemSet(id: string, designSystemRef?: DesignResourceRef): Promise<void>
   /** 设计能力推来的设计状态（别的窗口做了风格选择） */
   applyDesign(id: string, design: DesignTaskState): void
   /** 重新向设计能力要一次设计状态：通知流断过，断开期间的变化没推过来 */
@@ -550,6 +551,10 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     designStyleDecision: async (id, decision, styleRef) => {
       const design = await designCall<DesignTaskState>('design_style_decision', { sessionId: id, decision, ...(styleRef ? { styleRef } : {}) })
+      patchView(id, view => ({ ...view, design }))
+    },
+    designSystemSet: async (id, designSystemRef) => {
+      const design = await designCall<DesignTaskState>('design_system_set', { sessionId: id, ...(designSystemRef ? { designSystemRef } : {}) })
       patchView(id, view => ({ ...view, design }))
     },
     applyDesign: (id, design) => { if (get().views[id]) patchView(id, view => ({ ...view, design, designPending: false })) },

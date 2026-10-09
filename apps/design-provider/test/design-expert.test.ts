@@ -35,6 +35,9 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.equal(manifest.id, BUILTIN_DESIGN_EXPERT_ID)
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
+  const prompt = readFileSync(join(expertPath, 'prompt.md'), 'utf8')
+  assert.match(prompt, /优先调用.*browser_builtin_open.*回退到浏览器扩展的 `browser_open_tab`/s)
+  assert.match(prompt, /design_await_style_choice.*同一轮等待返回/s)
   const workflowPath = join(expertPath, 'skills', 'canvas-workflow', 'workflow.json')
   assert.equal(existsSync(workflowPath), true)
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {

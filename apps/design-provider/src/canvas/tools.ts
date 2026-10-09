@@ -132,12 +132,19 @@ export class CanvasTools {
     const current = await this.service.styleChoice(sessionId)
     if (current.decision || current.styleRef) return current
     await new Promise<void>((resolve, reject) => {
-      const done = () => { signal.removeEventListener('abort', aborted); resolve() }
-      const aborted = () => { this.styleChoiceWaiters.get(sessionId)?.delete(done); reject(new Error('style_choice_wait_cancelled')) }
+      const remove = () => {
+        const waiters = this.styleChoiceWaiters.get(sessionId)
+        waiters?.delete(done)
+        if (waiters?.size === 0) this.styleChoiceWaiters.delete(sessionId)
+      }
+      const done = () => { remove(); signal.removeEventListener('abort', aborted); resolve() }
+      const aborted = () => { remove(); reject(new Error('style_choice_wait_cancelled')) }
       let waiters = this.styleChoiceWaiters.get(sessionId)
       if (!waiters) this.styleChoiceWaiters.set(sessionId, waiters = new Set())
       waiters.add(done)
       signal.addEventListener('abort', aborted, { once: true })
+      // 选择可能恰好发生在首次读取与 waiter 注册之间；注册后补读一次避免永远悬挂。
+      void this.service.styleChoice(sessionId).then(latest => { if (latest.decision || latest.styleRef) done() }).catch(error => { remove(); signal.removeEventListener('abort', aborted); reject(error) })
     })
     return this.service.styleChoice(sessionId)
   }

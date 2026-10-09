@@ -29,6 +29,7 @@ export const DESIGN_UI_TOOLS = [
   'design_catalog_detail',
   'design_state',
   'design_style_decision',
+  'design_system_set',
   'canvas_get',
   'canvas_apply',
   'canvas_select',

@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type ImageCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
-import { bundledStyleRef } from '../src/catalog/design-resources.ts'
+import { bundledDesignSystemRef, bundledStyleRef } from '../src/catalog/design-resources.ts'
 import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
 import { designSelection } from '../src/task/task.ts'
 import { GATEWAY_KEY, eventually, selection, startDesign, until } from './harness.ts'
@@ -113,7 +113,11 @@ test('prototype style decision is recorded before generation and announced to ev
   const sessionId = await client.newSession(design())
   const ref = bundledStyleRef('prototype-swiss-minimal')!
   await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'selected' }), /style_ref_required/)
+  const waiting = f.agentTool(sessionId, 'monkeyai-canvas', 'design_await_style_choice', {})
   const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
+  const resumed = await waiting
+  assert.equal(resumed.isError, undefined)
+  assert.match(resumed.text ?? '', /selected/)
   assert.equal(selected.styleDecision, 'selected')
   assert.equal(selected.styleRef?.id, ref.id)
   await eventually(() => f.notifications.some(item => item.method === DESIGN_STATE_CHANGED && (item.params.design as DesignTaskState).styleDecision === 'selected'), 'style decision notification')
@@ -139,9 +143,28 @@ test('slide deck style decision is recorded and bound into the task file', async
   assert.match(task, /do not use Bash, find, grep, Glob, ToolSearch/)
   assert.match(task, /Never infer, search for, or construct `skill_root` yourself/)
   assert.match(task, /binding local visual constraint/)
+  assert.match(task, /call `design_await_style_choice` and wait for it to return in the same turn/)
+  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` for each source/)
   const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
   assert.equal(context.styleDecision, 'selected')
   assert.equal(context.styleRef.id, 'deck-bento')
+})
+
+test('design system changes are materialized and survive design state reloads', async t => {
+  const f = await startDesign(t)
+  const client = f.client('design-system-selection')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const ref = bundledDesignSystemRef('apple')!
+  const selected = await f.ui<DesignTaskState>('design_system_set', { sessionId, designSystemRef: ref })
+  assert.equal(selected.designSystemRef?.id, ref.id)
+  const root = join(f.workspace, selected.localDesignPath)
+  const context = JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+  assert.equal(context.designSystemRef.id, ref.id)
+  assert.deepEqual(context.designSystemResources.files, ['DESIGN.md', 'tokens.css', 'components.html'])
+  assert.match(readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8'), /Design System reference: `apple`/)
+  assert.equal((await f.ui<DesignTaskState>('design_state', { sessionId })).designSystemRef?.id, ref.id)
+  assert.equal((await f.ui<DesignTaskState>('design_system_set', { sessionId })).designSystemRef, null)
 })
 
 test('sending from a design session attaches the selected canvas image the interface got from the capability', async (t) => {
