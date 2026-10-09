@@ -211,7 +211,7 @@ export class DesignCanvasService {
     return selection
   }
 
-  async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: CanvasGetResponse['document']['nodes'] }> {
+  async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: Array<CanvasNode & { artifact_path?: string }> }> {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.canvases.get(location))
     const existing = new Set(document.nodes.map(node => node.id))
@@ -219,7 +219,10 @@ export class DesignCanvasService {
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)
-    return { selection, nodes: document.nodes.filter(node => nodeIds.includes(node.id)) }
+    const nodes = document.nodes.filter(node => nodeIds.includes(node.id)).map(node => node.type === 'html'
+      ? { ...node, artifact_path: join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id) }
+      : node)
+    return { selection, nodes }
   }
 
   /** 将当前选区中可作为模型输入的节点解析为附件源；其他节点类型在这里按需扩展。 */

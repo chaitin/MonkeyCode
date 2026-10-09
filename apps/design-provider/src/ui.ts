@@ -172,7 +172,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_position' })
       const result = await canvas.createHtml(sessionId, {
         title: 'HTML 容器', x, y, freeform: true, draft: false, userInitiated: true,
-        content: '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0}body{display:grid;place-items:center;background:#fff;color:#18181b;font-family:Arial,"Microsoft YaHei",sans-serif}.content{text-align:center}.content h1{margin:0 0 12px;font-size:48px}.content p{margin:0;color:#71717a;font-size:20px}</style></head><body><main class="content"><h1>新建 HTML 容器</h1><p>点击“编辑”后选择元素并修改内容</p></main></body></html>',
+        content: '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:transparent}</style></head><body><!-- monkeyai-empty-container --></body></html>',
       })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
