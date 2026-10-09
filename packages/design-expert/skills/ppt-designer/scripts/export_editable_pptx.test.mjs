@@ -14,7 +14,7 @@ test('固定可编辑文本框尺寸，避免 Office 自动改写浏览器布局
   const bundle = Array.from({ length: 4 }, (_, index) => `text${index} autoFit: true,`).join('\n')
   const patched = preserveBrowserTextBounds(bundle)
   assert.equal(patched.includes('autoFit: true,'), false)
-  assert.equal(patched.split('autoFit: false,').length - 1, 4)
+  assert.equal(patched.split("autoFit: false, fit: 'shrink',").length - 1, 4)
   assert.throws(() => preserveBrowserTextBounds('autoFit: true,'), /editable_export_text_layout_hook_unavailable/)
 })
 
@@ -84,6 +84,7 @@ test('按 slide_index 导出原生文字和独立图片', { skip: !chrome || spa
       assert.match(xml, /<p:sp>/, '文字应为原生形状，不是整页截图')
       assert.match(xml, /<p:pic>/, '素材应是独立图片对象')
       assert.doesNotMatch(xml, /<a:spAutoFit\/>/, '文本框不得脱离浏览器测量边界自动伸缩')
+      assert.match(xml, /<a:normAutofit\/>/, 'Office 字体度量导致溢出时应缩小文字而不是覆盖相邻内容')
       assert.doesNotMatch(xml, /裁剪区外文字不应导出/, '页面边界外的元素不得泄漏到 PPT 画布')
     }
     assert.ok(readFileSync(output).length > 1000)

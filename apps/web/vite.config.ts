@@ -12,7 +12,7 @@ function preserveBrowserTextBounds(bundle: string): string {
   const setting = 'autoFit: true,'
   const count = bundle.split(setting).length - 1
   if (count !== 4) throw new Error('editable_export_text_layout_hook_unavailable')
-  return bundle.replaceAll(setting, 'autoFit: false,')
+  return bundle.replaceAll(setting, "autoFit: false, fit: 'shrink',")
 }
 
 function pptxEngine(): Plugin {
