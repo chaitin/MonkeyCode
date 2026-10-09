@@ -3,9 +3,9 @@ import { host } from '@/services/host'
 import { designCall } from '@/services/design'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
-import { exportSlideDeckInBrowser, type PptxExportMode } from './browser-export-pptx'
+import { exportSlideDeckInBrowser, type PptxExportMode, type PptxExportProgress } from './browser-export-pptx'
 
-export type { PptxExportMode } from './browser-export-pptx'
+export type { PptxExportMode, PptxExportProgress } from './browser-export-pptx'
 
 export const canExportSlideDeck = true
 
@@ -33,6 +33,7 @@ export async function exportSlideDeck(input: {
   nodes: HtmlCanvasNode[]
   title?: string
   mode: PptxExportMode
+  onProgress?: (progress: PptxExportProgress) => void
 }): Promise<{ saved: boolean; slideCount: number }> {
   const fileName = `${(input.title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
   if (input.mode === 'image' || host.kind !== 'electron' || typeof host.exportSlideDeck !== 'function') return exportSlideDeckInBrowser({ ...input, fileName })

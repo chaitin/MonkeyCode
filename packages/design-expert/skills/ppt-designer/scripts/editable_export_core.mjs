@@ -21,10 +21,12 @@ export function neutralizeSlideHtml(html) {
 }
 
 export function preserveBrowserTextBounds(bundle) {
-  const setting = 'autoFit: true,'
-  const count = bundle.split(setting).length - 1
-  if (count !== 4) fail('editable_export_text_layout_hook_unavailable')
-  return bundle.replaceAll(setting, "autoFit: false, fit: 'shrink',")
+  const autoFitSetting = 'autoFit: true,'
+  const wrapSetting = "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),"
+  if (bundle.split(autoFitSetting).length - 1 !== 4 || bundle.split(wrapSetting).length - 1 !== 4) fail('editable_export_text_layout_hook_unavailable')
+  return bundle
+    .replaceAll(autoFitSetting, "autoFit: false, fit: 'shrink',")
+    .replaceAll(wrapSetting, "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre' || (node.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-ppt-nowrap=\"true\"]')),")
 }
 
 function checkEditableSlides(bytes, count, expectedCharts = 0) {
@@ -167,7 +169,7 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
               range.selectNodeContents(source)
               const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
               const lineTops = new Set(lines.map(line => Math.round(line.top * 2) / 2))
-              if (lineTops.size === 1) target.style.whiteSpace = 'nowrap'
+              if (lineTops.size === 1) target.setAttribute('data-ppt-nowrap', 'true')
               if (lines.length) {
                 const textWidth = Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))
                 const textHeight = Math.max(...lines.map(line => line.bottom)) - Math.min(...lines.map(line => line.top))

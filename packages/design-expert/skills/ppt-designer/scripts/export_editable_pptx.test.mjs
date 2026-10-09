@@ -11,10 +11,11 @@ const script = fileURLToPath(new URL('./export_editable_pptx.mjs', import.meta.u
 const chrome = process.env.MONKEYAI_PPT_CHROMIUM ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined)
 
 test('固定可编辑文本框尺寸，避免 Office 自动改写浏览器布局', () => {
-  const bundle = Array.from({ length: 4 }, (_, index) => `text${index} autoFit: true,`).join('\n')
-  const patched = preserveBrowserTextBounds(bundle)
+  const entries = Array.from({ length: 4 }, (_, index) => `text${index} autoFit: true, wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),`)
+  const patched = preserveBrowserTextBounds(entries.join('\n'))
   assert.equal(patched.includes('autoFit: true,'), false)
   assert.equal(patched.split("autoFit: false, fit: 'shrink',").length - 1, 4)
+  assert.equal(patched.split('data-ppt-nowrap').length - 1, 4)
   assert.throws(() => preserveBrowserTextBounds('autoFit: true,'), /editable_export_text_layout_hook_unavailable/)
 })
 

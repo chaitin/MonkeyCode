@@ -14,7 +14,7 @@ import { CanvasNavigation } from './CanvasNavigation'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
 import { iframeViewportPoint, nodeBounds, revealRect } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
-import { canExportSlideDeck, exportSlideDeck, pptxExportError, type PptxExportMode } from './export-pptx'
+import { canExportSlideDeck, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
@@ -179,6 +179,10 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const eraseDraftRef = useRef<Point[]>([])
   const updateEraseDraft = (points: Point[]) => { eraseDraftRef.current = points; setEraseDraft(points) }
   const [downloading, setDownloading] = useState(false)
+  const [pptxProgress, setPptxProgress] = useState<PptxExportProgress | null>(null)
+  const pptxProgressLabel = pptxProgress?.phase === 'rendering'
+    ? (pptxProgress.completed ? `正在渲染 ${pptxProgress.completed}/${pptxProgress.total}` : '准备渲染…')
+    : pptxProgress ? '正在生成 PPTX…' : null
   const [requestingComposition, setRequestingComposition] = useState(false)
   const [compositionMode, setCompositionMode] = useState(false)
   const [compositeMode, setCompositeMode] = useState<CanvasCompositeMode>('current')
@@ -254,6 +258,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const downloadPptx = async (mode: PptxExportMode) => {
     if (downloading || designType !== 'slide_deck') return
     setDownloading(true)
+    setPptxProgress(null)
     try {
       const result = await exportSlideDeck({
         sessionId,
@@ -261,11 +266,12 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         nodes: (document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') ?? []),
         title: document?.title,
         mode,
+        onProgress: setPptxProgress,
       })
       const label = mode === 'editable' ? '可编辑版' : '不可编辑版（图片）'
       toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（${label}）` : `已生成 ${result.slideCount} 页 PPTX（${label}），保存在工作区的 presentation.pptx`)
     } catch (error) { notifyError(new Error(pptxExportError(error)), '导出 PPTX 失败') }
-    finally { setDownloading(false) }
+    finally { setDownloading(false); setPptxProgress(null) }
   }
   const requestComposition = async (primaryNodeId: string) => {
     if (requestingComposition || !onComposeSelection) return
@@ -965,7 +971,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           </div></>}
           {designType === 'slide_deck' && <><span className="design-global-toolbar-divider" />
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || !canExportSlideDeck} title="可编辑版不保证格式；不可编辑版可保证格式"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '正在导出…' : '导出 PPTX'}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || !canExportSlideDeck} title="可编辑版不保证格式；不可编辑版可保证格式"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{pptxProgressLabel ?? (downloading ? '正在导出…' : '导出 PPTX')}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
               <DropdownMenuItem title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}><span><strong>可编辑版本</strong><small>可继续编辑，不保证格式完全一致</small></span></DropdownMenuItem>
               <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>

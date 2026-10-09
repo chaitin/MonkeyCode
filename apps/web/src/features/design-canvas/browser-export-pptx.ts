@@ -8,6 +8,7 @@ import { host } from '@/services/host'
 const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
 
 export type PptxExportMode = 'editable' | 'image'
+export type PptxExportProgress = { phase: 'rendering' | 'packaging'; completed: number; total: number }
 
 interface DomToPptxWindow extends Window {
   domToPptx?: { exportToPptx: (slides: Element[], options: Record<string, unknown>) => Promise<Blob> }
@@ -87,7 +88,7 @@ async function styledSlide(content: string, index: number): Promise<string> {
         range.selectNodeContents(original)
         const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
         const lineTops = new Set(lines.map(line => Math.round(line.top * 2) / 2))
-        if (lineTops.size === 1) copy.style.whiteSpace = 'nowrap'
+        if (lineTops.size === 1) copy.setAttribute('data-ppt-nowrap', 'true')
         if (lines.length) {
           const textWidth = Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))
           const textHeight = Math.max(...lines.map(line => line.bottom)) - Math.min(...lines.map(line => line.top))
@@ -173,6 +174,7 @@ export async function exportSlideDeckInBrowser(input: {
   nodes: HtmlCanvasNode[]
   fileName: string
   mode: PptxExportMode
+  onProgress?: (progress: PptxExportProgress) => void
 }): Promise<{ saved: true; slideCount: number }> {
   const slides = input.nodes.filter(node => !node.hidden && node.slideIndex !== undefined).sort((a, b) => a.slideIndex! - b.slideIndex!)
   if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new Error('invalid_pptx_slide_order')
@@ -182,6 +184,7 @@ export async function exportSlideDeckInBrowser(input: {
   const accountId = useAuth.getState().account?.id
   const canRenderImage = input.mode === 'image' && host.kind === 'electron' && Boolean(accountId) && typeof host.htmlPreview.render === 'function'
   const fragments: string[] = []
+  if (input.mode === 'image') input.onProgress?.({ phase: 'rendering', completed: 0, total: slides.length })
   for (const [index, node] of slides.entries()) {
     const entry = `${input.designPath}/${node.entry}`
     if (input.mode === 'image') {
@@ -197,12 +200,14 @@ export async function exportSlideDeckInBrowser(input: {
       }
       if (!imageUrl) throw new Error(`pptx_slide_preview_unavailable: ${index + 1}`)
       fragments.push(imageSlide(imageUrl, index + 1))
+      input.onProgress?.({ phase: 'rendering', completed: index + 1, total: slides.length })
       continue
     }
     const preview = await read(entry)
     if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
     fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read), index + 1))
   }
+  input.onProgress?.({ phase: 'packaging', completed: slides.length, total: slides.length })
   const exporter = frame()
   try {
     const ready = loaded(exporter)

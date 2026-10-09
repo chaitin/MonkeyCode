@@ -9,10 +9,12 @@ const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
 const pptxEngineFile = resolve(import.meta.dirname, '../../packages/design-expert/skills/ppt-designer/assets/dom-to-pptx.bundle.js.gz')
 
 function preserveBrowserTextBounds(bundle: string): string {
-  const setting = 'autoFit: true,'
-  const count = bundle.split(setting).length - 1
-  if (count !== 4) throw new Error('editable_export_text_layout_hook_unavailable')
-  return bundle.replaceAll(setting, "autoFit: false, fit: 'shrink',")
+  const autoFitSetting = 'autoFit: true,'
+  const wrapSetting = "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),"
+  if (bundle.split(autoFitSetting).length - 1 !== 4 || bundle.split(wrapSetting).length - 1 !== 4) throw new Error('editable_export_text_layout_hook_unavailable')
+  return bundle
+    .replaceAll(autoFitSetting, "autoFit: false, fit: 'shrink',")
+    .replaceAll(wrapSetting, "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre' || (node.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-ppt-nowrap=\"true\"]')),")
 }
 
 function pptxEngine(): Plugin {
