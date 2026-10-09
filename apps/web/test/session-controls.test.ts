@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话模型控件、思考能力表与隔离的界面替身。
+ * [OUTPUT]: 验证模型切换、思考档位及偏好恢复的交互契约。
+ * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -203,18 +209,20 @@ test('failed changes and account switches cannot save a choice for the new accou
   }
 })
 
-test('DeepSeek exposes its model efforts through Anthropic and remembers xhigh after it is applied', async () => {
+test('DeepSeek V4 exposes its current model efforts through Anthropic and restores valid preferences', async () => {
   const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
   const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
-  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'xhigh' }] }])
-  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'low', 'high', 'max'])
+  await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('high')
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'high' }] }])
+  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'high' })
   assert.deepEqual(f.errors, [])
-  const remembered = fixture('team', null, { shared: { enabled: true, effort: 'xhigh' } }, { model: 'deepseek-v4-flash', protocol: 'anthropic' })
-  const row = elements(remembered.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
-  await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
-  assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: 'xhigh' }])
+  for (const savedEffort of ['high', 'xhigh'] as const) {
+    const remembered = fixture('team', null, { shared: { enabled: true, effort: savedEffort } }, { model: 'deepseek-v4-flash', protocol: 'anthropic' })
+    const row = elements(remembered.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
+    await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
+    assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: savedEffort === 'xhigh' ? 'low' : 'high' }])
+  }
 })
 
 test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {

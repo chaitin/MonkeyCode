@@ -423,14 +423,16 @@ trash：`runtime.ts:1081` 的 `deleteSession` 在引擎收尾后检查 `reportin
 
 ### 3.9 引擎，OhMyAgent 仓库
 
-| 改动 | 说明 |
-| --- | --- |
-| 子代理 provider 带子会话的头 | `buildAgentLoopCore` 的子代理工厂先生成子会话 id 并经 `LoopOptions.SessionID` 传入；复制父会话的 `RuntimeModelConfig`，把 `Headers["X-MAI-Session-ID"]` 换成子会话 id，并加 `Headers["X-MAI-Parent-Session-ID"]` 为父会话 id，用 `provider.NewFromConfig` 建子 provider；`model` 参数另建的同样处理 |
-| MCP 请求按调用方会话设置头 | `internal/mcp/transport.go` 三处 `http.NewRequestWithContext` 从 ctx 取会话 id 与父会话 id 覆盖两个头，静态头留给建连与 `tools/list` |
-| 可选：结构化技能加载事件 | `event/stream` 里发 `skill_loaded { name, source, path, trigger }`，客户端不必解析工具输出 |
-| 可选：子代理开始通知 | `session/child/created` 让 runtime 更早登记 |
+当前锁定 `ca72915`，其中 `26acb59` 已补齐辅助模型与 MCP 的调用归属；下表更新原始设计的引擎改动清单。
 
-前两项建议排进第一期；合入前的过渡行为见 2.2 节。
+| 能力 | 当前实现 |
+| --- | --- |
+| 主模型与子代理归属 | 通过每次请求的 `ChatParams.SessionID` 和 `ParentSessionID` 设置头，无需按子会话复制 provider |
+| 标题与工具小结归属 | 辅助模型请求也携带上述两个字段，归入发起会话 |
+| MCP 归属 | `WithCallInfoAndParent` 传递调用方身份；HTTP 调用和通知读取上下文，设置当前会话及父会话头 |
+| 技能统计 | 保持现有工具事件与资源快照推断；结构化加载事件不属于本期必需改动 |
+
+会话 PUT、轮次 POST、持久化与重试由 MonkeyAI runtime 完成。引擎不持有统计上传队列。
 
 ### 3.10 服务端
 

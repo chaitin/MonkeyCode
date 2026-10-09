@@ -1,5 +1,5 @@
 {
-  "revision": "f833fb24943bec2a2264ff882bb87a4557eecd95",
+  "revision": "ca72915ab5a50eeca2737452ecfe515f5c4e7aeb",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -95,6 +95,50 @@
         "medium",
         "high",
         "xhigh",
+        "max"
+      ]
+    },
+    "model:*deepseek-v4.1-flash*": {
+      "context_window": 1048576,
+      "max_output": 393216,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "model:*deepseek-v4-flash-vision-exp*": {
+      "context_window": 1048576,
+      "max_output": 393216,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "model:*deepseek-v4-flash*": {
+      "context_window": 1048576,
+      "max_output": 393216,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    "model:*deepseek-flash*": {
+      "context_window": 1048576,
+      "max_output": 393216,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "high",
         "max"
       ]
     },
@@ -212,7 +256,21 @@
     "model:*qwen3.5*": {
       "thinking_control": "binary"
     },
+    "model:*glm-5.3-flash*": {
+      "context_window": 1000000,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
     "model:*glm-5.3*": {
+      "context_window": 1000000,
+      "max_output": 131072,
+      "supports_images": false,
       "thinking_control": "always",
       "thinking_efforts": [
         "low",

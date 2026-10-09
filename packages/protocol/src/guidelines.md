@@ -10,7 +10,7 @@
 - `design-canvas.ts`：实现 design-canvas 的模块边界；入口 DESIGN_CANVAS_SCHEMA_VERSION、DESIGN_CANVAS_TOOLS、DESIGN_CAPABILITY_ID、DESIGN_CANVAS_MCP_NAME。
 - `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
-- `engine-models.json`：本目录的配置或资源文件。
+- `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
 - `errors.ts`：跨进程边界的错误码，只有一处定义。
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
 - `html-artifact.ts`：设计产物 HTML 的纯字符串处理：界面渲染与设计能力截图共用（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。

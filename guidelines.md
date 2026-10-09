@@ -7,7 +7,7 @@ apps/ - 可执行应用；runtime、desktop、web、design-provider 和浏览器
 packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试。
 docs/ - 架构、存储和功能规格。
 scripts/ - 构建、发布及协议生成。
-vendor/ - 上游 OhMyAgent 子模块；本次任务只读。
+vendor/ - 上游 OhMyAgent 子模块；源码在独立仓库维护，本仓更新锁定提交。
 patches/ - 依赖补丁。
 release-notes/ - 发布说明。
 </directory>
