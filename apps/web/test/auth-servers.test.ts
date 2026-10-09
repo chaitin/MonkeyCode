@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖登录地址的纯函数解析模块。
+ * [OUTPUT]: 验证手动地址校验、空值与历史账号地址回填。
+ * [POS]: 登录地址契约回归；不发送请求或读取账号文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,27 +17,26 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/auth/serve
 }).outputText
 const module: any = {}
 new Function('require', 'exports', code)(() => { throw new Error('servers.ts 不该有运行时依赖') }, module)
-const { draftFrom, resolveServer, OFFICIAL_SERVER } = module
+const { draftFrom, resolveServer } = module
 
-test('官方服务器固定地址，私有化按输入规范化', () => {
-  assert.deepEqual(resolveServer({ kind: 'official', url: '随便填的' }), { server: OFFICIAL_SERVER, invalid: false, insecure: false })
-  assert.deepEqual(resolveServer({ kind: 'private', url: 'ai.acme.com' }), {
+test('服务器仅按输入地址规范化，不使用固定服务器', () => {
+  assert.deepEqual(resolveServer('ai.acme.com'), {
     server: { kind: 'private', url: 'https://ai.acme.com' }, invalid: false, insecure: false,
   })
-  assert.deepEqual(resolveServer({ kind: 'private', url: '  https://ai.acme.com/base/  ' }).server, { kind: 'private', url: 'https://ai.acme.com/base' })
+  assert.deepEqual(resolveServer('  https://ai.acme.com/base/  ').server, { kind: 'private', url: 'https://ai.acme.com/base' })
 })
 
 test('没填不算错，填错才标红；http 地址提示明文风险但仍可提交', () => {
-  assert.deepEqual(resolveServer({ kind: 'private', url: '   ' }), { server: null, invalid: false, insecure: false })
-  assert.deepEqual(resolveServer({ kind: 'private', url: 'not a url' }), { server: null, invalid: true, insecure: false })
-  const insecure = resolveServer({ kind: 'private', url: 'http://10.0.0.5:8080' })
+  assert.deepEqual(resolveServer('   '), { server: null, invalid: false, insecure: false })
+  assert.deepEqual(resolveServer('not a url'), { server: null, invalid: true, insecure: false })
+  const insecure = resolveServer('http://10.0.0.5:8080')
   assert.deepEqual(insecure.server, { kind: 'private', url: 'http://10.0.0.5:8080' })
   assert.equal(insecure.insecure, true)
   assert.equal(insecure.invalid, false)
 })
 
-test('草稿从上次的服务器回填，官方不带地址', () => {
-  assert.deepEqual(draftFrom(null), { kind: 'official', url: '' })
-  assert.deepEqual(draftFrom(OFFICIAL_SERVER), { kind: 'official', url: '' })
-  assert.deepEqual(draftFrom({ kind: 'private', url: 'https://ai.acme.com' }), { kind: 'private', url: 'https://ai.acme.com' })
+test('首次打开留空，历史账号无论类型都回填地址', () => {
+  assert.equal(draftFrom(null), '')
+  assert.equal(draftFrom({ kind: 'official', url: 'https://monkeyai.chaitin.cn' }), 'https://monkeyai.chaitin.cn')
+  assert.equal(draftFrom({ kind: 'private', url: 'https://ai.acme.com' }), 'https://ai.acme.com')
 })

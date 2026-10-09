@@ -16,6 +16,7 @@
 
 - [src/app/shell/guidelines.md](src/app/shell/guidelines.md)
 - [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
+- [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
 - [src/pages/guidelines.md](src/pages/guidelines.md)
 - [src/shared/i18n/guidelines.md](src/shared/i18n/guidelines.md)
 - [src/features/reporting/guidelines.md](src/features/reporting/guidelines.md)

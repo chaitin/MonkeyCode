@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号投影、宿主登录动作与统一错误文案。
+ * [OUTPUT]: 提供登录、切换账号和取消动作，返回明确的登录结果。
+ * [POS]: 登录页与账号设置共用的异步状态；不持有服务器输入草稿。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ServerConfig } from '@monkeyai/host-bridge'
@@ -7,7 +13,7 @@ import { friendlyError } from '@/shared/errors'
 
 /**
  * switched：当前账号换了，整棵树会按新账号重建，调用方通常只需要把路由带回工作台。
- * same：登录完成但登的还是同一个人（选了官方又登了当前账号），界面不会重建，调用方必须自己给反馈，
+ * same：登录完成但仍是当前账号，界面不会重建，调用方必须自己给反馈，
  *       否则看起来像点了没生效。
  * cancelled：用户点了取消或被新的登录顶掉，不算错误。
  */

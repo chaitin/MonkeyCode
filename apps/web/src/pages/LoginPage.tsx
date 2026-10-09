@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号投影、服务器选择、品牌查询与浏览器登录流程。
+ * [INPUT]: 依赖账号投影、服务器地址输入、品牌查询与浏览器登录流程。
  * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面。
  * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,9 +12,7 @@ import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import type { AccountSummary } from '@monkeyai/host-bridge'
 import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { Button } from '@monkeyai/ui/components/button'
-import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { AccountPicker } from '@/features/auth/AccountPicker'
-import { LegalLinks } from '@/features/auth/LegalLinks'
 import { ServerPicker } from '@/features/auth/ServerPicker'
 import { draftFrom, resolveServer } from '@/features/auth/servers'
 import { useSignIn, type SignInResult } from '@/features/auth/useSignIn'
@@ -33,7 +31,6 @@ export function LoginPage() {
   const signIn = useSignIn()
 
   const [draft, setDraft] = useState(() => draftFrom(lastServer))
-  const [agreed, setAgreed] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
 
   const adding = account !== null
@@ -41,7 +38,7 @@ export function LoginPage() {
   const pendingServer = accounts.find(a => a.id === pending)?.server
   const branding = useBranding(pendingServer ?? server, pendingServer ? 0 : 300)
   useBrandingTitle(branding)
-  const canLogin = agreed && !signIn.busy && server !== null
+  const canLogin = !signIn.busy && server !== null
   // 同一个服务器可以有多个账号，不拦截，只提醒登录同一个人会直接切过去
   const taken = server ? accounts.filter((a) => a.server.url === server.url) : []
 
@@ -54,7 +51,6 @@ export function LoginPage() {
   }
 
   // 本机已有账号点一下就继续：退出登录只是删掉凭证、账号还在，没必要重填私有化地址。
-  // 这些账号在本机登录过，协议也同意过，所以这条路径不走下面的勾选。
   const pick = (target: AccountSummary) => {
     setPending(target.id)
     void signIn.switchTo(target.id).then(done)
@@ -124,14 +120,6 @@ export function LoginPage() {
             </p>
           )}
         />
-
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none">
-          <Checkbox checked={agreed} onCheckedChange={(checked) => setAgreed(checked === true)} />
-          <span className="whitespace-nowrap">
-            {t('login.agreePrefix')}
-            <LegalLinks />
-          </span>
-        </label>
 
         <div className="flex flex-col gap-2">
           <Button type="submit" className="w-full" disabled={!canLogin}>

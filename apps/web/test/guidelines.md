@@ -8,7 +8,7 @@
 - `acp-connection.test.ts`：回归场景包括：the client reaches the runtime over WebSocket, negotiates message snapshots, and reports a remote close once。
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
 - `attachment-image.test.ts`：回归场景包括：thumbnails load once revealed and open the viewer; chips read on click and open it, or report why they cannot。
-- `auth-servers.test.ts`：回归场景包括：官方服务器固定地址，私有化按输入规范化。
+- `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。
 - `billing-panel.test.ts`：回归场景包括：the real billing panel expands precise records, shows stale balances, and offers reauthentication。
 - `billing-preview.html`：账单界面浏览器预览的 HTML 入口。
 - `billing-preview.ts`：装配账单界面预览数据与组件。

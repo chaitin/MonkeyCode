@@ -85,7 +85,13 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
     rows: () => [...document.querySelectorAll('li')].map(li => li.querySelector('button')!),
     row: (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`),
     submit: () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!,
-    agree: () => document.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? document.querySelector<HTMLButtonElement>('button[role="checkbox"]'),
+    setServerUrl: async (value: string) => {
+      const input = document.querySelector<HTMLInputElement>('input[inputmode="url"]')!
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new window.Event('input', { bubbles: true }))
+      })
+    },
     click: async (element: Element | null | undefined) => {
       assert.ok(element, 'element missing')
       await React.act(async () => { element!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -93,18 +99,28 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   }
 }
 
-test('登录品牌随所选服务器展示，切到未配置品牌的服务器立即回退', async t => {
+test('登录只提供地址输入，品牌随地址变化，清空后不能提交', async t => {
   const f = await fixture(t)
+  assert.equal(f.button('login.official'), undefined)
+  assert.equal(f.button('login.private'), undefined)
+  assert.equal(document.querySelector('input[type="checkbox"], [role="checkbox"]'), null)
+  assert.equal(f.button('login.terms'), undefined)
+  assert.equal(f.button('login.privacy'), undefined)
   await f.refreshBranding()
   assert.ok(f.text().includes('branding.signIn productName=百智办公'))
   assert.ok(f.text().includes('长亭科技'))
   assert.ok(document.querySelector('img[alt="百智办公"]'))
   assert.equal(document.title, '百智办公 · 长亭科技')
-  await f.click(f.button('login.official'))
+  assert.equal(f.submit().disabled, false)
+  await f.setServerUrl('')
   assert.equal(document.title, 'MonkeyAI')
+  assert.equal(f.submit().disabled, true)
   assert.ok(!f.text().includes('长亭科技'))
   await f.refreshBranding()
   assert.equal(document.title, 'MonkeyAI')
+  await f.setServerUrl('https://other.acme.com')
+  await f.refreshBranding()
+  assert.equal(document.title, '另一产品 · 另一团队')
 })
 
 test('等待历史账号重新登录时品牌跟随该账号，取消后回到输入草稿', async t => {
@@ -126,17 +142,17 @@ test('本机账号列在登录页上，没有凭证的那个说明要重新登�
   assert.ok(f.row('settings.account.reLoginAs name=王五'))
 })
 
-test('点已有账号直接继续；新服务器仍然要先同意协议', async t => {
+test('地址留空时仍可直接选择本机已有账号继续', async t => {
   const f = await fixture(t)
-  assert.equal(f.submit().disabled, true, '没勾选协议不能用新服务器登录')
+  await f.setServerUrl('')
+  assert.equal(f.submit().disabled, true, '空地址不能发起新登录')
   await f.click(f.row('login.continueAs name=李四'))
-  assert.deepEqual(f.calls, ['switch li'], '本机已有账号在这台机器上同意过，不再重复勾选')
+  assert.deepEqual(f.calls, ['switch li'], '本机账号复用已保存的服务器地址')
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }])
 })
 
-test('勾选协议后可以登录到别的服务器', async t => {
+test('合法服务器地址可直接发起登录', async t => {
   const f = await fixture(t)
-  await f.click(f.agree())
   assert.equal(f.submit().disabled, false)
   await f.click(f.submit())
   assert.deepEqual(f.calls, ['login https://ai.acme.com'], '回填上次用过的私有化地址')
@@ -158,7 +174,6 @@ test('添加账号进来能原路返回设置，当前账号在列表里标出�
 test('添加账号时提示这个服务器已经有账号，登录同一个人也不会卡在登录页', async t => {
   const f = await fixture(t, { signedIn: 'li' })
   assert.ok(f.text().includes('settings.account.serverTakenMany count=2'))
-  await f.click(f.agree())
   await f.click(f.submit())
   assert.deepEqual(f.calls, ['login https://ai.acme.com'])
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }], '登的还是当前账号也要回工作台')

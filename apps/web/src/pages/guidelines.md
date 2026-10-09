@@ -10,7 +10,7 @@
 - `DesignChatDock.tsx`：拖动设计对话栏，提交停靠方向和宽度。
 - `DesignSessionCanvas.tsx`：组合设计画布与浏览器视图，按会话归属调用宿主。
 - `HomePage.tsx`：收集 Work 或 Design 初始偏好并创建会话；标题使用当前服务器产品名。
-- `LoginPage.tsx`：选择服务器或本机账号并发起登录；品牌跟随待登录账号或输入草稿，支持添加账号返回。
+- `LoginPage.tsx`：填写服务器地址或选择本机账号登录；品牌跟随待登录账号或输入草稿，支持添加账号返回。
 - `NotFoundPage.tsx`：显示未知路由与返回首页入口。
 - `RouteErrorPage.tsx`：展示路由错误并提供恢复入口，避免整页空白。
 - `SessionPage.tsx`：组合会话消息、输入、任务与设计视图，读取当前会话投影。
