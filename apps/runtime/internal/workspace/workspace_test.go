@@ -31,3 +31,52 @@ func TestStatMissing(t *testing.T) {
 		t.Fatalf("expected missing, got %+v", info)
 	}
 }
+
+// Path 逐层拒绝符号链接，指向根外与根内常规文件的链接都回 exists:false。
+func TestStatRejectsSymlink(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(target, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Stat(root, root, "link.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Exists {
+		t.Fatalf("expected symlink to outside rejected, got %+v", info)
+	}
+}
+
+func TestStatRejectsInRootSymlink(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "real.txt")
+	if err := os.WriteFile(target, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Stat(root, root, "link.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Exists {
+		t.Fatalf("expected in-root symlink rejected, got %+v", info)
+	}
+}
+
+func TestStatRejectsOutsidePath(t *testing.T) {
+	root := t.TempDir()
+	info, err := Stat(root, root, "../outside.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Exists {
+		t.Fatalf("expected out-of-cwd path rejected, got %+v", info)
+	}
+}
