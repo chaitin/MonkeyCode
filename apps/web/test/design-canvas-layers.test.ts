@@ -61,7 +61,9 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' })))
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const imageToolbar = container.querySelector('[aria-label="容器工具"]')!
+  assert.deepEqual([...imageToolbar.children].slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始，并统一排列预览与完成')
   // 手势在稳定的 viewport 上捕获指针（节点在预览时会重渲染），jsdom 没有这组 API
   const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
   viewport.setPointerCapture = () => {}
@@ -77,6 +79,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const layerTrigger = layerPanel.querySelector('button') as HTMLButtonElement
   assert.equal(layerTrigger.textContent, '2 个图层')
   const selectedNode = container.querySelector('.design-canvas-node.is-selected') as HTMLElement
+  assert.equal((selectedNode.querySelector('.design-canvas-node-label') as HTMLElement).hidden, true, '单选工具栏出现时应隐藏容器角标，避免遮挡')
   assert.equal(selectedNode.style.zIndex, '1', '选中容器应保留原有图层顺序')
   assert.equal(selectedNode.style.opacity, '', '透明度不能作用于承载选框和操作控件的容器')
   assert.equal((selectedNode.querySelector('.design-canvas-node-content') as HTMLElement).style.opacity, '0.4', '透明度只作用于当前图像内容')
@@ -220,6 +223,62 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await React.act(async () => dispatch(processingNode, 'pointerup', 178, 171))
   assert.deepEqual(operations, [], '生成中的容器不能移动')
   assert.deepEqual(selections.at(-1), { nodeIds: ['flower'], focusedNodeId: 'flower' }, '按下生成中的容器仍会选中它')
+})
+
+test('web prototype toolbar remains visible while its HTML container is being edited', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const node = { id: 'page', type: 'html', title: '详情页', entry: 'artifacts/page/index.html', x: 0, y: 80, width: 1440, height: 1800, zIndex: 0 }
+  let contentAvailable = true
+  const state: any = { documents: { s: { nodes: [node], updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['page'], focusedNodeId: 'page' } },
+    load: async () => {}, apply: async () => {}, importImage: async () => {}, media: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {} }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => contentAvailable ? { kind: 'html', content: '<main>detail</main>' } : { kind: 'unavailable', reason: 'missing' } }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => React.createElement('iframe'), installBundledFonts: () => {} },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', onPreview: () => {} })))
+  assert.ok(container.querySelector('[aria-label="容器工具"]'))
+  const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  viewport.setPointerCapture = () => {}
+  viewport.hasPointerCapture = () => false
+  const selected = container.querySelector('.design-canvas-node')!
+  const dispatch = (element: Element, type: string, buttons: number) => {
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, buttons, clientX: 20, clientY: 100 })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    element.dispatchEvent(event)
+  }
+  await React.act(async () => { dispatch(selected, 'pointerdown', 1); dispatch(viewport, 'pointerup', 0) })
+  assert.ok(container.querySelector('.design-canvas-node.is-html-editing'))
+  const prototypeToolbar = container.querySelector('[aria-label="容器工具"]')!
+  assert.ok(prototypeToolbar, '进入网页交互编辑后工具栏仍应显示')
+  assert.equal(prototypeToolbar.classList.contains('design-canvas-editing-toolbar'), true, '网页原型与 PPT 应共用工具栏样式')
+  assert.deepEqual([...prototypeToolbar.children].slice(0, 4).map(child => child.textContent), ['详情页', '编辑中', '预览', '完成'], '网页原型工具栏顺序应为标题、状态、预览、完成')
+  contentAvailable = false
+  state.documents.s.updatedAt = 2
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
+  assert.equal(container.textContent?.includes('内容不可用'), false)
+  assert.ok(container.querySelector('.design-canvas-node-state.is-loading'), '未就绪网页在 Agent 运行时持续显示动态占位')
+  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '思考中')
+  assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
+  assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
 })
 
 test('clicking outside an editing container exits edit mode', async (t) => {

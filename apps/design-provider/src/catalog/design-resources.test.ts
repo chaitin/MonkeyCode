@@ -54,7 +54,7 @@ test('design task binds materialized style and system files into agent instructi
   assert.match(task, /resources\/design-systems\/linear-app\//)
   assert.match(task, /`tokens\.css` supplies concrete tokens/)
   assert.match(task, /One canvas HTML node represents exactly one page/)
-  assert.match(task, /data-canvas-target/)
+  assert.match(task, /real relative artifact path/)
   assert.equal(context.styleResources.files[0], 'STYLE.md')
   assert.deepEqual(context.designSystemResources.files, ['DESIGN.md', 'tokens.css', 'components.html'])
 })
