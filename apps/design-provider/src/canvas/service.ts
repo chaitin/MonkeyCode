@@ -372,14 +372,16 @@ export class DesignCanvasService {
       const nodeId = randomUUID()
       const width = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
       const height = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
+      const prototypePages = designType === 'prototype' ? current.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') : []
+      const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
         title: input.title?.trim() || 'HTML',
-        // PPTX pages must remain individually visible on the infinite canvas. Ignore
-        // model-supplied coordinates so repeated x/y values cannot stack every page.
-        x: designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : input.x ?? 0,
-        y: designType === 'slide_deck' ? 0 : input.y ?? 0,
+        // Multipage artifacts must remain individually visible on the infinite canvas.
+        // Ignore model-supplied coordinates so repeated x/y values cannot stack pages.
+        x: designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' ? prototypeX : input.x ?? 0,
+        y: designType === 'slide_deck' || designType === 'prototype' ? 0 : input.y ?? 0,
         width,
         height,
         contentWidth: width,

@@ -72,12 +72,14 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   }, [deck, active])
   const published = useCanvasBrowserNavigation(scope, { designPath, nodes: slides, focusedNodeId: node?.id, revision, deck }, active)
   const previewKey = `${scope.accountId}:${scope.sessionId}:${designPath}`
-  const displayedSlide = useRef<{ previewKey: string; published: NonNullable<typeof published>; node: HtmlCanvasNode; identity: string } | undefined>(undefined)
-  if (displayedSlide.current?.previewKey !== previewKey) displayedSlide.current = undefined
-  if (published && node) displayedSlide.current = { previewKey, published, node, identity: `${node.id}:${revision}:${contentRefresh}` }
-  const displayed = deck && node ? displayedSlide.current : undefined
+  const displayedPage = useRef<{ previewKey: string; published: NonNullable<typeof published>; node: HtmlCanvasNode; identity: string } | undefined>(undefined)
+  if (displayedPage.current?.previewKey !== previewKey) displayedPage.current = undefined
+  if (published && node) displayedPage.current = { previewKey, published, node, identity: `${node.id}:${revision}:${contentRefresh}` }
+  const displayed = node ? displayedPage.current : undefined
   const content = displayed
-    ? <SlidePreviewFrame identity={displayed.identity} content={displayed.published.content} width={displayed.node.contentWidth ?? displayed.node.width} height={displayed.node.contentHeight ?? displayed.node.height} />
+    ? deck
+      ? <SlidePreviewFrame identity={displayed.identity} content={displayed.published.content} width={displayed.node.contentWidth ?? displayed.node.width} height={displayed.node.contentHeight ?? displayed.node.height} />
+      : <PrototypePreviewFrame identity={displayed.identity} content={displayed.published.content} nodeIds={slides.map(item => item.id)} onNavigate={setChosenId} />
     : undefined
   const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
     {slides.map((item, pageIndex) => <li key={item.id}>
@@ -91,6 +93,21 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
     </li>)}
   </ol> : undefined
   return <BrowserPane scope={scope} active={active} navigation={displayed?.published.navigation ?? published?.navigation ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} pageTurnUrl={deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+}
+
+function PrototypePreviewFrame({ identity, content, nodeIds, onNavigate }: { identity: string; content: string; nodeIds: string[]; onNavigate(nodeId: string): void }) {
+  const iframe = useRef<HTMLIFrameElement>(null)
+  const allowed = useRef(new Set(nodeIds))
+  allowed.current = new Set(nodeIds)
+  useEffect(() => {
+    const navigate = (event: MessageEvent) => {
+      if (event.source !== iframe.current?.contentWindow || event.data?.type !== 'monkeyai:prototype:navigate' || typeof event.data.target !== 'string' || !allowed.current.has(event.data.target)) return
+      onNavigate(event.data.target)
+    }
+    window.addEventListener('message', navigate)
+    return () => window.removeEventListener('message', navigate)
+  }, [onNavigate])
+  return <iframe key={identity} ref={iframe} title="网页原型预览" srcDoc={content} sandbox="allow-scripts allow-forms" allow="autoplay" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', border: 0, display: 'block' }} />
 }
 
 interface SlideFrame {

@@ -45,6 +45,20 @@ test('a new web prototype cannot be created before a user style decision', async
   assert.equal(html.node.type, 'html')
 })
 
+test('web prototype pages are automatically laid out side by side', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'prototype-layout-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Prototype' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'prototype', styleDecision: 'selected' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const home = await canvas.createHtml('session', { title: '首页', x: 500, y: 300, width: 1440, height: 900 })
+  const detail = await canvas.createHtml('session', { title: '详情页', x: 0, y: 500, width: 1200, height: 900 })
+  const checkout = await canvas.createHtml('session', { title: '结算页', x: 0, y: 500, width: 1440, height: 900 })
+  assert.deepEqual([home.node.x, detail.node.x, checkout.node.x], [0, 1440 + 48, 1440 + 48 + 1200 + 48])
+  assert.deepEqual([home.node.y, detail.node.y, checkout.node.y], [0, 0, 0])
+})
+
 test('web prototypes reject duplicate committed pages unless explicitly requested', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'prototype-duplicate-page-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

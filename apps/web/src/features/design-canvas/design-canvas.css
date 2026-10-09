@@ -518,6 +518,13 @@
 .design-artifact-preview-pages button.is-current {
   color: var(--foreground);
 }
+.design-artifact-preview-pages button:focus-visible {
+  outline: none;
+}
+.design-artifact-preview-pages button:focus-visible .design-artifact-preview-page-card {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .design-artifact-preview-pages button.is-current .design-artifact-preview-page-card {
   border-color: #b86e46;
   box-shadow: 0 0 0 2px #b86e46;

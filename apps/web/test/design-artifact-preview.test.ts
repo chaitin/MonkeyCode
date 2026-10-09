@@ -252,6 +252,72 @@ test('published browser previews add a responsive guard and never carry across c
   assert.equal(container.textContent, '')
 })
 
+test('prototype page selection uses a fresh navigation and publishes cross-page routes', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const pages = [
+    { id: 'home', type: 'html', title: '首页', entry: 'artifacts/home/index.html' },
+    { id: 'detail', type: 'html', title: '商品详情', entry: 'artifacts/detail/index.html' },
+  ]
+  const published: string[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: { path: string; content?: string }) => {
+      if (method.endsWith('/publish')) {
+        published.push(params.content ?? '')
+        return { url: `http://preview/${params.path}` }
+      }
+      return { kind: 'html', content: '<a href="canvas:detail">查看详情</a><button data-canvas-target="home">返回</button>' }
+    } }) },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview({ focusedNodeId }: { focusedNodeId: string }) {
+    const result = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes: pages, focusedNodeId, deck: false }, true)
+    return React.createElement('span', null, result ? `${result.navigation.id}:${result.navigation.url}` : '')
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview, { focusedNodeId: 'home' })))
+  assert.match(container.textContent ?? '', /^1:http:\/\/preview\//)
+  assert.match(published[0]!, /"detail":"\.\.\/detail\/index\.html"/)
+  assert.match(published[0]!, /data-canvas-target/)
+  await React.act(async () => root.render(React.createElement(Preview, { focusedNodeId: 'detail' })))
+  assert.match(container.textContent ?? '', /^2:http:\/\/preview\//)
+})
+
+test('prototype preview messages switch to the targeted canvas page', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const pages = [
+    { id: 'home', type: 'html', title: '首页', entry: 'artifacts/home/index.html' },
+    { id: 'detail', type: 'html', title: '商品详情', entry: 'artifacts/detail/index.html' },
+  ]
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ content }: { content?: React.ReactNode }) => React.createElement('div', null, content) },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '' }) }) },
+    '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => ({
+      key: preview.focusedNodeId,
+      content: `<main>${preview.focusedNodeId}</main>`,
+      navigation: { id: preview.focusedNodeId === 'home' ? 1 : 2, url: `http://preview/${preview.focusedNodeId}` },
+    }) },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes: pages, focusedNodeId: 'home', deck: false, active: true, navigation: null,
+  })))
+  const frame = container.querySelector('iframe') as HTMLIFrameElement
+  assert.match(frame.getAttribute('srcdoc') ?? '', /home/)
+  await React.act(async () => window.dispatchEvent(new window.MessageEvent('message', { source: frame.contentWindow, data: { type: 'monkeyai:prototype:navigate', target: 'detail' } })))
+  assert.match(container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /detail/)
+})
+
 test('deck preview follows the slide footer, not a misleading title number', async () => {
   const loader = createSourceLoader({})
   const { deckSlideOrder, slideFooterPage } = loader.load(loader.source('pages/deck-slide-order.ts'))
