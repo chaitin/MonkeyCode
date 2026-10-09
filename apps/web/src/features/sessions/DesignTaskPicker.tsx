@@ -8,25 +8,16 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai
 import { useSessions } from '@/features/sessions/store'
 import '@/shared/styles/design-task.css'
 
-const prototypeSelection = (): DesignTaskSelection => ({
-  designType: 'prototype',
-  designTypeSource: 'user',
-  initialArtifactType: 'prototype',
-  templateRef: null,
-  designSystemRef: null,
-  mediaModelId: null,
-})
-
 export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
 export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
 
-export function DesignTaskPicker({ value, onChange, disabled }: { value?: DesignTaskSelection; onChange(value?: DesignTaskSelection): void; disabled?: boolean }) {
+export function DesignTaskPicker({ active, onChange, disabled }: { active: boolean; onChange(active: boolean): void; disabled?: boolean }) {
   const { t } = useTranslation()
   return <div className="design-task-modes" role="group" aria-label={t('design.taskMode')}>
-    <button type="button" aria-pressed={!value} disabled={disabled} onClick={() => onChange(undefined)}>
+    <button type="button" aria-pressed={!active} disabled={disabled} onClick={() => onChange(false)}>
       <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.standardTask')}
     </button>
-    <button type="button" aria-pressed={Boolean(value)} disabled={disabled} onClick={() => onChange(value ?? prototypeSelection())}>
+    <button type="button" aria-pressed={active} disabled={disabled} onClick={() => onChange(true)}>
       <HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.designTask')}
     </button>
   </div>

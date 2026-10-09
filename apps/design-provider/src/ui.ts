@@ -27,6 +27,8 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_select', description: '更新画布选区', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } }, focusedNodeId: { type: 'string' } }, ['sessionId', 'nodeIds']) },
   { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object(session, ['sessionId']) },
   { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点', inputSchema: object({ ...session, name: { type: 'string' }, dataUrl: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'name', 'dataUrl', 'x', 'y']) },
+  { name: 'canvas_create_image', description: '在用户指定的位置创建空白图片容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_create_html', description: '在用户指定的位置创建可编辑的 HTML 容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
   { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
   { name: 'canvas_media', description: '对画布图片执行抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'grid_slice', 'erase'] } }, ['sessionId', 'nodeId', 'action']) },
@@ -155,6 +157,23 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_import_image: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const result = await canvas.importImage(sessionId, { name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), x: Number(args.x), y: Number(args.y) })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: [result.node.id] }
+    },
+    canvas_create_image: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const result = await canvas.createBlankImage(sessionId, { x: Number(args.x), y: Number(args.y) })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: [result.node.id] }
+    },
+    canvas_create_html: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const x = Number(args.x), y = Number(args.y)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_position' })
+      const result = await canvas.createHtml(sessionId, {
+        title: 'HTML 容器', x, y, freeform: true, draft: false, userInitiated: true,
+        content: '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:transparent}</style></head><body><!-- monkeyai-empty-container --></body></html>',
+      })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },

@@ -62,8 +62,9 @@ export interface DesignCatalog {
 }
 
 export interface DesignTaskSelection {
-  designType: DesignType
-  designTypeSource: 'user'
+  /** Absent when the user selected the general design workspace without choosing an artifact type. */
+  designType?: DesignType
+  designTypeSource?: 'user'
   /** First-turn default chosen by the user; later explicit requests may switch artifact type. */
   initialArtifactType?: string
   /** The client always sends an explicit object or null. */

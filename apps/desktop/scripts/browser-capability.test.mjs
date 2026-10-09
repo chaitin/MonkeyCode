@@ -53,6 +53,8 @@ test('main registers the browser capability over WebSocket and the page reads it
   assert.deepEqual(provider.manifest().session.profiles.default.preload_tools, [
     'mcp__monkeyai_browser__browser_tabs',
     'mcp__monkeyai_browser__browser_builtin_open',
+    'mcp__monkeyai_browser__browser_builtin_get_visibility',
+    'mcp__monkeyai_browser__browser_builtin_set_visibility',
   ])
   const host = new CapabilityHost({ name: 'test', providers: [provider], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))

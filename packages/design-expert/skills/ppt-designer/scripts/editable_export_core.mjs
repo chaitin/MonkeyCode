@@ -20,6 +20,26 @@ export function neutralizeSlideHtml(html) {
   return withoutScripts.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
 }
 
+export function preserveBrowserTextBounds(bundle) {
+  const autoFitSetting = 'autoFit: true,'
+  const wrapSetting = "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),"
+  const spacingSetting = 'const hSpacePt = hSpace * 0.75 * scale;\n    const vSpacePt = vSpace * 0.75 * scale;'
+  const marginSettings = [
+    'padding[0] * 72 + vSpacePt / 2,', 'padding[1] * 72 + hSpacePt / 2,',
+    'padding[2] * 72 + vSpacePt / 2,', 'padding[3] * 72 + hSpacePt / 2,',
+  ]
+  if (bundle.split(autoFitSetting).length - 1 !== 4 || bundle.split(wrapSetting).length - 1 !== 4) fail('editable_export_text_layout_hook_unavailable')
+  if (bundle.split(spacingSetting).length - 1 !== 1 || marginSettings.some(setting => bundle.split(setting).length - 1 !== 1)) fail('editable_export_table_layout_hook_unavailable')
+  return bundle
+    .replaceAll(autoFitSetting, "autoFit: false, fit: 'shrink',")
+    .replaceAll(wrapSetting, "wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre' || (node.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-ppt-nowrap=\"true\"]')),")
+    .replace(spacingSetting, 'const hSpaceIn = hSpace * (1 / 96) * scale;\n    const vSpaceIn = vSpace * (1 / 96) * scale;')
+    .replace(marginSettings[0], 'Math.min(0.99, padding[0] + vSpaceIn / 2),')
+    .replace(marginSettings[1], 'Math.min(0.99, padding[1] + hSpaceIn / 2),')
+    .replace(marginSettings[2], 'Math.min(0.99, padding[2] + vSpaceIn / 2),')
+    .replace(marginSettings[3], 'Math.min(0.99, padding[3] + hSpaceIn / 2),')
+}
+
 function checkEditableSlides(bytes, count, expectedCharts = 0) {
   let eocd = -1
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
@@ -52,6 +72,15 @@ function checkEditableSlides(bytes, count, expectedCharts = 0) {
   for (let i = 1; i <= count; i++) {
     const xml = slides.get(i)
     if (!xml || !/<p:sp>/.test(xml) || !/<a:t>[^<]+<\/a:t>/.test(xml)) fail(`slide_${i}_lost_editable_text`)
+    for (const shape of xml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? []) {
+      if (!/<a:t>[^<]+<\/a:t>/.test(shape)) continue
+      if (!/wrap="none"/.test(shape) && !/<a:normAutofit\/>/.test(shape)) fail(`slide_${i}_unsafe_text_fit`)
+      const bounds = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(shape)
+      if (bounds) {
+        const [, x, y, width, height] = bounds.map(Number)
+        if (x < 0 || y < 0 || x + width > 9_144_000 || y + height > 5_143_500) fail(`slide_${i}_text_outside_canvas`)
+      }
+    }
   }
   if (expectedCharts > 0 && chartParts < expectedCharts) fail('pptx_native_chart_count_mismatch')
   if (expectedCharts > 0 && embeddedWorkbooks < expectedCharts) fail('pptx_chart_workbook_count_mismatch')
@@ -74,7 +103,7 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
     if (!insideExportRoot(artifact, input) || !(await stat(input)).isFile()) fail('invalid_artifact_entry')
     slides.push({ input, index: i + 1 })
   }
-  let bundle = gunzipSync(await readFile(join(skillRoot, 'assets/dom-to-pptx.bundle.js.gz'))).toString('utf8')
+  let bundle = preserveBrowserTextBounds(gunzipSync(await readFile(join(skillRoot, 'assets/dom-to-pptx.bundle.js.gz'))).toString('utf8'))
   const chartHook = 'await processSlide(root, slide, pptx, slideOptions);'
   if (!bundle.includes(chartHook)) fail('editable_export_chart_hook_unavailable')
   bundle = bundle.replace(chartHook, `${chartHook}\n      if (typeof options.afterSlide === 'function') await options.afterSlide({ root, slide, pptx, slideIndex });`)
@@ -124,15 +153,47 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
           cloneCharts.forEach((element, chartIndex) => element.setAttribute('data-ppt-chart-id', `chart-${chartIndex + 1}`))
           const originals = [root, ...root.querySelectorAll('*')]
           const copies = [clone, ...clone.querySelectorAll('*')]
+          const rootRect = root.getBoundingClientRect()
           for (let i = 0; i < originals.length; i++) {
             const source = originals[i], target = copies[i]
             if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'FORM'].includes(source.tagName)) { target.remove(); continue }
+            const rect = source.getBoundingClientRect()
+            if (i > 0 && (rect.right <= rootRect.left || rect.left >= rootRect.right || rect.bottom <= rootRect.top || rect.top >= rootRect.bottom)) { target.remove(); continue }
             for (const attr of [...target.attributes]) {
               if (/^on/i.test(attr.name) || ['href', 'action', 'formaction'].includes(attr.name.toLowerCase())) target.removeAttribute(attr.name)
             }
             const style = getComputedStyle(source)
             const values = [...style].map(prop => `${prop}:${style.getPropertyValue(prop)};`).join('')
             target.setAttribute('style', values)
+            const freezesLayout = (source === root || source.children.length > 0)
+              && ['block', 'flex', 'grid', 'inline-block', 'table', 'table-row', 'table-cell'].includes(style.display)
+              && style.transform === 'none' && rect.width > 0 && rect.height > 0
+            if (freezesLayout) {
+              target.style.boxSizing = 'border-box'
+              target.style.width = `${rect.width}px`
+              target.style.height = `${rect.height}px`
+              target.style.minWidth = target.style.maxWidth = `${rect.width}px`
+              target.style.minHeight = target.style.maxHeight = `${rect.height}px`
+            }
+            if (source.textContent?.trim() && source.children.length === 0) {
+              const range = document.createRange()
+              range.selectNodeContents(source)
+              const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
+              const lineTops = new Set(lines.map(line => Math.round(line.top * 2) / 2))
+              if (lineTops.size === 1) target.setAttribute('data-ppt-nowrap', 'true')
+              if (lines.length) {
+                const textWidth = Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))
+                const textHeight = Math.max(...lines.map(line => line.bottom)) - Math.min(...lines.map(line => line.top))
+                const availableWidth = rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+                const availableHeight = rect.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+                const widthScale = lineTops.size === 1 && availableWidth > 0 ? availableWidth / (textWidth * 1.08) : 1
+                const heightScale = availableHeight > 0 ? availableHeight / (textHeight * 1.08) : 1
+                const scale = Math.max(0.8, Math.min(1, widthScale, heightScale))
+                const fontSize = parseFloat(style.fontSize)
+                if (scale < 0.995 && Number.isFinite(fontSize)) target.style.fontSize = `${fontSize * scale}px`
+              }
+              range.detach()
+            }
             if (source.tagName === 'IMG') target.setAttribute('src', source.currentSrc || source.src)
           }
           const body = getComputedStyle(document.body)

@@ -289,6 +289,8 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
   state.documents.s = { nodes: [], updatedAt: 3 }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', agentRunning: true })))
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder'), null, '未选择具体设计类型时保持空白画布，不预设容器')
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', agentRunning: true })))
   assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '图片生成中', '海报生图前先显示统一占位容器')
   assert.equal(container.querySelector('.design-canvas-empty'), null, '生成期间不显示会与生成状态重叠的空画布提示')

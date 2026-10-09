@@ -78,6 +78,7 @@ const host: HostApi = {
     show: (url, bounds, pageTurns) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds, pageTurns),
     hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
     capture: url => ipcRenderer.invoke('workspace:html-preview:capture', url),
+    render: (scope, path, content, width, height) => ipcRenderer.invoke('workspace:html-preview:render', scope, path, content, width, height),
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
     onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
   },
@@ -94,6 +95,8 @@ const host: HostApi = {
     onState: listener => subscribe('workspace:browser:state', listener),
     onFocusAddress: listener => subscribe('workspace:browser:focus-address', listener),
     onResearch: listener => subscribe('workspace:browser:research', listener),
+    reportBuiltinVisibility: (scope, visible) => ipcRenderer.invoke('workspace:browser:visibility-state', scope, visible),
+    onBuiltinVisibility: listener => subscribe('workspace:browser:visibility', listener),
   },
   browserControl: {
     status: () => ipcRenderer.invoke('browser-control:status'),

@@ -163,6 +163,15 @@ export class DesignCanvasService {
     return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, x: input.x, y: input.y, width: output.info.width, height: output.info.height })
   }
 
+  async createBlankImage(sessionId: string, input: { x: number; y: number }) {
+    await this.location(sessionId)
+    if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_image_position' })
+    const width = 800, height = 600
+    const data = await sharp({ create: { width, height, channels: 4, background: '#00000000' } }).png().toBuffer()
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType: 'image/png', model: 'local-blank', prompt: '空白图片容器' })
+    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height })
+  }
+
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
@@ -202,7 +211,7 @@ export class DesignCanvasService {
     return selection
   }
 
-  async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: CanvasGetResponse['document']['nodes'] }> {
+  async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: Array<CanvasNode & { artifact_path?: string }> }> {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.canvases.get(location))
     const existing = new Set(document.nodes.map(node => node.id))
@@ -210,7 +219,10 @@ export class DesignCanvasService {
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)
-    return { selection, nodes: document.nodes.filter(node => nodeIds.includes(node.id)) }
+    const nodes = document.nodes.filter(node => nodeIds.includes(node.id)).map(node => node.type === 'html'
+      ? { ...node, artifact_path: join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id) }
+      : node)
+    return { selection, nodes }
   }
 
   /** 将当前选区中可作为模型输入的节点解析为附件源；其他节点类型在这里按需扩展。 */
@@ -353,12 +365,12 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; content?: string; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
       const designType = design.designType
-      if ((designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
+      if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
         && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const current = this.canvases.get(location)
       const requestedSlideIndex = input.slideIndex
@@ -376,9 +388,9 @@ export class DesignCanvasService {
       const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
       // A poster's first HTML node is the transparent text overlay. Refuse the generic
       // single-HTML path so a missed workflow route cannot silently flatten the poster.
-      const firstPosterHtml = design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
-      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' ? prototypeX : input.x ?? 0
-      const y = designType === 'slide_deck' || designType === 'prototype' ? 0 : input.y ?? 0
+      const firstPosterHtml = !input.userInitiated && design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
+      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' && !input.freeform ? prototypeX : input.x ?? 0
+      const y = (designType === 'slide_deck' || (designType === 'prototype' && !input.freeform)) ? 0 : input.y ?? 0
       if (firstPosterHtml) {
         if (input.passThrough !== true) throw new CanvasError('poster_text_layer_required')
         const background = current.nodes.some(node => node.type === 'image' && node.x === x && node.y === y && node.width === width && node.height === height)
@@ -397,11 +409,15 @@ export class DesignCanvasService {
         contentWidth: width,
         contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
-        ...(slideIndex === undefined ? {} : { slideIndex, draft: true }),
+        ...(slideIndex === undefined ? {} : { slideIndex, draft: input.draft ?? true }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }
       const artifactPath = this.canvases.createHtmlArtifact(location, nodeId)
+      if (input.content !== undefined) {
+        if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 2 * 1024 * 1024) throw new CanvasError('invalid_canvas_html_content')
+        this.canvases.updateHtmlArtifact(location, nodeId, input.content)
+      }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       const document = this.canvases.apply(location, operation)
       return { document, operation, node, artifactPath }

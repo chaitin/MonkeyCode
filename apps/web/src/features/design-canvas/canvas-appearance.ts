@@ -11,10 +11,12 @@ export const DEFAULT_CANVAS_APPEARANCE: CanvasAppearance = { pattern: 'dots', to
 export const CANVAS_WARM = '#F0E7DA'
 export const CANVAS_COOL = '#E5EDF3'
 export const CANVAS_EXTRA_COLORS = [
-  { label: '纸白', color: '#F7F4EE' },
-  { label: '沙色', color: '#E8DCC8' },
-  { label: '雾蓝', color: '#D5E3EE' },
-  { label: '墨色', color: '#1E2126' },
+  { label: '纯白', color: '#FFFFFF' },
+  { label: '雾绿', color: '#DDEADF' },
+  { label: '雾蓝', color: '#DCEAF1' },
+  { label: '浅紫', color: '#E5E1F0' },
+  { label: '浅粉', color: '#F4E2E1' },
+  { label: '沙色', color: '#EEE3D1' },
 ] as const
 
 const PATTERNS = new Set<CanvasPattern>(['dots', 'grid', 'solid'])

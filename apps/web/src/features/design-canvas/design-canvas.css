@@ -915,63 +915,43 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-settings-section [role='radio'] small { color: var(--muted-foreground); font-size: 12px; line-height: 1; }
 .design-canvas-settings-more {
   display: flex;
-  width: 100%;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 10px;
-  padding: 2px 0;
+  gap: 3px;
+  margin: 10px auto 0;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
 }
 .design-canvas-settings-more:hover { color: var(--foreground); }
-.design-canvas-settings-more svg { width: 12px; height: 12px; }
-.design-canvas-settings-colors {
-  display: grid;
-  gap: 2px;
-  margin-top: 6px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-.design-canvas-settings-colors button,
-.design-canvas-settings-colors label {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 14px;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--foreground);
+.design-canvas-settings-more:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+.design-canvas-settings-more svg { width: 11px; height: 11px; transition: transform 120ms ease; }
+.design-canvas-settings-more[aria-expanded='true'] svg { transform: rotate(180deg); }
+.design-canvas-settings-colors { margin-top: 10px; }
+.design-canvas-settings-colors [role='radio'] i { height: 52px; }
+.design-canvas-settings-custom {
+  position: relative;
+  display: block;
+  width: max-content;
+  margin: 10px auto 0;
+  color: var(--muted-foreground);
   cursor: pointer;
   font-size: 13px;
-  text-align: left;
+  line-height: 24px;
 }
-.design-canvas-settings-colors button:hover,
-.design-canvas-settings-colors label:hover { background: var(--muted); }
-.design-canvas-settings-colors i {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, transparent);
-}
-.design-canvas-settings-colors input[type='color'] {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+.design-canvas-settings-custom:hover,
+.design-canvas-settings-custom.is-selected { color: var(--foreground); }
+.design-canvas-settings-custom:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+.design-canvas-settings-custom input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   cursor: pointer;
 }
-.design-canvas-settings-colors svg { width: 14px; height: 14px; }
 
 .design-canvas-global-toolbar {
   position: absolute;
@@ -1829,6 +1809,85 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   cursor: zoom-in !important;
 }
 
+.design-canvas-create-hint {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #111;
+  font-size: 16px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.design-canvas-create-hint > svg {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+  fill: #111;
+  stroke: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.24)) drop-shadow(2px 4px 4px rgb(0 0 0 / 0.28));
+  transform: translateY(5px) rotate(-8deg);
+}
+
+.design-canvas-create-hint > span { display: flex; align-items: baseline; gap: 10px; }
+.design-canvas-create-hint strong { color: inherit; font-weight: 400; }
+.design-canvas-create-hint > span > span { color: var(--muted-foreground); }
+
+.design-canvas-create-menu {
+  position: absolute;
+  z-index: 80;
+  width: 216px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+}
+
+.design-canvas-create-menu-title {
+  padding: 4px 8px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.design-canvas-create-menu > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+
+.design-canvas-create-menu > button:hover,
+.design-canvas-create-menu > button:focus-visible { background: var(--accent); }
+.design-canvas-create-menu > button > span:last-child { display: grid; min-width: 0; gap: 2px; }
+.design-canvas-create-menu strong { font-size: 12px; font-weight: 600; }
+.design-canvas-create-menu small { color: var(--muted-foreground); font-size: 10px; }
+
+.design-canvas-create-menu-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+}
+
+.design-canvas-create-menu-icon svg { width: 17px; height: 17px; }
+
 .design-canvas-world {
   position: absolute;
   inset: 0 auto auto 0;
@@ -2065,6 +2124,24 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   overflow: visible;
   pointer-events: auto;
 }
+
+.design-canvas-image-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  border: 2px dashed color-mix(in oklab, var(--muted-foreground) 38%, transparent);
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--background) 22%, transparent);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.design-canvas-image-placeholder strong { color: var(--foreground); font-size: 20px; }
+.design-canvas-image-placeholder span { font-size: 14px; }
 
 .design-canvas-node.is-html-editing {
   cursor: default;

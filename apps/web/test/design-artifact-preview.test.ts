@@ -77,11 +77,16 @@ test('web prototype and PPTX are selectable while creating a task', async t => {
     '@monkeyai/ui/components/dialog': { Dialog: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children), DialogContent: 'div', DialogDescription: 'div', DialogTitle: 'div' },
     '@/features/sessions/store': { useSessions: () => null },
   })
-  const { DesignCategoryPicker, DesignExamples } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const { DesignTaskPicker, DesignCategoryPicker, DesignExamples } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const modes: boolean[] = []
+  await React.act(async () => root.render(React.createElement(DesignTaskPicker, { active: false, onChange: (active: boolean) => modes.push(active) })))
+  const designMode = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.designTask')!
+  await React.act(async () => designMode.click())
+  assert.deepEqual(modes, [true], 'entering design mode must not silently select a web prototype')
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string) => choices.push(primary) })))
   const buttons = [...container.querySelectorAll('button')]
   const prototype = buttons.find(item => item.textContent === 'design.prototypeDesign')!

@@ -17,6 +17,8 @@ test('tool input cannot introduce an identity or executable expression', () => {
   assert.throws(() => parseBrowserTool('browser_wait', { tabId: 't', condition: 'text', value: 'ok', timeoutMs: Infinity }))
   assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'file:///etc/passwd' }), /invalid_browser_url/)
   assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source' }).args, { url: 'https://example.com/source' })
+  assert.deepEqual(parseBrowserTool('browser_builtin_set_visibility', { visible: false }).args, { visible: false })
+  assert.throws(() => parseBrowserTool('browser_builtin_set_visibility', { visible: 'false' }), /invalid_browser_arguments/)
 })
 
 test('origin matching retains scheme and port and rejects credentials and non-web schemes', () => {
@@ -57,5 +59,7 @@ test('mixed component versions negotiate only the shared protocol and explicitly
   assert.deepEqual(browserCapabilities([]), [])
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_research'), false)
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_open'), false)
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_get_visibility'), false)
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_set_visibility'), false)
   for (const value of [null, 'browser_click', [null], ['browser.evaluate'], new Array(129).fill('browser_tabs')]) assert.throws(() => browserCapabilities(value), /invalid_browser_capabilities/)
 })

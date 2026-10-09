@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import sharp from 'sharp'
-import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type ImageCanvasNode } from '@monkeyai/protocol'
+import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type HtmlCanvasNode, type ImageCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { bundledDesignSystemRef, bundledStyleRef } from '../src/catalog/design-resources.ts'
@@ -86,6 +86,8 @@ test('extracted layers have tight transparent bounds and independent persisted g
 })
 
 test('design selection must be explicit, user-owned, and supported', () => {
+  const generic = { templateRef: null, designSystemRef: null, mediaModelId: null }
+  assert.deepEqual(designSelection(generic), generic)
   assert.deepEqual(designSelection(selection), selection)
   assert.equal(designSelection({ ...selection, designType: 'image' })?.designType, 'image')
   assert.deepEqual(designSelection({ ...selection, designType: 'slide_deck' }), { ...selection, designType: 'slide_deck' })
@@ -96,6 +98,18 @@ test('design selection must be explicit, user-owned, and supported', () => {
   const styleRef = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
   assert.deepEqual(designSelection({ ...selection, styleRef })?.styleRef, styleRef)
   assert.throws(() => designSelection({ ...selection, styleRef: { ...styleRef, kind: 'template' } }))
+})
+
+test('a general design session initializes an untyped editable canvas', async t => {
+  const f = await startDesign(t)
+  const client = f.client('general-design')
+  await client.init()
+  const sessionId = await client.newSession({ capabilities: { design: { templateRef: null, designSystemRef: null, mediaModelId: null } } })
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId })
+  assert.equal(state.designType, undefined)
+  assert.ok(state.canvasId)
+  const canvas = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
+  assert.deepEqual(canvas.document.nodes, [])
 })
 
 test('an invalid design selection keeps the session from being created', async t => {
@@ -510,6 +524,55 @@ test('dropped images persist at their drop coordinates and reject fake image byt
   await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'fake.png', dataUrl: 'data:image/png;base64,aGVsbG8=', x: 0, y: 0 }), /invalid_canvas_image_import/)
   const after = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
   assert.equal(after.document.nodes.length, 1)
+})
+
+test('users can create a transparent image container without uploading a file', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('image-container-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_image', { sessionId, x: -80, y: 240 })
+  const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
+  assert.equal(node?.type, 'image')
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 800, 600])
+  assert.equal(node?.title, '图片容器')
+  const source = node?.type === 'image' ? join(f.workspace, '.monkeyai/design', result.document.id, node.source) : ''
+  const { data, info } = await sharp(source).raw().toBuffer({ resolveWithObject: true })
+  assert.equal(info.channels, 4)
+  assert.equal(data.every((value, index) => index % 4 !== 3 || value === 0), true)
+
+  const replacementPath = 'replacement.png'
+  await sharp({ create: { width: 320, height: 180, channels: 4, background: '#336699ff' } }).png().toFile(join(f.workspace, replacementPath))
+  const replaced = await f.agentTool<{ node?: ImageCanvasNode; document?: { nodes: ImageCanvasNode[] } }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: replacementPath, replace_node_id: node!.id, title: '猫咪' })
+  assert.equal(replaced.result?.node?.id, node?.id)
+  assert.deepEqual(replaced.result?.node && [replaced.result.node.x, replaced.result.node.y, replaced.result.node.width, replaced.result.node.height], [-80, 240, 800, 600])
+  assert.equal(replaced.result?.document?.nodes.length, 1)
+})
+
+test('users can create an editable HTML container at a canvas position', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('html-container-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_html', { sessionId, x: -80, y: 240 })
+  const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
+  assert.equal(node?.type, 'html')
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 1440, 900])
+  assert.equal(node?.title, 'HTML 容器')
+  assert.equal(node?.type === 'html' ? node.draft : undefined, undefined)
+  const entry = node?.type === 'html' ? join(f.workspace, '.monkeyai/design', result.document.id, node.entry) : ''
+  const content = readFileSync(entry, 'utf8')
+  assert.match(content, /monkeyai-empty-container/)
+  assert.match(content, /background:transparent/)
+
+  await f.ui('canvas_select', { sessionId, nodeIds: [node!.id], focusedNodeId: node!.id })
+  const selected = await f.agentTool<{ nodes?: Array<HtmlCanvasNode & { artifact_path?: string }> }>(sessionId, 'monkeyai-canvas', 'canvas_get_selection', {})
+  assert.equal(selected.result?.nodes?.[0]?.id, node?.id)
+  assert.equal(selected.result?.nodes?.[0]?.artifact_path, join(f.workspace, '.monkeyai/design', result.document.id, 'artifacts', node!.id))
+  writeFileSync(join(selected.result!.nodes![0]!.artifact_path!, 'index.html'), '<!doctype html><h1>原位生成的网页原型</h1>')
+  const committed = await f.agentTool<{ document?: { nodes: HtmlCanvasNode[] } }>(sessionId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: node!.id })
+  assert.equal(committed.result?.document?.nodes.length, 1)
+  assert.equal(committed.result?.document?.nodes[0]?.id, node?.id)
 })
 
 test('logo session media tool reads the active user message verbatim', async t => {

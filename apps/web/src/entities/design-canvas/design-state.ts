@@ -5,11 +5,11 @@ import type { DesignTaskSelection, DesignTaskState } from '@monkeyai/protocol'
  * 之后的风格选择要向设计能力要 design_state。旧版本的会话把整份状态迁成了负载，原样可用
  */
 export function designFromPayload(payload: Record<string, unknown> | undefined, sessionId: string): DesignTaskState | undefined {
-  if (!payload || typeof payload.designType !== 'string') return undefined
+  if (!payload || (typeof payload.localDesignPath !== 'string' && typeof payload.canvasId !== 'string')) return undefined
   const selection = payload as unknown as Partial<DesignTaskState> & DesignTaskSelection
   return {
     ...selection,
-    designTypeSource: 'user',
+    ...(selection.designType ? { designTypeSource: 'user' as const } : {}),
     templateRef: selection.templateRef ?? null,
     designSystemRef: selection.designSystemRef ?? null,
     mediaModelId: selection.mediaModelId ?? null,

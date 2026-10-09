@@ -51,7 +51,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
     setSurface(next)
   }
   useEffect(() => host.browser.onResearch?.(target => {
-    if (target.sessionId !== sessionId) return
+    if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
     if (target.phase === 'done') {
       setResearchHold(false)
       show('canvas')
@@ -60,7 +60,15 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
     if (!/^https?:/i.test(target.url)) return
     setResearchHold(true)
     show('browser')
-  }), [sessionId])
+  }), [scope.accountId, sessionId])
+  useEffect(() => host.browser.onBuiltinVisibility?.(target => {
+    if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
+    if (target.visible) setResearchHold(true)
+    show(target.visible ? 'browser' : 'canvas')
+  }), [scope.accountId, sessionId])
+  useEffect(() => {
+    void host.browser.reportBuiltinVisibility?.(scope, surface === 'browser').catch(() => {})
+  }, [scope, surface])
   useEffect(() => {
     const previous = previousCanvasRevision.current
     previousCanvasRevision.current = preview?.revision

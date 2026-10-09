@@ -25,7 +25,7 @@ export function browserCapability(service: () => BrowserService | null, version:
           ],
         },
         lifecycle: true,
-        session: { auto: true, profiles: { default: { preload_tools: ['mcp__' + BROWSER_MCP_NAME + '__browser_tabs', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_open'] } } },
+        session: { auto: true, profiles: { default: { preload_tools: ['mcp__' + BROWSER_MCP_NAME + '__browser_tabs', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_open', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_get_visibility', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_set_visibility'] } } },
       }
     },
     session(request: CapabilitySessionRequest) {
