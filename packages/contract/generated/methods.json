@@ -560,6 +560,22 @@
       }
     },
     {
+      "name": "_monkeyai/workspace/stat",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取工作区文件指纹（大小与修改时间）",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/workspace/changes",
       "direction": "client→runtime",
       "kind": "request",

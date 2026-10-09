@@ -92,6 +92,13 @@ func (a *App) registerWorkspace() {
 		}
 		return workspace.Read(stored.Cwd, root, p["path"].(string))
 	})
+	a.withParams("_monkeyai/workspace/stat", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		stored, root, err := a.workspaceRoot(p["sessionId"].(string))
+		if err != nil {
+			return nil, err
+		}
+		return workspace.Stat(stored.Cwd, root, p["path"].(string))
+	})
 	a.withParams("_monkeyai/workspace/changes", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		_, root, err := a.workspaceRoot(p["sessionId"].(string))
 		if err != nil {

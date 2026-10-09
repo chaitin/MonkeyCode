@@ -254,6 +254,40 @@ func Read(originalCwd, root, input string) (*Preview, error) {
 	return PreviewFile(path)
 }
 
+// StatInfo 是一个工作区文件的轻量指纹。
+type StatInfo struct {
+	Path    string `json:"path"`
+	Exists  bool   `json:"exists"`
+	Size    int64  `json:"size,omitempty"`
+	MtimeMs int64  `json:"mtimeMs,omitempty"`
+}
+
+// Stat 复用 Read 的路径校验，只回大小与修改时间；文件不在、不是常规文件或被拒绝时 exists 为假。
+func Stat(originalCwd, root, input string) (*StatInfo, error) {
+	mapped := InputPath(originalCwd, root, input)
+	path, err := Path(root, mapped)
+	if err != nil {
+		target := mapped
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(root, target)
+		}
+		return &StatInfo{Path: filepath.Clean(target), Exists: false}, nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return &StatInfo{Path: path, Exists: false}, nil
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return &StatInfo{Path: path, Exists: false}, nil
+	}
+	realInfo, err := os.Stat(real)
+	if err != nil {
+		return &StatInfo{Path: path, Exists: false}, nil
+	}
+	return &StatInfo{Path: path, Exists: true, Size: realInfo.Size(), MtimeMs: realInfo.ModTime().UnixMilli()}, nil
+}
+
 // GitResult 是一次 git 调用的输出。
 type GitResult struct {
 	Code      int
