@@ -38,6 +38,7 @@ import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs } from '@/shared/prefs/store'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
+import { host } from '@/services/host'
 
 // Zustand 的快照必须保持引用稳定，包括配置尚未加载或断线清空后的空列表。
 const EMPTY_MODELS: ModelListing[] = []
@@ -139,6 +140,14 @@ export function SessionPage() {
     open(id).then(() => acknowledge(id)).catch((err: Error) => setLoadError(err.message))
     void queue({ sessionId: id, action: 'get' }).catch(() => {})
   }, [ready, id, open, acknowledge, queue])
+
+  useEffect(() => {
+    if (view?.design) return
+    return host.browser.onResearch?.((target) => {
+      if (target.phase === 'done' || target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId || !/^https?:/i.test(target.url)) return
+      workspace.showBrowser('embedded')
+    })
+  }, [view?.design, workspace.scope.accountId, workspace.scope.sessionId, workspace.showBrowser])
 
   if (!view) {
     return (
@@ -332,7 +341,7 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} sidebarTrigger={!view.design} />
+  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} sidebarTrigger={false} />
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
