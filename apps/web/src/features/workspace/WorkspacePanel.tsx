@@ -41,6 +41,9 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
+  const browserModes = browserControl ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
+    options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
+    onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} /> : null
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">
@@ -62,15 +65,17 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
         </div>
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
           <div className="browser-workspace-body">
-            {browserControl && <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
-              options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
-              onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} />}
-            <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>{browserControl}</div>
+            <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>
+              <div className="browser-workspace-mode-row">{browserModes}</div>
+              {browserControl}
+            </div>
             <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
-              <p className="browser-preview-hint">{canvasOwnsBrowser ? t('workspace.browser.shownOnCanvas') : t('browserControl.embeddedHint')}</p>
-              <div className="workspace-embedded-browser" hidden={canvasOwnsBrowser}>
-                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded' && !canvasOwnsBrowser} navigation={view.navigation} />
-              </div>
+              {canvasOwnsBrowser ? <>
+                <div className="browser-workspace-mode-row">{browserModes}</div>
+                <p className="browser-canvas-notice">{t('workspace.browser.shownOnCanvas')}</p>
+              </> : <div className="workspace-embedded-browser">
+                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} />
+              </div>}
             </div>
           </div>
         </TabsContent>

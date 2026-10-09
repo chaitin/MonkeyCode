@@ -182,10 +182,28 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 40px;
+  height: 42px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
   flex-shrink: 0;
+}
+.browser-workspace-toolbar-start {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-right: 4px;
+  padding-right: 6px;
+  border-right: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+}
+.browser-workspace-toolbar-start .workspace-view-modes {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  gap: 2px;
+}
+.browser-workspace-toolbar-start .workspace-view-modes > button {
+  height: 28px;
+  padding-inline: 7px;
 }
 .workspace-address {
   flex: 1;
@@ -421,6 +439,10 @@
   background: var(--muted);
   color: var(--foreground);
   font-weight: var(--weight-medium);
+}
+.browser-workspace-mode-row > .workspace-view-modes {
+  min-height: 42px;
+  padding-inline: 8px;
 }
 .workspace-mode-count {
   color: var(--muted-foreground);

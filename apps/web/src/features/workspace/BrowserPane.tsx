@@ -11,7 +11,7 @@ import { errorMessage } from '@/shared/errors'
 import { BrowserLoginOffer, DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -25,6 +25,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   content?: ReactNode
   contentTitle?: string
   onReloadContent?(): void
+  toolbarStart?: ReactNode
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -262,6 +263,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
           void navigate(url)
         }}
       >
+        {toolbarStart && <div className="browser-workspace-toolbar-start">{toolbarStart}</div>}
         <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.back')} disabled={!state?.canGoBack} onClick={() => action('back')}>
           <HugeiconsIcon icon={ArrowLeft01Icon} size={14} />
         </Button>
