@@ -1,0 +1,105 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// 预览服务子进程监督：spawn 带随机 token，从 stdout 的 ready 行读端口，
+// 崩溃后按指数退避重启，熔断后暂停；stop 之后不再拉起。
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
+
+function loadModule(path, dependencies = {}) {
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  return module.exports
+}
+
+function fixture() {
+  const children = []
+  class Child extends EventEmitter {
+    stdout = new EventEmitter()
+    stderr = new EventEmitter()
+    killed = []
+    exitCode = null
+    pid = 3000 + children.length
+    kill(signal) { this.killed.push(signal); return true }
+    ready(port) { this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', port }) + '\n')) }
+    crash(code = 1) { if (this.exitCode !== null) return; this.exitCode = code; this.emit('exit', code) }
+  }
+  const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
+  const appEvents = new Map()
+  const module = loadModule(join(desktop, 'office-preview-server.ts'), {
+    electron: { app: { on: (name, handler) => appEvents.set(name, handler) } },
+    'node:child_process': childProcess,
+    './restart-policy': loadModule(join(desktop, 'restart-policy.ts')),
+    './runtime-bin': { officePreviewBin: () => '/bin/office-preview-server' },
+  })
+  return { module, children, appEvents }
+}
+
+test('spawns with a fresh positional token, reads the ready port, and backs off after an exit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(console, 'warn', () => {})
+  const f = fixture()
+  const first = f.module.ensureOfficePreview()
+  assert.equal(f.children.length, 1)
+  const child = f.children[0]
+  assert.equal(child.bin, '/bin/office-preview-server')
+  assert.equal(child.args.length, 1, 'the token is positional')
+  assert.match(child.args[0], /^[a-f0-9]{48}$/)
+  assert.deepEqual(child.options.stdio, ['ignore', 'pipe', 'pipe'])
+  child.ready(54321)
+  assert.deepEqual(await first, { baseUrl: 'http://127.0.0.1:54321', token: child.args[0] })
+  assert.deepEqual(f.module.officePreviewEndpoint(), { baseUrl: 'http://127.0.0.1:54321', token: child.args[0] })
+
+  child.crash(1)
+  assert.equal(f.module.officePreviewEndpoint(), null)
+  t.mock.timers.tick(999)
+  await settle()
+  assert.equal(f.children.length, 1, 'waits out the whole backoff')
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(f.children.length, 2)
+  assert.notEqual(f.children[1].args[0], child.args[0], 'every launch gets a fresh token')
+})
+
+test('ready resets the backoff, an exit rejects the pending wait, and stop is final', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(console, 'warn', () => {})
+  const f = fixture()
+  const first = f.module.ensureOfficePreview()
+  f.children[0].ready(40001)
+  await first
+  f.children[0].crash()
+  t.mock.timers.tick(1000)
+  await settle()
+  assert.equal(f.children.length, 2, 'ready reset the schedule to the first step')
+
+  const waiting = f.module.ensureOfficePreview()
+  f.children[1].crash()
+  await assert.rejects(waiting, error => error.message === 'office_preview_unavailable')
+
+  f.module.stopOfficePreview()
+  const spawned = f.children.length
+  t.mock.timers.tick(120_000)
+  await settle()
+  assert.equal(f.children.length, spawned, 'nothing restarts after a planned stop')
+})
+
+test('before-quit stops the supervised process', async () => {
+  const f = fixture()
+  const first = f.module.ensureOfficePreview()
+  f.children[0].ready(40002)
+  await first
+  await f.appEvents.get('before-quit')()
+  assert.equal(f.children[0].killed.length, 1, 'the child is asked to stop')
+  assert.equal(f.module.officePreviewEndpoint(), null)
+})
