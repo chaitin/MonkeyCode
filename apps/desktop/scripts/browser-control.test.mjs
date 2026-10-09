@@ -26,11 +26,11 @@ class Bridge extends EventEmitter {
     return { page }
   }
 }
-async function fixture(t, hello = {}) {
+async function fixture(t, hello = {}, builtinVisibility) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-browser-test-'))
   const bridge = new Bridge(), stores = new Map()
   const storeFor = account => { if (!stores.has(account)) stores.set(account, new BrowserOperationStore(join(root, account))); return stores.get(account) }
-  const service = new BrowserService(bridge, storeFor)
+  const service = new BrowserService(bridge, storeFor, undefined, undefined, builtinVisibility)
   await service.start()
   const descriptor = service.activateRuntime('account1')
   const register = (sessionId = 'session1', extra = {}) => service.register({ sessionId, mode: 'auto', enabled: true, supportsImages: true, tools: BROWSER_TOOL_NAMES, ...extra })
@@ -72,6 +72,21 @@ test('MCP rejects missing authentication, webpage origins and forged tool identi
   const tab = await f.grant()
   assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, undefined)).error.code, 'invalid_browser_identity')
   assert.equal(f.bridge.executions.length, 0)
+})
+
+test('the agent explicitly reads and sets built-in browser visibility without touching tabs', async t => {
+  let visible = true
+  const changes = []
+  const f = await fixture(t, {}, {
+    get: scope => ({ visible, sessionId: scope.sessionId }),
+    set: (scope, value) => { visible = value; changes.push({ scope, visible: value }); return { visible } },
+  })
+  const hidden = await f.call('browser_builtin_set_visibility', { visible: false }, 'hide-browser')
+  assert.deepEqual(hidden.data, { visible: false })
+  assert.equal(f.bridge.requests.length, 0, 'panel visibility does not query or close extension tabs')
+  assert.deepEqual(changes, [{ scope: f.scope, visible: false }])
+  const state = await f.call('browser_builtin_get_visibility', {}, 'browser-visibility')
+  assert.deepEqual(state.data, { visible: false, sessionId: 'session1' })
 })
 
 test('a tab belongs to one conversation at a time, and another cannot reach it', async t => {

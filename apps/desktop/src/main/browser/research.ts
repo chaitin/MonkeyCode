@@ -26,6 +26,13 @@ const SEARCH_ENDPOINT = 'https://www.baidu.com/s?wd='
 const MAX_HITS = 8
 const PAGE_TIMEOUT_MS = 20_000
 let embedded: BrowserHost | undefined
+const panelVisibility = new Map<string, boolean>()
+
+const visibilityKey = (scope: BrowserScope) => `${scope.accountId}:${scope.sessionId}`
+
+export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: boolean): void {
+  panelVisibility.set(visibilityKey(scope), visible)
+}
 
 export function bindEmbeddedBrowser(host: BrowserHost): void {
   embedded = host
@@ -132,6 +139,7 @@ export class BrowserResearch {
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
     const contents = embedded.contents(owner, scope)
+    reportEmbeddedBrowserVisibility(scope, true)
     owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: url.href, phase: 'show' })
     const loading = waitForLoad(contents, url.href, signal)
     embedded.navigate(owner, scope, url.href)
@@ -150,6 +158,7 @@ export class BrowserResearch {
       for (const query of queries) {
         if (signal.aborted) throw new Error('cancelled')
         const url = searchUrl(query)
+        reportEmbeddedBrowserVisibility(scope, true)
         owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
         shown = true
         const contents = embedded.contents(owner, scope)
@@ -163,9 +172,24 @@ export class BrowserResearch {
     } finally {
       // 中途失败也要收回浏览器，否则画布会停在搜索页。
       // Agent 选定来源后会通过 browser_builtin_open 再次打开浏览器。
-      if (shown && !owner.isDestroyed()) owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: results.at(-1)?.searchUrl ?? '', phase: 'done' })
+      if (shown && !owner.isDestroyed()) {
+        reportEmbeddedBrowserVisibility(scope, false)
+        owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: results.at(-1)?.searchUrl ?? '', phase: 'done' })
+      }
     }
   }
 
-  close(): void {}
+  visibility(scope: BrowserScope): { visible: boolean } {
+    return { visible: panelVisibility.get(visibilityKey(scope)) ?? false }
+  }
+
+  setVisibility(scope: BrowserScope, visible: boolean): { visible: boolean } {
+    const owner = this.ownerFor(scope)
+    if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
+    reportEmbeddedBrowserVisibility(scope, visible)
+    owner.webContents.send('workspace:browser:visibility', { accountId: scope.accountId, sessionId: scope.sessionId, visible })
+    return { visible }
+  }
+
+  close(): void { panelVisibility.clear() }
 }

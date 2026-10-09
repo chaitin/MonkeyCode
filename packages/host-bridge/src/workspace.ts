@@ -52,6 +52,10 @@ export interface BrowserHost {
   onState(listener: (state: BrowserState) => void): () => void
   onFocusAddress(listener: (scope: WorkspaceScope) => void): () => void
   onResearch?(listener: (target: WorkspaceScope & { url: string; phase?: 'show' | 'done' }) => void): () => void
+  /** Renderer reports the surface selected by the user so agent visibility queries reflect manual toggles. */
+  reportBuiltinVisibility?(scope: WorkspaceScope, visible: boolean): Promise<void>
+  /** Agent-requested design canvas browser visibility change. */
+  onBuiltinVisibility?(listener: (target: WorkspaceScope & { visible: boolean }) => void): () => void
 }
 export interface TerminalState extends WorkspaceScope {
   id: string

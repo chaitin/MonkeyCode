@@ -94,6 +94,8 @@ const host: HostApi = {
     onState: listener => subscribe('workspace:browser:state', listener),
     onFocusAddress: listener => subscribe('workspace:browser:focus-address', listener),
     onResearch: listener => subscribe('workspace:browser:research', listener),
+    reportBuiltinVisibility: (scope, visible) => ipcRenderer.invoke('workspace:browser:visibility-state', scope, visible),
+    onBuiltinVisibility: listener => subscribe('workspace:browser:visibility', listener),
   },
   browserControl: {
     status: () => ipcRenderer.invoke('browser-control:status'),

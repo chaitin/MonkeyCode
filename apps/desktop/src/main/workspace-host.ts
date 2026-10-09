@@ -10,7 +10,7 @@ import { flag, handle, integer, record, text, trustedWindow } from './ipc'
 import { addCapabilityProvider, runtimeRequest, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
-import { bindEmbeddedBrowser } from './browser/research'
+import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { exportSlideDeck } from './pptx-export'
@@ -130,6 +130,9 @@ export function setupWorkspaceHost() {
   handle('workspace:browser:hide', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)
     browser.hide(owner, browserTarget(id))
+  })
+  handle('workspace:browser:visibility-state', (args): [unknown, boolean] => [scope(args[0]), flag(args[1], ErrorCode.invalidWorkspaceScope)], (_event, value, visible) => {
+    reportEmbeddedBrowserVisibility(activeScope(value), visible)
   })
   handle('workspace:browser:close', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)

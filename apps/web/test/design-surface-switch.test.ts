@@ -47,6 +47,46 @@ test('canvas and browser switch keeps a single embedded browser lease', async (t
   assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
 })
 
+test('agent visibility commands switch the built-in browser and renderer reports manual state', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
+  const reports: boolean[] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: { browser: {
+      onResearch: () => () => {},
+      onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => { visibility = undefined } },
+      reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
+    } } },
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active) }) },
+    '@/features/workspace/workspace.css': {},
+    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
+  })
+  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    releaseEmbeddedBrowser('canvas:s')
+    dom.close()
+  })
+  await act(async () => root.render(createElement(DesignSessionCanvas, {
+    sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, children: createElement('div', null, 'canvas'),
+  })))
+  assert.equal(reports.at(-1), false)
+  const toggle = () => container.querySelector('.design-surface-switch button') as HTMLButtonElement
+
+  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: true }) })
+  assert.equal(toggle().textContent, '画布')
+  assert.equal(reports.at(-1), true)
+
+  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: false }) })
+  assert.equal(toggle().textContent, '浏览器')
+  assert.equal(reports.at(-1), false)
+})
+
 test('canvas updates restore the canvas after opening a research page', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
