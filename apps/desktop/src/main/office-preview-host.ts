@@ -71,7 +71,8 @@ function streamPostToPreview(baseUrl: string, token: string, id: string, file: s
     const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
     let done = false
     const finish = () => { if (!done) { done = true; resolve() } }
-    const request = clientFor(target).request(target, { method: 'POST', headers: { 'x-filename': filename, 'content-type': 'application/octet-stream' } }, response => response.resume())
+    // 文件名可能含非 ASCII（中文等）：HTTP header 只能是 ASCII，必须百分号编码，服务端再解码。
+    const request = clientFor(target).request(target, { method: 'POST', headers: { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' } }, response => response.resume())
     const source = createReadStream(file)
     upload.request = request
     upload.source = source
@@ -154,7 +155,7 @@ export class OfficePreviewHost {
     view.webContents.on('will-redirect', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
     const upload: Upload = { controller: new AbortController() }
     this.uploads.set(id, upload)
-    void streamPostToPreview(baseUrl, token, id, source, basename(path), upload).finally(() => {
+    void streamPostToPreview(baseUrl, token, id, source, basename(path), upload).catch(() => {}).finally(() => {
       if (this.uploads.get(id) === upload) this.uploads.delete(id)
     })
     try {
