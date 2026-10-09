@@ -9,6 +9,8 @@ export interface HtmlPreviewHost {
   show(url: string, bounds: BrowserBounds, pageTurns?: boolean): Promise<void>
   hide(url: string): Promise<void>
   capture(url: string): Promise<string>
+  /** 在隐藏的固定尺寸 Renderer 中渲染并截图，不依赖已有预览视图。 */
+  render(scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string>
   revoke(url: string): Promise<void>
   /** 已开启翻页的预览获得焦点时，左右方向键和空格由宿主转回页面。 */
   onPageTurn?(listener: (delta: 1 | -1) => void): () => void

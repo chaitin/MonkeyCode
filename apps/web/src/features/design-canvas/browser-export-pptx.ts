@@ -2,8 +2,12 @@ import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
+import { useAuth } from '@/entities/account/store'
+import { host } from '@/services/host'
 
 const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
+
+export type PptxExportMode = 'editable' | 'image'
 
 interface DomToPptxWindow extends Window {
   domToPptx?: { exportToPptx: (slides: Element[], options: Record<string, unknown>) => Promise<Blob> }
@@ -67,6 +71,17 @@ async function styledSlide(content: string, index: number): Promise<string> {
       }
       const computed = view.getComputedStyle(original)
       copy.setAttribute('style', [...computed].map(property => `${property}:${computed.getPropertyValue(property)};`).join(''))
+      const freezesLayout = (original === root || original.children.length > 0)
+        && ['block', 'flex', 'grid', 'inline-block', 'table', 'table-row', 'table-cell'].includes(computed.display)
+        && computed.transform === 'none' && rect.width > 0 && rect.height > 0
+      if (freezesLayout) {
+        // Computed CSS alone can reflow after stylesheets are removed; preserve the browser-measured container box.
+        copy.style.boxSizing = 'border-box'
+        copy.style.width = `${rect.width}px`
+        copy.style.height = `${rect.height}px`
+        copy.style.minWidth = copy.style.maxWidth = `${rect.width}px`
+        copy.style.minHeight = copy.style.maxHeight = `${rect.height}px`
+      }
       if (original.textContent?.trim() && original.children.length === 0) {
         const range = doc.createRange()
         range.selectNodeContents(original)
@@ -136,6 +151,11 @@ async function rasterizeInlineSvg(doc: Document): Promise<void> {
   }
 }
 
+function imageSlide(imageUrl: string, index: number): string {
+  if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(imageUrl) || /[<>"'\s]/.test(imageUrl)) throw new Error(`pptx_slide_preview_unavailable: ${index}`)
+  return `<section class="slide" data-slide="${index}" style="position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;background:#fff"><img src="${imageUrl}" alt="Slide ${index}" style="position:absolute;inset:0;width:1920px;height:1080px;display:block;object-fit:fill"></section>`
+}
+
 function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -152,15 +172,33 @@ export async function exportSlideDeckInBrowser(input: {
   designPath: string
   nodes: HtmlCanvasNode[]
   fileName: string
+  mode: PptxExportMode
 }): Promise<{ saved: true; slideCount: number }> {
   const slides = input.nodes.filter(node => !node.hidden && node.slideIndex !== undefined).sort((a, b) => a.slideIndex! - b.slideIndex!)
   if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new Error('invalid_pptx_slide_order')
   if (slides.some(node => node.draft)) throw new Error('pptx_slide_not_committed')
   const agent = await connect()
   const read = (path: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: input.sessionId, path })
+  const accountId = useAuth.getState().account?.id
+  const canRenderImage = input.mode === 'image' && host.kind === 'electron' && Boolean(accountId) && typeof host.htmlPreview.render === 'function'
   const fragments: string[] = []
   for (const [index, node] of slides.entries()) {
     const entry = `${input.designPath}/${node.entry}`
+    if (input.mode === 'image') {
+      let imageUrl: string | undefined
+      if (canRenderImage && accountId) {
+        const source = await read(entry)
+        if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
+        const content = await hydrateHtmlAssets(entry, source.content, read)
+        imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
+      } else if (node.preview) {
+        const preview = await read(`${input.designPath}/${node.preview}`)
+        if (preview.kind === 'image') imageUrl = preview.imageUrl
+      }
+      if (!imageUrl) throw new Error(`pptx_slide_preview_unavailable: ${index + 1}`)
+      fragments.push(imageSlide(imageUrl, index + 1))
+      continue
+    }
     const preview = await read(entry)
     if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
     fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read), index + 1))
@@ -187,7 +225,8 @@ export async function exportSlideDeckInBrowser(input: {
       const className = element.className as unknown as { baseVal?: string } | string | undefined
       if (typeof className !== 'string') Object.defineProperty(element, 'className', { value: className?.baseVal ?? '', configurable: true })
     }
-    await rasterizeInlineSvg(doc)
+    if ([...doc.images].some(image => !image.complete || image.naturalWidth === 0)) throw new Error('pptx_slide_preview_unavailable')
+    if (input.mode === 'editable') await rasterizeInlineSvg(doc)
     const blob = await win.domToPptx.exportToPptx([...doc.querySelectorAll('section.slide')], {
       fileName: input.fileName,
       skipDownload: true,

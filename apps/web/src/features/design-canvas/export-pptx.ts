@@ -3,7 +3,9 @@ import { host } from '@/services/host'
 import { designCall } from '@/services/design'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
-import { exportSlideDeckInBrowser } from './browser-export-pptx'
+import { exportSlideDeckInBrowser, type PptxExportMode } from './browser-export-pptx'
+
+export type { PptxExportMode } from './browser-export-pptx'
 
 export const canExportSlideDeck = true
 
@@ -16,6 +18,7 @@ const REASONS: Record<string, string> = {
   pptx_export_browser_unsupported: '当前浏览器版本不支持 PPTX 导出，请升级后重试',
   pptx_export_bundle_unavailable: 'PPTX 导出组件加载失败，请刷新后重试',
   pptx_export_engine_unavailable: 'PPTX 导出组件启动失败，请刷新后重试',
+  pptx_slide_preview_unavailable: '页面预览图尚未生成，请等待页面完成后重试',
 }
 
 export function pptxExportError(error: unknown): string {
@@ -29,9 +32,10 @@ export async function exportSlideDeck(input: {
   designPath: string
   nodes: HtmlCanvasNode[]
   title?: string
+  mode: PptxExportMode
 }): Promise<{ saved: boolean; slideCount: number }> {
   const fileName = `${(input.title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
-  if (host.kind !== 'electron' || typeof host.exportSlideDeck !== 'function') return exportSlideDeckInBrowser({ ...input, fileName })
+  if (input.mode === 'image' || host.kind !== 'electron' || typeof host.exportSlideDeck !== 'function') return exportSlideDeckInBrowser({ ...input, fileName })
   const accountId = useAuth.getState().account?.id
   if (!accountId) throw new Error('account_unavailable')
   const prepared = await designCall<{ manifestPath: string; outputPath: string; slideCount: number }>('canvas_prepare_pptx', { sessionId: input.sessionId })

@@ -109,6 +109,16 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:show', (args): [string, BrowserBounds, boolean] => [url(args[0]), bounds(args[1]), args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)], (event, target, area, pageTurns) => previews.show(ownerOf(event), target, area, pageTurns))
   handle('workspace:html-preview:hide', (args): [string] => [url(args[0])], (event, target) => previews.hide(ownerOf(event), target))
   handle('workspace:html-preview:capture', (args): [string] => [url(args[0])], (event, target) => previews.capture(ownerOf(event), target))
+  handle('workspace:html-preview:render', (args): [unknown, string, string, number, number] => [
+    scope(args[0]),
+    text(args[1], ErrorCode.invalidHtmlPreview, 8192),
+    text(args[2], ErrorCode.invalidHtmlPreview, 32 * 1024 * 1024),
+    integer(args[3], ErrorCode.invalidPreviewBounds, 1, 16_384),
+    integer(args[4], ErrorCode.invalidPreviewBounds, 1, 16_384),
+  ], async (event, value, path, content, width, height) => {
+    const owner = ownerOf(event), workspace = await sessionWorkspace(value)
+    return previews.render(owner.id, workspace, path, content, width, height)
+  })
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })

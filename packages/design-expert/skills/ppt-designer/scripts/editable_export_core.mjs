@@ -152,6 +152,16 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
             const style = getComputedStyle(source)
             const values = [...style].map(prop => `${prop}:${style.getPropertyValue(prop)};`).join('')
             target.setAttribute('style', values)
+            const freezesLayout = (source === root || source.children.length > 0)
+              && ['block', 'flex', 'grid', 'inline-block', 'table', 'table-row', 'table-cell'].includes(style.display)
+              && style.transform === 'none' && rect.width > 0 && rect.height > 0
+            if (freezesLayout) {
+              target.style.boxSizing = 'border-box'
+              target.style.width = `${rect.width}px`
+              target.style.height = `${rect.height}px`
+              target.style.minWidth = target.style.maxWidth = `${rect.width}px`
+              target.style.minHeight = target.style.maxHeight = `${rect.height}px`
+            }
             if (source.textContent?.trim() && source.children.length === 0) {
               const range = document.createRange()
               range.selectNodeContents(source)

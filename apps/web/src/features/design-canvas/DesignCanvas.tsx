@@ -14,7 +14,7 @@ import { CanvasNavigation } from './CanvasNavigation'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
 import { iframeViewportPoint, nodeBounds, revealRect } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
-import { canExportSlideDeck, exportSlideDeck, pptxExportError } from './export-pptx'
+import { canExportSlideDeck, exportSlideDeck, pptxExportError, type PptxExportMode } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
@@ -251,7 +251,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     } catch (error) { notifyError(error, '下载图片失败') }
     finally { setDownloading(false) }
   }
-  const downloadPptx = async () => {
+  const downloadPptx = async (mode: PptxExportMode) => {
     if (downloading || designType !== 'slide_deck') return
     setDownloading(true)
     try {
@@ -260,8 +260,10 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         designPath,
         nodes: (document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') ?? []),
         title: document?.title,
+        mode,
       })
-      toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX` : `已生成 ${result.slideCount} 页 PPTX，保存在工作区的 presentation.pptx`)
+      const label = mode === 'editable' ? '可编辑版' : '不可编辑版（图片）'
+      toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（${label}）` : `已生成 ${result.slideCount} 页 PPTX（${label}），保存在工作区的 presentation.pptx`)
     } catch (error) { notifyError(new Error(pptxExportError(error)), '导出 PPTX 失败') }
     finally { setDownloading(false) }
   }
@@ -922,7 +924,10 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
               {(['png', 'jpg', 'webp'] as const).map(format => <DropdownMenuItem key={format} disabled={downloading || !toolbarNode.preview} onClick={() => void downloadImage(toolbarNode, format)}>{downloading ? '正在导出…' : `下载 ${format.toUpperCase()}`}</DropdownMenuItem>)}
-              {designType === 'slide_deck' && <DropdownMenuItem disabled={downloading || !canExportSlideDeck} title="导出整份可编辑 PPTX，不是当前页截图" onClick={() => void downloadPptx()}>{downloading ? '正在导出…' : '下载 PPTX 整份'}</DropdownMenuItem>}
+              {designType === 'slide_deck' && <>
+                <DropdownMenuItem disabled={downloading || !canExportSlideDeck} title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}>{downloading ? '正在导出…' : '下载 PPTX（可编辑版）'}</DropdownMenuItem>
+                <DropdownMenuItem disabled={downloading || !canExportSlideDeck} title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}>{downloading ? '正在导出…' : '下载 PPTX（不可编辑版）'}</DropdownMenuItem>
+              </>}
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
             </DropdownMenuContent>
@@ -959,7 +964,13 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
             </DropdownMenu>
           </div></>}
           {designType === 'slide_deck' && <><span className="design-global-toolbar-divider" />
-          <button type="button" disabled={downloading || !canExportSlideDeck} title="导出整份可编辑 PPTX" onClick={() => void downloadPptx()}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '正在导出…' : '导出 PPTX'}</span></button></>}
+          <DropdownMenu>
+            <DropdownMenuTrigger disabled={downloading || !canExportSlideDeck} title="可编辑版不保证格式；不可编辑版可保证格式"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '正在导出…' : '导出 PPTX'}</span></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
+              <DropdownMenuItem title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}><span><strong>可编辑版本</strong><small>可继续编辑，不保证格式完全一致</small></span></DropdownMenuItem>
+              <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu></>}
           <span className="design-global-toolbar-divider" />
           <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} />
         </div>
