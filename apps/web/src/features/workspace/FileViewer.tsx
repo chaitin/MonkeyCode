@@ -9,10 +9,13 @@ import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { htmlRequiresServer } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownPreview } from './MarkdownPreview'
+import { OfficePreview } from './OfficePreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 import { parentDirectory, workspaceRelativePath } from './workspace-path'
 import './file-panel.css'
+
+const OFFICE = /\.(docx|pptx|xlsx)$/i
 
 export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean }) {
   const { t } = useTranslation()
@@ -59,7 +62,8 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
       current = false
     }
   }, [scope.accountId, scope.sessionId, file.path, file.source, file.toolCallId, file.messageId, active, revision])
-  const hasPreview = data && ['html', 'markdown', 'image'].includes(data.kind)
+  const isOffice = OFFICE.test(file.path)
+  const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice)
   const hasChanges = Boolean(data?.tool || diff)
   const modes: FileMode[] = [
     ...(hasChanges && file.source !== 'workspace' ? ['changes' as const] : []),
@@ -92,8 +96,8 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           {t('session.loading')}
         </div>
       ) : (
-        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown') ? ' file-panel-page' : '')} aria-busy={loading}>
-          {data.kind === 'unavailable' && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
+        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : '')} aria-busy={loading}>
+          {data.kind === 'unavailable' && !isOffice && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
           ) : mode === 'changes' && data.tool ? (
@@ -104,6 +108,8 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (
             <MarkdownPreview scope={scope} path={file.path} content={data.content ?? ''} active={active} />
+          ) : mode === 'preview' && isOffice && active ? (
+            <OfficePreview scope={scope} path={file.path} />
           ) : mode === 'preview' && data.kind === 'html' && htmlRequiresServer(data.content ?? '') ? (
             <div className="file-panel-empty">
               <p>{t('workspace.files.needsServer')}</p>

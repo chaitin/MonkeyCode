@@ -26,7 +26,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
+async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -45,7 +45,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
   const listing = (path: string, offset: number) => {
     const entries = offset ? [{ name: 'tail.md', kind: 'file' }]
       : path ? [{ name: 'Architecture.md', kind: 'file' }, { name: 'nested', kind: 'directory' }]
-        : [{ name: 'docs', kind: 'directory' }, { name: 'poster.png', kind: 'file' }, { name: 'README.md', kind: 'file' }]
+        : [{ name: 'docs', kind: 'directory' }, { name: 'poster.png', kind: 'file' }, { name: 'README.md', kind: 'file' }, ...(options.office ? [{ name: 'report.docx', kind: 'file' }] : [])]
     return {
       path: '/canonical/project/' + path,
       entries: entries.map(item => ({ ...item, path: '/canonical/project/' + (path ? path + '/' : '') + item.name })),
@@ -63,6 +63,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
     if (method === '_monkeyai/workspace/diff') return { path: params.path, diff: '@@ change @@\n-old\n+new', truncated: false, untracked: false }
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
+      if (options.office && params.path.endsWith('.docx')) return { path: params.path, kind: 'unavailable', reason: 'binary' }
       return { path: params.path, kind: 'markdown', content: '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed' } } : {}) }
     }
     throw new Error('Unexpected request: ' + method)
@@ -79,6 +80,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean } = {}) {
     './BrowserPane': { BrowserPane: () => React.createElement('div', null, 'Browser') },
     './TerminalPane': { TerminalPane: () => React.createElement('div', null, 'Terminal') },
     './HtmlPreview': { HtmlPreview: () => React.createElement('div', null, 'HTML preview') },
+    './OfficePreview': { OfficePreview: ({ path }: { path: string }) => React.createElement('div', { 'data-office-preview': path }, 'Office preview') },
   }
   const cache = new Map<string, any>()
   function load(file: string): any {
@@ -284,3 +286,13 @@ test('late directory responses cannot replace the current folder and browsing st
   await React.act(async () => f.store.getState().openDirectory({ accountId: 'another', sessionId: 's' }, 'private'))
   assert.equal(f.current().directory, '')
 })
+
+test('office documents preview through the office host instead of showing a binary notice', async t => {
+  const f = await fixture(t, { office: true })
+  await f.click('report.docx')
+  assert.equal(f.current().files.path, 'report.docx')
+  const view = f.active('.workspace-file-view')
+  assert.ok(view.querySelector('[data-office-preview]'), 'office preview renders')
+  assert.equal(view.textContent?.includes(zhCN.files.unavailable.binary), false, 'binary notice is suppressed for office files')
+})
+
