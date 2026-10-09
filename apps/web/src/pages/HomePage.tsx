@@ -34,6 +34,15 @@ import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
 import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPicker, InspirationGuide, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
 
+const genericDesignTask = (): DesignTaskSelection => ({
+  designType: 'image',
+  designTypeSource: 'user',
+  templateRef: null,
+  designSystemRef: null,
+  styleRef: null,
+  mediaModelId: null,
+})
+
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
   const { t, i18n } = useTranslation()
@@ -149,7 +158,11 @@ export function HomePage() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={`${productName} ${designMode ? 'Design' : 'Work'}`}>{productName} {designMode ? 'Design' : 'Work'}</span></h1>
-          <DesignTaskPicker active={designMode} onChange={(active) => { setDesignMode(active); if (!active) { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) } }} disabled={!ready || busy} />
+          <DesignTaskPicker active={designMode} onChange={(active) => {
+            setDesignMode(active)
+            if (active) setDesign(current => current ?? genericDesignTask())
+            else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
+          }} disabled={!ready || busy} />
         </div>
 
         {designMode && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
@@ -177,7 +190,7 @@ export function HomePage() {
               primary={designPrimary}
               template={selectedTemplate && selectedTemplate.ref.id === design.templateRef?.id ? selectedTemplate : undefined}
               disabled={busy}
-              onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setDesign({ ...design, templateRef: null }) }}
+              onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setDesign(genericDesignTask()) }}
             /> : undefined}
             designControls={design && styleContextForPrimary(designPrimary) ? <>
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />

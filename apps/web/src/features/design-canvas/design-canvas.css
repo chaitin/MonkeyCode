@@ -1835,7 +1835,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.24)) drop-shadow(2px 4px 4px rgb(0 0 0 / 0.28));
-  transform: translateY(2px) rotate(-8deg);
+  transform: translateY(5px) rotate(-8deg);
 }
 
 .design-canvas-create-hint > span { display: flex; align-items: baseline; gap: 10px; }
