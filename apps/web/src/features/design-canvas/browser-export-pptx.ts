@@ -67,6 +67,25 @@ async function styledSlide(content: string, index: number): Promise<string> {
       }
       const computed = view.getComputedStyle(original)
       copy.setAttribute('style', [...computed].map(property => `${property}:${computed.getPropertyValue(property)};`).join(''))
+      if (original.textContent?.trim() && original.children.length === 0) {
+        const range = doc.createRange()
+        range.selectNodeContents(original)
+        const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
+        const lineTops = new Set(lines.map(line => Math.round(line.top * 2) / 2))
+        if (lineTops.size === 1) copy.style.whiteSpace = 'nowrap'
+        if (lines.length) {
+          const textWidth = Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))
+          const textHeight = Math.max(...lines.map(line => line.bottom)) - Math.min(...lines.map(line => line.top))
+          const availableWidth = rect.width - parseFloat(computed.paddingLeft) - parseFloat(computed.paddingRight)
+          const availableHeight = rect.height - parseFloat(computed.paddingTop) - parseFloat(computed.paddingBottom)
+          const widthScale = lineTops.size === 1 && availableWidth > 0 ? availableWidth / (textWidth * 1.08) : 1
+          const heightScale = availableHeight > 0 ? availableHeight / (textHeight * 1.08) : 1
+          const scale = Math.max(0.8, Math.min(1, widthScale, heightScale))
+          const fontSize = parseFloat(computed.fontSize)
+          if (scale < 0.995 && Number.isFinite(fontSize)) copy.style.fontSize = `${fontSize * scale}px`
+        }
+        range.detach()
+      }
       if (original.tagName === 'IMG' && copy.tagName === 'IMG') {
         const sourceImage = original as HTMLImageElement
         ;(copy as HTMLImageElement).src = sourceImage.currentSrc || sourceImage.src

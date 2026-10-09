@@ -59,6 +59,15 @@ function checkEditableSlides(bytes, count, expectedCharts = 0) {
   for (let i = 1; i <= count; i++) {
     const xml = slides.get(i)
     if (!xml || !/<p:sp>/.test(xml) || !/<a:t>[^<]+<\/a:t>/.test(xml)) fail(`slide_${i}_lost_editable_text`)
+    for (const shape of xml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? []) {
+      if (!/<a:t>[^<]+<\/a:t>/.test(shape)) continue
+      if (!/wrap="none"/.test(shape) && !/<a:normAutofit\/>/.test(shape)) fail(`slide_${i}_unsafe_text_fit`)
+      const bounds = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(shape)
+      if (bounds) {
+        const [, x, y, width, height] = bounds.map(Number)
+        if (x < 0 || y < 0 || x + width > 9_144_000 || y + height > 5_143_500) fail(`slide_${i}_text_outside_canvas`)
+      }
+    }
   }
   if (expectedCharts > 0 && chartParts < expectedCharts) fail('pptx_native_chart_count_mismatch')
   if (expectedCharts > 0 && embeddedWorkbooks < expectedCharts) fail('pptx_chart_workbook_count_mismatch')
@@ -143,6 +152,25 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
             const style = getComputedStyle(source)
             const values = [...style].map(prop => `${prop}:${style.getPropertyValue(prop)};`).join('')
             target.setAttribute('style', values)
+            if (source.textContent?.trim() && source.children.length === 0) {
+              const range = document.createRange()
+              range.selectNodeContents(source)
+              const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
+              const lineTops = new Set(lines.map(line => Math.round(line.top * 2) / 2))
+              if (lineTops.size === 1) target.style.whiteSpace = 'nowrap'
+              if (lines.length) {
+                const textWidth = Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))
+                const textHeight = Math.max(...lines.map(line => line.bottom)) - Math.min(...lines.map(line => line.top))
+                const availableWidth = rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+                const availableHeight = rect.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+                const widthScale = lineTops.size === 1 && availableWidth > 0 ? availableWidth / (textWidth * 1.08) : 1
+                const heightScale = availableHeight > 0 ? availableHeight / (textHeight * 1.08) : 1
+                const scale = Math.max(0.8, Math.min(1, widthScale, heightScale))
+                const fontSize = parseFloat(style.fontSize)
+                if (scale < 0.995 && Number.isFinite(fontSize)) target.style.fontSize = `${fontSize * scale}px`
+              }
+              range.detach()
+            }
             if (source.tagName === 'IMG') target.setAttribute('src', source.currentSrc || source.src)
           }
           const body = getComputedStyle(document.body)
