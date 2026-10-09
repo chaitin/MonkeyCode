@@ -53,17 +53,26 @@ function fixture() {
       this.destroyed = false
       views.push(this)
       const window = this
+      const protocol = {
+        attached: false,
+        isAttached: () => protocol.attached,
+        attach: () => { protocol.attached = true },
+        detach: () => { protocol.attached = false },
+        sendCommand: async (name, params) => { window.captureCommand = { name, params }; return { data: Buffer.from('png').toString('base64') } },
+      }
       this.webContents = {
         isDestroyed: () => window.destroyed,
         setWindowOpenHandler() {},
         on() {},
         executeJavaScript: async () => true,
+        debugger: protocol,
         invalidate() {},
         capturePage: async () => ({
           isEmpty: () => false,
           getSize: () => ({ width: 2, height: 2 }),
           toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, 255]),
           toJPEG: () => Buffer.from('jpeg'),
+          toPNG: () => Buffer.from('png'),
         }),
       }
     }
@@ -78,7 +87,13 @@ function fixture() {
       return partitions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const nativeImage = { createFromBuffer: () => ({
+    isEmpty: () => false,
+    getSize: () => ({ width: 2, height: 2 }),
+    toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, 255]),
+    toPNG: () => Buffer.from('png'),
+  }) }
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, nativeImage, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = []
     return { id, added, removed, sent, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send: (...args) => sent.push(args) }, getContentSize: () => [1200, 800] }
@@ -140,8 +155,12 @@ test('offscreen rendering accepts a large inlined image and captures without wai
   const window = f.owner(1)
   const html = `<img src="data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}">`
   const dataUrl = await f.host.render(window, scope, '/project/poster.html', html, 1080, 1080)
-  assert.equal(dataUrl, 'data:image/jpeg;base64,' + Buffer.from('jpeg').toString('base64'))
+  assert.equal(dataUrl, 'data:image/png;base64,' + Buffer.from('png').toString('base64'))
   assert.deepEqual(f.views[0].bounds, { x: 0, y: 0, width: 1080, height: 1080 })
+  assert.deepEqual(f.views[0].captureCommand, {
+    name: 'Page.captureScreenshot',
+    params: { format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: 1080, height: 1080, scale: 2 } },
+  })
   assert.equal(f.views[0].destroyed, true)
 })
 

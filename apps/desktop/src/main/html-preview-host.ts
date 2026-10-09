@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, session, type NativeImage } from 'electron'
+import { BrowserWindow, WebContentsView, nativeImage, session, type NativeImage, type WebContents } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
@@ -17,6 +17,30 @@ export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
 const CAPTURE_ATTEMPTS = 3
+const CAPTURE_SCALE = 2
+
+async function captureHighResolution(contents: WebContents, width: number, height: number): Promise<NativeImage> {
+  const debug = contents.debugger
+  let attached = false
+  try {
+    if (!debug.isAttached()) {
+      debug.attach('1.3')
+      attached = true
+    }
+    const result = await debug.sendCommand('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false,
+      clip: { x: 0, y: 0, width, height, scale: CAPTURE_SCALE },
+    }) as { data?: string }
+    if (!result.data) throw new Error('empty_capture')
+    return nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
+  } catch {
+    return contents.capturePage({ x: 0, y: 0, width, height })
+  } finally {
+    if (attached && debug.isAttached()) debug.detach()
+  }
+}
 
 function visuallyBlank(image: NativeImage): boolean {
   const { width, height } = image.getSize()
@@ -174,8 +198,8 @@ export class HtmlPreviewHost {
       for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
         await renderer.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         renderer.webContents.invalidate()
-        const image = await renderer.webContents.capturePage({ x: 0, y: 0, width, height })
-        if (!image.isEmpty() && !visuallyBlank(image)) return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+        const image = await captureHighResolution(renderer.webContents, width, height)
+        if (!image.isEmpty() && !visuallyBlank(image)) return 'data:image/png;base64,' + image.toPNG().toString('base64')
         if (attempt + 1 < CAPTURE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
       }
       throw new Error(ErrorCode.htmlPreviewUnavailable)
