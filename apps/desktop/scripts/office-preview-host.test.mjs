@@ -132,6 +132,7 @@ test('a cache miss pulls the linked /files URL, caches it, uploads it, and retur
   await settle()
   assert.equal(f.http.posts.length, 1, 'the source is uploaded in the background')
   assert.equal(f.http.posts[0].options.headers['x-filename'], 'a.docx')
+  assert.equal(f.http.posts[0].options.headers['content-length'], '12', 'size is sent so the server can report upload progress')
 })
 
 test('a fresh cache hit skips the runtime /files link and the download', async () => {

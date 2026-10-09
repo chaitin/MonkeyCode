@@ -1,4 +1,4 @@
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
@@ -89,7 +89,10 @@ function streamPostToPreview(baseUrl: string, token: string, id: string, file: s
     let done = false
     const finish = () => { if (!done) { done = true; resolve() } }
     // 文件名可能含非 ASCII（中文等）：HTTP header 只能是 ASCII，必须百分号编码，服务端再解码。
-    const request = clientFor(target).request(target, { method: 'POST', headers: { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' } }, response => response.resume())
+    // Content-Length 让服务端算出上传百分比，供预览页显示读取进度。
+    const headers: Record<string, string> = { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' }
+    try { headers['content-length'] = String(statSync(file).size) } catch { /* 读不到大小就让服务端按不确定进度处理 */ }
+    const request = clientFor(target).request(target, { method: 'POST', headers }, response => response.resume())
     const source = createReadStream(file)
     upload.request = request
     upload.source = source
