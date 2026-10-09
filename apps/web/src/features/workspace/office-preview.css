@@ -1,0 +1,7 @@
+.office-preview-viewport {
+  flex: 1;
+  min-height: 300px;
+  width: 100%;
+  border: 0;
+  background: white;
+}

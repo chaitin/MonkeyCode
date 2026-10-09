@@ -132,7 +132,7 @@ export default {
       no_active_account: 'No account is signed in.', login_timeout: 'Signing in timed out. Please try again.', unknown_account: 'This account no longer exists.',
       credentials_locked: 'Credentials in the system keychain could not be unlocked. Unlock the keychain and try again.', credentials_unreadable: 'The local credential file is damaged. Please sign in again.',
       update_not_available: 'No update is available to download.', update_not_ready: 'The update has not finished downloading.',
-      workspace_host_unavailable: 'Workspace features are not available in this environment.', browser_unavailable: 'The built-in browser is unavailable.', html_preview_unavailable: 'The preview is unavailable.',
+      workspace_host_unavailable: 'Workspace features are not available in this environment.', browser_unavailable: 'The built-in browser is unavailable.', html_preview_unavailable: 'The preview is unavailable.', office_preview_unavailable: 'The preview is unavailable.',
       terminal_exited: 'The terminal has exited.', terminal_not_found: 'The terminal no longer exists.',
       attachment_not_local: 'Only local files can be attached.', attachment_unavailable: 'The attachment is missing or cannot be read.', attachment_not_file: 'Only files can be attached, not folders.',
       attachment_paste_failed: 'The pasted attachment could not be stored.', attachment_host_outdated: 'The desktop app is out of date. Restart it and try again.', logs_open_failed: 'The log folder could not be opened.', resource_revision_conflict: 'This resource was just changed elsewhere. Close and reopen it before editing.',
