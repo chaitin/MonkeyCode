@@ -35,8 +35,6 @@ import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPi
 import './home.css'
 
 const genericDesignTask = (): DesignTaskSelection => ({
-  designType: 'image',
-  designTypeSource: 'user',
   templateRef: null,
   designSystemRef: null,
   styleRef: null,

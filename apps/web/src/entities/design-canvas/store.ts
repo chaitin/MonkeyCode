@@ -33,6 +33,7 @@ interface CanvasViewState {
   past: Record<string, HistoryEntry[] | undefined>
   future: Record<string, HistoryEntry[] | undefined>
   importImage(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number }): Promise<void>
+  createImage(sessionId: string, input: { x: number; y: number }): Promise<string | undefined>
   createHtml(sessionId: string, input: { x: number; y: number }): Promise<string | undefined>
   load(sessionId: string): Promise<void>
   /**
@@ -135,6 +136,18 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
+  },
+  createImage: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_create_image', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+    return focused
   },
   createHtml: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_create_html', { sessionId, ...input })

@@ -163,6 +163,15 @@ export class DesignCanvasService {
     return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, x: input.x, y: input.y, width: output.info.width, height: output.info.height })
   }
 
+  async createBlankImage(sessionId: string, input: { x: number; y: number }) {
+    await this.location(sessionId)
+    if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_image_position' })
+    const width = 800, height = 600
+    const data = await sharp({ create: { width, height, channels: 4, background: '#00000000' } }).png().toBuffer()
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType: 'image/png', model: 'local-blank', prompt: '空白图片容器' })
+    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height })
+  }
+
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
     return this.wrap(() => {

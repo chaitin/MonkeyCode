@@ -86,6 +86,8 @@ test('extracted layers have tight transparent bounds and independent persisted g
 })
 
 test('design selection must be explicit, user-owned, and supported', () => {
+  const generic = { templateRef: null, designSystemRef: null, mediaModelId: null }
+  assert.deepEqual(designSelection(generic), generic)
   assert.deepEqual(designSelection(selection), selection)
   assert.equal(designSelection({ ...selection, designType: 'image' })?.designType, 'image')
   assert.deepEqual(designSelection({ ...selection, designType: 'slide_deck' }), { ...selection, designType: 'slide_deck' })
@@ -96,6 +98,18 @@ test('design selection must be explicit, user-owned, and supported', () => {
   const styleRef = { kind: 'style', id: 'prototype-minimal', version: 'catalog-v1', digest: 'sha256:' + 'a'.repeat(64) }
   assert.deepEqual(designSelection({ ...selection, styleRef })?.styleRef, styleRef)
   assert.throws(() => designSelection({ ...selection, styleRef: { ...styleRef, kind: 'template' } }))
+})
+
+test('a general design session initializes an untyped editable canvas', async t => {
+  const f = await startDesign(t)
+  const client = f.client('general-design')
+  await client.init()
+  const sessionId = await client.newSession({ capabilities: { design: { templateRef: null, designSystemRef: null, mediaModelId: null } } })
+  const state = await f.ui<DesignTaskState>('design_state', { sessionId })
+  assert.equal(state.designType, undefined)
+  assert.ok(state.canvasId)
+  const canvas = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
+  assert.deepEqual(canvas.document.nodes, [])
 })
 
 test('an invalid design selection keeps the session from being created', async t => {
@@ -510,6 +524,22 @@ test('dropped images persist at their drop coordinates and reject fake image byt
   await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'fake.png', dataUrl: 'data:image/png;base64,aGVsbG8=', x: 0, y: 0 }), /invalid_canvas_image_import/)
   const after = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
   assert.equal(after.document.nodes.length, 1)
+})
+
+test('users can create a transparent image container without uploading a file', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('image-container-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_image', { sessionId, x: -80, y: 240 })
+  const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
+  assert.equal(node?.type, 'image')
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 800, 600])
+  assert.equal(node?.title, '图片容器')
+  const source = node?.type === 'image' ? join(f.workspace, '.monkeyai/design', result.document.id, node.source) : ''
+  const { data, info } = await sharp(source).raw().toBuffer({ resolveWithObject: true })
+  assert.equal(info.channels, 4)
+  assert.equal(data.every((value, index) => index % 4 !== 3 || value === 0), true)
 })
 
 test('users can create an editable HTML container at a canvas position', async (t) => {

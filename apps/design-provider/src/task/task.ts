@@ -64,15 +64,16 @@ export function resourceRef(value: unknown, kind: DesignResourceRef['kind']): De
 /** Validate client-owned routing metadata. Natural-language prompts never enter this function. */
 export function designSelection(value: unknown): DesignTaskSelection | undefined {
   if (value === undefined) return undefined
-  if (!isRecord(value) || !DESIGN_TYPES.includes(value.designType as never)) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
-  if (value.designTypeSource !== 'user') throw RequestError.invalidParams({ reason: 'design_type_must_be_user_selected' })
+  if (!isRecord(value)) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
+  const hasDesignType = value.designType !== undefined
+  if (hasDesignType && !DESIGN_TYPES.includes(value.designType as never)) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
+  if (hasDesignType ? value.designTypeSource !== 'user' : value.designTypeSource !== undefined) throw RequestError.invalidParams({ reason: 'design_type_must_be_user_selected' })
   if (!Object.hasOwn(value, 'templateRef') || !Object.hasOwn(value, 'designSystemRef') || !Object.hasOwn(value, 'mediaModelId')) throw RequestError.invalidParams({ reason: 'design_refs_must_be_explicit' })
   if (value.mediaModelId !== null && (typeof value.mediaModelId !== 'string' || !value.mediaModelId.trim())) throw RequestError.invalidParams({ reason: 'invalid_media_model' })
-  // MVP renders prototype and generated-image nodes on the same local canvas.
-  if (value.designType !== 'prototype' && value.designType !== 'image' && value.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'design_type_not_available' })
+  // A missing type is the general design workspace; selected MVP routes share the same local canvas.
+  if (hasDesignType && value.designType !== 'prototype' && value.designType !== 'image' && value.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'design_type_not_available' })
   return {
-    designType: value.designType,
-    designTypeSource: 'user',
+    ...(hasDesignType ? { designType: value.designType as DesignTaskSelection['designType'], designTypeSource: 'user' as const } : {}),
     ...(typeof value.initialArtifactType === 'string' && value.initialArtifactType.trim() ? { initialArtifactType: value.initialArtifactType.trim() } : {}),
     templateRef: resourceRef(value.templateRef, 'template'),
     designSystemRef: resourceRef(value.designSystemRef, 'design-system'),
@@ -96,8 +97,7 @@ export function designState(context: DesignContext): DesignTaskState {
     } catch { /* 文件缺失时只用负载 */ }
   }
   return {
-    designType: payload.designType ?? 'prototype',
-    designTypeSource: 'user',
+    ...(payload.designType ? { designType: payload.designType, designTypeSource: 'user' as const } : {}),
     ...(payload.initialArtifactType ? { initialArtifactType: payload.initialArtifactType } : {}),
     templateRef: payload.templateRef ?? null,
     designSystemRef: designSystemRef ?? null,
@@ -134,8 +134,7 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     schemaVersion: 1,
     designSessionId: state.designSessionId,
     canvasId: state.canvasId,
-    designType: state.designType,
-    designTypeSource: state.designTypeSource,
+    ...(state.designType ? { designType: state.designType, designTypeSource: state.designTypeSource } : {}),
     ...(state.initialArtifactType ? { initialArtifactType: state.initialArtifactType } : {}),
     templateRef: state.templateRef,
     ...(template ? { templateResources: template } : {}),
@@ -150,7 +149,7 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
   }, null, 2) + '\n', { mode: 0o600 })
   writeFileSync(join(target, 'DESIGN_TASK.md'), `# MonkeyAI Design Task
 
-- The user explicitly selected design capability \`${state.designType}\` for the first turn${state.initialArtifactType ? ` and initial artifact \`${state.initialArtifactType}\`` : ''}. The initial artifact is the first-turn deliverable, not a media subtype: if it is \`image\`, this is direct image generation, not a design workflow. Load the \`image-generation\` skill and deliver one editable image node by calling \`media_generate_image\`, then passing the returned \`source_path\` to \`canvas_create_image\`. Do not load \`canvas-workflow\`, and do not run poster layering, logo exploration, jury review, vectorization, or HTML wrapping. If the user message is already a complete image prompt, pass it through unchanged. On later turns, switch only when the user explicitly asks for a poster, logo, or another artifact. If it is \`logo\`, use the logo workflow: follow a user-specified style or requested reference image directly; otherwise use design_catalog_logo_batch to draw four unused templates at random from the Logo secondary category (20 free entries), passing every previously shown template ID as exclude_ids on reroll; do not use semantic search. If the category API fails, yields fewer than four full prompts, or has fewer than four unused entries, fall back automatically to six distinct brand-led directions; wait for selection or reroll. Never deliver a single generic image as a final vector logo. Treat first-turn text describing icons, illustration, or signage as logo concept input rather than changing the selected route. A provided reference image adds analysis within the logo workflow; without it, skip that step. If logo-critical brand details are missing, ask instead of generating an unrelated image.
+- ${state.designType ? `The user explicitly selected design capability \`${state.designType}\` for the first turn${state.initialArtifactType ? ` and initial artifact \`${state.initialArtifactType}\`` : ''}.` : 'The user selected the general design workspace without choosing a specific design type. Infer the requested artifact from the prompt and keep all work on the editable canvas.'} The initial artifact is the first-turn deliverable, not a media subtype: if it is \`image\`, this is direct image generation, not a design workflow. Load the \`image-generation\` skill and deliver one editable image node by calling \`media_generate_image\`, then passing the returned \`source_path\` to \`canvas_create_image\`. Do not load \`canvas-workflow\`, and do not run poster layering, logo exploration, jury review, vectorization, or HTML wrapping. If the user message is already a complete image prompt, pass it through unchanged. On later turns, switch only when the user explicitly asks for a poster, logo, or another artifact. If it is \`logo\`, use the logo workflow: follow a user-specified style or requested reference image directly; otherwise use design_catalog_logo_batch to draw four unused templates at random from the Logo secondary category (20 free entries), passing every previously shown template ID as exclude_ids on reroll; do not use semantic search. If the category API fails, yields fewer than four full prompts, or has fewer than four unused entries, fall back automatically to six distinct brand-led directions; wait for selection or reroll. Never deliver a single generic image as a final vector logo. Treat first-turn text describing icons, illustration, or signage as logo concept input rather than changing the selected route. A provided reference image adds analysis within the logo workflow; without it, skip that step. If logo-critical brand details are missing, ask instead of generating an unrelated image.
 - For an initial \`logo\` task, before any media generation or vectorization, load the \`canvas-workflow\` skill with Skill, select its \`logo\` route with Workflow, and advance that route. Do not bypass it merely because the user pasted a complete image prompt or chose a homepage template. Within the logo route, if the user's complete prompt already specifies the desired target Logo and has no old brand to replace, and the entire current user message consists only of that prompt, call media_generate_user_prompt so the media service supplies the exact user message; do not write prompt yourself, paraphrase, translate, simplify, or add geometric/negative instructions. If the message includes instructions around a quoted prompt, do not send the entire message as the image prompt; clarify the prompt boundary or use the old-brand style-reference route when applicable. Only when the text describes an old-brand style reference should you preserve it as a quoted reference and add separate target-brand instructions; never invent a new subtitle or reuse old-industry metaphors as anatomy. First inspect the generated bitmap; only vectorize when its visual design is suitable.
 - For an initial \`poster\` task, before calling any media or Canvas write tool, load the \`canvas-workflow\` skill with Skill, select its \`poster\` route with Workflow, and advance that route. This is mandatory even when the user supplied a complete prompt or selected a template. Do not use the generic \`create\` route. The first editable poster must be an independent image background plus a same-position, same-size transparent HTML text overlay created with \`pass_through=true\`; never embed or copy the background into the HTML artifact. Before delivery, call \`canvas_capture_preview\` with the text node as \`node_id\` and the background image node in \`include_node_ids\` so Host creates the separate \`合成海报\` image node. Do not claim completion without all three nodes.
 - On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
@@ -168,6 +167,6 @@ ${state.designSystemRef && designSystemResources ? designSystemInstruction(state
 - Move, resize, update, reorder, or delete nodes only through Canvas tools: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
 - The Host owns previews, reviews, history, snapshots, checkpoints, and releases.
 - After the task enters \`APPLICATION\`, stop editing design files and modify only the generated application workspace.
-${template ? templateInstructions(template, state.designType) : ''}`, { mode: 0o600 })
+${template && state.designType ? templateInstructions(template, state.designType) : ''}`, { mode: 0o600 })
   return state
 }

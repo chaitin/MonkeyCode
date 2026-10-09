@@ -1809,8 +1809,6 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   cursor: zoom-in !important;
 }
 
-.design-canvas-create-file { display: none; }
-
 .design-canvas-create-hint {
   position: absolute;
   z-index: 2;
@@ -2126,6 +2124,24 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   overflow: visible;
   pointer-events: auto;
 }
+
+.design-canvas-image-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  border: 2px dashed color-mix(in oklab, var(--muted-foreground) 38%, transparent);
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--background) 22%, transparent);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.design-canvas-image-placeholder strong { color: var(--foreground); font-size: 20px; }
+.design-canvas-image-placeholder span { font-size: 14px; }
 
 .design-canvas-node.is-html-editing {
   cursor: default;

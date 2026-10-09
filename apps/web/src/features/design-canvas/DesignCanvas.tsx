@@ -94,7 +94,9 @@ function NodeContent({ sessionId, designPath, node, revision, editing, statusTex
   if (data.kind === 'image' && data.imageUrl) {
     const crop = node.type === 'image' ? node.crop ?? { x: 0, y: 0, width: 1, height: 1 } : { x: 0, y: 0, width: 1, height: 1 }
     const style: CSSProperties = { position: 'absolute', left: `${-crop.x * 100 / crop.width}%`, top: `${-crop.y * 100 / crop.height}%`, width: `${100 / crop.width}%`, height: `${100 / crop.height}%`, maxWidth: 'none' }
-    return <img src={data.imageUrl} alt={node.title ?? ''} draggable={false} style={style} />
+    return node.title === '图片容器'
+      ? <><img src={data.imageUrl} alt="" draggable={false} style={style} /><div className="design-canvas-image-placeholder"><strong>空白图片容器</strong><span>选中后，在对话中描述想放入的内容</span></div></>
+      : <img src={data.imageUrl} alt={node.title ?? ''} draggable={false} style={style} />
   }
   if (node.type === 'html' && data.kind === 'html') {
     const contentWidth = node.contentWidth ?? initialSize.current.width
@@ -140,8 +142,6 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
 export function DesignCanvas({ sessionId, designPath, designType, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const containerToolbar = useRef<HTMLDivElement>(null)
-  const imagePicker = useRef<HTMLInputElement>(null)
-  const imageCreateOrigin = useRef<Point>({ x: 0, y: 0 })
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
   const [importBusy, setImportBusy] = useState(false)
@@ -405,11 +405,14 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
       origin: worldPoint(event),
     })
   }
-  const chooseImageContainer = () => {
+  const createImageContainer = async () => {
     if (!containerMenu) return
-    imageCreateOrigin.current = containerMenu.origin
+    const origin = containerMenu.origin
     setContainerMenu(undefined)
-    imagePicker.current?.click()
+    try {
+      await useDesignCanvas.getState().createImage(sessionId, origin)
+      toast.success('已创建图片容器')
+    } catch (error) { notifyError(error, '创建图片容器失败') }
   }
   const createHtmlContainer = async () => {
     if (!containerMenu) return
@@ -821,13 +824,8 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           setContainerMenu(undefined)
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { if (interactionRef.current?.pointerId === event.pointerId) interactionRef.current = null; if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId); setInteraction(null); setPointer(null); updateEraseDraft([]) }} onWheel={zoom}>
-        <input ref={imagePicker} className="design-canvas-create-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
-          const files = Array.from(event.currentTarget.files ?? [])
-          event.currentTarget.value = ''
-          void importLocalFiles(files.slice(0, 1), imageCreateOrigin.current)
-        }} />
         {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入图片…' : '松手添加图片到画布 · PNG / JPG / WebP'}</div>}
-        {agentRunning && nodes.length === 0 && <div className="design-canvas-generation-placeholder" data-design-type={designType}><CanvasNodePlaceholder active label={generationStatusText(designType)} /></div>}
+        {agentRunning && designType && nodes.length === 0 && <div className="design-canvas-generation-placeholder" data-design-type={designType}><CanvasNodePlaceholder active label={generationStatusText(designType)} /></div>}
         {!loading && !error && document && !agentRunning && nodes.length === 0 && !containerMenu && <div className="design-canvas-create-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 3.5 19 9.2l-6.1 2.1-2.2 6.2L4.5 3.5Z" /></svg><span><strong>双击画布</strong><span>自由创建容器</span></span></div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, '--placeholder-gap': `${8 / scale}px`, '--placeholder-icon-size': `${24 / scale}px`, '--placeholder-font-size': `${14 / scale}px` } as CSSProperties}>
           {nodes.map(renderNode)}
@@ -835,7 +833,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         </div>
         {containerMenu && <div className="design-canvas-create-menu" role="menu" aria-label="选择容器类型" style={{ left: containerMenu.left, top: containerMenu.top }} onPointerDown={event => event.stopPropagation()}>
           <div className="design-canvas-create-menu-title">创建容器</div>
-          <button type="button" role="menuitem" onClick={chooseImageContainer}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>从本地上传图片</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>创建空白图片容器</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>HTML 容器</strong><small>创建可编辑页面</small></span></button>
         </div>}
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
