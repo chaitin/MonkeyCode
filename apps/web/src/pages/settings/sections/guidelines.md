@@ -5,7 +5,7 @@
 成员清单：
 
 - `AboutSection.tsx`：展示第三方素材、权利人与许可原文入口；原文链接到权利人站点，分发副本在 public/licenses/。
-- `AccountSection.tsx`：组合账号操作、服务器团队名称和组织统计说明；品牌来自当前账号服务器。
+- `AccountSection.tsx`：组合当前身份、服务器团队名称和本机账号操作；品牌来自当前账号服务器。
 - `BillingSection.tsx`：实现 BillingSection 的模块边界；入口 BillingRefresh、BillingSection。
 - `ConnectionTest.tsx`：连接测试的两个入口共用这里：编辑弹窗里按当前填写的内容测并把结果摆在表单下面；列表行菜单里对已保存的配置测并用 toast 报结果。
 - `ConnectorAccess.tsx`：实现 ConnectorAccess 的模块边界；入口 ConnectorToolsDialog。

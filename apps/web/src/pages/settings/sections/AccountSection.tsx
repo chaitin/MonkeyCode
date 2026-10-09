@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖账号与品牌状态、登录流程及统计状态组件。
+ * [INPUT]: 依赖账号与品牌状态、登录流程及账号选择组件。
  * [OUTPUT]: 提供账号设置页面。
- * [POS]: 组合账号操作和组织统计说明。
+ * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -24,8 +24,6 @@ import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
-import { ReportingStatus } from '@/features/reporting/ReportingStatus'
-import { useSessions } from '@/features/sessions/store'
 import { notifyError } from '@/shared/notify-error'
 
 /** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号 */
@@ -54,7 +52,6 @@ export function AccountSection() {
   const { t } = useTranslation()
   const { workspaceName } = useBranding()
   const navigate = useNavigate()
-  const ready = useSessions(s => s.ready)
   const account = useAuth((s) => s.account)
   const accounts = useAuth((s) => s.accounts)
   const logout = useAuth((s) => s.logout)
@@ -127,8 +124,6 @@ export function AccountSection() {
           </Button>
         </div>
       </section>
-
-      <ReportingStatus ready={ready} />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.account.accounts')}</h3>

@@ -398,7 +398,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `packages/runtime/src/models.ts`、`sync/resource-library.ts`、`server/resource-flow.test.ts` | 模型与 MCP 配置带头；快照交给 `reporting-store` 计算摘要与资源键；`X-MonkeyAI-Resource-Version` 改名为 `X-MAI-Resource-Version`，测试同步 |
 | `packages/runtime/src/engines/ohmyagent/engine.ts` | `turn/stopped` 保留 `subagent_usage` 与 `source` |
 | `packages/runtime/src/index.ts`、`apps/desktop/src/main/runtime.ts`、`accounts.ts`、`prefs.ts` | 两阶段退出握手，`revokeDeviceKey()` 拆成排空与撤销，排空不设上限、可取消；设备级 `machine_id`；主进程收集设备信息经 `HostInit` 传 runtime，信息变化时重发设备段；移除账号前检查未同步数量 |
-| `apps/web` | 设置页说明与同步状态；退出对话框的排空进度与取消 |
+| `apps/web` | 账号设置不展示统计说明、同步状态或最近成功时间；运行时保留诊断接口 |
 
 第一期不改 `ReplayRecord` 与 `REPLAY_VERSION`；同步模块只依赖 protocol，`scripts/check-layers.mjs` 会守。
 
@@ -419,7 +419,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 
 trash：`runtime.ts:1081` 的 `deleteSession` 在引擎收尾后检查 `reporting.json`，第一期完成条件是会话与报告都已确认；未完成的目录移到 `runtime/trash/<id>`，同步循环视为只读队列，追平后删除，列表不显示。
 
-退出登录两阶段：主进程先发 `logout/prepare`，runtime 停止接收输入、暂停队列、等在途轮次结束或由用户取消、排空同步并经 `_monkeyai/sync/status` 报进度，界面可取消；然后主进程发 `logout`，runtime 撤销调用密钥并回 `logout/done`，这一步保留 5 秒上限，之后撤销 OAuth 凭证。取消后剩余内容留在 profile，下次登录续传。设置页说明「本组织会收集会话的使用统计，不含对话内容」，附同步状态与积压，不提供关闭开关。
+退出登录两阶段：主进程先发 `logout/prepare`，runtime 停止接收输入、暂停队列、等在途轮次结束或由用户取消、排空同步并经 `_monkeyai/sync/status` 报进度，界面可取消；然后主进程发 `logout`，runtime 撤销调用密钥并回 `logout/done`，这一步保留 5 秒上限，之后撤销 OAuth 凭证。取消后剩余内容留在 profile，下次登录续传。账号设置不展示会话统计说明或同步状态，后台上报继续按组织策略运行。
 
 ### 3.9 引擎，OhMyAgent 仓库
 

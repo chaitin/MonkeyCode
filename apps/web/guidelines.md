@@ -19,9 +19,7 @@
 - [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
 - [src/pages/guidelines.md](src/pages/guidelines.md)
 - [src/shared/i18n/guidelines.md](src/shared/i18n/guidelines.md)
-- [src/features/reporting/guidelines.md](src/features/reporting/guidelines.md)
 - [src/pages/settings/sections/guidelines.md](src/pages/settings/sections/guidelines.md)
-- [src/services/reporting/guidelines.md](src/services/reporting/guidelines.md)
 - [src/shared/i18n/locales/guidelines.md](src/shared/i18n/locales/guidelines.md)
 - [test/guidelines.md](test/guidelines.md)
 
