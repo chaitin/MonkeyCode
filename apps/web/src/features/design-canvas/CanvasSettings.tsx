@@ -29,7 +29,7 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
 }) {
   const titleId = useId()
   const colorsId = useId()
-  const [colorsOpen, setColorsOpen] = useState(true)
+  const [colorsOpen, setColorsOpen] = useState(false)
   const preview = resolvedCanvasColor(appearance) ?? 'var(--canvas-default-bg)'
   const customColor = appearance.color ?? resolvedCanvasColor(appearance) ?? CANVAS_WARM
   const extra = CANVAS_EXTRA_COLORS.find(item => item.color.toLowerCase() === appearance.color?.toLowerCase())
