@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、地址变更、凭据生命周期与登录前品牌查询。
+ * [OUTPUT]: 验证账号切换、凭据生命周期、浏览器确认返回与登录前品牌查询。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,7 +34,7 @@ const bridge = loadModule(bridgePath, {
 })
 
 // 登录与退出登录由运行时的子命令完成（runtime-cli.ts）：这里用替身记下 main 交给它的目录、密钥与地址，并像真的那样写、删凭据文件
-function fixture(t) {
+function fixture(t, { desktopReturn = undefined } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const handlers = new Map()
@@ -42,7 +42,8 @@ function fixture(t) {
   let locale = 'zh-CN'
   // IPC 只接受主窗口主 frame；测试里的 handler 调用统一注入这个可信事件
   const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {} }
-  const window = { webContents, isMinimized: () => false, show() {}, focus() {} }
+  const focusCalls = [], desktopReturns = []
+  const window = { webContents, isMinimized: () => false, show() { focusCalls.push('show') }, focus() { focusCalls.push('focus') } }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const opened = []
   const brandingRequests = []
@@ -62,7 +63,8 @@ function fixture(t) {
   class LoginError extends Error { constructor(reason) { super(reason); this.name = 'LoginError'; this.reason = reason } }
   const cli = {
     LoginError,
-    runLogin: async ({ server, lang, signal, authorize, target }) => {
+    runLogin: async ({ server, lang, signal, authorize, target, desktopReturn }) => {
+      desktopReturns.push(desktopReturn)
       if (loginFailure) throw loginFailure
       authorize(server + '/oauth/authorize?state=fixture')
       const chosen = await target(user)
@@ -73,7 +75,7 @@ function fixture(t) {
     },
     runLogout: async (profileDir, dataKey, server) => { logouts.push({ profileDir, dataKey, server }); rmSync(join(profileDir, 'credentials.enc.json'), { force: true }) },
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
@@ -89,8 +91,18 @@ function fixture(t) {
     // 账号状态常驻内存，绕过模块直接写盘后要显式重载
     accounts.reloadAccounts()
   }
-  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, brandingRequests, runtimeCredentials, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
+  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, brandingRequests, runtimeCredentials, focusCalls, desktopReturns, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
 }
+
+test('系统链接可用时由浏览器提示用户打开应用，缺失时恢复原有窗口唤起', async t => {
+  for (const desktopReturn of ['monkeyai://open', 'monkeyai-dev://open', undefined]) {
+    const f = fixture(t, { desktopReturn })
+    const status = await f.login(oldServer)
+    assert.equal(status.loggedIn, true, '是否返回应用不影响登录完成')
+    assert.deepEqual(f.desktopReturns, [desktopReturn])
+    assert.deepEqual(f.focusCalls, desktopReturn ? [] : ['show', 'focus'])
+  }
+})
 
 test('品牌 IPC 登录前可用，不创建账号或读取凭据，非法服务器被拒绝', async t => {
   const f = fixture(t)

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 runtime-cli 与模拟登录子命令的真实子进程。
+ * [OUTPUT]: 验证登录选项、保存握手、取消与退出协议。
+ * [POS]: 宿主到 runtime 的进程边界回归；凭据仅经 stdin 传递。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -37,7 +43,7 @@ test('login opens the authorize URL, lets main pick the profile once the user is
   const f = fixture(t)
   const opened = [], targets = []
   const user = await f.api.runLogin({
-    server, lang: 'en-US', signal: new AbortController().signal,
+    server, lang: 'en-US', desktopReturn: 'monkeyai-dev://open', signal: new AbortController().signal,
     authorize: url => opened.push(url),
     target: async signedIn => { targets.push(signedIn); return { profileDir: join(f.dir, 'profiles', signedIn.id), dataKey } },
   })
@@ -47,7 +53,7 @@ test('login opens the authorize URL, lets main pick the profile once the user is
   const saved = JSON.parse(readFileSync(join(f.dir, 'profiles/fixture-user/credentials.enc.json'), 'utf8'))
   assert.equal(saved.dataKey, dataKey, 'the data key reaches the runtime through the save line')
   assert.deepEqual(saved.lines.map(line => JSON.parse(line)), [{ type: 'init' }, { type: 'save', profileDir: join(f.dir, 'profiles/fixture-user'), dataKey }], 'the init line carries no key: the profile is not known yet')
-  assert.deepEqual(saved.args, ['--server', server, '--no-browser', '--lang', 'en-US'], 'main opens the browser itself')
+  assert.deepEqual(saved.args, ['--server', server, '--no-browser', '--lang', 'en-US', '--desktop-return', 'monkeyai-dev://open'], 'main opens the browser and enables the registered return link')
   assert.equal(await f.exited(f.children[0]), 0)
 })
 
@@ -115,6 +121,8 @@ test('stray stdout lines do not derail the protocol', async t => {
   const f = fixture(t, 'login-garbage')
   const user = await f.api.runLogin({ server, lang: 'zh-CN', signal: new AbortController().signal, authorize() {}, target: async () => ({ profileDir: f.dir, dataKey }) })
   assert.equal(user.id, 'fixture-user')
+  const saved = JSON.parse(readFileSync(join(f.dir, 'credentials.enc.json'), 'utf8'))
+  assert.equal(saved.args.includes('--desktop-return'), false, '没有宿主能力声明时不启用桌面链接')
 })
 
 test('a failure after the save line is still a failure, and malformed events are rejected', async t => {

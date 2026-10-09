@@ -14,6 +14,7 @@
 - [internal/controlplane/guidelines.md](internal/controlplane/guidelines.md)
 - [internal/engine/guidelines.md](internal/engine/guidelines.md)
 - [internal/host/guidelines.md](internal/host/guidelines.md)
+- [internal/identity/guidelines.md](internal/identity/guidelines.md)
 - [internal/models/guidelines.md](internal/models/guidelines.md)
 - [internal/reporting/guidelines.md](internal/reporting/guidelines.md)
 - [internal/session/guidelines.md](internal/session/guidelines.md)

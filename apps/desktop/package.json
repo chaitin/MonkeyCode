@@ -10,7 +10,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "postinstall": "node scripts/prepare-pty.mjs",
-    "dev": "electron-vite dev",
+    "dev": "node scripts/dev.mjs",
     "build": "electron-vite build",
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",

@@ -56,7 +56,7 @@ function fixture(t) {
     runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
     runLogout: async () => {},
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => undefined }, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(realFs.readFileSync(authPath(id), 'utf8'))
   const readIndex = () => JSON.parse(realFs.readFileSync(join(dir, 'accounts.json'), 'utf8'))

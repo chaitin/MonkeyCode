@@ -1,3 +1,7 @@
+// [INPUT]: 依赖 login/logout 命令、stdin/stdout 管道与控制面 HTTP 替身。
+// [OUTPUT]: 验证宿主保存握手、取消撤销、独立登录与回调页的桌面入口。
+// [POS]: 运行时登录子命令的集成回归；浏览器与宿主由测试分别驱动。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (
@@ -6,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -148,7 +153,7 @@ func (c *command) exit(t *testing.T) int {
 }
 
 // browse 扮演浏览器：打开授权页，跟着 302 回到回环回调
-func browse(t *testing.T, authorize string) {
+func browse(t *testing.T, authorize string) string {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Get(authorize)
@@ -164,10 +169,18 @@ func browse(t *testing.T, authorize string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	landed.Body.Close()
+	defer landed.Body.Close()
 	if landed.StatusCode != http.StatusOK {
 		t.Fatalf("callback page: %d", landed.StatusCode)
 	}
+	if landed.Header.Get("Cache-Control") != "no-store" || landed.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("callback page must not cache or forward authorization parameters: %v", landed.Header)
+	}
+	body, err := io.ReadAll(landed.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
 
 var dataKey = make([]byte, 32)
@@ -177,13 +190,16 @@ func encodedKey() string { return base64.StdEncoding.EncodeToString(dataKey) }
 func TestHostedLoginSavesWhereTheHostSaysAfterTheUserIsKnown(t *testing.T) {
 	s := newStub(t)
 	profile := filepath.Join(t.TempDir(), "profile")
-	c := run(t, login, "--server", s.server.URL, "--no-browser", "--lang", "en-US")
+	c := run(t, login, "--server", s.server.URL, "--no-browser", "--lang", "en-US", "--desktop-return", "monkeyai://open")
 	c.write(t, map[string]any{"type": "init"})
 	authorize := c.event(t)
 	if authorize["event"] != "authorize" || !strings.HasPrefix(authorize["url"].(string), s.server.URL+"/oauth/authorize?") {
 		t.Fatalf("first event: %v", authorize)
 	}
-	browse(t, authorize["url"].(string))
+	page := browse(t, authorize["url"].(string))
+	if !strings.Contains(page, `href="monkeyai://open"`) || !strings.Contains(page, "Open MonkeyAI") || !strings.Contains(page, "Authorization complete") {
+		t.Fatal("the desktop callback must offer to open MonkeyAI without claiming credentials were saved")
+	}
 	user := c.event(t)
 	if user["event"] != "user" || user["user"].(map[string]any)["id"] != "user-1" {
 		t.Fatalf("user event: %v", user)
@@ -235,6 +251,26 @@ func TestCancellingBeforeTheSaveLineRevokesTheTokens(t *testing.T) {
 	}
 }
 
+func TestHostedDevelopmentLoginReturnsToDevelopmentApp(t *testing.T) {
+	s := newStub(t)
+	c := run(t, login, "--server", s.server.URL, "--no-browser", "--desktop-return", "monkeyai-dev://open")
+	c.write(t, map[string]any{"type": "init"})
+	page := browse(t, c.event(t)["url"].(string))
+	if !strings.Contains(page, `href="monkeyai-dev://open"`) || strings.Contains(page, `href="monkeyai://open"`) {
+		t.Fatal("development callback must return to the development app")
+	}
+	if c.event(t)["event"] != "user" {
+		t.Fatal("expected the user event")
+	}
+	c.write(t, map[string]any{"type": "save", "profileDir": t.TempDir(), "dataKey": encodedKey()})
+	if done := c.event(t); done["event"] != "done" {
+		t.Fatalf("development login did not finish: %v", done)
+	}
+	if code := c.exit(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
 // save 行和 stdin 关闭几乎同时到达：读取器先交出行再看到 EOF，不能当成取消
 func TestSaveFollowedByEOFStillSaves(t *testing.T) {
 	s := newStub(t)
@@ -266,7 +302,10 @@ func TestStandaloneLoginSavesDirectlyAndIgnoresAClosedStdin(t *testing.T) {
 	c := run(t, login, "--server", s.server.URL, "--no-browser", "--profile-dir", profile)
 	c.write(t, map[string]any{"type": "init", "dataKey": encodedKey()})
 	_ = c.stdin.Close()
-	browse(t, c.event(t)["url"].(string))
+	page := browse(t, c.event(t)["url"].(string))
+	if strings.Contains(page, "monkeyai://") {
+		t.Fatal("standalone login must not try to open a desktop app")
+	}
 	if done := c.event(t); done["event"] != "done" {
 		t.Fatalf("standalone login reports done without a user event: %v", done)
 	}

@@ -24,6 +24,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 存储布局以 [LOCAL-STORAGE.md](docs/LOCAL-STORAGE.md) 为准。
 
 模块地图：
+- [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
 - [Go runtime](apps/runtime/guidelines.md)：会话、控制面和可靠上报。
 - [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
 - [浏览器扩展](apps/browser-extension/guidelines.md)：页面控制、frame 与文件传输。

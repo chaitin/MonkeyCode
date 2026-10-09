@@ -12,12 +12,13 @@
 //	       "credentials":"saved"|"unsaved"，表示它有没有写进凭据文件（宿主只在 saved 时删自己的旧副本）。stdin 关闭或 SIGTERM 即收尾。
 //	       同一 profile 同时只有一个 serve：profile 里的 runtime.lock 由操作系统持有（进程没了就释放），
 //	       被占用时 stdout 报 {"event":"error","reason":"profile_locked","pid"} 并以 1 退出
-//	login  --server <url> [--profile-dir <dir>] [--no-browser] [--lang zh-CN|en-US] [--user <id>]
+//	login  --server <url> [--profile-dir <dir>] [--no-browser] [--desktop-return <url>] [--lang zh-CN|en-US] [--user <id>]
 //	       stdin 第一行收 {"type":"init","dataKey"?}；stdout 先报 {"event":"authorize","url"}。
 //	       给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
 //	       没给（desktop 托管：登录的是谁决定 profile）则宿主要一直拿着 stdin（关闭即取消），拿到用户后报
 //	       {"event":"user","user"}，等 stdin 的 {"type":"save","profileDir","dataKey"} 再落盘。
 //	       完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}，reason 只有错误码
+//	       --desktop-return 由已注册系统协议的桌面宿主传入，回调页提示打开 MonkeyAI
 //	logout --profile-dir <dir> [--server <url>]
 //	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done。
 //	       这个 profile 还有 serve 在跑（runtime.lock 被占）就不替它收尾：报 {"event":"error","reason":"runtime_running","pid"} 以 1 退出
@@ -116,6 +117,7 @@ func login(args []string) int {
 	server := flags.String("server", "", "control plane URL")
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory; leave it empty to let the host choose one after the user is known")
 	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
+	desktopReturn := flags.String("desktop-return", "", "desktop return URL: monkeyai://open or monkeyai-dev://open")
 	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
 	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
 	if err := flags.Parse(args); err != nil {
@@ -183,12 +185,13 @@ func login(args []string) int {
 		return 1
 	}
 	session, err := identity.Authorize(ctx, identity.LoginOptions{
-		ServerURL:   *server,
-		Authorize:   func(url string) { emit("authorize", map[string]any{"url": url}) },
-		OpenBrowser: !*noBrowser,
-		Lang:        *lang,
-		ExpectUser:  *expectUser,
-		Log:         func(line string) { logf("%s", line) },
+		ServerURL:     *server,
+		Authorize:     func(url string) { emit("authorize", map[string]any{"url": url}) },
+		OpenBrowser:   !*noBrowser,
+		DesktopReturn: *desktopReturn,
+		Lang:          *lang,
+		ExpectUser:    *expectUser,
+		Log:           func(line string) { logf("%s", line) },
 	})
 	if err != nil {
 		return fail(err)

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 runtime-bin 的进程入口、日志适配器与账号传入的登录选项。
+ * [OUTPUT]: 提供 runLogin、runLogout、LoginError 和登录目标类型。
+ * [POS]: 桌面与 runtime 登录子命令的协议边界；传递页面选项，token 始终留在 runtime。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { AuthUser } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
@@ -21,6 +27,8 @@ export interface LoginTarget {
 export interface LoginOptions {
   server: string
   lang: 'zh-CN' | 'en-US'
+  /** 宿主已注册系统协议时，回调页提供打开桌面端的提示 */
+  desktopReturn?: string
   signal: AbortSignal
   /** 授权地址：main 用系统浏览器打开 */
   authorize(url: string): void
@@ -86,7 +94,7 @@ export function runLogin(options: LoginOptions): Promise<AuthUser> {
     }
     let proc: ChildProcess
     try {
-      proc = launch(['login', '--server', options.server, '--no-browser', '--lang', options.lang])
+      proc = launch(['login', '--server', options.server, '--no-browser', '--lang', options.lang, ...(options.desktopReturn ? ['--desktop-return', options.desktopReturn] : [])])
     } catch (error) {
       console.error(`[main] runtime login could not start: ${(error as Error).message}`)
       reject(new LoginError(ErrorCode.runtimeUnavailable))

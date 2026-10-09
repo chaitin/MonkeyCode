@@ -4,7 +4,8 @@
 
 成员清单：
 
-- `accounts.ts`：串行协调账号变更并通知 runtime；仅用户登录的安全存储前置检查失败请求恢复指引；公开品牌 IPC 无需凭据。
+- `accounts.ts`：串行协调账号变更并通知 runtime；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据。
+- `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：实现 browser-host 的模块边界；入口 browserTabId、BrowserHostOptions、uniqueDownloadPath、BrowserHost。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
@@ -18,7 +19,7 @@
 - `html-preview-host.ts`：实现 html-preview-host 的模块边界；入口 MAX_PREVIEWS_PER_OWNER、HtmlPreviewHost。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
-- `index.ts`：装配桌面宿主、IPC、托盘与进程生命周期；Linux 主窗口就绪后检查安全存储。
+- `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
 - `logging.ts`：主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
@@ -30,7 +31,7 @@
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs。
-- `runtime-cli.ts`：登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、。
+- `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
 - `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。

@@ -1,3 +1,8 @@
+// [INPUT]: 依赖数据密钥、profile 文件、filelock 与控制面 OAuth HTTP 端点。
+// [OUTPUT]: 提供 Identity、凭据读写与加解密、OAuth 端点发现及 token 续期撤销。
+// [POS]: runtime 的身份与凭据边界；login.go 复用此处的网络请求和文件封装。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+//
 // Package identity 保管身份（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：OAuth token 与网关调用密钥由 runtime 保管、续期、撤销。
 // 凭据文件 <profile>/credentials.enc.json 用数据密钥封装（AES-256-GCM，与本机 MCP 配置密文同一个信封）；
 // 凭据记着属于哪台服务器，和当前服务器不一致的一律不用，免得把 token 发给别的主机。

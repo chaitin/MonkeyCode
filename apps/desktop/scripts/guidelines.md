@@ -7,7 +7,8 @@
 - `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
-- `accounts.test.mjs`：验证账号凭据生命周期；后台密钥重试保持静默，仅用户登录请求恢复指引。
+- `accounts.test.mjs`：验证账号凭据生命周期、浏览器确认返回与协议缺失时的窗口恢复；后台密钥重试静默，仅显式登录请求恢复指引。
+- `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `after-pack.cjs`：本目录的配置或资源文件。
 - `after-pack.test.mjs`：验证 after-pack 的行为。
 - `attachments.test.mjs`：验证 attachments 的行为。
@@ -24,6 +25,9 @@
 - `chrome-login.test.mjs`：验证 chrome-login 的行为。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
+- `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
+- `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
+- `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
 - `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE 的各大小写形式，保证子进程以 Electron 桌面模式运行。
 - `electron-environment.test.mjs`：验证 electron-environment 的行为。
@@ -41,7 +45,7 @@
 - `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
-- `runtime-cli.test.mjs`：runtime-cli.ts 驱动真实子进程：这里用 fixtures/fake-runtime-cli.mjs 演 monkeyai-runtime 的 login / logout 协议。
+- `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
 - `runtime-supervisor.test.mjs`：宿主监督契约验证；启动握手、退出超时及重启测试。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。

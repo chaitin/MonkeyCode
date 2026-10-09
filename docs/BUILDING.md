@@ -26,6 +26,14 @@ git submodule update --init --recursive
 
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
+## 开发版 OAuth 返回
+
+macOS 的 `pnpm dev` 会在 `apps/desktop/.cache/dev-electron/` 准备独立的 `MonkeyAI Dev.app`。启动器保留 Electron 可执行文件名和原有账号名称，因此仍运行开发代码并复用开发账号数据。系统冷启动也会加载当前工程的入口。
+
+开发版注册 `monkeyai-dev://open`，安装版注册 `monkeyai://open`。OAuth 回调页会请求打开发起登录的版本；浏览器拦截自动唤起时，点击页面上的“打开 MonkeyAI”。首次更新开发启动器后，需要停止旧的 `pnpm dev` 再启动一次，通用 Electron 进程无法在热更新中替换自己的应用包。
+
+缓存按 Electron 版本、工程路径和启动配置区分。构建在独立临时目录完成签名后原子发布；并发启动复用先完成的缓存。源码热更新复用现有缓存；版本更新创建新包，不替换正在运行的包。此流程使用 macOS 自带的 `plutil`、`codesign` 与 LaunchServices，不修改 `node_modules` 中的 Electron 或 `/Applications/MonkeyAI.app`。
+
 ## 更新引擎版本
 
 ```sh

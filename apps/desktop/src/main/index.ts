@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、原生窗口和恢复指引。
- * [OUTPUT]: 启动桌面宿主，注册 IPC、托盘菜单及进程退出清理。
+ * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、系统唤起链接、原生窗口和恢复指引。
+ * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理。
  * [POS]: 桌面主进程装配入口；安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ import {
 } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
+import { setupAppLinks } from './app-links'
 import { fetchRemoteImage, saveImage } from './images'
 import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
@@ -275,6 +276,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showMainWindow)
   void app.whenReady().then(onReady)
+  setupAppLinks(showMainWindow)
 }
 
 function onReady(): void {

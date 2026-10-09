@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli 与公开品牌读取函数。
+ * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数。
  * [OUTPUT]: 提供账号状态、数据密钥、账号与品牌 IPC、安全存储故障通知。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,6 +16,7 @@ import { flag, handle, none, text } from './ipc'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
+import { desktopReturnURL } from './app-links'
 
 // 仅用户发起的登录请求恢复指引；runtime 自动重连读取密钥时只返回错误。
 let onLoginStorageUnavailable: () => void = () => {}
@@ -219,7 +220,7 @@ function loginFailure(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
 }
 
-/** 浏览器那边完成后把应用窗口拉回前台，用户不用自己切回来 */
+/** 系统唤起协议不可用时，登录完成后直接恢复应用窗口。 */
 function bringAppToFront(): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isMinimized()) win.restore()
@@ -287,9 +288,11 @@ async function login(server: ServerConfig, superseded: () => boolean = () => fal
 async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise<AuthStatus> {
   const normalized: ServerConfig = { kind: server.kind, url: server.url.replace(/\/+$/, '') }
   const chosen: { id?: string } = {}
+  const desktopReturn = desktopReturnURL()
   const user: AuthUser = await runLogin({
     server: normalized.url,
     lang: locale(),
+    desktopReturn,
     signal,
     authorize: openAuthorizeUrl,
     // 登录的是谁定了：新账号的 profile 按用户 ID 建，已有账号复用原 ID；换了地址就先停掉它的运行时（它连着旧地址）。
@@ -317,7 +320,7 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise
   const account: Account = { id, server: normalized, user, lastUsedAt: new Date().toISOString() }
   const previous = readAuth(id)
   writeAuth(id, { ...(previous?.dataKey ? { dataKey: previous.dataKey } : {}), loggedIn: true, user, server: normalized })
-  bringAppToFront()
+  if (!desktopReturn) bringAppToFront()
   const f = accountsState()
   const status = statusOf(writeAccounts({ ...f, accounts: [account, ...f.accounts.filter((a) => a.id !== id)], currentId: id, lastServer: normalized }))
   // 这个账号的运行时正连着同一地址：凭据文件已经是新的，叫它重读；换了地址的由账号变化通知重启
