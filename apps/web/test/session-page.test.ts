@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { Children, isValidElement, type ReactNode } from 'react'
+import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -79,9 +79,17 @@ test('approval and question prompts take priority while the send acknowledgement
     return Children.toArray(node.props.children).map(findActivity).find(value => value !== undefined)
   }
   const activity = () => findActivity(module.exports.SessionPage!())
+  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }>
+    return Children.toArray(node.props.children).map(findComposer).find(Boolean)
+  }
   assert.equal(activity(), 'submitting')
   view.ask = {}
   assert.equal(activity(), 'awaitingApproval')
+  const awaitingApprovalComposer = findComposer(module.exports.SessionPage!())
+  assert.equal(awaitingApprovalComposer?.props.disabled, true)
+  assert.equal(awaitingApprovalComposer?.props.controlsDisabled, false, 'permission control stays enabled while approval blocks ordinary input')
   view.ask = null
   view.question = { questions: [] }
   assert.equal(activity(), 'awaitingInput')

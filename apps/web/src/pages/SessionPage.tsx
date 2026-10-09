@@ -237,6 +237,7 @@ export function SessionPage() {
               activity={activity}
               activitySlot={!running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined}
               disabled={!ready || awaitingUserChoice}
+              controlsDisabled={!ready}
               configuring={view.configuring}
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
