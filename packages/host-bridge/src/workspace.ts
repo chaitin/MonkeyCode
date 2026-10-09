@@ -15,6 +15,14 @@ export interface HtmlPreviewHost {
   /** 已开启翻页的预览获得焦点时，左右方向键和空格由宿主转回页面。 */
   onPageTurn?(listener: (delta: 1 | -1) => void): () => void
 }
+export interface OfficePreviewHost {
+  /** 为工作区里的 office 文件（docx/pptx/xlsx）建立本地预览会话，返回预览页地址。 */
+  create(scope: WorkspaceScope, path: string): Promise<{ id: string; url: string }>
+  show(url: string, bounds: BrowserBounds): Promise<void>
+  hide(url: string): Promise<void>
+  capture(url: string): Promise<string>
+  revoke(url: string): Promise<void>
+}
 export interface BrowserBounds {
   x: number
   y: number

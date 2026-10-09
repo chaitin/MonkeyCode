@@ -6,6 +6,8 @@ import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountR
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
+import { OfficePreviewHost } from './office-preview-host'
+import { startCacheSweep } from './office-preview-cache'
 import { flag, handle, integer, record, text, trustedWindow } from './ipc'
 import { addCapabilityProvider, runtimeRequest, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
@@ -46,6 +48,7 @@ const ownerOf = (event: IpcMainInvokeEvent): BrowserWindow => trustedWindow(even
 // 参数形状在这里校验；范围与归属仍由各 host 判断，错误码沿用它们的
 const scope = (value: unknown): unknown => value
 const url = (value: unknown) => text(value, ErrorCode.htmlPreviewUnavailable, 2048)
+const officeUrl = (value: unknown) => text(value, ErrorCode.officePreviewUnavailable, 2048)
 const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds) as unknown as BrowserBounds
 const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
@@ -61,7 +64,9 @@ export function setupWorkspaceHost() {
   })
   const browser = new BrowserHost(),
     terminal = new TerminalHost(),
-    previews = new HtmlPreviewHost()
+    previews = new HtmlPreviewHost(),
+    office = new OfficePreviewHost()
+  startCacheSweep()
   bindEmbeddedBrowser(browser)
   // 渲染能力：设计能力经 runtime 的 /cap 调它在隐藏窗口里截图
   const render = renderCapability({
@@ -74,11 +79,13 @@ export function setupWorkspaceHost() {
     browser.release()
     terminal.release()
     previews.release()
+    office.release()
   }
   setSessionDeletedListener((accountId, sessionId) => {
     browser.release(accountId, sessionId)
     terminal.release(accountId, sessionId)
     previews.release(accountId, sessionId)
+    office.release(accountId, sessionId)
   })
   app.on('before-quit', () => { cleanup(); void render.close() })
   addAccountChangeListener(() => {
@@ -86,6 +93,7 @@ export function setupWorkspaceHost() {
     browser.retainAccount(id)
     terminal.retainAccount(id)
     previews.retainAccount(id)
+    office.retainAccount(id)
   })
   // 移除账号：先收掉它的原生视图和终端；勾选删数据时才清内嵌浏览器和预览分区的存储、浏览器控制目录
   setBeforeAccountRemoval(async (id, deleteData) => {
@@ -93,9 +101,11 @@ export function setupWorkspaceHost() {
     terminal.release(id)
     if (deleteData) {
       await previews.removeAccount(id)
+      await office.removeAccount(id)
       await browser.removeAccount(id)
     } else {
       previews.release(id)
+      office.release(id)
       browser.release(id)
     }
   })
@@ -121,6 +131,16 @@ export function setupWorkspaceHost() {
   })
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
+  })
+  handle('workspace:office-preview:create', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidPath, 8192)], async (event, value, path) => {
+    const owner = ownerOf(event), workspace = await sessionWorkspace(value)
+    return office.create(owner, workspace, path)
+  })
+  handle('workspace:office-preview:show', (args): [string, BrowserBounds] => [officeUrl(args[0]), bounds(args[1])], (event, target, area) => office.show(ownerOf(event), target, area))
+  handle('workspace:office-preview:hide', (args): [string] => [officeUrl(args[0])], (event, target) => office.hide(ownerOf(event), target))
+  handle('workspace:office-preview:capture', (args): [string] => [officeUrl(args[0])], (event, target) => office.capture(ownerOf(event), target))
+  handle('workspace:office-preview:revoke', (args): [string] => [officeUrl(args[0])], (event, target) => {
+    office.revoke(ownerOf(event), target)
   })
   handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
     const request = args[1] as SlideDeckExportRequest | null
@@ -224,11 +244,13 @@ export function setupWorkspaceHost() {
       owner.webContents.on('did-navigate', () => {
         browser.hideAll(id)
         previews.release(undefined, undefined, id)
+        office.release(undefined, undefined, id)
       })
       owner.on('closed', () => {
         browser.release(undefined, undefined, id)
         terminal.release(undefined, undefined, id)
         previews.release(undefined, undefined, id)
+        office.release(undefined, undefined, id)
       })
     },
   }

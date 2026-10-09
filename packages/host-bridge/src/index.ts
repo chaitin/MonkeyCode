@@ -9,7 +9,7 @@
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
 // 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
-import type { BrowserHost, HtmlPreviewHost, TerminalHost, WorkspaceScope } from './workspace'
+import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 import { readServerBranding, type Branding } from './branding.ts'
 export { DEFAULT_BRANDING, readServerBranding, type Branding } from './branding.ts'
@@ -18,7 +18,7 @@ export type { BrowserControlHost } from './browser-control'
 export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export type { KeyStroke } from './hotkeys'
-export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
 
 export interface SlideDeckExportRequest {
@@ -260,6 +260,7 @@ export interface HostApi {
   /** 原生视图里按下的全局快捷键 */
   onHotkey(listener: (combo: string) => void): () => void
   htmlPreview: HtmlPreviewHost
+  officePreview: OfficePreviewHost
   browser: BrowserHost
   browserControl: BrowserControlHost
   terminal: TerminalHost
@@ -433,6 +434,7 @@ export function createBrowserHost(): HostApi {
     setHotkeys: async () => {},
     onHotkey: () => () => {},
     htmlPreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, render: unsupported, revoke: async () => {} },
+    officePreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
