@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
+import { BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
 
 test('tool input cannot introduce an identity or executable expression', () => {
   for (const field of ['sessionId', 'accountId', '_meta', 'script', '__proto__']) {
@@ -9,6 +9,8 @@ test('tool input cannot introduce an identity or executable expression', () => {
   }
   assert.throws(() => parseBrowserTool('browser_press_key', { tabId: 't', snapshotId: 's', key: 'Meta+Q' }))
   assert.throws(() => parseBrowserTool('browser_wait', { tabId: 't', condition: 'text', value: 'ok', timeoutMs: Infinity }))
+  assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'file:///etc/passwd' }), /invalid_browser_url/)
+  assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source' }).args, { url: 'https://example.com/source' })
 })
 
 test('origin matching retains scheme and port and rejects credentials and non-web schemes', () => {
@@ -47,5 +49,7 @@ test('mixed component versions negotiate only the shared protocol and explicitly
   assert.deepEqual(browserCapabilities(undefined), BROWSER_LEGACY_TOOLS)
   assert.deepEqual(browserCapabilities(['browser_snapshot', 'browser_future', 'browser_snapshot']), ['browser_snapshot'])
   assert.deepEqual(browserCapabilities([]), [])
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_research'), false)
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_open'), false)
   for (const value of [null, 'browser_click', [null], ['browser.evaluate'], new Array(129).fill('browser_tabs')]) assert.throws(() => browserCapabilities(value), /invalid_browser_capabilities/)
 })

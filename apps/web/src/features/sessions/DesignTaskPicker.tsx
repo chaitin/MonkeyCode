@@ -71,7 +71,7 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('prototype', 'prototype')}>
       <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.prototypeDesign')}
     </button>
-    <button type="button" disabled title={t('design.unavailable')}>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('pptx', 'pptx')}>
       <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
     </button>
     <button type="button" disabled>
@@ -79,6 +79,9 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     </button>
     <button type="button" disabled>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.catMemeTheater')}
     </button>
     <button type="button" disabled>
       <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}

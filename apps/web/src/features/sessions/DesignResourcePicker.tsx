@@ -1,22 +1,80 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { DesignCatalogItem } from '@monkeyai/protocol'
+import type { DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
+import { loadBundledDesignSystems } from './design-system-catalog'
+import { SYSTEM_CATEGORY_ZH, SYSTEM_NAME_ZH } from './design-system-zh'
 import { useSessions } from './store'
 import './design-resource-picker.css'
 
 type Resource = 'style' | 'design-system'
 
-const DESIGN_NAME_ZH: Record<string, string> = {
-  'academic': '学术', 'research': '研究', 'bento': '便当', 'modular': '模块化', 'bold': '大胆', 'storytelling': '叙事', 'cinematic': '电影感', 'dark': '暗色', 'clay': '黏土', 'data': '数据', 'briefing': '简报', 'editorial': '编辑', 'narrative': '叙事', 'education': '教育', 'lesson': '课程', 'experimental': '实验', 'grid': '网格', 'formal': '正式', 'corporate': '企业', 'mono': '单色', 'terminal': '终端', 'neon': '霓虹', 'cyber': '赛博', 'organic': '自然', 'natural': '自然', 'photo': '摄影', 'journal': '纪实', 'pixel': '像素', 'arcade': '街机', 'premium': '高端', 'pitch': '提案', 'product': '产品', 'keynote': '主题演讲', 'retro': '复古', 'pop': '波普', 'sketchbook': '速写本', 'soft': '柔和', 'glass': '玻璃', 'gradient': '渐变', 'swiss': '瑞士', 'minimal': '极简', 'tech': '科技', 'futurist': '未来感', 'warm': '暖调', 'workshop': '工作坊', 'brand': '品牌', 'landing': '落地页', 'content': '内容', 'dense': '高密度', 'utility': '实用', 'interface': '界面', 'expressive': '表现力', 'friendly': '友好', 'service': '服务', 'marketplace': '商城', 'mobile': '移动端', 'native': '原生', 'neo': '新野兽派', 'brutalist': '野兽派', 'paper': '纸张', 'craft': '手作', 'social': '社交', 'community': '社区', 'quiet': '安静', 'saas': 'SaaS', 'spatial': '空间', 'y2k': 'Y2K', 'chrome': '铬金属', 'watercolor': '水彩', 'ink': '墨线', 'line': '线稿', 'illustration': '插画', 'surreal': '超现实', 'collage': '拼贴', 'photography': '摄影', 'risograph': '孔版印刷', '3d': '3D', 'image': '图像', 'poster': '海报', 'typography': '字体排版', 'newsprint': '报纸印刷', 'black': '黑白', 'white': '白', 'film': '胶片', 'isometric': '等距', 'aurora': '极光', 'consumer': '消费端', 'commerce': '商业', 'futuristic': '未来感', 'modern': '现代', 'clean': '清爽', 'colorful': '多彩', 'creative': '创意', 'professional': '专业', 'dashboard': '仪表盘', 'trading': '交易', 'mission': '任务', 'control': '控制台', 'unique': '独特', 'themed': '主题', 'ecommerce': '电商', 'retail': '零售', 'system': '系统', 'design': '设计', 'application': '应用', 'neutral': '中性', 'default': '默认', 'sleek': '利落', 'spacious': '宽敞', 'elegant': '优雅', 'luxury': '奢华', 'playful': '活泼', 'vibrant': '鲜明', 'vintage': '复古', 'dramatic': '戏剧化', 'fantasy': '幻想', 'energetic': '活力', 'contemporary': '当代', 'artistic': '艺术', 'refined': '精致', 'simple': '简洁', 'flat': '扁平', 'doodle': '涂鸦', 'dithered': '抖动', 'kinetic': '动态', 'maximalist': '极繁', 'shadow': '阴影', 'signal': '信号', 'velvet': '天鹅绒', 'deconstructed': '解构', 'drift': '漂移', 'pulse': '脉冲', 'folk': '民俗', 'frequency': '频率', 'demo': '演示', 'photojournal': '纪实摄影', 'xiaohongshu': '小红书', 'wechat': '微信', 'urdu': '乌尔都语', 'kami': '纸', 'open': '开放', 'code': '代码', 'browser': '浏览器', 'store': '商店', 'app': '应用', 'ui': '界面', 'cloudflare': 'Cloudflare', 'kumo': 'Kumo', 'linear': 'Linear', 'apple': 'Apple', 'github': 'GitHub', 'figma': 'Figma', 'notion': 'Notion', 'cursor': 'Cursor', 'canva': 'Canva', 'shadcn': 'Shadcn', 'openai': 'OpenAI', 'anthropic': 'Anthropic', 'ai': 'AI', 'mini': 'Mini', 'max': 'Max', 'superhuman': 'Superhuman', 'wise': 'Wise', 'stripe': 'Stripe', 'shopify': 'Shopify', 'spotify': 'Spotify', 'discord': 'Discord', 'adobe': 'Adobe', 'material': 'Material'
+const STYLE_CONTEXTS = ['deck', 'document', 'image', 'prototype', 'video'] as const
+type StyleContext = typeof STYLE_CONTEXTS[number]
+
+const STYLE_TYPE_LABELS: Record<StyleContext, { zh: string; en: string; aliases: string[] }> = {
+  deck: { zh: '演示文稿', en: 'Deck', aliases: ['演示', '幻灯片', 'ppt', 'pptx', 'deck', 'slide'] },
+  document: { zh: '文档', en: 'Document', aliases: ['document', 'doc'] },
+  image: { zh: '图像', en: 'Image', aliases: ['图片', '海报', 'image', 'poster'] },
+  prototype: { zh: '网页原型', en: 'Prototype', aliases: ['原型', '网页', 'prototype'] },
+  video: { zh: '视频', en: 'Video', aliases: ['video'] },
+}
+
+export function styleContextForPrimary(primary?: string): StyleContext | undefined {
+  if (primary === 'pptx' || primary === 'slide_deck') return 'deck'
+  if (primary === 'poster' || primary === 'image' || primary === 'logo') return 'image'
+  if (primary === 'prototype') return 'prototype'
+  return undefined
+}
+
+function styleTypeOf(query: string): StyleContext | undefined {
+  const normalized = query.trim().toLocaleLowerCase()
+  if (normalized.length < 2) return undefined
+  return STYLE_CONTEXTS.find(context => {
+    const label = STYLE_TYPE_LABELS[context]
+    return [label.zh, label.en, context, ...label.aliases].some(alias => {
+      const value = alias.toLocaleLowerCase()
+      return value === normalized || value.includes(normalized) || normalized.includes(value)
+    })
+  })
+}
+
+async function loadPickerItems(load: (params?: DesignCatalogRequest) => Promise<DesignCatalog>, resource: Resource): Promise<{ items: DesignCatalogItem[]; error: string }> {
+  if (resource === 'design-system') return { items: await loadBundledDesignSystems(), error: '' }
+  // 一次取齐再在本地按类型和搜索词筛选。不要把中文类型词交给服务端，否则「演示文稿」会搜空。
+  const results = await Promise.all(STYLE_CONTEXTS.map(context => load({ designType: 'prototype', resource: 'style', context })))
+  const seen = new Set<string>()
+  const styles = results.flatMap(result => result.styles ?? []).filter(item => seen.has(item.ref.id) ? false : (seen.add(item.ref.id), true))
+  return { items: styles, error: styles.length ? '' : results.map(result => result.error).find(Boolean) ?? '' }
+}
+
+function styleThumbSrc(item: DesignCatalogItem): string {
+  return item.previewUrl?.startsWith('/design-styles/') ? item.previewUrl : `/design-styles/${item.ref.id}.webp`
+}
+
+function StyleThumb({ item }: { item: DesignCatalogItem }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <span className="design-resource-thumb" aria-hidden="true" />
+  return <img className="design-resource-thumb" src={styleThumbSrc(item)} alt="" onError={() => setFailed(true)} />
+}
+
+const STYLE_TITLE_ZH: Record<string, string> = {
+  'deck-academic-research': '学术研究', 'deck-bento': '便当模块', 'deck-bold-storytelling': '大胆叙事', 'deck-cinematic-dark': '电影暗调', 'deck-clay-3d': '黏土立体', 'deck-data-briefing': '数据简报', 'deck-editorial-narrative': '编辑叙事', 'deck-education-lesson': '教学课件', 'deck-experimental-grid': '实验网格', 'deck-formal-corporate': '正式企业', 'deck-mono-terminal': '单色终端', 'deck-neon-cyber': '霓虹赛博', 'deck-organic-natural': '自然有机', 'deck-photojournal': '纪实摄影', 'deck-pixel-arcade': '像素街机', 'deck-premium-pitch': '高端提案', 'deck-product-keynote': '产品主题', 'deck-retro-pop': '复古波普', 'deck-sketchbook': '速写本', 'deck-skeuomorphic': '拟物', 'deck-soft-glass': '柔和玻璃', 'deck-soft-gradient': '柔和渐变', 'deck-swiss-minimal': '瑞士极简', 'deck-tech-futurist': '科技未来', 'deck-warm-workshop': '温暖工坊',
+  'document-academic-paper': '学术论文', 'document-creator-eguide': '创作者手册', 'document-data-briefing': '数据简报', 'document-docs-reference': '文档参考', 'document-editorial-article': '编辑文章', 'document-formal-report': '正式报告', 'document-legal-policy': '法律政策', 'document-lesson-workbook': '课程练习', 'document-monochrome-manual': '单色手册', 'document-research-notebook': '研究笔记', 'document-swiss-minimal': '瑞士极简',
+  'image-black-white-film': '黑白胶片', 'image-chrome-3d': '铬金属立体', 'image-illustration-soft': '柔和插画', 'image-image-cinematic': '电影图像', 'image-image-clay-3d': '黏土图像', 'image-image-neo-brutalist': '新野兽派', 'image-image-organic-natural': '自然图像', 'image-image-pixel-arcade': '像素街机', 'image-image-surreal-collage': '超现实拼贴', 'image-ink-line': '墨线', 'image-photo-editorial': '编辑摄影', 'image-poster-bold-typography': '粗体海报', 'image-poster-cinematic-dark': '电影暗调海报', 'image-poster-clay-3d': '黏土海报', 'image-poster-editorial-newsprint': '报纸印刷', 'image-poster-neon-cyber': '霓虹海报', 'image-poster-organic-natural': '自然海报', 'image-poster-retro-pop': '复古波普海报', 'image-poster-swiss-minimal': '瑞士极简海报', 'image-product-photography': '产品摄影', 'image-risograph-print': '孔版印刷', 'image-watercolor': '水彩',
+  'prototype-aurora-dark': '极光暗色', 'prototype-brand-landing': '品牌落地页', 'prototype-cinematic-dark': '电影暗调', 'prototype-content-led-product': '内容型产品', 'prototype-dense-utility': '高密度工具', 'prototype-editorial-print': '编辑印刷', 'prototype-experimental-interface': '实验界面', 'prototype-expressive-consumer': '表现力消费', 'prototype-friendly-service': '友好服务', 'prototype-isometric': '等距', 'prototype-marketplace': '市集', 'prototype-mobile-native': '移动原生', 'prototype-monochrome-terminal': '单色终端', 'prototype-neo-brutalist': '新野兽派', 'prototype-organic-natural': '自然有机', 'prototype-paper-craft': '纸艺', 'prototype-photojournal': '纪实', 'prototype-premium-commerce': '高端商业', 'prototype-quiet-saas': '安静 SaaS', 'prototype-retro-pop': '复古波普', 'prototype-social-community': '社交社区', 'prototype-soft-glass': '柔和玻璃', 'prototype-spatial-3d': '空间立体', 'prototype-swiss-minimal': '瑞士极简', 'prototype-tech-futurist': '科技未来', 'prototype-y2k-chrome': 'Y2K 铬金属',
+  'video-chrome-3d': '铬金属立体', 'video-data-drift': '数据漂移', 'video-deconstructed': '解构', 'video-folk-frequency': '民俗频率', 'video-kinetic-type': '动态字体', 'video-maximalist-type': '极繁字体', 'video-paper-stopmotion': '纸片定格', 'video-product-demo': '产品演示', 'video-shadow-cut': '阴影剪影', 'video-soft-signal': '柔和信号', 'video-swiss-pulse': '瑞士脉冲', 'video-velvet-standard': '天鹅绒',
 }
 
 function localizedResource(item: DesignCatalogItem, resource: Resource, language: string, designType: 'prototype' | 'slide_deck' = 'prototype') {
+  if (resource !== 'style') {
+    if (!language.startsWith('zh')) return { name: item.name, description: item.category || item.description }
+    return { name: SYSTEM_NAME_ZH[item.ref.id] ?? item.name, description: SYSTEM_CATEGORY_ZH[item.category ?? ''] ?? item.category ?? item.description }
+  }
   if (!language.startsWith('zh')) return { name: item.name, description: item.description }
-  const name = item.name.split(/([\s-]+)/).map(part => DESIGN_NAME_ZH[part.toLowerCase()] ?? part).join('')
-  const description = resource === 'style'
-    ? `用于${designType === 'slide_deck' ? '演示文稿' : '网页原型'}的「${name}」视觉风格，提供统一的排版、色彩与构图方向。`
-    : `「${name}」设计系统，包含设计指导、设计令牌与组件规范。`
-  return { name, description }
+  const name = STYLE_TITLE_ZH[item.ref.id] ?? item.name
+  const use = ({ deck: '演示文稿', document: '文档', image: '图像', video: '视频', prototype: '网页原型' } as Record<string, string>)[item.context ?? ''] ?? (designType === 'slide_deck' ? '演示文稿' : '网页原型')
+  return { name, description: resource === 'style' || resource === 'design-system' ? use : item.description }
 }
 
 export function DesignStyleSuggestions({ request, designType = 'prototype', onSelect }: { request: string; designType?: 'prototype' | 'slide_deck'; onSelect(item: DesignCatalogItem): void }) {
@@ -57,74 +115,122 @@ export function DesignStyleSuggestions({ request, designType = 'prototype', onSe
   </>
 }
 
-export function DesignResourcePicker({ resource, selected, disabled, compact = false, onSelect }: {
+export function DesignResourcePicker({ resource, selected, disabled, compact = false, context, onSelect }: {
   resource: Resource
   selected?: DesignCatalogItem | null
   disabled?: boolean
   compact?: boolean
+  context?: StyleContext
   onSelect(item: DesignCatalogItem | null): void
 }) {
   const [open, setOpen] = useState(false)
   const pickerRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [panelStyle, setPanelStyle] = useState<CSSProperties>()
   const [query, setQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState<StyleContext | ''>(context ?? '')
   const [items, setItems] = useState<DesignCatalogItem[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [resolvedSystem, setResolvedSystem] = useState<DesignCatalogItem | null>(null)
   const load = useSessions(state => state.designCatalog)
   const { t, i18n } = useTranslation()
   const label = t(resource === 'style' ? 'design.resource.style' : 'design.resource.system')
+  const selectedId = selected?.ref.id
+  const effectiveSelected = resource === 'design-system' && resolvedSystem?.ref.id === selectedId ? resolvedSystem : selected
   const displayItem = (item: DesignCatalogItem) => localizedResource(item, resource, i18n.language)
-  const selectedDisplay = selected ? displayItem(selected) : null
+  const selectedDisplay = effectiveSelected ? displayItem(effectiveSelected) : null
+  const queryType = styleTypeOf(query)
+  const activeType = queryType ?? typeFilter
+  const visible = items.filter(item => {
+    if (resource === 'style' && activeType && item.context !== activeType) return false
+    if (!query.trim() || (resource === 'style' && queryType)) return true
+    const display = displayItem(item)
+    const typeLabel = item.context && item.context in STYLE_TYPE_LABELS ? STYLE_TYPE_LABELS[item.context as StyleContext] : undefined
+    return `${item.name} ${item.description} ${item.category ?? ''} ${display.name} ${display.description} ${typeLabel?.zh ?? ''} ${typeLabel?.en ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  })
+  useEffect(() => { setTypeFilter(context ?? '') }, [context])
+  useEffect(() => {
+    if (resource !== 'design-system' || !selected) {
+      setResolvedSystem(null)
+      return
+    }
+    let active = true
+    void loadBundledDesignSystems().then(systems => {
+      if (active) setResolvedSystem(systems.find(item => item.ref.id === selectedId) ?? null)
+    })
+    return () => { active = false }
+  }, [resource, selectedId])
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !pickerRef.current?.contains(event.target)) setOpen(false)
+      if (event.target instanceof Node && !pickerRef.current?.contains(event.target) && !panelRef.current?.contains(event.target)) setOpen(false)
     }
     const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onEscape)
     return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onEscape) }
   }, [open])
+  useLayoutEffect(() => {
+    if (!open) return
+    const trigger = pickerRef.current?.querySelector('.design-resource-trigger')
+    if (!trigger) return
+    const place = () => {
+      const rect = trigger.getBoundingClientRect()
+      const margin = 12
+      const width = Math.min(440, window.innerWidth - margin * 2)
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))
+      const available = Math.max(220, rect.top - margin - 8)
+      setPanelStyle({ position: 'fixed', left, width, bottom: window.innerHeight - rect.top + 8, maxHeight: Math.min(available, 420), zIndex: 80 })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
   useEffect(() => {
     if (!open) return
     let active = true
     const timer = setTimeout(() => {
       setLoading(true)
-      void load({ designType: 'prototype', resource, query, context: 'prototype' }).then(result => {
+      void loadPickerItems(load, resource).then(result => {
         if (!active) return
-        const next = resource === 'style' ? result.styles ?? [] : result.designSystems
-        setItems(next)
-        setError(result.error ?? '')
+        setItems(result.items)
+        setError(result.error)
         setLoading(false)
       }, reason => {
         if (!active) return
         setError(reason instanceof Error ? reason.message : String(reason))
         setLoading(false)
       })
-    }, query ? 250 : 0)
+    }, 0)
     return () => { active = false; clearTimeout(timer) }
-  }, [open, query, resource, load])
+  }, [open, resource, load])
   return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
     <button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} title={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} onClick={() => setOpen(value => !value)}>
-      {selected ? (
-        selected.previewUrl ? <img className="design-resource-selected-preview" src={selected.previewUrl} alt="" /> : selected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{selected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== selected.ref.id ? selectedDisplay.name : label}</span>
-      ) : label}
+      {effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(effectiveSelected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}
       {compact && <span className="design-resource-chevron" aria-hidden="true" />}
     </button>
-    {open && <div className="design-resource-panel" role="dialog" aria-label={t('design.resource.choose', { label })}>
-      <div className="design-resource-heading"><strong>{label}</strong><button type="button" onClick={() => setOpen(false)} aria-label={t('design.resource.close')}>×</button></div>
+    {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>
+      <div className="design-resource-heading"><strong>{label}{!loading && !error ? ` · ${visible.length}` : ''}</strong><button type="button" onClick={() => setOpen(false)} aria-label={t('design.resource.close')}>×</button></div>
       <input aria-label={t('design.resource.search', { label })} placeholder={t('design.resource.search', { label })} value={query} onChange={event => setQuery(event.target.value)} />
-      <div className="design-resource-list">
-        {loading ? <p>{t('design.resource.loading')}</p> : error ? <p role="alert">{error}</p> : items.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : items.map(item => {
+      {resource === 'style' && <div className="design-resource-types" role="group" aria-label={label}>
+        <button type="button" aria-pressed={!queryType && !typeFilter} onClick={() => { setTypeFilter(''); setQuery('') }}>全部</button>
+        {STYLE_CONTEXTS.map(item => <button type="button" key={item} aria-pressed={activeType === item} onClick={() => { setTypeFilter(item); setQuery('') }}>{i18n.language.startsWith('zh') ? STYLE_TYPE_LABELS[item].zh : STYLE_TYPE_LABELS[item].en}</button>)}
+      </div>}
+      <div className="design-resource-list" data-columns="2" data-kind={resource}>
+        {loading ? <p>{t('design.resource.loading')}</p> : error ? <p role="alert">{error}</p> : visible.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : visible.map(item => {
           const display = displayItem(item)
           return <button type="button" key={item.ref.id} className="design-resource-item" aria-pressed={selected?.ref.id === item.ref.id} onClick={() => { onSelect(item); setOpen(false) }}>
-            {item.previewUrl && <img src={item.previewUrl} alt="" loading="lazy" />}
-            {item.colors?.length ? <span className="design-resource-colors">{item.colors.map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : null}
+            {resource === 'style' ? <StyleThumb item={item} /> : <div className="design-resource-palette" aria-hidden="true">{(item.colors ?? []).slice(0, 6).map(color => <i key={color} style={{ backgroundColor: color }} />)}</div>}
             <span><strong>{display.name}</strong><small>{display.description}</small></span>
           </button>
         })}
       </div>
-      {selected && <button type="button" className="design-resource-clear" onClick={() => { onSelect(null); setOpen(false) }}>{t('design.resource.clear', { label })}</button>}
-    </div>}
+      {selected && <button type="button" className="design-resource-clear" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); onSelect(null); setOpen(false) }}>{t('design.resource.clear', { label })}</button>}
+    </div>, document.body)}
   </div>
 }

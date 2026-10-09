@@ -12,6 +12,7 @@ import { SubagentMenu } from './SubagentMenu'
 interface SessionHeaderProps {
   session: Pick<SessionView, 'id' | 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files' | 'tasks'>
   projectName?: string
+  awaitingInput?: boolean
   /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
   workspace?: { visible: boolean; show(): void }
   designChat?: { visible: boolean; toggle(): void }
@@ -19,12 +20,12 @@ interface SessionHeaderProps {
   sidebarTrigger?: boolean
 }
 
-export function SessionHeader({ session, projectName, workspace, designChat, sidebarTrigger = true }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, awaitingInput = false, workspace, designChat, sidebarTrigger = true }: SessionHeaderProps) {
   const { t } = useTranslation()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
   const project = projectName || folderName
-  const status = sessionDisplayStatus(session.status, !!session.ask, !!session.question)
+  const status = sessionDisplayStatus(session.status, !!session.ask, !!session.question || awaitingInput)
 
   const workspaceName = (
     <Tooltip>

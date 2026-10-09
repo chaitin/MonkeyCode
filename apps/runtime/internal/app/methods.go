@@ -260,7 +260,7 @@ func (a *App) registerSessionWrites() {
 		}
 		return result, nil
 	})
-	// 置顶与归档只改本机 meta：取消时去掉键，通知里用 false / null 表示；归档同时取消置顶
+	// 置顶只改本机 meta；归档先停止会话和后台任务，再写 meta。取消时去掉键，通知里用 false / null 表示。
 	a.withParams("_monkeyai/session/flags", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {
@@ -293,6 +293,9 @@ func (a *App) registerSessionWrites() {
 		}
 		if archived != nil {
 			if *archived {
+				if err := a.sessions.StopForArchive(ctx, id); err != nil {
+					return nil, err
+				}
 				archivedAt := stored.ArchivedAt
 				if archivedAt == "" {
 					archivedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")

@@ -49,7 +49,12 @@ test('main registers the browser capability over WebSocket and the page reads it
   const service = new BrowserService(new Bridge(), account => new BrowserOperationStore(join(rt.root, 'browser', account)))
   await service.start()
   service.activateRuntime('account1')
-  const host = new CapabilityHost({ name: 'test', providers: [browserCapability(() => service, 'test')], onSessionDeleted() {}, log() {} })
+  const provider = browserCapability(() => service, 'test')
+  assert.deepEqual(provider.manifest().session.profiles.default.preload_tools, [
+    'mcp__monkeyai_browser__browser_tabs',
+    'mcp__monkeyai_browser__browser_builtin_open',
+  ])
+  const host = new CapabilityHost({ name: 'test', providers: [provider], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))
   t.after(async () => {
     host.disconnect()

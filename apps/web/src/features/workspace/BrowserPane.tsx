@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
-import { DesignBrowserChrome } from './DesignBrowserChrome'
+import { errorMessage } from '@/shared/errors'
+import { BrowserLoginOffer, DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -19,6 +21,10 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   /** 幻灯片信箱是深色，圆角裁切露出来的底要跟着变，避免白边。 */
   letterbox?: boolean
   pageTurnUrl?: string
+  /** DOM 内容模式不创建原生 WebContentsView，适合需要连续键盘交互的幻灯片。 */
+  content?: ReactNode
+  contentTitle?: string
+  onReloadContent?(): void
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -36,11 +42,26 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const pendingFocus = useRef(false)
   const separateTabs = useRef(false)
   const design = variant === 'design'
+  const visibleContent = !design || activeTab === 'main' ? content : undefined
+  const visibleSidebar = !design || activeTab === 'main' ? sidebar : undefined
+  const displayTabs = content ? tabs.map(tab => tab.id === 'main' ? { ...tab, title: contentTitle?.trim() || '设计预览' } : tab) : tabs
   activeTabRef.current = activeTab
   const targetRef = useRef<BrowserTarget>(scope)
   targetRef.current = design ? { ...scope, tabId: activeTab } : scope
+  useEffect(() => {
+    setUrl('')
+    setState(null)
+    setError(null)
+    setBookmarked(false)
+    setTabs([{ id: 'main', title: '' }])
+    setActiveTab('main')
+    activeTabRef.current = 'main'
+    tabStates.current.clear()
+    navigated.current = null
+    separateTabs.current = false
+  }, [scope.accountId, scope.sessionId])
   const accept = (next: BrowserState) => {
-    if (next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
+    if (visibleContent || next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
     if (!design && tabId !== 'main') return
     if (design) {
@@ -77,13 +98,17 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
   }, [scope.accountId, scope.sessionId, active])
   useEffect(() => {
-    if (!active || variant !== 'design') return
+    if (visibleContent) {
+      setChromeOffer(undefined)
+      return
+    }
+    if (!active) return
     let current = true
     void host.browser.chromeProfile?.().then(offer => {
       if (current && offer.available) setChromeOffer(offer.name)
     }).catch(() => {})
     return () => { current = false }
-  }, [active, variant])
+  }, [active, visibleContent])
   const navigate = async (input: string) => {
     try {
       const normalized = browserUrl(input)
@@ -95,11 +120,24 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
   }
   useEffect(() => {
+    if (visibleContent && navigation) {
+      setUrl(navigation.url)
+      setState(null)
+      setError(null)
+      setBookmarked(false)
+      return
+    }
     if (!active || !navigation || navigated.current === navigation.id) return
     navigated.current = navigation.id
-    void navigate(navigation.url)
-  }, [active, navigation?.id, scope.accountId, scope.sessionId])
+    if (design) void loadTab('main', navigation.url)
+    else void navigate(navigation.url)
+  }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, design, activeTab])
   const action = (action: 'back' | 'forward' | 'reload' | 'stop' | 'download') => {
+    address.current?.blur()
+    if (visibleContent) {
+      if (action === 'reload') onReloadContent?.()
+      return
+    }
     void host.browser
       ?.action(targetRef.current, action)
       .then(accept)
@@ -118,7 +156,15 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const importChrome = () => {
     if (!state?.url || state.url === 'about:blank' || !host.browser.importChromeCookies) return
     setImporting(true)
-    void host.browser.importChromeCookies(targetRef.current, state.url).catch(() => setError('host')).finally(() => setImporting(false))
+    void host.browser.importChromeCookies(targetRef.current, state.url).then(result => {
+      if (result.imported > 0) {
+        toast.success(`已导入 ${result.imported} 条登录 Cookie，正在刷新页面`)
+        setChromeOffer(undefined)
+      } else toast.error('没有读取到可用于当前网站的登录 Cookie')
+    }).catch(error => {
+      setError('host')
+      toast.error(`Chrome 登录状态导入失败：${errorMessage(error)}`)
+    }).finally(() => setImporting(false))
   }
   const rememberTab = () => {
     if (state) tabStates.current.set(activeTabRef.current, { ...state, tabId: activeTabRef.current })
@@ -181,11 +227,11 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   }, [activeTab])
   const viewScope: BrowserTarget = design ? { ...scope, tabId: activeTab } : scope
   const viewport = (
-    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
       show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
-      {error ? (
+      {visibleContent ?? (error ? (
         <div className="workspace-placeholder" role="alert">
           <GlobePlaceholder />
           <p>{t('workspace.browser.errors.' + error)}</p>
@@ -204,12 +250,12 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
             <small>{t('workspace.browser.hint')}</small>
           </div>
         )
-      )}
+      ))}
     </NativeViewport>
   )
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={state} url={url} addressRef={address} tabs={tabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <form
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
           event.preventDefault()
@@ -257,8 +303,14 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
           <HugeiconsIcon icon={LinkSquare01Icon} size={13} />
         </Button>
       </form>}
+      {variant === 'workspace' && chromeOffer && <BrowserLoginOffer
+        canImport={Boolean(state?.url && state.url !== 'about:blank')}
+        importing={importing}
+        onImport={importChrome}
+        onDismiss={() => setChromeOffer(undefined)}
+      />}
       {state?.loading && <div className="workspace-browser-loading" />}
-      {sidebar ? <div className={'design-browser-stage' + (letterbox && samePreview(state?.url, navigation?.url) ? ' is-letterbox' : '')}>{sidebar}{viewport}</div> : viewport}
+      {visibleSidebar ? <div className={'design-browser-stage' + (letterbox && (visibleContent || samePreview(state?.url, navigation?.url)) ? ' is-letterbox' : '')}>{visibleSidebar}{viewport}</div> : viewport}
     </div>
   )
 }

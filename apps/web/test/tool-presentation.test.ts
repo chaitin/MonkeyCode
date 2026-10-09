@@ -78,6 +78,9 @@ test('unknown and partially streamed tools retain their identity and do not inve
   assert.equal(describeTool({ kind: 'other', title: 'Fetching resource', input: '{"query":' }).summary, 'Fetching resource')
   assert.equal(describeTool({ name: 'mcp__monkeyai_browser__browser_research', kind: 'fetch', title: 'browser_research', input: { queries: ['食品溯源 定义', '食品溯源 案例'] } }).action, 'webSearch')
   assert.equal(describeTool({ name: 'mcp__monkeyai_browser__browser_research', kind: 'fetch', title: 'browser_research', input: { queries: ['食品溯源 定义', '食品溯源 案例'] } }).summary, '食品溯源 定义；食品溯源 案例')
+  assert.deepEqual(describeTool({ name: 'mcp__monkeyai_browser__browser_builtin_open', kind: 'fetch', title: 'browser_builtin_open', input: { url: 'https://example.com/source' } }), {
+    action: 'webFetch', summary: 'https://example.com/source', fullSummary: 'https://example.com/source', code: false, isPath: false,
+  })
 })
 
 test('read, search, and batch edit adapters preserve content and fall back on incomplete formats', () => {

@@ -91,6 +91,10 @@ test('prototype styles are searchable without template or remote catalog request
   assert.ok(decks.styles?.length)
   assert.ok(decks.styles?.every(style => style.context === 'deck' && style.previewUrl?.startsWith('/design-styles/deck-')))
   for (const style of decks.styles ?? []) assert.ok(existsSync(join(import.meta.dirname, '../../../../apps/web/public', style.previewUrl!)), `missing bundled preview: ${style.ref.id}`)
+  const all = await loadDesignCatalog([], { resource: 'style', context: 'all' }, async () => { throw new Error('style lookup must be local') })
+  assert.equal(all.styles?.length, 96)
+  assert.deepEqual([...new Set(all.styles?.map(style => style.context))].sort(), ['deck', 'document', 'image', 'prototype', 'video'])
+  assert.ok(all.styles?.every(style => style.previewUrl === `/design-styles/${style.ref.id}.webp`))
 })
 
 test('design systems search the bundled OpenDesign directory without template requests', async () => {
@@ -99,6 +103,8 @@ test('design systems search the bundled OpenDesign directory without template re
   assert.equal(result.designSystems[0]?.name, 'Linear')
   assert.ok(result.designSystems[0]?.colors?.length)
   assert.equal(result.designSystems[0]?.ref.kind, 'design-system')
+  const all = await loadDesignCatalog([], { resource: 'design-system' }, async () => { throw new Error('design-system lookup must be local') })
+  assert.equal(all.designSystems.length, 152)
 })
 
 test('OpenAPI catalog requests never forward MCP credentials', async () => {
@@ -241,6 +247,9 @@ test('design session MCP exposes the same catalog search and full detail as the 
   assert.equal(requests.length, 2)
   assert.match(requests[0]!, /mode=image&q=logo/)
   assert.match(requests[1]!, /\/templates\/logo-mark$/)
+  const styleVersion = await call('design_catalog_detail', { id: 'catalog-f1eaa1c44505' })
+  assert.equal(styleVersion.result.isError, true)
+  assert.equal(requests.length, 2)
   const invalid = await call('design_catalog_search', { page: 0 })
   assert.equal(invalid.result.isError, true)
   const offline = await call('design_catalog_search', { query: 'offline' })

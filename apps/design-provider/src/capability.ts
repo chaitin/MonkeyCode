@@ -92,7 +92,7 @@ export class DesignCapability implements CapabilityProvider {
       tools: UI_TOOLS,
       // 应答走 SSE：分层的进度通知随同一个请求送达
       json: false,
-      call: uiTools({ canvas: this.canvas, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers() }),
+      call: uiTools({ canvas: this.canvas, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId) }),
     })
   }
 

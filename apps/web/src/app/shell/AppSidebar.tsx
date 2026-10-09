@@ -3,11 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
+  AiBeautifyIcon,
   Alert02Icon,
   Archive02Icon,
   ArchiveRestoreIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  BubbleChatIcon,
   Cancel01Icon,
   CheckmarkSquare02Icon,
   Delete02Icon,
@@ -56,7 +58,7 @@ import {
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { sessionBadgeStatus } from '@/features/sessions/session-status'
+import { hasPendingStyleChoice, sessionBadgeStatus } from '@/features/sessions/session-status'
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
@@ -307,7 +309,7 @@ export function AppSidebar() {
             {t(s.pinned ? 'nav.unpin' : 'nav.pin')}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem disabled={!archived && s.status === 'running'} title={!archived && s.status === 'running' ? t('nav.archiveRunning') : undefined} onClick={() => void setArchived(s.id, !archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}>
+        <DropdownMenuItem onClick={() => void setArchived(s.id, !archived).catch((err: unknown) => notifyError(err, t('nav.archiveFailed')))}>
           <HugeiconsIcon icon={archived ? ArchiveRestoreIcon : Archive02Icon} size={16} />
           {t(archived ? 'nav.unarchive' : 'nav.archive')}
         </DropdownMenuItem>
@@ -694,7 +696,10 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-  const status = useSessions(state => sessionBadgeStatus(s.status, !!state.views[s.id]?.ask, !!state.views[s.id]?.question, state.attention[s.id], hasRunningAgents(state.views[s.id])))
+  const status = useSessions(state => {
+    const view = state.views[s.id]
+    return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], hasRunningAgents(view))
+  })
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
@@ -714,6 +719,9 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
           }
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
         }} />} title={s.cwd}>
+        <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+          <HugeiconsIcon icon={s.design ? AiBeautifyIcon : BubbleChatIcon} size={14} strokeWidth={1.6} className="text-muted-foreground" />
+        </span>
         <span className="sidebar-title"><span>{label}</span></span>
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。

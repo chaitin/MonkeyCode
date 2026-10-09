@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
-import type { CanvasCompositeMode, CanvasNode, CanvasOperation, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import type { CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { notifyError } from '@/shared/notify-error'
@@ -12,8 +12,9 @@ import { GridSliceSelection } from './GridSliceSelection'
 import { GridSizePicker } from './GridSizePicker'
 import { CanvasNavigation } from './CanvasNavigation'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
-import { nodeBounds, revealRect } from './navigation-geometry'
+import { iframeViewportPoint, nodeBounds, revealRect } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
+import { canExportSlideDeck, exportSlideDeck, pptxExportError } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
@@ -27,6 +28,18 @@ interface Point { x: number; y: number }
 type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'grid' | 'erase'
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[]; clientStart?: Point }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+function ToolbarIdentity({ node }: { node: CanvasNode }) {
+  const fallback = node.type === 'html' ? 'HTML' : '图片'
+  const rawTitle = node.title?.trim() || fallback
+  const slideIndex = node.type === 'html' ? node.slideIndex : undefined
+  const index = slideIndex === undefined ? undefined : String(slideIndex).padStart(2, '0')
+  const title = index ? rawTitle.replace(new RegExp(`^(?:第\\s*)?0*${slideIndex}(?:\\s*[.、:：-]|\\s+)`), '').trim() || rawTitle : rawTitle
+  return <>
+    {index && <span className="design-canvas-image-toolbar-index">{index}</span>}
+    <strong className="design-canvas-image-toolbar-title">{title}</strong>
+  </>
+}
 const angleFromCenter = (node: CanvasNode, point: Point) => Math.atan2(point.y - node.y - node.height / 2, point.x - node.x - node.width / 2) * 180 / Math.PI
 const normalizeAngle = (angle: number) => (angle % 360 + 360) % 360
 
@@ -97,13 +110,14 @@ function effectiveNode(node: CanvasNode, interaction: Interaction | null, point:
 interface DesignCanvasProps extends CanvasHelpMenuProps {
   sessionId: string
   designPath: string
+  designType?: DesignType
   agentRunning?: boolean
   allowComposition?: boolean
   onComposeSelection?(selection: { nodeIds: string[]; primaryNodeId: string; compositeMode: CanvasCompositeMode }): Promise<void>
   onPreview?(nodeId: string): void
 }
 
-export function DesignCanvas({ sessionId, designPath, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, designPath, designType, agentRunning = false, allowComposition = true, onComposeSelection, onPreview, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
@@ -207,6 +221,20 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
       const agent = await connect()
       await downloadCanvasImage(node, [], designPath, path => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId, path }), format)
     } catch (error) { notifyError(error, '下载图片失败') }
+    finally { setDownloading(false) }
+  }
+  const downloadPptx = async () => {
+    if (downloading || designType !== 'slide_deck') return
+    setDownloading(true)
+    try {
+      const result = await exportSlideDeck({
+        sessionId,
+        designPath,
+        nodes: (document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') ?? []),
+        title: document?.title,
+      })
+      toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX` : `已生成 ${result.slideCount} 页 PPTX，保存在工作区的 presentation.pptx`)
+    } catch (error) { notifyError(new Error(pptxExportError(error)), '导出 PPTX 失败') }
     finally { setDownloading(false) }
   }
   const requestComposition = async (primaryNodeId: string) => {
@@ -555,8 +583,9 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     const frame = viewport.current?.querySelector(`[data-canvas-node="${nodeId}"] iframe`)
     if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument) return
     const rect = frame.getBoundingClientRect()
-    const target = frame.contentDocument.elementFromPoint(clientX - rect.left, clientY - rect.top)
-    target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: clientX - rect.left, clientY: clientY - rect.top }))
+    const point = iframeViewportPoint(frame, rect, clientX, clientY)
+    const target = frame.contentDocument.elementFromPoint(point.x, point.y)
+    target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y }))
   }
   const imagePointerDown = (event: ReactPointerEvent, node: CanvasNode) => {
     if (tool === 'grid') { event.stopPropagation(); return }
@@ -658,6 +687,11 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     left: offset.x + (toolbarNode.x + toolbarNode.width / 2) * scale,
     top: imageToolbarBelow ? selectedImageTop + toolbarNode.height * scale : selectedImageTop,
   } : undefined
+  const editingToolbarStyle: CSSProperties | undefined = toolbarNode ? {
+    left: offset.x + toolbarNode.x * scale,
+    top: imageToolbarBelow ? selectedImageTop + toolbarNode.height * scale : selectedImageTop,
+    maxWidth: Math.max(160, toolbarNode.width * scale),
+  } : undefined
 
   const marqueeStyle: CSSProperties | undefined = interaction?.kind === 'marquee' && pointer ? {
     left: Math.min(interaction.start.x, pointer.x),
@@ -694,7 +728,7 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
     const editingNode = editingNodeId === node.id
     const slide = node.type === 'html' && node.slideIndex !== undefined
     return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }}>
-      <div className="design-canvas-node-label" onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
+      <div className="design-canvas-node-label" hidden={slide && isNodeSelected(node)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : '图片')}</div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} onDone={() => setEditingHtmlId(undefined)} />
       </div>
@@ -725,10 +759,10 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
           {nodes.map(renderNode)}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
-        {toolbarNode && !multiSelection && imageToolbarStyle && !editingHtmlId && <div className={'design-canvas-image-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={imageToolbarStyle} aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
-          {onPreview && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+        {toolbarNode && !multiSelection && imageToolbarStyle && !editingHtmlId && (toolbarNode.type !== 'html' || toolbarNode.slideIndex === undefined) && <div className={'design-canvas-image-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={imageToolbarStyle} aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+          {onPreview && <button type="button" className="design-canvas-image-toolbar-preview" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {tool !== 'grid' && editingNodeId === toolbarNode.id && <button type="button" onClick={() => exitEditing()}>退出编辑</button>}
-          {!selectedCanvasImage ? <strong>{toolbarNode.title ?? 'HTML'}</strong> : tool === 'grid' ? <>
+          {!selectedCanvasImage ? <ToolbarIdentity node={toolbarNode} /> : tool === 'grid' ? <>
             <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
               setGridColumns(Array.from({ length: columns - 1 }, (_, index) => (index + 1) / columns))
               setGridRows(Array.from({ length: rows - 1 }, (_, index) => (index + 1) / rows))
@@ -794,17 +828,31 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
             </DropdownMenuContent>
           </DropdownMenu>}
         </div>}
-        {toolbarNode && editingHtmlId === toolbarNode.id && <div className="design-canvas-editing-toolbar" role="toolbar" aria-label="文字编辑工具" onPointerDown={event => event.stopPropagation()}>
-          <span><strong>{toolbarNode.title ?? '文字图层'}</strong><small>正在编辑内容</small></span>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'html' && toolbarNode.slideIndex !== undefined && editingToolbarStyle && <div className={'design-canvas-editing-toolbar' + (imageToolbarBelow ? ' is-below' : '')} style={editingToolbarStyle} role="toolbar" aria-label={editingHtmlId === toolbarNode.id ? '文字编辑工具' : '容器工具'} onPointerDown={event => event.stopPropagation()}>
+          <ToolbarIdentity node={toolbarNode} />
+          {editingHtmlId === toolbarNode.id && <span className="design-canvas-editing-status">编辑中</span>}
           {onPreview && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
-          <button type="button" onClick={() => exitEditing()}>退出编辑</button>
+          {editingHtmlId === toolbarNode.id
+            ? <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>
+            : <button type="button" onClick={() => beginEditing(toolbarNode)}>编辑</button>}
+          <DropdownMenu>
+            <DropdownMenuTrigger className="design-container-more" aria-label="更多容器操作" title="更多" disabled={selectedNodeProcessing}>
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
+              {(['png', 'jpg', 'webp'] as const).map(format => <DropdownMenuItem key={format} disabled={downloading || !toolbarNode.preview} onClick={() => void downloadImage(toolbarNode, format)}>{downloading ? '正在导出…' : `下载 ${format.toUpperCase()}`}</DropdownMenuItem>)}
+              <DropdownMenuItem disabled={downloading || !canExportSlideDeck} title="导出整份可编辑 PPTX，不是当前页截图" onClick={() => void downloadPptx()}>{downloading ? '正在导出…' : '下载 PPTX 整份'}</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>}
         {agentRunning && <div className="design-canvas-agent-running" role="status" aria-live="polite"><span className="design-image-processing-spinner" aria-hidden="true" />AI 正在生成，完成后可编辑元素</div>}
         {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? '请选择要合成的图片和文字容器，可点击或框选' : compositionHint}<span>Esc 取消</span></div>}
-        {assetPanel && <CanvasAssetSidebar sessionId={sessionId} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
+        {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
         <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
           <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5" /><path d="M2.25 5.75h11.5" /></svg></button>
-          <button type="button" className="design-global-icon-button" aria-label="工作区" title="工作区文件，不一定在画布上" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /></button>
+          <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /></button>
           <span className="design-global-toolbar-divider" />
           <DropdownMenu>
             <DropdownMenuTrigger className="design-global-tool-picker" aria-label="选择画布工具">
@@ -829,6 +877,8 @@ export function DesignCanvas({ sessionId, designPath, agentRunning = false, allo
               </DropdownMenuContent>
             </DropdownMenu>
           </div></>}
+          {designType === 'slide_deck' && <><span className="design-global-toolbar-divider" />
+          <button type="button" disabled={downloading || !canExportSlideDeck} title="导出整份可编辑 PPTX" onClick={() => void downloadPptx()}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '正在导出…' : '导出 PPTX'}</span></button></>}
           <span className="design-global-toolbar-divider" />
           <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} />
         </div>

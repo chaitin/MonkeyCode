@@ -2,6 +2,7 @@ export const DESIGN_CANVAS_SCHEMA_VERSION = 1 as const
 export const DESIGN_CANVAS_TOOLS = [
   'canvas_get_document',
   'canvas_get_selection',
+  'design_await_style_choice',
   'canvas_create_html',
   'canvas_add_artifact_asset',
   'canvas_commit_html',
@@ -28,6 +29,7 @@ export const DESIGN_UI_TOOLS = [
   'design_catalog_detail',
   'design_state',
   'design_style_decision',
+  'design_system_set',
   'canvas_get',
   'canvas_apply',
   'canvas_select',
@@ -36,6 +38,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_update_html',
   'canvas_html_image_media',
   'canvas_media',
+  'canvas_prepare_pptx',
 ] as const
 /** 界面服务推的通知：画布改动（CanvasChangedNotification）、评审结果（CanvasJuryResult）、设计状态（{ sessionId, design }） */
 export const DESIGN_CANVAS_CHANGED = 'notifications/monkeyai/canvas/changed'

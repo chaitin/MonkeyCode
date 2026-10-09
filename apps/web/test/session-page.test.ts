@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { Children, isValidElement, type ReactNode } from 'react'
+import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -19,7 +19,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     'react-router': { useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, openFile() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, openFile() {}, view: { navigation: null } }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: {}, sessions: [], ready: false }) },
@@ -56,12 +56,19 @@ test('approval and question prompts take priority while the send acknowledgement
     'react-router': { useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, openFile() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, openFile() {}, view: { navigation: null } }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
+    '@/features/sessions/style-card': {
+      styleQuestionOf: () => undefined,
+      styleCardVisible: (_view: unknown, input: { assistantRequestedStyle: boolean }) => input.assistantRequestedStyle,
+    },
+    '@/features/sessions/session-status': {
+      hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && /design_await_style_choice|canvas_create_html/.test(call.name ?? '')),
+    },
   }
   const ui = new Proxy({}, { get: () => () => null })
   const module = { exports: {} as { SessionPage?: () => ReactNode } }
@@ -72,9 +79,17 @@ test('approval and question prompts take priority while the send acknowledgement
     return Children.toArray(node.props.children).map(findActivity).find(value => value !== undefined)
   }
   const activity = () => findActivity(module.exports.SessionPage!())
+  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }>
+    return Children.toArray(node.props.children).map(findComposer).find(Boolean)
+  }
   assert.equal(activity(), 'submitting')
   view.ask = {}
   assert.equal(activity(), 'awaitingApproval')
+  const awaitingApprovalComposer = findComposer(module.exports.SessionPage!())
+  assert.equal(awaitingApprovalComposer?.props.disabled, true)
+  assert.equal(awaitingApprovalComposer?.props.controlsDisabled, false, 'permission control stays enabled while approval blocks ordinary input')
   view.ask = null
   view.question = { questions: [] }
   assert.equal(activity(), 'awaitingInput')
@@ -82,4 +97,43 @@ test('approval and question prompts take priority while the send acknowledgement
   assert.equal(activity(), 'submitting')
   view.queue.preparing = true
   assert.equal(activity(), 'preparing')
+
+  Object.assign(view, {
+    status: 'error',
+    design: { designType: 'slide_deck', localDesignPath: '.monkeyai/design/s' },
+    messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: '请先选择一个设计风格' }] }],
+    queue: { ...view.queue, submittingId: null },
+  })
+  const hasStyleCard = (node: ReactNode): boolean => {
+    if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false
+    if (node.props.className?.split(' ').includes('design-style-card')) return true
+    return Children.toArray(node.props.children).some(hasStyleCard)
+  }
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'an error after requesting a style must not hide the card')
+  Object.assign(view, {
+    status: 'interrupted',
+    messages: [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: '制作演示文稿' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: '研究完成，请选择一个设计风格' }] },
+      { id: 'a2', role: 'assistant', parts: [{ type: 'thought', text: '工作流随后被中断' }] },
+    ],
+  })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'a trailing assistant event or interruption must not discard the pending style choice')
+  Object.assign(view, {
+    status: 'running',
+    messages: [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: '制作演示文稿' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'tool_call', toolCallId: 'create' }] },
+    ],
+    toolCalls: { create: { id: 'create', name: 'mcp__monkeyai-canvas__canvas_create_html', status: 'in_progress' } },
+  })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'an HTML creation attempt must open the style gate without assistant prose')
+  Object.assign(view, {
+    messages: [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: '制作演示文稿' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'tool_call', toolCallId: 'style' }] },
+    ],
+    toolCalls: { style: { id: 'style', name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'in_progress' } },
+  })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'the pending style tool must keep the same turn open while rendering the card')
 })

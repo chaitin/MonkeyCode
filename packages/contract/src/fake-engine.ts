@@ -302,7 +302,7 @@ function runChild(s: Session, childId: string, toolCallId: string, description: 
 }
 
 /** 任务结束：发 task_notification，会话空闲时以 source=notification 的一轮续跑（loop.go deliverNotifications） */
-function completeTask(s: Session, id: string, status: FakeTask['status']): void {
+function completeTask(s: Session, id: string, status: FakeTask['status'], suppressContinuation = false): void {
   const task = s.tasks.get(id)
   if (!task || task.status !== 'running') return
   task.status = status
@@ -317,6 +317,7 @@ function completeTask(s: Session, id: string, status: FakeTask['status']): void 
       message: `<task-notification>${task.subject} ${status}</task-notification>`, task_id: id, status, description: task.subject,
       ...(task.type === 'process' ? { task_type: 'process', exit_code: exit } : { task_type: 'agent', agent_id: id, agent_type: 'explore', name: 'explorer' }),
     })
+    if (suppressContinuation) return
     const turn: Turn = { id: randomUUID(), cancelled: false, pending: null }
     s.turn = turn
     notify('turn/started', { session_id: s.id, source: 'notification' })
@@ -751,7 +752,7 @@ function handle(req: Request): void {
       }
       const stopped = task.status === 'running'
       reply(id, { status: 'ok', state: 'stopped', stopped })
-      if (stopped) completeTask(s, taskId, 'stopped')
+      if (stopped) completeTask(s, taskId, 'stopped', p.suppress_continuation === true)
       return
     }
     case 'skill/list': {

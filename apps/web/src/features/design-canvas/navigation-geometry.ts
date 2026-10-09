@@ -71,3 +71,18 @@ export function revealRect(rect: Rect, size: { width: number; height: number }, 
   else if (screen.y + screen.height > size.height - paddingY) y -= screen.y + screen.height - (size.height - paddingY)
   return { x, y }
 }
+
+/** Maps a screen click into an iframe viewport. Slides are CSS-scaled, so visual offsets are not layout coordinates. */
+export function iframeViewportPoint(
+  frame: { clientWidth: number; clientHeight: number; clientLeft?: number; clientTop?: number },
+  rect: { left: number; top: number; width: number; height: number },
+  clientX: number,
+  clientY: number,
+): Point {
+  const scaleX = rect.width / Math.max(frame.clientWidth, 1)
+  const scaleY = rect.height / Math.max(frame.clientHeight, 1)
+  return {
+    x: (clientX - rect.left) / scaleX - (frame.clientLeft ?? 0),
+    y: (clientY - rect.top) / scaleY - (frame.clientTop ?? 0),
+  }
+}

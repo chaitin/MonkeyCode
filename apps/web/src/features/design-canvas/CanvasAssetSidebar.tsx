@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Upload01Icon } from '@hugeicons/core-free-icons'
-import type { CanvasNode, WorkspaceDirectory } from '@monkeyai/protocol'
+import type { CanvasNode, DesignType, WorkspaceDirectory } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
@@ -12,6 +12,22 @@ const CANVAS_LAYER_DRAG_TYPE = 'application/x-monkeyai-canvas-layer'
 
 const PLACEABLE = /\.(png|jpe?g|webp)$/i
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i
+
+type WorkspaceEntry = WorkspaceDirectory['entries'][number]
+
+export function designAssetLabels(designType?: DesignType): { tab: string; title: string; empty: string; unit: string } {
+  if (designType === 'slide_deck') return { tab: '页面', title: '本次演示文稿', empty: '演示文稿还没有页面。', unit: '页' }
+  if (designType === 'prototype' || designType === 'web_clone' || designType === 'wireframe' || designType === 'mobile' || designType === 'live_artifact') return { tab: '页面', title: '本次界面设计', empty: '当前设计还没有页面。', unit: '页' }
+  if (designType === 'document') return { tab: '页面', title: '本次文档', empty: '当前文档还没有页面。', unit: '页' }
+  if (designType === 'video' || designType === 'hyperframes') return { tab: '场景', title: '本次视觉作品', empty: '当前作品还没有场景。', unit: '个场景' }
+  if (designType === 'brand' || designType === 'design_system') return { tab: '资产', title: '本次品牌设计', empty: '当前设计还没有资产。', unit: '项' }
+  return { tab: '图层', title: '本次设计', empty: '画布上还没有图层。', unit: '个图层' }
+}
+
+/** 素材面板只暴露用户可理解的目录和可放入画布的图片，内部目录不作为产品信息泄露。 */
+export function visibleWorkspaceAssets(entries: WorkspaceEntry[]): WorkspaceEntry[] {
+  return entries.filter(entry => !entry.name.startsWith('.') && (entry.kind === 'directory' || (entry.kind !== 'symlink' && PLACEABLE.test(entry.name))))
+}
 
 function fileName(path: string): string {
   return path.split('/').pop() || path
@@ -59,8 +75,9 @@ function AssetThumb({ sessionId, path }: { sessionId: string; path: string }) {
     : <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />
 }
 
-export function CanvasAssetSidebar({ sessionId, mode, layers, selectedId, refreshKey, onModeChange, onFocus, onReorder, onMove, onPlace, onUpload, onClose }: {
+export function CanvasAssetSidebar({ sessionId, designType, mode, layers, selectedId, refreshKey, onModeChange, onFocus, onReorder, onMove, onPlace, onUpload, onClose }: {
   sessionId: string
+  designType?: DesignType
   mode: AssetPanelMode
   layers: CanvasLayerItem[]
   selectedId?: string
@@ -81,6 +98,7 @@ export function CanvasAssetSidebar({ sessionId, mode, layers, selectedId, refres
   const [loading, setLoading] = useState(false)
   const [missing, setMissing] = useState(false)
   const needle = query.trim().toLowerCase()
+  const labels = designAssetLabels(designType)
 
   useEffect(() => { setDirectory(''); setQuery(''); setDraggingId(undefined); setDropAt(undefined) }, [mode])
   useEffect(() => {
@@ -100,29 +118,33 @@ export function CanvasAssetSidebar({ sessionId, mode, layers, selectedId, refres
     return () => { active = false }
   }, [sessionId, directory, refreshKey, mode])
 
-  const workspaceEntries = (listing?.entries ?? []).filter(entry => !needle || entry.name.toLowerCase().includes(needle))
+  const workspaceEntries = visibleWorkspaceAssets(listing?.entries ?? []).filter(entry => !needle || entry.name.toLowerCase().includes(needle))
   const canvasEntries = layers.filter(layer => !needle || layer.name.toLowerCase().includes(needle))
   const back = mode === 'workspace' ? parentDirectory(directory) : null
 
-  return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? '画布文件' : '工作区文件'} onPointerDown={event => event.stopPropagation()}>
+  return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? labels.title : '设计素材'} onPointerDown={event => event.stopPropagation()}>
     <header>
       <div className="design-canvas-asset-tabs" role="tablist" aria-label="文件来源">
-        <button type="button" role="tab" aria-selected={mode === 'canvas'} onClick={() => onModeChange('canvas')}>画布</button>
-        <button type="button" role="tab" aria-selected={mode === 'workspace'} onClick={() => onModeChange('workspace')}>工作区</button>
+        <button type="button" role="tab" aria-selected={mode === 'canvas'} onClick={() => onModeChange('canvas')}>{labels.tab}</button>
+        <button type="button" role="tab" aria-selected={mode === 'workspace'} onClick={() => onModeChange('workspace')}>素材</button>
       </div>
       <button type="button" aria-label="关闭" onClick={onClose}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} /></button>
     </header>
     <label className="design-canvas-asset-search">
-      <input value={query} placeholder="搜索文件" aria-label="搜索文件" onChange={event => setQuery(event.target.value)} />
+      <input value={query} placeholder={mode === 'canvas' ? `搜索${labels.tab}` : '搜索图片素材'} aria-label={mode === 'canvas' ? `搜索${labels.tab}` : '搜索图片素材'} onChange={event => setQuery(event.target.value)} />
     </label>
+    <div className="design-canvas-asset-context">
+      <strong>{mode === 'canvas' ? labels.title : directory ? directory.split('/').pop() : '可添加到画布的素材'}</strong>
+      <small>{mode === 'canvas' ? `${layers.length} ${labels.unit}` : directory ? '当前文件夹中的图片' : '上传图片或从工作区选择图片'}</small>
+    </div>
     <div className="design-canvas-asset-list" aria-busy={mode === 'workspace' && loading}>
       {mode === 'workspace' && back !== null && <button type="button" className="design-canvas-asset-back" onClick={() => setDirectory(back)}>
         <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} aria-hidden="true" />
         <span>{directory.split('/').pop()}</span>
       </button>}
-      {mode === 'canvas' && canvasEntries.length === 0 && <p>{needle ? '没有匹配的画布文件。' : '画布上还没有文件。生成或导入后会出现在这里。'}</p>}
+      {mode === 'canvas' && canvasEntries.length === 0 && <p>{needle ? `没有匹配的${labels.tab}。` : labels.empty}</p>}
       {mode === 'workspace' && missing && !loading && <p>还读不到工作区。生成或导入文件后再试。</p>}
-      {mode === 'workspace' && !missing && !loading && workspaceEntries.length === 0 && <p>{needle ? '没有匹配的文件。' : '空文件夹'}</p>}
+      {mode === 'workspace' && !missing && !loading && workspaceEntries.length === 0 && <p>{needle ? '没有匹配的图片素材。' : directory ? '这个文件夹里没有可添加的图片。' : '还没有可添加的图片。可先上传图片。'}</p>}
       <ul>
         {mode === 'canvas' && canvasEntries.map((layer, index) => {
           const canDrag = !layer.locked && needle.length === 0

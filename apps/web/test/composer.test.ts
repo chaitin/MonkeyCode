@@ -223,15 +223,25 @@ test('permission clicks toggle auto and full trust, wait for the current mode, a
   assert.match(button().props['aria-label'], /mode.bypassPermissions/)
   button().props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
-  for (const state of ['controlsDisabled', 'configuring']) {
-    const extra: Record<string, unknown> = { onModeChange: (mode: string) => changes.push(mode) }
-    extra[state] = true
-    const locked = fixture().mount('permission-' + state, extra)
-    const control = elements(locked.child('PermissionControl')).find((node) => node.type === 'button')
-    assert.equal(control.props.disabled, true)
-    control.props.onClick()
-  }
+  const locked = fixture().mount('permission-controls-disabled', { controlsDisabled: true, onModeChange: (mode: string) => changes.push(mode) })
+  const lockedControl = elements(locked.child('PermissionControl')).find((node) => node.type === 'button')
+  assert.equal(lockedControl.props.disabled, true)
+  lockedControl.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
+  // 普通和设计会话在其他配置应用中仍能切，避免等待授权期间被共享的 configuring 状态锁住
+  const variantChanges: string[] = []
+  for (const variant of ['normal', 'design']) {
+    const configuring = fixture().mount('permission-configuring-' + variant, {
+      mode: 'auto',
+      configuring: true,
+      designControls: variant === 'design' ? jsx.jsx('span', { children: 'design controls' }) : undefined,
+      onModeChange: (mode: string) => variantChanges.push(variant + ':' + mode),
+    })
+    const configuringControl = elements(configuring.child('PermissionControl')).find((node) => node.type === 'button')
+    assert.equal(configuringControl.props.disabled, false)
+    configuringControl.props.onClick()
+  }
+  assert.deepEqual(variantChanges, ['normal:bypassPermissions', 'design:bypassPermissions'])
   // 运行中也能切换：引擎对后续工具调用立即生效，不用等轮次结束
   const running = fixture().mount('permission-running', { mode: 'auto', running: true, onModeChange: (mode: string) => changes.push(mode) })
   const control = elements(running.child('PermissionControl')).find((node) => node.type === 'button')

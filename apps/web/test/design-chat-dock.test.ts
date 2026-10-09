@@ -22,7 +22,7 @@ test('clicking the chat dock button reveals a grip that can move the panel', asy
     await act(async () => root.unmount())
     dom.close()
   })
-  await act(async () => root.render(createElement(DesignChatDock, { side: 'right', onSideChange: (side: string) => sides.push(side) })))
+  await act(async () => root.render(createElement(DesignChatDock, { side: 'right', onSideChange: (side: string) => sides.push(side), onWidthChange: () => {} })))
   const handle = container.querySelector<HTMLButtonElement>('.design-chat-dock-handle')
   assert.ok(handle, '六个点抓手直接显示')
 
@@ -46,4 +46,41 @@ test('clicking the chat dock button reveals a grip that can move the panel', asy
   assert.equal(document.querySelector('.design-chat-drag-shield'), null)
   assert.equal(container.querySelector<HTMLElement>('.design-session-chat')?.style.position, '')
   assert.ok(container.querySelector('.design-chat-dock-handle'), '拖动后保留六个点抓手')
+})
+
+test('dragging the panel edge resizes and commits the chat width', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { DesignChatDock } = loader.load(loader.source('pages/DesignChatDock.tsx'))
+  const widths: number[] = []
+  const container = document.createElement('div')
+  container.className = 'design-session-body'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'design-session-chat'
+  chat.getBoundingClientRect = () => ({ left: 700, top: 0, width: 500, height: 800, right: 1200, bottom: 800, x: 700, y: 0, toJSON() {} })
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => root.render(createElement(DesignChatDock, { side: 'right', width: 500, onSideChange: () => {}, onWidthChange: (width: number) => widths.push(width) })))
+  const handle = container.querySelector<HTMLElement>('.design-chat-resize-handle')
+  assert.ok(handle)
+  const pointer = (type: string, x: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 2 }, clientX: { value: x }, clientY: { value: 200 } })
+    return event
+  }
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 700))
+    handle.dispatchEvent(pointer('pointermove', 620))
+    assert.equal(chat.style.width, '580px')
+    handle.dispatchEvent(pointer('pointerup', 620))
+  })
+  assert.deepEqual(widths, [580])
+  assert.equal(document.querySelector('.design-chat-resize-shield'), null)
 })

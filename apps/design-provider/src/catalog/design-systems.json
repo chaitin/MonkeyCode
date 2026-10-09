@@ -18,7 +18,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ea1c37aac90539a767f91cedadad63f71186a3090ebcb4fafdfa7d1fc671bd61"
   },
   {
     "id": "airbnb",
@@ -39,7 +40,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:8cee9ed28395c7a55b5e4ca8fae64d1690c192ed0d9e968c5544d9bd48af8245"
   },
   {
     "id": "airtable",
@@ -60,7 +62,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b9302921298b0a54286f84ae4aba32c4ed0663a61b9ae7f6531206b158b28c6e"
   },
   {
     "id": "ant",
@@ -81,7 +84,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c9e8477ba21d92b042ec5b2100cd1d26d7fa6172d2d183451c72987e845a6929"
   },
   {
     "id": "apple",
@@ -102,7 +106,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:073c57fbb7aaf3a14af5ddf728762c2b56d9576f93c10d2733b3d3535761025a"
   },
   {
     "id": "application",
@@ -123,7 +128,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b493c7a1e067a4a6e15c522339bf82c8d5dd4262a825b35038f8a05b74e71ad9"
   },
   {
     "id": "arc",
@@ -144,7 +150,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:eee18c2c68df8250e0a55f5f593754914e676206134787cb135721aef849adec"
   },
   {
     "id": "artistic",
@@ -165,7 +172,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:5df9efe4dd277bcabe7dd348625ed17b4034417d9c9b124fd602dcb307840574"
   },
   {
     "id": "atelier-zero",
@@ -186,7 +194,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fd62b3e3f6f971af738cae2198d7e5cd1bd2d0b1bf8ab8e81f8c842ded0b6518"
   },
   {
     "id": "bento",
@@ -209,7 +218,8 @@
     ],
     "relatedStyleIds": [
       "deck-bento"
-    ]
+    ],
+    "digest": "sha256:f54efd9032661d46179a9cafa81eb4af039489e515603daada9ac6f9bbddfa3d"
   },
   {
     "id": "binance",
@@ -230,7 +240,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:4635d2b9a7c10b0c9bb4856cd2acb506f4be03f59908409615d580c4b690efe2"
   },
   {
     "id": "bmw",
@@ -251,7 +262,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:abe7610f6ff928e041b983049dc967799673169225b38792d2628f5af5b04113"
   },
   {
     "id": "bmw-m",
@@ -272,7 +284,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:46e34ecc9e2256bb1df3a3d35fe45aad388fec122f0bdf25df8359ec3671d7bc"
   },
   {
     "id": "bold",
@@ -293,7 +306,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d145aaf6bc5a73e908165c5cd3bbfa27be3f59f6f88808f22c016af2a9149ff1"
   },
   {
     "id": "brutalism",
@@ -314,7 +328,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e4fc0dff22e9c2f77293478e833385c379239b75fc41c9d656b44eae99d90547"
   },
   {
     "id": "bugatti",
@@ -335,7 +350,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c3a74a5ff9a85ea9e0cf4dfdf1c97d06cfb70e96a391a3c2cb15bf2de69e6948"
   },
   {
     "id": "cafe",
@@ -356,7 +372,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:27812c9e2d5170d96e589ad48619c33312ac8bfc326f5602c8568b4956dfd9b0"
   },
   {
     "id": "cal",
@@ -377,7 +394,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fa56c388427f84b9ef3c53d9fcfe4af96892044ba4d7bb242326b82db46c6098"
   },
   {
     "id": "canva",
@@ -398,7 +416,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c8cd8438876ce1dc669c17c07409d957e7879c2df2eca9a48d11b9abe38b8975"
   },
   {
     "id": "cisco",
@@ -419,7 +438,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d388deb090244f135457979b0a321d6c596f8e28fb394783e52768909d22edd8"
   },
   {
     "id": "claude",
@@ -440,7 +460,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:dca3724847dfec8ea6bc62b6ed07587ecea14a673b540f92f24a80bbb2d90c18"
   },
   {
     "id": "clay",
@@ -461,7 +482,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a33ae8e57b38f81fb3796f809a44f170acbcd078dedb50facf73ca81aa560e8d"
   },
   {
     "id": "claymorphism",
@@ -482,7 +504,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ad4ea50babf97dbcc06d21f0483b8fd7c8f9a1136a8562b769bfa23ea1164ff2"
   },
   {
     "id": "clean",
@@ -503,7 +526,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:68497d1bf4d19a884a0ac96021735bc4adf31fb0948aee68700aeb46d338372f"
   },
   {
     "id": "clickhouse",
@@ -524,7 +548,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:5d770fd5d96152d20478d3f68e1a697faeb75b339feeb96dddcc23ee724fb60f"
   },
   {
     "id": "cloudflare-kumo",
@@ -540,7 +565,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1d3d9886d7e82e11493bf4e3e4f38e2be16dc3769fd17bc192530b0a14132357"
   },
   {
     "id": "cohere",
@@ -561,7 +587,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:dd6ea972deef0102da94b2997361bee480c10937a254db6cb2e13e8fbd79e740"
   },
   {
     "id": "coinbase",
@@ -582,7 +609,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c968709e230039ec03a2977162794061ed39859cb676f974c41371d062863162"
   },
   {
     "id": "colorful",
@@ -603,7 +631,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:268f78dd7854fef849bdae76577f6a09abeb612659bfc8dff0d9002f638dd601"
   },
   {
     "id": "composio",
@@ -624,7 +653,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:cd8cfa630cc28d0db04ffe4c02e24ee1c78e0bfa9108eca17bd87ef780fd81dc"
   },
   {
     "id": "contemporary",
@@ -645,7 +675,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d813d140bacf2359f3d3581b796ce7e8c9b54c2d94004b062ebc9f05cb20b199"
   },
   {
     "id": "corporate",
@@ -666,7 +697,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b316b139a2a6c02578d330315c14fcd5f7d82bdce75bc447142309133cf10f08"
   },
   {
     "id": "cosmic",
@@ -687,7 +719,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:33430b424eeb7ba1d7e23289a8358e7eedf99bf44b1ff587e31300f7f812bb61"
   },
   {
     "id": "creative",
@@ -708,7 +741,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:689a9f136148a4037eb124b27551a81bae1ce79adf1d961dc5fac2a1bc2737b8"
   },
   {
     "id": "cursor",
@@ -729,7 +763,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b15dc8cd02bd6ff6faf3d0630c7e2d8faba7c3fe4d10951635d2e48def8760dc"
   },
   {
     "id": "dashboard",
@@ -750,7 +785,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c200470c9e14fe4402697317830b2d15bc8d5d0eb2eb787b0afd35b5064e0a07"
   },
   {
     "id": "default",
@@ -771,7 +807,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:eba90f2322905965b9fd1be3e80e9170bedb58b2be16865a8e0edf7ba4cde272"
   },
   {
     "id": "discord",
@@ -792,7 +829,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:72ffb3a5a46d4180d0f66e2fe3e86a973efdc83f50693209fe02f771e0d852eb"
   },
   {
     "id": "dithered",
@@ -813,7 +851,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c19839677e10b0e64444cd65e9e6ab8343281ccaefc1f8f28224e8814c2aac1d"
   },
   {
     "id": "doodle",
@@ -834,7 +873,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:2291bf593f5d6374c66fda2a02d75237de9f118149d81c258572ef8c25f3f393"
   },
   {
     "id": "dramatic",
@@ -855,7 +895,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:aeeefd4c613a209c5ac8e915df212dbf3d3233ae3bf57fb8d00afb89e9e79fcb"
   },
   {
     "id": "duolingo",
@@ -876,7 +917,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:9cb98a2d98dc8ab6e188787dc459cd6639fe15a04df5fb90251217b19dd73831"
   },
   {
     "id": "editorial",
@@ -897,7 +939,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ca4c6272b0afe119551af6fa75aa3e5cef0a67bc9f20bb88667c9dd7ff44d544"
   },
   {
     "id": "elegant",
@@ -918,7 +961,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a72e081f4105aac27ecb54f339a367c88355f2e0dcf3436ce32ad7d90c0c767e"
   },
   {
     "id": "elevenlabs",
@@ -939,7 +983,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c709678cf8a80c2b36fbaa0ee29e1439c7826a0484911a95dd732d9e4c36d5f7"
   },
   {
     "id": "energetic",
@@ -960,7 +1005,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:9d26a42a04271bc3bdd1e69d4508f37d63df15ac6af0e1c0b33030fc3c08e91b"
   },
   {
     "id": "enterprise",
@@ -981,7 +1027,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:9e519d5547ecbdd3c4b27b3a4c8408eeee74dea2ebdd2d563177362401bc0d1f"
   },
   {
     "id": "expo",
@@ -1002,7 +1049,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:63f2131de073645a9a56b624c1e86f41900c2b6c4b021c5c466dc9c8c1324bca"
   },
   {
     "id": "expressive",
@@ -1023,7 +1071,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:bdc0e60e5d6e030699d4cd96d1b450e0c2d6a68655d3e74c317d2d41549888d0"
   },
   {
     "id": "fantasy",
@@ -1044,7 +1093,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ee35aa5f5eaee4518df2bbb2cbf545f81f69d3cd886b5194bcbc99f39e5f5892"
   },
   {
     "id": "ferrari",
@@ -1065,7 +1115,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d2c5326c48a7e6c19db48bf814cec4b0cc3e19648f17672dd3edfc53fafd25be"
   },
   {
     "id": "figma",
@@ -1085,7 +1136,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:28f50b2a8ab6b3499446302694f80c3fa78f3e65b4746d983431473552513642"
   },
   {
     "id": "flat",
@@ -1106,7 +1158,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:8cbfa4202a2d93f9bc7ff49e494620a7726f3a8d788b353161007ed845f55a4c"
   },
   {
     "id": "framer",
@@ -1127,7 +1180,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fa6a84ea749836f29730ca54655994eff81af8cb13b7cbfaf408e0456e4ecf66"
   },
   {
     "id": "friendly",
@@ -1148,7 +1202,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:15b8a27699387dd3167bcfcc389a915ca09ab731f8b668944c1e89f2acd46413"
   },
   {
     "id": "futuristic",
@@ -1169,7 +1224,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:898d336daebb415c0b8b7166e7a159c501f088dbc6519766c1a0c6d5e4cc66e3"
   },
   {
     "id": "github",
@@ -1190,7 +1246,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e2ef1d420aa5b0996bc30d30ab076f76f512f513509b4b18b519ee294fa5969b"
   },
   {
     "id": "glassmorphism",
@@ -1211,7 +1268,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e1a005daaf8849254c27789e51768d6ca519a28776ea4bc53d0537a28555af49"
   },
   {
     "id": "gradient",
@@ -1232,7 +1290,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b2effd179641ada6a9d8f02163334c7c6f814f9635b67686e5a6e7d59a8d3c6e"
   },
   {
     "id": "hashicorp",
@@ -1253,7 +1312,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1b5a7973798124f9343495fbe177ea870000eb1fccb105aa0a16cd8e1aa7c1be"
   },
   {
     "id": "hud",
@@ -1274,7 +1334,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1231ee875bd7280565e49676bf7c2bc65788d3ac2bec5c6a331b8f7b50e4b221"
   },
   {
     "id": "huggingface",
@@ -1295,7 +1356,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:f1ce5c7312d55c6f3493a4ce47e5936bebad445ed7db4757fe807123655b0988"
   },
   {
     "id": "ibm",
@@ -1316,7 +1378,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:717e994baf31bd858a4325b6b8db8e8254bbe9c29ce86fd93dab03b8e3377564"
   },
   {
     "id": "intercom",
@@ -1337,7 +1400,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1245540d50c9eedc71ea92369df3710ce47da5f7fc821bc5ce3065ed23979d59"
   },
   {
     "id": "kami",
@@ -1358,7 +1422,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:f1dda430618cdf7bab0bad50dc6058ff7cee8d9d071d8697e00f572319ef08e6"
   },
   {
     "id": "kraken",
@@ -1379,7 +1444,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fee5be851bed6c8c7740cb2442489b56c56d7bd9cda039c8e8aef8430edc3f40"
   },
   {
     "id": "lamborghini",
@@ -1400,7 +1466,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:aa062eaf31c67196c634d101bb6e63db3a2ac9679ea23b0fd8aa3aeece7d1f18"
   },
   {
     "id": "levels",
@@ -1421,7 +1488,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:355f6af0d04f16d0541d86c626b18fa3df643750462d8538473a0516ea401541"
   },
   {
     "id": "linear-app",
@@ -1442,7 +1510,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:406d6dd298c6f30a5402f0240d7fb687561aa6ca1c3041d7b82fdd6c1f916715"
   },
   {
     "id": "lingo",
@@ -1463,7 +1532,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a2375d54a671ebc3213160c205ca0c4a32f157e2e0cb8788dab060a0e0451ccb"
   },
   {
     "id": "loom",
@@ -1484,7 +1554,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:869e283a92992ba68c643146f3f6e59f05fef9fc057988c986f3ebdf8671cef2"
   },
   {
     "id": "lovable",
@@ -1505,7 +1576,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:62e54a7b9092c7e9801becf60493e892072462d19958bf80fa9fa5a85add1327"
   },
   {
     "id": "luxury",
@@ -1526,7 +1598,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:2a3dc59f3b86457185044755f5f76225db85959c7b5fb4f3c9c450d6fbffc10f"
   },
   {
     "id": "mastercard",
@@ -1547,7 +1620,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:562184ba2c52b4a8d67af159d74980874178fb5d9834b0daf28aa5c798c25418"
   },
   {
     "id": "material",
@@ -1568,7 +1642,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:8cb2ffe44e84b3771a0413b1fa808bef3c12c327cf0685bb0a24d0a0783def82"
   },
   {
     "id": "meta",
@@ -1589,7 +1664,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:f7d064ac417095df686399271f48dd3917a96cf833a35eaff77d19430ad6d78d"
   },
   {
     "id": "minimal",
@@ -1610,7 +1686,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a65b310d9f0c99bdd082412fea8a7183ab413e907a15ac646942e7865cf57877"
   },
   {
     "id": "minimax",
@@ -1631,7 +1708,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:58b3349359e25a5e469621c31536f7c43cb2121a9e43de0f0890c534a886335d"
   },
   {
     "id": "mintlify",
@@ -1652,7 +1730,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:088c35372cd420f1515087205d0e00ea0ceb54145d26d775f35d691100c7b009"
   },
   {
     "id": "miro",
@@ -1673,7 +1752,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:48d3d0fb690a89547203120d2425793d722b2a1d7d3edd2b777c85293f427b62"
   },
   {
     "id": "mission-control",
@@ -1694,7 +1774,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:058f2ca9a7f6759896579365a8e2ec17b4fc418e7ef9296d6ead4f85078b5f3b"
   },
   {
     "id": "mistral-ai",
@@ -1715,7 +1796,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:24279bb6cadf7b796727f6af1d6deb72bb8f926eb2153e71e6011f7831805d94"
   },
   {
     "id": "modern",
@@ -1736,7 +1818,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3562a32eef3eab67a21f79819ee9892a275a862a09e6f854e1be1c92a19d71d3"
   },
   {
     "id": "mongodb",
@@ -1757,7 +1840,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d9bae3b414deda219d29a96acad015cdcd7ebc495a6905eacbe6a4adba84a2d3"
   },
   {
     "id": "mono",
@@ -1778,7 +1862,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fdaac9c952f7d357b9a7ed17c01befc59f8da0ced593b36e5510bfe7d6fa31cf"
   },
   {
     "id": "neobrutalism",
@@ -1799,7 +1884,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3a06ee4fc028013907808fbb2142fb784cad28d303765c67fe9ba0e2d2afda6c"
   },
   {
     "id": "neon",
@@ -1820,7 +1906,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:94aceec95a2ec202bd45ff8e5e0dbacaa3f6467145374501333d8ecef3173871"
   },
   {
     "id": "neumorphism",
@@ -1841,7 +1928,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:68e48c525e86404c6eecbac2cb90943bd5d27f2d7c3e0bbbcd48d671f5f033b1"
   },
   {
     "id": "nike",
@@ -1862,7 +1950,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7802562288f0bb24ec1c4f58f4024d9ef37bf42e5b62f9b2f2294174d64ef4e7"
   },
   {
     "id": "notion",
@@ -1883,7 +1972,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:8b2774fcb10a3e6919e8ec9b041dc2317986f1fb2046209494d511e624c237d3"
   },
   {
     "id": "nvidia",
@@ -1904,7 +1994,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e1f3e54a0f9f816c37a848526434e23b74820702a5f654349a0b2d7af0774551"
   },
   {
     "id": "ollama",
@@ -1925,7 +2016,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d83e5437d4fa9b8e9b7dcf062ff7b6de96ea1b22f7f86a20853a679fcc7d41aa"
   },
   {
     "id": "openai",
@@ -1946,7 +2038,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a3e37f05d551dce444f2cf6b258501cfb0aa543f63f523cea4a51ba9bcb3680e"
   },
   {
     "id": "opencode-ai",
@@ -1967,7 +2060,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3c1316100a6e8ebf4980db541900e1306896343307dfbf16d9f53f0656c680aa"
   },
   {
     "id": "pacman",
@@ -1988,7 +2082,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:17d0271ba341212703c31285dc2045a896ca7d2b748f6aab37f74b638e1c60e6"
   },
   {
     "id": "paper",
@@ -2009,7 +2104,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b543aed8a64339ecfe333b74b7951abb55473c82455a0fa4c75de6d6aaadaa85"
   },
   {
     "id": "perplexity",
@@ -2030,7 +2126,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:5417445d87d2e9cc426c99e3335c89406d84506116125a16993c77398a9e935b"
   },
   {
     "id": "perspective",
@@ -2051,7 +2148,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:bfd689792edafb26bf8827330f2b3f02ce76733ce267c001b7217d6db19570a5"
   },
   {
     "id": "pinterest",
@@ -2072,7 +2170,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:58636d7358a135a84267b5ce314f0dec957180d4ed86554a539fc7c3dbbeab04"
   },
   {
     "id": "playstation",
@@ -2093,7 +2192,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:346f738d1adbaa01d0714da24057f2527ce49a27f953e6b633afeefb1b5c20f8"
   },
   {
     "id": "posthog",
@@ -2114,7 +2214,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7e88dce117b6ce15b758d8f71afac1b004d3249646a6efbcbc368b1b14f4b9b5"
   },
   {
     "id": "premium",
@@ -2135,7 +2236,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3c2c214302ff3e1bec6e00cf80cc8dc9c9961ef7ddccedcfb6fd15f8b4340f03"
   },
   {
     "id": "professional",
@@ -2156,7 +2258,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:619c6fb665402766add5bfd1d5bbe88fc36ba8cef95cd1e4d53bfc83118d5ea0"
   },
   {
     "id": "publication",
@@ -2177,7 +2280,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:9b6511a8138516ca9b3c082fd2927d19ac2cdf9db7c724a52145968608c1ae68"
   },
   {
     "id": "raycast",
@@ -2198,7 +2302,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ce4696bc94be3cc1fb5a748795f6f85bca3901c477235423853ccfc162d780e5"
   },
   {
     "id": "refined",
@@ -2219,7 +2324,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c445acc32cf44c7996ccf30e725ab340e2ab8e13c87c5259616419a5057b8c6f"
   },
   {
     "id": "renault",
@@ -2240,7 +2346,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e330c097e8fb9c745c997e6ecf63aa804ca22c35a1ab121f9993e946b2c058f9"
   },
   {
     "id": "replicate",
@@ -2261,7 +2368,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b0faef854a8456ccd82fc0e7d09ab9ae777eb675e7d56e55c7bf567996fe11ad"
   },
   {
     "id": "resend",
@@ -2282,7 +2390,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3b7f2fcb4ee4e4cf68ec8e138ea8b7e85985fdb2d90d1a21ca0486db9a4020fb"
   },
   {
     "id": "retro",
@@ -2303,7 +2412,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:0fa841e5e86660b63f4ab4bf2025a44f7de452df83805d1a6875468f43cb20aa"
   },
   {
     "id": "revolut",
@@ -2324,7 +2434,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1377aa196d131da7b6b33a80aa658be7638aa1424d6242d42291f8c2014f5d86"
   },
   {
     "id": "runwayml",
@@ -2345,7 +2456,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:51f5a86f8a93e1305c4b01fa15b621b0b2d52fd5f2c5d86596e19ed5db8a6934"
   },
   {
     "id": "sanity",
@@ -2366,7 +2478,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1b383b5582112598a7aaea5690820f1554a7330b928838556f08f47e286760f4"
   },
   {
     "id": "sentry",
@@ -2387,7 +2500,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ad83f37f91b8e0201f4bb864f302f8283b00a776d71937867bf3951277e72329"
   },
   {
     "id": "shadcn",
@@ -2408,7 +2522,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:ccb1e50f897d3500a28e456dffc410e41ba416a13fef592635b3c72b13e7b541"
   },
   {
     "id": "shopify",
@@ -2429,7 +2544,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7c3304bf279b76d86b798e9f9804edf41a293c2308ef573dda5d6b016d67d619"
   },
   {
     "id": "simple",
@@ -2450,7 +2566,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e8bc91a021d49047c7a2768271ae79d124550b1cce674cd5d912dea7cb6290c7"
   },
   {
     "id": "skeumorphism",
@@ -2471,7 +2588,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:be35f88ae356d764917737a757d4b48bdc144b434b78e4b2698f4328b3ec3ed2"
   },
   {
     "id": "slack",
@@ -2492,7 +2610,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:dd11bf7f6ccb8a3b47556f75e9cba66ba8699aabe657762e256faef8ebe1185a"
   },
   {
     "id": "sleek",
@@ -2513,7 +2632,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:06a488d37e94cd136c47e682dbf9e1895e4933b97c1cdd39700c4a482aa21fa4"
   },
   {
     "id": "spacex",
@@ -2534,7 +2654,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:d40179f387eedeb43fbe35e7169b83ff2e8a7cd6e062dbb378396276b9a2f034"
   },
   {
     "id": "spacious",
@@ -2555,7 +2676,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:31e10c3007b1ea7a995bb8a2e3933eabd41cd2aef51f883d3d96b9dd6d12b0da"
   },
   {
     "id": "spotify",
@@ -2576,7 +2698,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:19f8fea078090a4f1fa7b66ac934af76783a29cd969619485c96432a3d72e412"
   },
   {
     "id": "starbucks",
@@ -2597,7 +2720,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:1e9d4a19e0f3e2a0c169f5a1e54838d52699c725fc311e097d65cb785ab8aa2f"
   },
   {
     "id": "storytelling",
@@ -2618,7 +2742,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:cb9f42313e4c0fba4267feacccc9b0064be7a0767bb983fb4af744dacf0bfebb"
   },
   {
     "id": "stripe",
@@ -2639,7 +2764,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:0a4f058d2ea793ccf4c4763d4313d1795e5758dcbbb3c56f1d808265be42f5ab"
   },
   {
     "id": "supabase",
@@ -2660,7 +2786,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:fb7965c3981e6ec3a0880a4f4bb1e5524c0481edf3828acf5774e8619d75e86e"
   },
   {
     "id": "superhuman",
@@ -2681,7 +2808,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:a092b1592b6afec18aecb4be36cbf86147258f588d488afe4d76c93ebcbf35b6"
   },
   {
     "id": "tesla",
@@ -2702,7 +2830,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:8225626ac43d4c22f05a8115539e9778d23e279fe3345f1f58b636845a388f98"
   },
   {
     "id": "tetris",
@@ -2723,7 +2852,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:90a362c2cd6d8b75ec0f72d0809c46410ef93476bc3ae09d72df9d5d05358536"
   },
   {
     "id": "theverge",
@@ -2744,7 +2874,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c1ee1380c8f4d1c8162fa34ebc9077a784d70085c4a68a88aa50d2553d197cdd"
   },
   {
     "id": "together-ai",
@@ -2765,7 +2896,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c6a3785d4bb485d65c6fb841020b40cedef2643442586f8e9a7a9e35e3ce0c60"
   },
   {
     "id": "tom-modern",
@@ -2786,7 +2918,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:0d3678e9a2b5f0c92dda35e895750ab8abedbcc472188e0034de520e5baa8dda"
   },
   {
     "id": "totality-festival",
@@ -2807,7 +2940,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:67c23a67530dbbca1550c29bca2645bd4298e3c10446a85aa38b04ae17262ed9"
   },
   {
     "id": "trading-terminal",
@@ -2828,7 +2962,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:6c0e665054717afbc30255b5c920ebb22a9ecf3d3539957bd5387236cc61514a"
   },
   {
     "id": "uber",
@@ -2849,7 +2984,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:53d0112d80070720e27c88ea03591ea26a1434e5032fb62a3cb1bb2e939ebb84"
   },
   {
     "id": "urdu",
@@ -2870,7 +3006,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7523d54361799c576db8a0e80744bc4ff3d15529a06718f9382db60571f1fbcf"
   },
   {
     "id": "vercel",
@@ -2891,7 +3028,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7808dd383a4b369b3840bf3920f89da520078ffeb54fdc2d960a28522003ef1f"
   },
   {
     "id": "vibrant",
@@ -2912,7 +3050,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:9615c8d10eb706b4b6b08b547e040621beaba92bfcde0d5c8ff4f502edc091da"
   },
   {
     "id": "vintage",
@@ -2933,7 +3072,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:39795e26638ab1a9104a5d0cbbb818082f0a9ee74cf0573c72424bd57f02553f"
   },
   {
     "id": "vodafone",
@@ -2954,7 +3094,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:bed2355735d4fb6d6270b25adc63a749adcb1423011d5ba2dd5d415ace744f77"
   },
   {
     "id": "voltagent",
@@ -2975,7 +3116,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:4d9cf868af16c7effa8b260ae0ec008e35ffeb2a240dc37a583fe1876c2f9795"
   },
   {
     "id": "warm-editorial",
@@ -2996,7 +3138,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:3e4e2b37646db301b5504c11500639a3afa3dd621288cc3d10ca2717ef44e651"
   },
   {
     "id": "warp",
@@ -3017,7 +3160,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:49bc1a1d92d564e279cc272c4df4b558b2d8a64ea1107790d9d90f414d176d7b"
   },
   {
     "id": "webex",
@@ -3038,7 +3182,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:e53d0d9d40130f613948766a0ae5b18b5adf785a78d013813e5135eda2f9fd1a"
   },
   {
     "id": "webflow",
@@ -3059,7 +3204,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:f4177c06ad155b1873531dcb5b70160afabf99080aca5b58b1ab9bffdec0315e"
   },
   {
     "id": "wechat",
@@ -3080,7 +3226,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:b6acd7dc04555a06d423f4007b8b825921adec06b222997b77ba2bb27ac4d980"
   },
   {
     "id": "wired",
@@ -3101,7 +3248,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:52c7e0bfc01505f6b65bef61e77a743bde32ebd152d6ac0c82c3f5692e06ba4b"
   },
   {
     "id": "wise",
@@ -3122,7 +3270,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:079caa67a97608a7650fe3db0e3ed72a1eb241f1397d08526e034195a981caee"
   },
   {
     "id": "x-ai",
@@ -3142,7 +3291,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:189b687256fc1baf5382c1ca25568ff842c419653736f56141b4d5bd95264570"
   },
   {
     "id": "xiaohongshu",
@@ -3163,7 +3313,8 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:c6d5903679be085f4b64236de2d9f095f1cd7f7f5b64df0da30d94cd7a4aecea"
   },
   {
     "id": "zapier",
@@ -3184,6 +3335,7 @@
       "design-tokens",
       "components"
     ],
-    "relatedStyleIds": []
+    "relatedStyleIds": [],
+    "digest": "sha256:7a40a5d19ceb1ae9cfcdf83fb56c6fc052169f917f1a9212a68eaa2253e93621"
   }
 ]

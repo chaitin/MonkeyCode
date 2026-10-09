@@ -5,10 +5,14 @@ import { fileURLToPath } from 'node:url'
 
 export function checkDesign(markdown) {
   const errors = []
-  const hex = markdown.match(/#[0-9A-Fa-f]{6}\b/g) ?? []
-  if (hex.length < 3 || hex.length > 4) errors.push('色板必须是 3 到 4 个 hex')
+  const colors = section(markdown, '色板')
+  const hex = colors.match(/#[0-9A-Fa-f]{6}\b/g) ?? []
+  if (hex.length < 4 || hex.length > 6) errors.push('色板必须是 4 到 6 个 hex，包含页面背景和文本色')
+  if (!/背景\s+#[0-9A-Fa-f]{6}\b/.test(colors) || !/文本\s+#[0-9A-Fa-f]{6}\b/.test(colors)) errors.push('色板必须写明背景色和文本色')
   const fonts = section(markdown, '字体')
   if (!/标题\s+\S+/.test(fonts) || !/正文\s+\S+/.test(fonts)) errors.push('字体必须写明标题和正文')
+  const components = section(markdown, '组件')
+  if (!/圆角\s+(?:0|\d+(?:px)?|无|小|中|大)/.test(components) || !/阴影\s+(?:无|轻|中|重)/.test(components)) errors.push('组件必须写明全套统一的圆角和阴影')
   const density = section(markdown, '密度')
   if (!/精炼|汇报|完整/.test(density)) errors.push('密度必须是精炼、汇报或完整')
   const images = section(markdown, '配图')

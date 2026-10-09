@@ -40,8 +40,32 @@ test('a new web prototype cannot be created before a user style decision', async
   await assert.rejects(canvas.createHtml('session', { title: 'Too early' }), (error: { data?: { reason?: string } }) => error.data?.reason === 'prototype_style_choice_required')
   assert.equal(canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.length, 0)
   design.styleDecision = 'skipped'
+  await assert.rejects(canvas.createHtml('session', { title: 'Prototype with slide index', slideIndex: 1 }), /invalid_canvas_slide_index/)
   const html = await canvas.createHtml('session', { title: 'Allowed after skip' })
   assert.equal(html.node.type, 'html')
+})
+
+test('web prototypes reject duplicate committed pages unless explicitly requested', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'prototype-duplicate-page-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Prototype' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'prototype', styleDecision: 'selected' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const home = await canvas.createHtml('session', { title: '首页' })
+  writeFileSync(join(home.artifactPath, 'index.html'), '<!doctype html><main><h1>首页</h1><p>内容</p></main>')
+  await canvas.commitHtml('session', home.node.id)
+
+  const duplicate = await canvas.createHtml('session', { title: '重复页' })
+  writeFileSync(join(duplicate.artifactPath, 'index.html'), '<!doctype html>\n<!-- copied -->\n<main> <h1>首页</h1> <p>内容</p> </main>')
+  await assert.rejects(canvas.commitHtml('session', duplicate.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'duplicate_prototype_html')
+  const duplicateNode = canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.find(node => node.id === duplicate.node.id)
+  assert.equal(duplicateNode?.type, 'html')
+  await canvas.commitHtml('session', duplicate.node.id, true)
+
+  const detail = await canvas.createHtml('session', { title: '详情页' })
+  writeFileSync(join(detail.artifactPath, 'index.html'), '<!doctype html><main><h1>详情页</h1><button>立即购买</button></main>')
+  await canvas.commitHtml('session', detail.node.id)
 })
 
 test('a new slide deck cannot be created before a user style decision', async t => {
@@ -59,15 +83,15 @@ test('a new slide deck cannot be created before a user style decision', async t 
   assert.equal(html.node.slideIndex, 1)
 })
 
-test('slide deck html nodes require a unique slide index', async t => {
+test('slide deck html nodes keep unique slide indexes and recover omitted indexes', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-slide-index-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const canvases = new CanvasStore()
   canvases.create(workspace, { id: 'test-canvas', title: 'Deck' })
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'slide_deck', styleDecision: 'selected' } }) } as unknown as DesignSessions
   const canvas = new DesignCanvasService(sessions, canvases)
-  await assert.rejects(canvas.createHtml('session', { title: 'Cover' }), /invalid_canvas_slide_index/)
-  const cover = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1, x: 0, y: 0 })
+  await assert.rejects(canvas.createHtml('session', { title: 'Invalid', slideIndex: 0 }), /invalid_canvas_slide_index/)
+  const cover = await canvas.createHtml('session', { title: 'Cover', x: 0, y: 0 })
   assert.equal(cover.node.slideIndex, 1)
   assert.equal(cover.node.draft, true)
   assert.equal(cover.node.x, 0)
@@ -88,6 +112,10 @@ test('slide deck html nodes require a unique slide index', async t => {
   await canvas.commitHtml('session', second.node.id)
   const prepared = await canvas.preparePptx('session')
   assert.equal(prepared.slideCount, 2)
+  const exportRequest = await canvas.preparePptxExport('session')
+  assert.equal(exportRequest.outputPath, 'presentation.pptx')
+  assert.equal(exportRequest.slideCount, 2)
+  assert.match(exportRequest.manifestPath, /^\.monkeyai\/design\/test-canvas\/slide-manifest\.json$/)
   const manifest = JSON.parse(readFileSync(prepared.manifestPath, 'utf8')) as { slides: Array<{ slide_index: number; artifact_path: string }> }
   assert.deepEqual(manifest.slides.map(slide => slide.slide_index), [1, 2])
   assert.equal(realpathSync(manifest.slides[0]!.artifact_path), realpathSync(cover.artifactPath))

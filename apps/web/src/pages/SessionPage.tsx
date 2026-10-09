@@ -12,7 +12,7 @@ import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCap
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
-import { DesignResourcePicker, DesignStyleSuggestions } from '@/features/sessions/DesignResourcePicker'
+import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem, HtmlCanvasNode } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
@@ -28,8 +28,8 @@ import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
-import { styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { userMessageBody } from '@/features/sessions/transcript'
+import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
@@ -70,6 +70,7 @@ export function SessionPage() {
   const showSubagentList = useSessions((s) => s.showSubagentList)
   const send = useSessions((s) => s.send)
   const designStyleDecision = useSessions((s) => s.designStyleDecision)
+  const designSystemSet = useSessions((s) => s.designSystemSet)
   const answerQuestion = useSessions((s) => s.answerQuestion)
   const dismissQuestion = useSessions((s) => s.dismissQuestion)
   const queue = useSessions((s) => s.queue)
@@ -90,23 +91,35 @@ export function SessionPage() {
   const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
   const [style, setStyle] = useState<DesignCatalogItem | null>(null)
   const [designSystem, setDesignSystem] = useState<DesignCatalogItem | null>(null)
+  const [styleExplicit, setStyleExplicit] = useState(false)
+  const [systemExplicit, setSystemExplicit] = useState(false)
   const [styleSkipped, setStyleSkipped] = useState(false)
-  const preferencesKey = `design-preferences:${accountId ?? ''}:${id}`
+  const preferencesKey = designPreferencesKey(accountId, id)
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? '{}') as { style?: DesignCatalogItem | null; designSystem?: DesignCatalogItem | null; skipped?: boolean }
       setStyle(saved.style ?? null)
       setDesignSystem(saved.designSystem ?? null)
+      setStyleExplicit(Object.hasOwn(saved, 'style'))
+      setSystemExplicit(Object.hasOwn(saved, 'designSystem'))
       setStyleSkipped(Boolean(saved.skipped))
-    } catch { setStyle(null); setDesignSystem(null); setStyleSkipped(false) }
+    } catch { setStyle(null); setDesignSystem(null); setStyleExplicit(false); setSystemExplicit(false); setStyleSkipped(false) }
   }, [preferencesKey])
-  const savePreferences = (nextStyle: DesignCatalogItem | null, nextSystem: DesignCatalogItem | null, skipped: boolean) => {
+  const savePreferences = (nextStyle: DesignCatalogItem | null, nextSystem: DesignCatalogItem | null, skipped: boolean, changed: 'style' | 'system') => {
     setStyle(nextStyle)
     setDesignSystem(nextSystem)
+    if (changed === 'style') setStyleExplicit(true)
+    else setSystemExplicit(true)
     setStyleSkipped(skipped)
-    try { localStorage.setItem(preferencesKey, JSON.stringify({ style: nextStyle, designSystem: nextSystem, skipped })) } catch { /* Storage may be unavailable. */ }
+    const saved = {
+      ...(changed === 'style' || styleExplicit ? { style: nextStyle } : {}),
+      ...(changed === 'system' || systemExplicit ? { designSystem: nextSystem } : {}),
+      skipped,
+    }
+    try { saveDesignPreferences(localStorage, accountId, id, saved) } catch { /* Storage may be unavailable. */ }
   }
   const designChatSide = usePrefs(s => s.designChatSide)
+  const designChatWidth = usePrefs(s => s.designChatWidth)
   const updatePrefs = usePrefs(s => s.update)
   // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
   const reuseMessage = useCallback((message: ViewMessage) => {
@@ -143,9 +156,16 @@ export function SessionPage() {
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const isPrototype = view.design?.designType === 'prototype'
   const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
-  const assistantRequestedStyle = [...view.messages].reverse().find(message => message.role === 'assistant')?.parts.some(part => part.type === 'text' && part.text.includes('请先选择一个设计风格')) ?? false
-  const styleQuestion = styleQuestionOf(view)
-  const showStyleCard = styleCardVisible(view, { submitting: Boolean(view.queue?.submittingId), styleChosen: Boolean(style), styleSkipped, hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html') ?? false, assistantRequestedStyle })
+  const lastUserMessageIndex = view.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
+  const currentTurnMessages = view.messages.slice(lastUserMessageIndex + 1)
+  const assistantRequestedStyle = currentTurnMessages.some(message => message.role === 'assistant'
+    && message.parts.some(part => part.type === 'text' && /请(?:先)?选择一个设计风格/.test(part.text)))
+  const currentTurnTools = currentTurnMessages.flatMap(message => message.parts.flatMap(part => part.type === 'tool_call' ? [view.toolCalls[part.toolCallId]] : [])).filter(Boolean)
+  const styleGateToolWaiting = currentTurnTools.some(tool => ['pending', 'in_progress'].includes(tool.status ?? '')
+    && ((tool.name ?? '').endsWith('design_await_style_choice') || (tool.name ?? '').endsWith('canvas_create_html')))
+  const styleQuestion = view.question?.questions.find(question => /视觉风格|设计风格/.test(`${question.header} ${question.question}`) && !question.multiSelect)
+  const showStyleCard = usesStyleCard && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
+    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || styleGateToolWaiting || Boolean(styleQuestion))
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
@@ -176,43 +196,51 @@ export function SessionPage() {
       if (view.design?.designType !== 'slide_deck' || (reason !== 'not_a_prototype_session' && reason !== 'Invalid params' && reason !== 'RequestError: Invalid params')) throw error
     }
   }
+  const steerStyleChoice = async (text: string) => {
+    const messageId = crypto.randomUUID()
+    await queue({ sessionId: view.id, action: 'add', id: messageId, text })
+    await queue({ sessionId: view.id, action: 'sendNow', id: messageId })
+  }
   const chooseCardStyle = (item: DesignCatalogItem | null) => {
     if (!item) return
     void (async () => {
+      const message = t(view.design?.designType === 'slide_deck' ? 'design.preference.selectedDeck' : 'design.preference.selected', { name: item.name, description: item.description })
       await recordStyleDecision('selected', item.ref)
-      savePreferences(item, designSystem, true)
+      savePreferences(item, designSystem, true, 'style')
       if (styleQuestion) {
         answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
+      } else if (styleGateToolWaiting) {
+        await steerStyleChoice(message)
       } else {
-        await send(view.id, t(view.design?.designType === 'slide_deck' ? 'design.preference.selectedDeck' : 'design.preference.selected', { name: item.name, description: item.description }), [])
+        await send(view.id, message, [])
       }
     })().catch(error => toast.error(errorMessage(error)))
   }
-  const preferenceText = (chosenStyle: DesignCatalogItem | null, chosenSystem: DesignCatalogItem | null) =>
-    `${chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''}${chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''}`
+  const stylePreference = (chosenStyle: DesignCatalogItem | null) => chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''
+  const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), path: `${view.design?.localDesignPath}/resources/design-systems/${chosenSystem.ref.id}` }) : ''
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} questionShownElsewhere={showStyleCard && Boolean(styleQuestion)} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
           <div className="design-style-card-actions">
             <button type="button" onClick={() => { void (async () => {
+              const message = t('design.preference.skipped')
               await recordStyleDecision('skipped')
-              savePreferences(null, designSystem, true)
+              savePreferences(null, designSystem, true, 'style')
               if (styleQuestion) dismissQuestion(view.id)
-              else await send(view.id, t('design.preference.skipped'), [])
+              else if (styleGateToolWaiting) await steerStyleChoice(message)
+              else await send(view.id, message, [])
             })().catch(error => toast.error(errorMessage(error))) }}>{t('design.styleCard.skip')}</button>
           </div>
         </div></div>}
 
           <div className="chat-column shrink-0 pb-4 pt-2">
             {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
-              nodes={canvasDocument?.nodes ?? []}
-              skillCommands={skillCommands}
               disabled={!ready}
               onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}
             />}
@@ -224,9 +252,9 @@ export function SessionPage() {
                 <span>已选择 {selectedCanvasNodes.length} 个画布对象</span>
                 <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
               </div> : undefined}
-              designControls={isPrototype ? <>
-                <DesignResourcePicker resource="style" selected={style ?? (view.design?.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || awaitingUserChoice} onSelect={item => savePreferences(item, designSystem, Boolean(item) || styleSkipped)} />
-                <DesignResourcePicker resource="design-system" selected={designSystem ?? (view.design?.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || awaitingUserChoice} onSelect={item => savePreferences(style, item, styleSkipped)} />
+              designControls={view.design && styleContextForPrimary(view.design.designType) ? <>
+                <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
+                <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
@@ -235,6 +263,7 @@ export function SessionPage() {
               activity={activity}
               activitySlot={!running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined}
               disabled={!ready || awaitingUserChoice}
+              controlsDisabled={!ready}
               configuring={view.configuring}
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
@@ -249,10 +278,11 @@ export function SessionPage() {
                   const node = nodes.get(nodeId)
                   return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
                 })
-                if (isPrototype && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
+                if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
+                else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
                 else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
-                const preferences = isPrototype ? preferenceText(style, designSystem) : ''
-                await send(view.id, preferences ? `${text}\n\n本次设计偏好：${preferences}` : text, files, view.design ? selected : undefined)
+                if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
+                await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
               }}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
@@ -302,13 +332,13 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} sidebarTrigger={!view.design} />
+  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} sidebarTrigger={!view.design} />
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
-        <DesignSessionCanvas sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
+        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
           preview={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? {
             designPath: view.design.localDesignPath,
             nodes: canvasDocument?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && !node.hidden && !node.draft) ?? [],
@@ -316,14 +346,14 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
+          <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             setDesignChatCollapsed(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} />
         </DesignSessionCanvas>
-        <div id="design-session-chat" className="design-session-chat" hidden={designChatCollapsed}>
-          <DesignChatDock side={designChatSide} onSideChange={side => updatePrefs({ designChatSide: side })} />{sessionHeader}{conversation}
+        <div id="design-session-chat" className="design-session-chat" style={designChatWidth ? { width: designChatWidth } : undefined} hidden={designChatCollapsed}>
+          <DesignChatDock side={designChatSide} width={designChatWidth} onSideChange={side => updatePrefs({ designChatSide: side })} onWidthChange={width => updatePrefs({ designChatWidth: width })} />{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>

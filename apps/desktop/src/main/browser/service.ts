@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { BROWSER_ID, BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_TOOLS, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge.ts'
-import type { BrowserResearchResult } from './research.ts'
+import type { BrowserResearchPage, BrowserResearchResult } from './research.ts'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
 import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
@@ -20,7 +20,8 @@ const RECOVERY: Record<string, string> = {
   origin_not_granted: 'The tab left the web, so it can no longer be read or controlled.',
   browser_disconnected: 'Ask the user to reconnect the MonkeyAI browser extension.',
   model_vision_unavailable: 'Use browser_snapshot, or select a model that supports images.',
-  browser_research_unavailable: 'Use WebSearch/WebFetch, or provide local source material. Hidden browser research requires an online desktop host.',
+  browser_research_unavailable: 'Use WebSearch/WebFetch, or provide local source material. Built-in browser research requires an online desktop host.',
+  browser_builtin_unavailable: 'The design built-in browser is unavailable. Keep the resolved URL and ask the user to reopen it after the desktop host reconnects.',
   unsupported_capability: 'This browser connection does not support that tool. Check the tools returned for this tab by browser_tabs, or update the browser extension.',
 }
 function id(value: unknown): string { if (typeof value !== 'string' || !BROWSER_ID.test(value)) throw new BrowserControlError('invalid_browser_identity'); return value }
@@ -46,9 +47,10 @@ export class BrowserService extends EventEmitter {
   private ui: UiMcpEndpoint
   private expiry: ReturnType<typeof setInterval>
   private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
+  private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) | undefined
 
-  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) {
-    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research
+  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) {
+    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
     // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
     this.ui = new UiMcpEndpoint({ name: 'monkeyai-browser-ui', version: '1.0.0', tools: BROWSER_UI_TOOLS, call: async (name, args) => this.uiCall(name, args) })
@@ -350,7 +352,8 @@ export class BrowserService extends EventEmitter {
   }
   private assertRunnable(scope: BrowserScope, target: Target | undefined, name: BrowserToolName): BrowserSessionRegistration {
     const registration = this.registered(scope)
-    if (!registration.enabled || registration.mode === 'plan' || name !== 'browser_research' && !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')
+    const desktopOnly = name === 'browser_research' || name === 'browser_builtin_open'
+    if (!registration.enabled || registration.mode === 'plan' || !desktopOnly && !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')
     if (registration.stopped) throw new BrowserControlError('cancelled')
     if (name === 'browser_screenshot' && !registration.supportsImages) throw new BrowserControlError('model_vision_unavailable')
     if (!target) return registration
@@ -390,16 +393,16 @@ export class BrowserService extends EventEmitter {
       const operation: BrowserOperation = { operationId, sessionId: scope.sessionId, toolCallId, tool: name, ...(typeof args.tabId === 'string' ? { tabId: args.tabId } : {}), input: Object.fromEntries(Object.entries(args).map(([key, value]) => [key, ['text', 'promptText'].includes(key) ? { length: String(value).length } : value])), startedAt: Date.now(), outcome: 'unknown' }
       const record: BrowserOperationRecord = { operation, hash, epoch: epoch.runtimeEpoch, generation: epoch.engineGeneration }
       rejected = { store, record }
-      // browser_open_tab creates its own tab; everything else names one it listed.
-      const opening = name === 'browser_open_tab', researching = name === 'browser_research'
-      if (name !== 'browser_tabs' && !opening && !researching) await this.attach(scope, String(args.tabId))
-      const target = name === 'browser_tabs' || opening || researching ? undefined : this.target(scope, String(args.tabId))
+      // Host-only built-in browser tools and browser_open_tab do not attach to an extension tab.
+      const opening = name === 'browser_open_tab', researching = name === 'browser_research', openingBuiltin = name === 'browser_builtin_open'
+      if (name !== 'browser_tabs' && !opening && !researching && !openingBuiltin) await this.attach(scope, String(args.tabId))
+      const target = name === 'browser_tabs' || opening || researching || openingBuiltin ? undefined : this.target(scope, String(args.tabId))
       operation.grantRevision = target?.tab.revision
       this.assertRunnable(scope, target, name)
       if (args.frameId !== undefined && !this.connections.get(target!.tab.connectionId)?.tools.includes('browser_frames')) throw new BrowserControlError('unsupported_capability')
       if (name === 'browser_close_tab' && !target?.tab.createdByAgent) throw new BrowserControlError('tab_close_not_owned')
       if (target && target.queued >= 16) throw new BrowserControlError('browser_busy')
-      const timeout = ['browser_navigate', 'browser_open_tab', 'browser_research'].includes(name) ? 30_000 : name === 'browser_wait' ? Number(args.timeoutMs ?? 10_000) : 10_000
+      const timeout = ['browser_navigate', 'browser_open_tab', 'browser_research', 'browser_builtin_open'].includes(name) ? 30_000 : name === 'browser_wait' ? Number(args.timeoutMs ?? 10_000) : 10_000
       const deadline = Date.now() + timeout
       const run = async () => {
         let dispatched = false
@@ -418,6 +421,14 @@ export class BrowserService extends EventEmitter {
             dispatched = true
             if (!this.research) throw new BrowserControlError('browser_research_unavailable')
             operation.data = await this.research(scope, args.queries as string[], combined)
+            operation.outcome = 'succeeded'; operation.endedAt = Date.now()
+            store.save(record)
+            return this.encode(operation)
+          }
+          if (openingBuiltin) {
+            dispatched = true
+            if (!this.builtinOpen) throw new BrowserControlError('browser_builtin_unavailable')
+            operation.data = await this.builtinOpen(scope, String(args.url), combined)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
             return this.encode(operation)

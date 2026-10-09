@@ -9,7 +9,7 @@ import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } fro
 import { runLayerAgent, type RuntimeRequest } from './layers.ts'
 import type { MediaService } from './media/media-service.ts'
 import type { DesignSessions } from './sessions.ts'
-import { designState, persistDesignStyleDecision, resourceRef } from './task/task.ts'
+import { designState, persistDesignStyleDecision, persistDesignSystemSelection, resourceRef } from './task/task.ts'
 
 // 给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）：替代原来的 _monkeyai/design/* ACP 方法，参数同形。
 // 画布改动、设计状态变化经通知推给所有界面；分层这类长操作经 MCP 进度通知报告阶段。
@@ -21,6 +21,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
   { name: 'design_state', description: '设计会话的状态：创建时的选择与之后的风格选择', inputSchema: object(session, ['sessionId']) },
   { name: 'design_style_decision', description: '首次生成网页原型或 PPTX 前记录用户的风格选择或明确跳过', inputSchema: object({ ...session, decision: { type: 'string', enum: ['selected', 'skipped'] }, styleRef: { type: 'object' } }, ['sessionId', 'decision']) },
+  { name: 'design_system_set', description: '选择或清除当前设计系统并物化完整规范包', inputSchema: object({ ...session, designSystemRef: { type: 'object' } }, ['sessionId']) },
   { name: 'canvas_get', description: '读取会话的画布', inputSchema: object(session, ['sessionId']) },
   { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' } }, ['sessionId', 'operation']) },
   { name: 'canvas_select', description: '更新画布选区', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } }, focusedNodeId: { type: 'string' } }, ['sessionId', 'nodeIds']) },
@@ -29,6 +30,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
   { name: 'canvas_media', description: '对画布图片执行抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'grid_slice', 'erase'] } }, ['sessionId', 'nodeId', 'action']) },
+  { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
 ]
 if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
 
@@ -40,6 +42,7 @@ export interface UiToolOptions {
   notify(method: string, params: Record<string, unknown>): void
   /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
   mcpServers(): Promise<McpServerSummary[]>
+  resolveStyleChoice(sessionId: string): void
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -121,6 +124,17 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
       if (args.decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       persistDesignStyleDecision(context.cwd, current, args.decision, styleRef)
+      options.resolveStyleChoice(sessionId)
+      const design = designState(context)
+      options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
+      return design
+    },
+    design_system_set: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const context = await sessions.context(sessionId)
+      const current = designState(context)
+      const designSystemRef = args.designSystemRef === undefined || args.designSystemRef === null ? null : resourceRef(args.designSystemRef, 'design-system')
+      persistDesignSystemSelection(context.cwd, current, designSystemRef)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
       return design
@@ -165,6 +179,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       return { document: result.document }
     },
     canvas_media: mediaAction,
+    canvas_prepare_pptx: async args => canvas.preparePptxExport(text(args.sessionId, 'invalid_session_id')),
   }
 
   return async (name, args, context) => {

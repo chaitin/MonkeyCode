@@ -105,17 +105,21 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
         </DropdownMenu>
       </span>
     </form>
-    {chromeOffer && <div className="design-browser-login">
-      <span className="design-browser-login-icon" aria-hidden="true"><HugeiconsIcon icon={Shield01Icon} size={16} /></span>
-      <span>
-        <strong>从 Chrome 导入登录状态</strong>
-        <small>检测到可导入的 Chrome Profile，可将 Cookie 复制到 Browser。</small>
-      </span>
-      <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canLeave} onClick={onImportChrome}>{importing ? '导入中…' : '导入'}</Button>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="关闭" title="关闭" onClick={onDismissChrome}>
-        <HugeiconsIcon icon={Cancel01Icon} size={14} />
-      </Button>
-    </div>}
+    {chromeOffer && <BrowserLoginOffer canImport={canLeave} importing={importing} onImport={onImportChrome} onDismiss={onDismissChrome} />}
+  </div>
+}
+
+export function BrowserLoginOffer({ canImport, importing, onImport, onDismiss }: { canImport: boolean; importing: boolean; onImport(): void; onDismiss(): void }) {
+  return <div className="design-browser-login">
+    <span className="design-browser-login-icon" aria-hidden="true"><HugeiconsIcon icon={Shield01Icon} size={16} /></span>
+    <span>
+      <strong>从 Chrome 导入登录状态</strong>
+      <small>检测到可导入的 Chrome Profile，可将 Cookie 复制到 Browser。</small>
+    </span>
+    <Button type="button" variant="outline" size="sm" className="design-browser-login-import" disabled={importing || !canImport} onClick={onImport}>{importing ? '导入中…' : '导入'}</Button>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label="关闭" title="关闭" onClick={onDismiss}>
+      <HugeiconsIcon icon={Cancel01Icon} size={14} />
+    </Button>
   </div>
 }
 

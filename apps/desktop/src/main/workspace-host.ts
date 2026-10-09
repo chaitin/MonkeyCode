@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
 import { TerminalHost } from './terminal-host'
@@ -13,6 +13,8 @@ import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser } from './browser/research'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { exportSlideDeck } from './pptx-export'
+import { consumePreviewPageTurn } from './preview-page-turn'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -110,6 +112,11 @@ export function setupWorkspaceHost() {
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })
+  handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
+    const request = args[1] as SlideDeckExportRequest | null
+    if (!request || typeof request.manifestPath !== 'string' || typeof request.outputPath !== 'string' || typeof request.fileName !== 'string') throw new Error(ErrorCode.invalidPath)
+    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName }]
+  }, async (event, value, request) => exportSlideDeck(event, (await sessionWorkspace(value)).cwd, request))
   const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),
       active = browserTarget(value)
@@ -194,6 +201,11 @@ export function setupWorkspaceHost() {
   return {
     attach(owner: BrowserWindow) {
       const id = owner.id
+      // 焦点在主页面时也统一转成翻页事件；具体设计页面负责判断当前是否为激活的幻灯片。
+      owner.webContents.on('before-input-event', (_event, input) => {
+        const turn = consumePreviewPageTurn(input)
+        if (turn) owner.webContents.send('workspace:html-preview:turn', turn)
+      })
       // 主页面重新加载（Cmd+R、开发时整页刷新）后，新页面不认识之前显示的原生视图，也没人再去藏它们：
       // 浏览器页面先藏起来等工作区再打开，预览视图的地址已经丢了，直接释放。终端按会话保留，不受影响。
       owner.webContents.on('did-navigate', () => {

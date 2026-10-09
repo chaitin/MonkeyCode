@@ -17,7 +17,8 @@ import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePre
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
-import { DesignResourcePicker } from '@/features/sessions/DesignResourcePicker'
+import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
+import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
@@ -109,14 +110,23 @@ export function HomePage() {
     setBusy(true)
     try {
       const dir = cwd.trim()
+      const stylePreference = selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''
+      const systemPreference = selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
       const id = await createSession(
         dir,
-        design?.designType === 'prototype' && (selectedStyle || selectedSystem)
-          ? `${text}\n\n${t('design.preference.header')}${selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''}${selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''}`
-          : text,
+        withInitialDesignPreferences(text, design?.designType, t('design.preference.header'), stylePreference, systemPreference),
         { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
         attachments,
       )
+      if (selectedStyle || selectedSystem) {
+        try {
+          saveDesignPreferences(localStorage, accountId, id, {
+            ...(selectedStyle ? { style: selectedStyle } : {}),
+            ...(selectedSystem ? { designSystem: selectedSystem } : {}),
+            skipped: false,
+          })
+        } catch { /* Storage may be unavailable. */ }
+      }
       void navigate(`/sessions/${id}`, { flushSync: true })
     } catch (err) {
       setBusy(false)
@@ -137,7 +147,14 @@ export function HomePage() {
           <DesignCategoryPicker
             primary={designPrimary}
             disabled={!ready || busy}
-            onPrimaryChange={(primary, category) => { setDesignPrimary(primary); setDesignCategory(category); if (primary !== 'prototype') { setSelectedStyle(null); setSelectedSystem(null) }; setDesign({ ...design, designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', initialArtifactType: primary, templateRef: null, styleRef: primary === 'prototype' ? design.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design.designSystemRef : null }) }}
+            onPrimaryChange={(primary, category) => {
+              const nextContext = styleContextForPrimary(primary)
+              const styleStillFits = Boolean(nextContext && selectedStyle?.ref.id.startsWith(`${nextContext}-`))
+              setDesignPrimary(primary)
+              setDesignCategory(category)
+              if (!styleStillFits) setSelectedStyle(null)
+              setDesign({ ...design, designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', initialArtifactType: primary, templateRef: null, styleRef: styleStillFits ? design.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design.designSystemRef : null })
+            }}
           />
         </div>}
 
@@ -153,8 +170,8 @@ export function HomePage() {
               disabled={busy}
               onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setDesign({ ...design, templateRef: null }) }}
             /> : undefined}
-            designControls={design?.designType === 'prototype' ? <>
-              <DesignResourcePicker resource="style" compact selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
+            designControls={design && styleContextForPrimary(designPrimary) ? <>
+              <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}

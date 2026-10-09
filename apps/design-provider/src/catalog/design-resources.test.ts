@@ -1,0 +1,58 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { bundledDesignSystemRef, bundledStyleRef, materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
+import { initializeDesignTask } from '../task/task.ts'
+
+const temporary = (t: TestContext) => {
+  const directory = mkdtempSync(join(tmpdir(), 'monkeyai-design-resources-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  return directory
+}
+
+test('selected visual style is materialized as a binding workspace contract', t => {
+  const root = temporary(t)
+  const ref = bundledStyleRef('prototype-swiss-minimal')!
+  const resource = materializeVisualStyle(root, ref)
+  assert.equal(resource.path, 'resources/styles/prototype-swiss-minimal')
+  const guide = readFileSync(join(root, resource.path, 'STYLE.md'), 'utf8')
+  assert.match(guide, /Selected Visual Style: Swiss minimal/)
+  assert.match(guide, /Precise grid, red geometric accents, and disciplined whitespace/)
+  assert.match(guide, /project's `DESIGN\.md`/)
+  assert.throws(() => materializeVisualStyle(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }), /catalog_or_has_changed/)
+})
+
+test('selected design system materializes the complete bundled OpenDesign package', t => {
+  const root = temporary(t)
+  const ref = bundledDesignSystemRef('apple')!
+  const resource = materializeDesignSystem(root, ref)
+  assert.deepEqual(resource.files, ['DESIGN.md', 'tokens.css', 'components.html'])
+  assert.match(readFileSync(join(root, resource.path, 'DESIGN.md'), 'utf8'), /Apple/i)
+  assert.match(readFileSync(join(root, resource.path, 'tokens.css'), 'utf8'), /:root/)
+  assert.match(readFileSync(join(root, resource.path, 'components.html'), 'utf8'), /<html/i)
+  assert.throws(() => materializeDesignSystem(root, { ...ref, version: 'catalog-stale' }), /catalog_or_has_changed/)
+})
+
+test('design task binds materialized style and system files into agent instructions', t => {
+  const cwd = temporary(t)
+  const styleRef = bundledStyleRef('prototype-quiet-saas')!
+  const designSystemRef = bundledDesignSystemRef('linear-app')!
+  const state = initializeDesignTask(cwd, 'resource-session', {
+    designType: 'prototype',
+    designTypeSource: 'user',
+    templateRef: null,
+    designSystemRef,
+    styleRef,
+    mediaModelId: null,
+  })
+  const root = join(cwd, state.localDesignPath)
+  const task = readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8')
+  const context = JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+  assert.match(task, /resources\/styles\/prototype-quiet-saas\/STYLE\.md/)
+  assert.match(task, /resources\/design-systems\/linear-app\//)
+  assert.match(task, /`tokens\.css` supplies concrete tokens/)
+  assert.equal(context.styleResources.files[0], 'STYLE.md')
+  assert.deepEqual(context.designSystemResources.files, ['DESIGN.md', 'tokens.css', 'components.html'])
+})

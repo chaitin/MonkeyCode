@@ -59,9 +59,9 @@
 .design-canvas-image-toolbar .design-crop-ratio-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: 96px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--muted); }
 .design-crop-ratio-menu { min-width: 148px; padding: 5px; border-radius: 12px; }
 .design-crop-ratio-menu [data-slot='dropdown-menu-radio-item'] { height: 32px; border-radius: 7px; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.design-canvas-image-toolbar .design-container-more { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--muted); color: var(--foreground); }
+.design-canvas-image-toolbar .design-container-more { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); }
 .design-canvas-image-toolbar .design-container-more:hover,
-.design-canvas-image-toolbar .design-container-more[data-popup-open] { background: var(--accent); }
+.design-canvas-image-toolbar .design-container-more[data-popup-open] { background: var(--muted); color: var(--foreground); }
 .design-canvas-image-toolbar .design-container-more:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-container-menu { min-width: 128px; padding: 5px; border-radius: 10px; }
 .design-canvas-image-toolbar input[type='number'] { width: 80px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--muted); color: var(--foreground); font-size: 12px; }
@@ -450,36 +450,9 @@
   color: var(--foreground);
   background: color-mix(in oklab, var(--muted) 55%, white);
 }
+.design-browser-address:focus::placeholder { color: transparent; }
 .design-browser-more {
   border: 1px solid var(--border);
-  border-radius: 999px;
-}
-.design-browser-login {
-  gap: 12px;
-  min-height: 58px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-}
-.design-browser-login-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--muted) 80%, white);
-  color: var(--muted-foreground);
-}
-.design-browser-login > span:nth-child(2) {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-}
-.design-browser-login strong { font-size: 13px; font-weight: 600; }
-.design-browser-login small { color: var(--muted-foreground); font-size: 12px; }
-.design-browser-login-import {
   border-radius: 999px;
 }
 .design-artifact-preview-pages li + li { margin-top: 10px; }
@@ -619,16 +592,62 @@
 
 /* 必须相对对话栏定位。会话区也是定位包含块，抓手会跑到画布左上角，盖住视图切换。 */
 body.is-chat-dragging iframe,
-body.is-chat-dragging webview {
+body.is-chat-dragging webview,
+body.is-chat-resizing iframe,
+body.is-chat-resizing webview {
   pointer-events: none !important;
 }
 
-.design-chat-drag-shield {
+.design-chat-drag-shield,
+.design-chat-resize-shield {
   position: fixed;
   z-index: 2147483646;
   inset: 0;
-  cursor: grabbing;
   touch-action: none;
+}
+
+.design-chat-drag-shield { cursor: grabbing; }
+.design-chat-resize-shield { cursor: col-resize; }
+
+.design-chat-resize-handle {
+  position: absolute;
+  z-index: 9;
+  top: 48px;
+  bottom: 12px;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.design-session-body.is-chat-left .design-chat-resize-handle {
+  right: -5px;
+  left: auto;
+}
+
+.design-chat-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 2px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--border);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.design-chat-resize-handle:hover::after,
+.design-chat-resize-handle:focus-visible::after,
+body.is-chat-resizing .design-chat-resize-handle::after {
+  background: var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.design-chat-resize-handle:focus-visible {
+  outline: none;
 }
 
 .design-chat-dock {
@@ -1245,6 +1264,28 @@ body.is-chat-dragging webview {
 }
 
 .design-canvas-asset-search input:focus { outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent); outline-offset: 1px; }
+
+.design-canvas-asset-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px 7px;
+}
+
+.design-canvas-asset-context strong {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-canvas-asset-context small {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.4;
+}
 
 .design-canvas-asset-back {
   width: 100%;
@@ -1974,6 +2015,8 @@ body.is-chat-dragging webview {
   opacity: 0.72;
 }
 
+.design-canvas-node.is-slide.is-selected .design-canvas-node-label,
+.design-canvas-node.is-html-editing .design-canvas-node-label { display: none; }
 .design-canvas-node.is-selected .design-canvas-node-label {
   display: inline-flex;
   align-items: center;
@@ -2091,31 +2134,50 @@ body.is-chat-dragging webview {
 .design-canvas-editing-toolbar {
   position: absolute;
   z-index: 30;
-  top: 16px;
-  left: 50%;
   display: flex;
   align-items: center;
-  gap: 18px;
-  max-width: min(440px, calc(100% - 32px));
-  padding: 9px 10px 9px 14px;
-  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-  border-radius: 12px;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 0 2px 0 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
   background: color-mix(in oklab, var(--background) 94%, transparent);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  box-shadow: none;
   color: var(--foreground);
-  transform: translateX(-50%);
+  transform: translateY(calc(-100% - 12px));
   backdrop-filter: blur(12px);
 }
-.design-canvas-editing-toolbar > span { min-width: 0; }
-.design-canvas-editing-toolbar strong,
-.design-canvas-editing-toolbar small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.design-canvas-editing-toolbar strong { font-size: 13px; }
-.design-canvas-editing-toolbar small { margin-top: 2px; color: var(--muted-foreground); font-size: 11px; }
-.design-canvas-editing-toolbar button { flex: none; padding: 7px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); cursor: pointer; font-size: 12px; }
-.design-canvas-editing-toolbar button:hover { background: var(--muted); }
-@media (max-width: 720px) {
-  .design-canvas-editing-toolbar { top: 8px; max-width: calc(100% - 16px); }
+.design-canvas-editing-toolbar.is-below {
+  transform: translateY(12px);
 }
+.design-canvas-editing-status {
+  flex: none;
+  margin-right: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+.design-canvas-editing-toolbar button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.design-canvas-editing-toolbar button:hover { background: var(--muted); color: var(--foreground); }
+.design-canvas-editing-toolbar button.is-exit { color: var(--foreground); }
+.design-canvas-editing-toolbar button.is-exit:hover { background: var(--foreground); color: var(--background); }
 
 .design-canvas-node-state {
   display: grid;
@@ -2192,12 +2254,12 @@ body.is-chat-dragging webview {
   display: flex;
   max-width: calc(100% - 24px);
   align-items: center;
-  gap: 3px;
-  padding: 5px;
-  border: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-  border-radius: 9px;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  border-radius: 8px;
   background: color-mix(in oklab, var(--background) 96%, transparent);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
   transform: translate(-50%, calc(-100% - 10px));
   backdrop-filter: blur(12px);
 }
@@ -2225,13 +2287,45 @@ body.is-chat-dragging webview {
 
 .design-canvas-image-toolbar button:not(:disabled):hover,
 .design-canvas-image-toolbar button.is-active {
-  color: var(--primary-foreground);
-  background: var(--primary);
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.design-canvas-image-toolbar .design-crop-confirm:not(:disabled):hover {
+  color: var(--background);
+  background: var(--foreground);
 }
 
 .design-canvas-image-toolbar button:disabled {
   cursor: default;
-  opacity: 0.4;
+  color: var(--muted-foreground);
+  opacity: 0.72;
+}
+
+.design-canvas-image-toolbar-preview {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.design-canvas-image-toolbar-index {
+  flex: none;
+  padding: 0 2px 0 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.design-canvas-image-toolbar-title {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .design-canvas-image-toolbar label {

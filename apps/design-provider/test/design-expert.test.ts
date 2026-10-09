@@ -35,6 +35,9 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.equal(manifest.id, BUILTIN_DESIGN_EXPERT_ID)
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
+  const prompt = readFileSync(join(expertPath, 'prompt.md'), 'utf8')
+  assert.match(prompt, /优先调用.*browser_builtin_open.*回退到浏览器扩展的 `browser_open_tab`/s)
+  assert.match(prompt, /design_await_style_choice.*同一轮等待返回/s)
   const workflowPath = join(expertPath, 'skills', 'canvas-workflow', 'workflow.json')
   assert.equal(existsSync(workflowPath), true)
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {
@@ -96,7 +99,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.6.0')
+  assert.equal(source.version, '1.7.0')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

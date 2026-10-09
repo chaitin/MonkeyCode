@@ -3,7 +3,7 @@
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
 // 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
-import type { BrowserHost, HtmlPreviewHost, TerminalHost } from './workspace'
+import type { BrowserHost, HtmlPreviewHost, TerminalHost, WorkspaceScope } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
@@ -12,6 +12,19 @@ export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
+
+export interface SlideDeckExportRequest {
+  manifestPath: string
+  outputPath: string
+  fileName: string
+}
+
+export interface SlideDeckExportResult {
+  saved: boolean
+  path?: string
+  workspacePath: string
+  slideCount: number
+}
 
 export type HostKind = 'electron' | 'browser'
 export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
@@ -222,6 +235,8 @@ export interface HostApi {
   captureWindow(): Promise<WindowCapture>
   /** 把查看器里的图片保存到用户选的位置；取消时 saved 为 false。浏览器版触发下载 */
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
+  /** 把已提交的演示文稿导出为可编辑 PPTX。 */
+  exportSlideDeck(scope: WorkspaceScope, request: SlideDeckExportRequest): Promise<SlideDeckExportResult>
   /**
    * 当前账号运行时的本机 HTTP 面（地址与 token），页面用它经 WebSocket 连 /acp。宿主按需拉起运行时并等它就绪，
    * 拉不起来时 reject 错误码（no_active_account、runtime_failed、runtime_not_ready 等）。浏览器版没有本地运行时，返回 null。
@@ -402,6 +417,7 @@ export function createBrowserHost(): HostApi {
       anchor.click()
       return { saved: true }
     },
+    exportSlideDeck: unsupported,
     // 浏览器里没有原生视图，键盘事件不会丢，不需要转发
     setHotkeys: async () => {},
     onHotkey: () => () => {},

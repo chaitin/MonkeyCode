@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { join, relative, sep } from 'node:path'
-import { existsSync, lstatSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
@@ -16,6 +16,12 @@ const rotatedSize = (width: number, height: number, rotation = 0) => {
   const radians = rotation * Math.PI / 180
   return { width: Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians)), height: Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians)) }
 }
+
+const normalizedPrototypeHtml = (value: string) => value
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/>\s+</g, '><')
+  .replace(/\s+/g, ' ')
+  .trim()
 
 const visualBounds = (node: CanvasNode) => {
   const rotated = rotatedSize(node.width, node.height, node.type === 'image' ? node.rotation : 0)
@@ -56,6 +62,11 @@ export class DesignCanvasService {
   /** 会话删除：丢掉它的选区 */
   forget(sessionId: string): void {
     this.selections.delete(sessionId)
+  }
+
+  async styleChoice(sessionId: string): Promise<{ decision?: 'selected' | 'skipped'; styleRef?: unknown }> {
+    const design = designState(await this.sessions.context(sessionId))
+    return { ...(design.styleDecision ? { decision: design.styleDecision } : {}), ...(design.styleRef ? { styleRef: design.styleRef } : {}) }
   }
 
   async cropImage(sessionId: string, nodeId: string, selection: { crop?: CanvasCrop; mask?: CanvasPoint[] }) {
@@ -349,9 +360,15 @@ export class DesignCanvasService {
       const designType = design.designType
       if ((designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
         && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
-      const slideIndex = input.slideIndex
-      if (designType === 'slide_deck' && (typeof slideIndex !== 'number' || !Number.isSafeInteger(slideIndex) || slideIndex < 1)) throw new Error('invalid_canvas_slide_index')
-      if (slideIndex !== undefined && this.canvases.get(location).nodes.some(node => node.type === 'html' && node.slideIndex === slideIndex)) throw new Error('duplicate_canvas_slide_index')
+      const current = this.canvases.get(location)
+      const requestedSlideIndex = input.slideIndex
+      if (designType !== 'slide_deck' && requestedSlideIndex !== undefined) throw new Error('invalid_canvas_slide_index')
+      if (requestedSlideIndex !== undefined && (!Number.isSafeInteger(requestedSlideIndex) || requestedSlideIndex < 1)) throw new Error('invalid_canvas_slide_index')
+      const usedSlideIndexes = new Set(current.nodes.flatMap(node => node.type === 'html' && node.slideIndex !== undefined ? [node.slideIndex] : []))
+      let nextSlideIndex = 1
+      while (usedSlideIndexes.has(nextSlideIndex)) nextSlideIndex += 1
+      const slideIndex = designType === 'slide_deck' ? requestedSlideIndex ?? nextSlideIndex : undefined
+      if (slideIndex !== undefined && usedSlideIndexes.has(slideIndex)) throw new Error('duplicate_canvas_slide_index')
       const nodeId = randomUUID()
       const width = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
       const height = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
@@ -501,13 +518,31 @@ export class DesignCanvasService {
     })
   }
 
-  async commitHtml(sessionId: string, nodeId: string): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
+  async preparePptxExport(sessionId: string): Promise<{ manifestPath: string; outputPath: string; slideCount: number }> {
+    const prepared = await this.preparePptx(sessionId)
+    const location = await this.location(sessionId)
+    const manifestPath = relative(location.workspace, prepared.manifestPath).split(sep).join('/')
+    if (!manifestPath || manifestPath.startsWith('..') || isAbsolute(manifestPath)) throw RequestError.invalidParams({ reason: 'invalid_pptx_manifest' })
+    return { manifestPath, outputPath: 'presentation.pptx', slideCount: prepared.slideCount }
+  }
+
+  async commitHtml(sessionId: string, nodeId: string, allowDuplicate = false): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
-      this.canvases.commitHtmlArtifact(location, nodeId)
-      const node = this.canvases.get(location).nodes.find(candidate => candidate.id === nodeId)
+      const entry = this.canvases.commitHtmlArtifact(location, nodeId)
+      const document = this.canvases.get(location)
+      const node = document.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
+      if (location.designType === 'prototype' && !allowDuplicate) {
+        const content = normalizedPrototypeHtml(readFileSync(entry, 'utf8'))
+        const duplicate = document.nodes.find(candidate => {
+          if (candidate.id === nodeId || candidate.type !== 'html' || candidate.draft) return false
+          const candidateEntry = join(location.workspace, '.monkeyai/design', location.canvasId, candidate.entry)
+          return existsSync(candidateEntry) && normalizedPrototypeHtml(readFileSync(candidateEntry, 'utf8')) === content
+        })
+        if (duplicate) throw new CanvasError('duplicate_prototype_html')
+      }
       const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, draft: false, preview: null } })
       return { operation, document: this.canvases.apply(location, operation) }
     })
