@@ -8,7 +8,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "pnpm runtime:go && pnpm browser:prepare:dev && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
+    "dev": "pnpm office-preview:build && pnpm runtime:go && pnpm browser:prepare:dev && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
     "dev:web": "pnpm --filter @monkeyai/web dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
@@ -21,6 +21,7 @@
     "test:browser": "pnpm --filter @monkeyai/browser-extension test && go -C apps/browser-native-host test ./...",
     "engine": "node scripts/engine.mjs",
     "runtime:go": "node scripts/runtime-go.mjs",
+    "office-preview:build": "node scripts/office-preview-server.mjs",
     "test:runtime-go": "node scripts/gen-go-methods.mjs --check && go -C apps/runtime vet ./... && go -C apps/runtime test ./...",
     "contract": "pnpm runtime:go && pnpm --filter @monkeyai/contract test",
     "contract:engine": "pnpm runtime:go && pnpm --filter @monkeyai/contract test:engine",

@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
+import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
 import { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
@@ -24,6 +25,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
   return [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
+    { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-preview-server.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译浏览器连接', cwd: project, args: [join(project, 'scripts/browser-native-host.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
@@ -122,6 +124,14 @@ export function verifyRuntimePayload(project, target, output = join(project, 'ap
   console.log('[package] 运行时二进制核对通过')
 }
 
+/** 桌面端按需拉起的是 Rust 预览服务：产物里必须带着目标平台的 office-preview-server，否则 office 文件预览不可用 */
+export function verifyOfficePreviewPayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const executable = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin', target.os === 'win' ? 'office-preview-server.exe' : 'office-preview-server')
+  if (!binaryMatchesTarget(executable, target)) throw new Error(`安装包缺少目标平台的 office 预览服务二进制：${executable}`)
+  console.log('[package] office 预览服务核对通过')
+}
+
 // sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
 export function verifyNativeModules(project, target, output = join(project, 'apps/desktop/dist')) {
   const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -165,6 +175,10 @@ async function main() {
       const runtime = runtimeBinaryPath(root, target)
       if (!binaryMatchesTarget(runtime, target)) throw new Error(`运行时的平台或架构不匹配：${runtime}`)
     }
+    if (label === '编译 office 预览服务') {
+      const preview = officePreviewBinaryPath(root, target)
+      if (!binaryMatchesTarget(preview, target)) throw new Error(`office 预览服务的平台或架构不匹配：${preview}`)
+    }
   }
   run(commands[0])
   const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')
@@ -174,6 +188,7 @@ async function main() {
   verifyWebPayload(root, target)
   verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
+  verifyOfficePreviewPayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
   verifyMacIcon(root, target)
