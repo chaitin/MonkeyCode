@@ -35,3 +35,21 @@ test('a session from creation to deletion, seen from two clients', { timeout: 60
     second: transcript(second, n, from),
   })
 })
+
+test('archiving stops the current session and its background work', { timeout: 60_000 }, async t => {
+  const { rt } = await scenario(t)
+  const wire = await client(rt)
+  const sessionId = await newSession(wire, rt)
+  await prompt(wire, sessionId, 'background:serve:5000')
+  await prompt(wire, sessionId, 'bgagent:long job:5000')
+  type Task = { id: string; type: string; status: string; sessionId?: string }
+  const tasks = async () => (await wire.request<{ session: { tasks?: Task[] } }>('_monkeyai/session/messages', { sessionId, limit: 10 })).session.tasks ?? []
+  assert.equal((await tasks()).filter(task => task.status === 'running').length, 2)
+
+  const archived = await wire.request<{ archivedAt: string | null }>('_monkeyai/session/flags', { sessionId, archived: true })
+  assert.ok(archived.archivedAt)
+  assert.ok((await tasks()).every(task => task.status !== 'running'))
+  const methods = rt.engineLog().filter(entry => entry.direction === 'in').map(entry => entry.message.method)
+  assert.ok(methods.includes('task/cancel'))
+  assert.ok(methods.includes('subagent/cancel'))
+})

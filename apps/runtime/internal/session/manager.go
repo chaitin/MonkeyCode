@@ -2712,6 +2712,59 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	return err
 }
 
+// StopForArchive 把归档当作会话级停止：暂停队列、终止当前轮次，并停止它启动的后台命令和子代理。
+func (m *Manager) StopForArchive(ctx context.Context, id string) error {
+	if err := m.Cancel(ctx, id); err != nil {
+		return err
+	}
+	s, err := m.must(id)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	active := isActive(s)
+	tasks := []store.Task{}
+	if s.stored.Tasks != nil {
+		for _, task := range *s.stored.Tasks {
+			if task.Status == "running" && (task.Type == "process" || task.Background) {
+				tasks = append(tasks, task)
+			}
+		}
+	}
+	m.mu.Unlock()
+	if active {
+		for _, task := range tasks {
+			var stopErr error
+			if task.Type == "process" {
+				_, stopErr = m.deps.Engine.CancelTask(ctx, id, task.ID)
+			} else if task.AgentID != "" {
+				_, stopErr = m.deps.Engine.CancelSubagent(ctx, id, task.AgentID)
+			}
+			if stopErr != nil {
+				var rpcErr *engine.RPCError
+				if errors.As(stopErr, &rpcErr) {
+					return &jsonrpc.Error{Code: rpcErr.Code, Message: rpcErr.Message}
+				}
+				return stopErr
+			}
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !stopAllTasks(s.stored, time.Now().UnixMilli()) {
+		return nil
+	}
+	for _, task := range tasks {
+		if task.Type == "agent" && task.SessionID != "" {
+			if child := m.sessions[task.SessionID]; child != nil {
+				m.finishChild(child, "interrupted", "")
+			}
+		}
+	}
+	m.writeState(s, store.StatePatch{"tasks": tasksOf(s.stored)}, false)
+	return nil
+}
+
 func (m *Manager) cancelChild(ctx context.Context, child *LiveSession) error {
 	m.mu.Lock()
 	parent := m.sessions[child.stored.Parent.SessionID]
