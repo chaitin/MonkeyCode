@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +31,31 @@ func TestStatMissing(t *testing.T) {
 	}
 	if info.Exists {
 		t.Fatalf("expected missing, got %+v", info)
+	}
+}
+
+func TestStatZeroByteAlwaysHasFingerprint(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "empty.txt")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Stat(root, root, "empty.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Exists || info.Size != 0 {
+		t.Fatalf("unexpected stat: %+v", info)
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"size":0`) {
+		t.Fatalf("size omitted for existing empty file: %s", data)
+	}
+	if !strings.Contains(string(data), `"mtimeMs":`) {
+		t.Fatalf("mtimeMs omitted for existing empty file: %s", data)
 	}
 }
 

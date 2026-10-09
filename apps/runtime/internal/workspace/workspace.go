@@ -258,8 +258,8 @@ func Read(originalCwd, root, input string) (*Preview, error) {
 type StatInfo struct {
 	Path    string `json:"path"`
 	Exists  bool   `json:"exists"`
-	Size    int64  `json:"size,omitempty"`
-	MtimeMs int64  `json:"mtimeMs,omitempty"`
+	Size    int64  `json:"size"`
+	MtimeMs int64  `json:"mtimeMs"`
 }
 
 // Stat 复用 Read 的路径校验，只回大小与修改时间；文件不在、不是常规文件或被拒绝时 exists 为假。
@@ -277,15 +277,7 @@ func Stat(originalCwd, root, input string) (*StatInfo, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return &StatInfo{Path: path, Exists: false}, nil
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return &StatInfo{Path: path, Exists: false}, nil
-	}
-	realInfo, err := os.Stat(real)
-	if err != nil {
-		return &StatInfo{Path: path, Exists: false}, nil
-	}
-	return &StatInfo{Path: path, Exists: true, Size: realInfo.Size(), MtimeMs: realInfo.ModTime().UnixMilli()}, nil
+	return &StatInfo{Path: path, Exists: true, Size: info.Size(), MtimeMs: info.ModTime().UnixMilli()}, nil
 }
 
 // GitResult 是一次 git 调用的输出。
