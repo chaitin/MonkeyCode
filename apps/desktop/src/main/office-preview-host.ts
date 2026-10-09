@@ -1,0 +1,213 @@
+import { createReadStream, createWriteStream } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import * as http from 'node:http'
+import * as https from 'node:https'
+import { basename, extname, join } from 'node:path'
+import { app, session, WebContentsView, type BrowserWindow } from 'electron'
+import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { runtimeRequest } from './runtime'
+import { forwardHotkey } from './hotkeys'
+import { cacheGet, cachePut } from './office-preview-cache'
+import { ensureOfficePreview, officePreviewEndpoint } from './office-preview-server'
+
+// office 预览视图（design §7 §8 §11）：create 先向 runtime 要文件指纹，超过上限或不存在直接失败；
+// 源字节按 path+指纹缓存在 desktop，未命中时经 runtime 签发的 /files 地址流式取回并缓存（命中仍会重传重转）。
+// 随后按预生成 id 拼出预览页地址，后台流式 POST 原始字节给本地预览服务，页面立即加载并等 SSE 转好。
+// 视图隔离复用 html-preview-host 的姿势：独立分区、拒绝权限、跨 origin 导航拦截。
+
+export const MAX_OFFICE_PREVIEW_BYTES = 200 * 1024 * 1024
+export const MAX_OFFICE_PREVIEWS_PER_OWNER = 4
+
+interface StatInfo {
+  path: string
+  exists: boolean
+  size?: number
+  mtimeMs?: number
+}
+
+interface Preview extends WorkspaceScope {
+  owner: BrowserWindow
+  id: string
+  view: WebContentsView
+  visible: boolean
+}
+
+function clientFor(url: URL): typeof http {
+  return url.protocol === 'https:' ? (https as unknown as typeof http) : http
+}
+
+/** 从 runtime 的 /files 地址流式下载到临时文件 */
+function downloadToFile(source: string, dest: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(source)
+    const request = clientFor(target).get(target, response => {
+      if (response.statusCode !== 200) {
+        response.resume()
+        reject(new Error(ErrorCode.previewHttpUnavailable))
+        return
+      }
+      const out = createWriteStream(dest)
+      response.pipe(out)
+      out.on('finish', () => out.close(() => resolve()))
+      out.on('error', reject)
+      response.on('error', reject)
+    })
+    request.on('error', reject)
+  })
+}
+
+/** 后台把源字节 POST 给预览服务；失败按无事发生处理（页面会用 SSE 报错） */
+function streamPostToPreview(baseUrl: string, token: string, id: string, file: string, filename: string): Promise<void> {
+  return new Promise(resolve => {
+    const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
+    const request = clientFor(target).request(target, { method: 'POST', headers: { 'x-filename': filename, 'content-type': 'application/octet-stream' } }, response => response.resume())
+    request.on('error', () => resolve())
+    request.on('close', () => resolve())
+    const source = createReadStream(file)
+    source.on('error', () => { request.destroy(); resolve() })
+    source.pipe(request)
+  })
+}
+
+/** 显式释放 server 会话；best-effort，失败不影响本地视图清理 */
+function releaseSession(baseUrl: string, token: string, id: string): Promise<void> {
+  return new Promise(resolve => {
+    const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
+    const request = clientFor(target).request(target, { method: 'DELETE' }, response => { response.resume(); resolve() })
+    request.on('error', resolve)
+    request.end()
+  })
+}
+
+/** office 预览视图与 create 流程；与 HtmlPreviewHost 同构，但 create 返回预览页地址而非自建来源 */
+export class OfficePreviewHost {
+  private views = new Map<string, Preview>()
+  private partitions = new Set<string>()
+
+  private isolated(accountId: string) {
+    const partition = 'persist:monkeyai-office-' + accountId
+    const isolated = session.fromPartition(partition)
+    if (!this.partitions.has(partition)) {
+      isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
+      isolated.setPermissionCheckHandler(() => false)
+      this.partitions.add(partition)
+    }
+    return isolated
+  }
+
+  /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
+  private evict(owner: BrowserWindow): void {
+    while (true) {
+      const owned = [...this.views].filter(([, preview]) => preview.owner === owner)
+      if (owned.length < MAX_OFFICE_PREVIEWS_PER_OWNER) return
+      const victim = owned.find(([, preview]) => !preview.visible) ?? owned[0]!
+      this.revoke(owner, victim[0])
+    }
+  }
+
+  private allowed(origin: string, target: string | undefined): boolean {
+    if (!target) return false
+    try { return new URL(target).origin === origin } catch { return false }
+  }
+
+  async create(owner: BrowserWindow, scope: WorkspaceScope, path: string): Promise<{ id: string; url: string }> {
+    this.evict(owner)
+    const stat = await runtimeRequest<StatInfo>(M.workspaceStat.name, { sessionId: scope.sessionId, path })
+    if (!stat?.exists) throw new Error(ErrorCode.invalidPath)
+    if ((stat.size ?? 0) > MAX_OFFICE_PREVIEW_BYTES) throw new Error(ErrorCode.previewTooLarge)
+    const fingerprint = `${stat.size}:${stat.mtimeMs}`
+    let source = cacheGet(path, fingerprint)
+    if (!source) {
+      const { url } = await runtimeRequest<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path })
+      source = join(app.getPath('temp'), `monkeyai-office-${randomUUID()}${extname(path)}`)
+      await downloadToFile(url, source)
+      cachePut(path, fingerprint, source)
+    }
+    const { baseUrl, token } = await ensureOfficePreview()
+    const id = randomUUID().replace(/-/g, '')
+    const url = `${baseUrl}/p/${id}?t=${token}`
+    const origin = new URL(baseUrl).origin
+    const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
+    const preview: Preview = { ...scope, owner, id, view, visible: false }
+    this.views.set(url, preview)
+    owner.contentView.addChildView(view)
+    view.setVisible(false)
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    view.webContents.on('before-input-event', (event, input) => { if (forwardHotkey(owner, input)) event.preventDefault() })
+    view.webContents.on('will-navigate', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
+    view.webContents.on('will-frame-navigate', event => { if (!this.allowed(origin, (event as { url?: string }).url)) event.preventDefault() })
+    view.webContents.on('will-redirect', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
+    void streamPostToPreview(baseUrl, token, id, source, basename(path))
+    try {
+      await view.webContents.loadURL(url)
+      return { id, url }
+    } catch (error) {
+      this.revoke(owner, url)
+      throw error
+    }
+  }
+
+  show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
+    for (const other of this.views.values()) {
+      if (other.owner !== owner || other === preview) continue
+      other.view.setVisible(false)
+      other.visible = false
+    }
+    const zoom = owner.webContents.getZoomFactor()
+    const [width, height] = owner.getContentSize()
+    const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
+    preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
+    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
+    preview.visible = bounds.width > 0 && bounds.height > 0
+    preview.view.setVisible(preview.visible)
+    if (preview.visible) preview.view.webContents.focus()
+  }
+
+  hide(owner: BrowserWindow, url: string): void {
+    const preview = this.views.get(url)
+    if (preview?.owner === owner) {
+      preview.view.setVisible(false)
+      preview.visible = false
+    }
+  }
+
+  async capture(owner: BrowserWindow, url: string): Promise<string> {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
+    const image = await preview.view.webContents.capturePage()
+    if (image.isEmpty()) throw new Error(ErrorCode.officePreviewUnavailable)
+    return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+  }
+
+  revoke(owner: BrowserWindow, url: string): void {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner) return
+    this.views.delete(url)
+    if (!owner.isDestroyed()) owner.contentView.removeChildView(preview.view)
+    if (!preview.view.webContents.isDestroyed()) preview.view.webContents.close({ waitForBeforeUnload: false })
+    const endpoint = officePreviewEndpoint()
+    if (endpoint) void releaseSession(endpoint.baseUrl, endpoint.token, preview.id)
+  }
+
+  release(accountId?: string, sessionId?: string, ownerId?: number): void {
+    for (const [url, preview] of this.views) {
+      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.owner.id !== ownerId)) continue
+      this.revoke(preview.owner, url)
+    }
+  }
+
+  retainAccount(accountId: string | null): void {
+    for (const [url, preview] of this.views) if (preview.accountId !== accountId) this.revoke(preview.owner, url)
+  }
+
+  async removeAccount(accountId: string): Promise<void> {
+    this.release(accountId)
+    const isolated = this.isolated(accountId)
+    await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
+  }
+}

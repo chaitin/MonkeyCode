@@ -1,0 +1,208 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Readable, Writable } from 'node:stream'
+import { createRequire } from 'node:module'
+import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// office 预览视图与 create 流程：stat 指纹 → 大小检测 → 源字节缓存 → 拉取 → ensureOfficePreview → 后台上传 → 登记视图。
+// 视图安全姿势与 html-preview-host 同款：独立分区、拒绝权限、跨 origin 导航拦截。
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const settle = async () => { for (let i = 0; i < 4; i++) await tick() }
+
+function loadModule(path, dependencies = {}) {
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  return module.exports
+}
+
+function httpMock() {
+  const gets = [], posts = [], deletes = []
+  class Req extends Writable {
+    constructor() { super(); this.chunks = [] }
+    _write(chunk, _enc, cb) { this.chunks.push(Buffer.from(chunk)); cb() }
+  }
+  const client = {
+    get(url, cb) {
+      gets.push(String(url))
+      const request = new Req()
+      const response = Readable.from([Buffer.from('source-bytes')])
+      response.statusCode = 200
+      queueMicrotask(() => cb(response))
+      return request
+    },
+    request(url, options, cb) {
+      const request = new Req()
+      if (options.method === 'POST') posts.push({ url: String(url), options, request })
+      if (options.method === 'DELETE') deletes.push(String(url))
+      const response = Readable.from([])
+      queueMicrotask(() => { if (cb) cb(response); if (options.method === 'DELETE') request.emit('close') })
+      return request
+    },
+  }
+  return { client, gets, posts, deletes }
+}
+
+function fixture() {
+  const views = []
+  class WebContentsView {
+    constructor(options) {
+      this.options = options
+      this.visible = null
+      this.bounds = null
+      this.destroyed = false
+      this.listeners = {}
+      views.push(this)
+      const view = this
+      this.webContents = {
+        isDestroyed: () => view.destroyed,
+        setWindowOpenHandler: handler => { view.windowOpen = handler },
+        on: (name, listener) => { view.listeners[name] = listener },
+        loadURL: async () => {},
+        focus() {},
+        close: () => { view.destroyed = true },
+        capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+      }
+    }
+    setVisible(value) { this.visible = value }
+    setBounds(value) { this.bounds = value }
+    setBorderRadius(value) { this.radius = value }
+  }
+  const partitions = new Map()
+  const session = {
+    fromPartition: name => {
+      if (!partitions.has(name)) partitions.set(name, { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} })
+      return partitions.get(name)
+    },
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'office-host-'))
+  const runtimeCalls = []
+  const stat = { current: { path: '/a.docx', exists: true, size: 1024, mtimeMs: 111 } }
+  const link = { url: 'http://127.0.0.1:9000/files/grant/a.docx' }
+  const runtimeRequest = async (method, params) => {
+    runtimeCalls.push({ method, params })
+    if (method === '_monkeyai/workspace/stat') return stat.current
+    if (method === '_monkeyai/workspace/link') return link
+    throw new Error('unexpected method ' + method)
+  }
+  const endpoint = { baseUrl: 'http://127.0.0.1:54321', token: 'tok' }
+  const cache = loadModule(join(desktop, 'office-preview-cache.ts'))
+  const http = httpMock()
+  const module = loadModule(join(desktop, 'office-preview-host.ts'), {
+    electron: { WebContentsView, session, app: { getPath: () => dir } },
+    './runtime': { runtimeRequest },
+    './office-preview-server': { ensureOfficePreview: async () => endpoint, officePreviewEndpoint: () => endpoint },
+    './office-preview-cache': cache,
+    './hotkeys': { forwardHotkey: () => false },
+    'node:http': http.client,
+    'node:https': http.client,
+  })
+  const owner = () => {
+    const added = [], removed = []
+    return { id: 1, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }
+  }
+  const srcFile = () => { const path = join(dir, 'cached.bin'); writeFileSync(path, 'cached-bytes'); return path }
+  return { module, views, owner, runtimeCalls, stat, link, endpoint, http, cache, dir, srcFile, partitions }
+}
+
+const scope = { accountId: 'account-a', sessionId: 'session-a' }
+
+test('a cache miss pulls the linked /files URL, caches it, uploads it, and returns the preview URL', async () => {
+  const f = fixture()
+  const host = new f.module.OfficePreviewHost()
+  const result = await host.create(f.owner(), scope, '/a.docx')
+  assert.deepEqual(f.runtimeCalls.map(call => call.method), ['_monkeyai/workspace/stat', '_monkeyai/workspace/link'])
+  assert.deepEqual(f.runtimeCalls[0].params, { sessionId: 'session-a', path: '/a.docx' })
+  assert.equal(f.http.gets.length, 1)
+  assert.match(result.url, /^http:\/\/127\.0\.0\.1:54321\/p\/[a-f0-9]{32}\?t=tok$/)
+  assert.match(result.id, /^[a-f0-9]{32}$/)
+  await settle()
+  assert.equal(f.http.posts.length, 1, 'the source is uploaded in the background')
+  assert.equal(f.http.posts[0].options.headers['x-filename'], 'a.docx')
+})
+
+test('a fresh cache hit skips the runtime /files link and the download', async () => {
+  const f = fixture()
+  const temp = f.srcFile()
+  f.cache.cachePut('/a.docx', '1024:111', temp)
+  const host = new f.module.OfficePreviewHost()
+  await host.create(f.owner(), scope, '/a.docx')
+  assert.deepEqual(f.runtimeCalls.map(call => call.method), ['_monkeyai/workspace/stat'])
+  assert.equal(f.http.gets.length, 0)
+  await settle()
+  assert.equal(f.http.posts.length, 1)
+})
+
+test('rejects files over the 200 MiB cap before touching the cache or the server', async () => {
+  const f = fixture()
+  f.stat.current = { path: '/big.docx', exists: true, size: 200 * 1024 * 1024 + 1, mtimeMs: 1 }
+  const host = new f.module.OfficePreviewHost()
+  await assert.rejects(host.create(f.owner(), scope, '/big.docx'), error => error.message === 'preview_too_large')
+  assert.deepEqual(f.runtimeCalls.map(call => call.method), ['_monkeyai/workspace/stat'])
+  assert.equal(f.http.gets.length, 0)
+  assert.equal(f.views.length, 0)
+})
+
+test('rejects a file that does not exist', async () => {
+  const f = fixture()
+  f.stat.current = { path: '/gone.docx', exists: false, size: 0, mtimeMs: 0 }
+  const host = new f.module.OfficePreviewHost()
+  await assert.rejects(host.create(f.owner(), scope, '/gone.docx'), error => error.message === 'invalid_path')
+  assert.equal(f.views.length, 0)
+})
+
+test('the preview view is isolated, denies windows, and only navigates to the preview server origin', async () => {
+  const f = fixture()
+  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const host = new f.module.OfficePreviewHost()
+  const { url } = await host.create(f.owner(), scope, '/a.docx')
+  const view = f.views[0]
+  assert.equal(view.options.webPreferences.sandbox, true)
+  assert.equal(view.options.webPreferences.contextIsolation, true)
+  assert.equal(view.options.webPreferences.nodeIntegration, false)
+  assert.equal(view.options.webPreferences.session, f.partitions.get('persist:monkeyai-office-account-a'))
+  assert.deepEqual(view.windowOpen({ url: 'https://evil.example' }), { action: 'deny' })
+
+  const navigate = target => { let prevented = false; view.listeners['will-navigate']({ preventDefault: () => { prevented = true } }, target); return prevented }
+  assert.equal(navigate('https://evil.example/'), true, 'cross-origin navigation is blocked')
+  assert.equal(navigate(url), false, 'the preview page itself is allowed')
+
+  const frame = target => { let prevented = false; view.listeners['will-frame-navigate']({ url: target, preventDefault: () => { prevented = true } }); return prevented }
+  assert.equal(frame('http://127.0.0.1:9999/x'), true)
+  assert.equal(frame('http://127.0.0.1:54321/p/x/doc?t=tok'), false)
+})
+
+test('revoke closes the view and best-effort releases the server session', async () => {
+  const f = fixture()
+  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const owner = f.owner()
+  const host = new f.module.OfficePreviewHost()
+  const { url } = await host.create(owner, scope, '/a.docx')
+  assert.equal(owner.added.length, 1)
+  host.revoke(owner, url)
+  assert.equal(owner.removed.length, 1)
+  assert.equal(f.views[0].destroyed, true)
+  await settle()
+  assert.equal(f.http.deletes.length, 1)
+  assert.match(f.http.deletes[0], /\/p\/[a-f0-9]{32}\?t=tok$/)
+})
+
+test('a window keeps at most the per-owner limit and evicts the oldest hidden view', async () => {
+  const f = fixture()
+  const owner = f.owner()
+  const host = new f.module.OfficePreviewHost()
+  const limit = f.module.MAX_OFFICE_PREVIEWS_PER_OWNER
+  for (let i = 0; i < limit; i++) f.cache.cachePut(`/f${i}.docx`, '1:1', f.srcFile())
+  for (let i = 0; i < limit; i++) await host.create(owner, scope, `/f${i}.docx`)
+  assert.equal(f.views.length, limit)
+  await host.create(owner, scope, '/extra.docx')
+  assert.equal(f.views.length, limit + 1)
+  assert.equal(f.views[0].destroyed, true, 'the oldest hidden preview is evicted')
+})
