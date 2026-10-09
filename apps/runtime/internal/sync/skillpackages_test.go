@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 SkillPackages、ZIP 夹具和 HTTP 替身。
+ * [OUTPUT]: 验证下载合并、授权隔离、包校验和缓存迁移。
+ * [POS]: sync 技能包生命周期测试，并提供资源目录测试夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package sync
 
 import (

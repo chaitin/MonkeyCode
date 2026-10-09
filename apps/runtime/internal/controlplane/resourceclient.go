@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
+ * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口。
+ * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package controlplane
 
 import (

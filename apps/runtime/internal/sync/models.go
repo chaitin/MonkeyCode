@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
+ * [OUTPUT]: 提供个人模型读写、用户搜索和模型共享接口。
+ * [POS]: sync 的模型写入边界，修改后等待并刷新内存目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package sync
 
 import (

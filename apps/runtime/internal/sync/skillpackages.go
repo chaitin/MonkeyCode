@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖控制面下载、store ZIP 读取和本机文件系统。
+ * [OUTPUT]: 提供技能包准备、状态通知和缓存回收接口。
+ * [POS]: sync 的按需下载队列，按授权上下文和摘要隔离缓存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package sync
 
 import (

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
+ * [OUTPUT]: 提供配置同步、模型视图、网关密钥和同步状态。
+ * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package sync 把控制面的目录同步到内存：模型目录与网关调用密钥（ConfigSync），账号资源目录（ResourceSync）。
 // 配置目录只在内存中；个人模型增删改同步请求服务端，没有本地模型库或待上传队列。
 package sync

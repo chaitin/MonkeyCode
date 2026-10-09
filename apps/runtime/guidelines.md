@@ -18,5 +18,6 @@
 - [internal/reporting/guidelines.md](internal/reporting/guidelines.md)
 - [internal/session/guidelines.md](internal/session/guidelines.md)
 - [internal/store/guidelines.md](internal/store/guidelines.md)
+- [internal/sync/guidelines.md](internal/sync/guidelines.md)
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖技能元信息解析、UTF-8 解码和文件 URL 转换。
+ * [OUTPUT]: 验证 YAML 语义、损坏编码和平台路径边界。
+ * [POS]: store 技能导入基础转换的回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package store
 
 import (

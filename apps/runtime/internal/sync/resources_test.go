@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ResourceSync 和技能包 HTTP 测试夹具。
+ * [OUTPUT]: 验证目录缓存、按需准备、撤权和失效描述符重试。
+ * [POS]: sync 资源目录与技能下载协作的回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package sync
 
 import (

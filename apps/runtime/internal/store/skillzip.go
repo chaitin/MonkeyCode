@@ -1,0 +1,199 @@
+/**
+ * [INPUT]: 依赖 archive/zip、CRC 校验、本机文件读取和技能包限额。
+ * [OUTPUT]: 提供原包校验、规范化文件读取和有界 ZIP 重写。
+ * [POS]: 本机导入按普通文件计数；上传另按全部条目限额，标准包不重写。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+package store
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"os"
+	"path"
+	"strings"
+)
+
+type skillZip struct {
+	data    []byte
+	archive *zip.Reader
+	names   []string
+	entries []ZipEntry
+	changed bool
+}
+
+// readSkillZip 先校验原包，再提供规范化文件；本机读取不经过 ZIP 重写。
+func readSkillZip(file string) (*skillZip, error) {
+	source, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	data, err := io.ReadAll(io.LimitReader(source, skillMaxPackage+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > skillMaxPackage {
+		return nil, errors.New("Skill ZIP exceeds 20 MiB")
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	// 严格 ZIP 模式拒绝所有反斜杠。保留读取结果，按下面的统一规则校验。
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		return nil, err
+	}
+	result := &skillZip{data: data, archive: archive, names: make([]string, len(archive.File))}
+	if err := result.validateHeaders(); err != nil {
+		return nil, err
+	}
+	if err := result.readEntries(); err != nil {
+		return nil, err
+	}
+	if !hasManifestEntry(result.entries) {
+		return nil, errors.New("Skill ZIP has no SKILL.md")
+	}
+	return result, nil
+}
+
+// validateHeaders 只记录规范化名称，不修改供完整性校验读取的原始条目。
+func (z *skillZip) validateHeaders() error {
+	seen := make(map[string]bool, len(z.archive.File))
+	files := 0
+	var expanded uint64
+	for i, file := range z.archive.File {
+		name := strings.ReplaceAll(file.Name, `\`, "/")
+		if file.FileInfo().IsDir() && !strings.HasSuffix(name, "/") {
+			name += "/"
+		}
+		key := strings.TrimSuffix(name, "/")
+		if key == "" || strings.ContainsAny(key, "\x00:") || path.IsAbs(key) || path.Clean(key) != key || key == ".." || strings.HasPrefix(key, "../") {
+			return errors.New("Skill packages cannot include unsafe paths")
+		}
+		if file.Mode()&os.ModeSymlink != 0 {
+			return errors.New("Skill packages cannot include symbolic links")
+		}
+		if !file.Mode().IsRegular() && !file.FileInfo().IsDir() {
+			return errors.New("Skill packages can only include regular files")
+		}
+		if seen[key] {
+			return errors.New("Skill packages cannot include duplicate paths")
+		}
+		seen[key] = true
+		if file.Flags&1 != 0 {
+			return errors.New("Encrypted ZIP packages are not supported")
+		}
+		if file.Method != zip.Store && file.Method != zip.Deflate {
+			return fmt.Errorf("unsupported zip method %d for %s", file.Method, file.Name)
+		}
+		if strings.HasSuffix(name, "/") {
+			if file.UncompressedSize64 != 0 {
+				return errors.New("Skill packages cannot include non-empty directories")
+			}
+		} else {
+			files++
+			if files > skillMaxFiles {
+				return errors.New("Too many files in ZIP")
+			}
+		}
+		if file.UncompressedSize64 > uint64(skillMaxContent)-expanded {
+			return errors.New("ZIP contents exceed the size limit")
+		}
+		expanded += file.UncompressedSize64
+		z.names[i] = name
+		z.changed = z.changed || name != file.Name
+	}
+	return nil
+}
+
+func (z *skillZip) readEntries() error {
+	var expanded int64
+	for i, file := range z.archive.File {
+		directory := strings.HasSuffix(z.names[i], "/")
+		limit := int64(skillMaxContent) - expanded
+		if directory {
+			limit = 0
+		}
+		// 标准库对以 / 结尾的目录直接返回 EOF；去掉后缀以校验原始负载和描述符。
+		original := *file
+		original.Name = strings.TrimSuffix(original.Name, "/")
+		reader, err := original.Open()
+		if err != nil {
+			return err
+		}
+		content, err := io.ReadAll(io.LimitReader(reader, limit+1))
+		reader.Close()
+		if err != nil {
+			return err
+		}
+		if int64(len(content)) > limit {
+			return errors.New("ZIP contents exceed the size limit")
+		}
+		// CRC 为 0 也必须校验；标准库在无数据描述符时会跳过该值。
+		if crc32.ChecksumIEEE(content) != file.CRC32 {
+			return zip.ErrChecksum
+		}
+		if !directory {
+			expanded += int64(len(content))
+			z.entries = append(z.entries, ZipEntry{Name: utf8Lossy([]byte(z.names[i])), Data: content})
+		}
+	}
+	return nil
+}
+
+func (z *skillZip) packageBytes() ([]byte, error) {
+	// 服务端限额包含目录；本机读取仅在 validateHeaders 中计算普通文件。
+	if len(z.archive.File) > skillMaxFiles {
+		return nil, errors.New("Too many files in ZIP")
+	}
+	if !z.changed {
+		return z.data, nil
+	}
+	var buffer bytes.Buffer
+	if err := z.writeTo(&buffer); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+func (z *skillZip) writeTo(out io.Writer) error {
+	w := zip.NewWriter(&skillZipWriter{out: out, remaining: skillMaxPackage})
+	if err := w.SetComment(z.archive.Comment); err != nil {
+		return err
+	}
+	for i, file := range z.archive.File {
+		if strings.HasSuffix(z.names[i], "/") {
+			// 目录负载已验证为空；允许空 deflate 流转换为标准目录条目。
+			header := file.FileHeader
+			header.Name = z.names[i]
+			if _, err := w.CreateHeader(&header); err != nil {
+				return err
+			}
+			continue
+		}
+		// 原始内容和描述符已校验；仅改名称，保留压缩数据、权限和 CRC。
+		renamed := *file
+		renamed.Name = z.names[i]
+		if err := w.Copy(&renamed); err != nil {
+			return err
+		}
+	}
+	return w.Close()
+}
+
+type skillZipWriter struct {
+	out       io.Writer
+	remaining int
+}
+
+// Write 在分配输出缓冲区之前执行限额；文件数据和中央目录共用同一预算。
+func (w *skillZipWriter) Write(data []byte) (int, error) {
+	if len(data) > w.remaining {
+		return 0, errors.New("Skill ZIP exceeds 20 MiB")
+	}
+	n, err := w.out.Write(data)
+	w.remaining -= n
+	return n, err
+}

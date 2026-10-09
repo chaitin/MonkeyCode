@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖控制面分页目录、store 和 SkillPackages。
+ * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口。
+ * [POS]: sync 的资源投影，目录刷新与技能包下载分离。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package sync
 
 import (

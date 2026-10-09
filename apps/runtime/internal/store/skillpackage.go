@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机文件系统、skillzip 路径规范化和 YAML 元信息。
+ * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹。
+ * [POS]: store 的技能导入边界，供资源上传和本机技能配置共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package store
 
 import (
@@ -23,8 +29,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 技能包（与 store/skill-package.ts、store/skill-import.ts、store/zip.ts 对应）：读本机 ZIP 或目录、打包上传、
-// 导入前的发现与校验。zip 读取只认中央目录，支持 stored / deflate；技能包由服务端生成，不处理 zip64 和加密。
+// 技能包：读取本机 ZIP 或目录、打包上传、发现来源并校验元信息。
+// 本机 ZIP 由 skillzip.go 规范化路径；ReadZip 支持 stored / deflate，不处理 zip64 和加密。
 
 const (
 	skillMaxPackage  = 20 * 1024 * 1024
@@ -397,7 +403,7 @@ func readSkillFolder(root string) ([]ZipEntry, error) {
 	return nil, errors.New("Select a folder containing SKILL.md")
 }
 
-// ReadSkillEntries 读取技能包的全部文件：ZIP 直接解包，目录逐个读取，不经过压缩往返。
+// ReadSkillEntries 校验原包并返回规范化路径的普通文件；本机读取不重写 ZIP。
 func ReadSkillEntries(value string) ([]ZipEntry, error) {
 	resolved, err := skillPath(value)
 	if err != nil {
@@ -411,18 +417,11 @@ func ReadSkillEntries(value string) ([]ZipEntry, error) {
 		if info.Size() > skillMaxPackage {
 			return nil, errors.New("Skill ZIP exceeds 20 MiB")
 		}
-		data, err := os.ReadFile(resolved)
+		archive, err := readSkillZip(resolved)
 		if err != nil {
 			return nil, err
 		}
-		entries, err := ReadZip(data, skillMaxFiles, skillMaxContent)
-		if err != nil {
-			return nil, err
-		}
-		if !hasManifestEntry(entries) {
-			return nil, errors.New("Skill ZIP has no SKILL.md")
-		}
-		return entries, nil
+		return archive.entries, nil
 	}
 	if !info.IsDir() {
 		return nil, errors.New("Select a skill ZIP or folder")
@@ -430,7 +429,7 @@ func ReadSkillEntries(value string) ([]ZipEntry, error) {
 	return readSkillFolder(resolved)
 }
 
-// ReadSkillPackage 给出可上传的 ZIP 字节：ZIP 原样，目录打成包。
+// ReadSkillPackage 给出可上传的 ZIP 字节；规范化反斜杠路径，标准 ZIP 原样，目录打包。
 func ReadSkillPackage(value string) ([]byte, error) {
 	resolved, err := skillPath(value)
 	if err != nil {
@@ -444,18 +443,11 @@ func ReadSkillPackage(value string) ([]byte, error) {
 		if info.Size() > skillMaxPackage {
 			return nil, errors.New("Skill ZIP exceeds 20 MiB")
 		}
-		data, err := os.ReadFile(resolved)
+		archive, err := readSkillZip(resolved)
 		if err != nil {
 			return nil, err
 		}
-		entries, err := ReadZip(data, skillMaxFiles, skillMaxContent)
-		if err != nil {
-			return nil, err
-		}
-		if !hasManifestEntry(entries) {
-			return nil, errors.New("Skill ZIP has no SKILL.md")
-		}
-		return data, nil
+		return archive.packageBytes()
 	}
 	if !info.IsDir() {
 		return nil, errors.New("Select a skill ZIP or folder")
