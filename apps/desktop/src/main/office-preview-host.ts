@@ -34,6 +34,13 @@ interface Preview extends WorkspaceScope {
   visible: boolean
 }
 
+/** 一次后台上传的句柄；revoke 时据此中止还在飞行的 POST 与读流 */
+interface Upload {
+  controller: AbortController
+  request?: http.ClientRequest
+  source?: ReturnType<typeof createReadStream>
+}
+
 function clientFor(url: URL): typeof http {
   return url.protocol === 'https:' ? (https as unknown as typeof http) : http
 }
@@ -58,15 +65,20 @@ function downloadToFile(source: string, dest: string): Promise<void> {
   })
 }
 
-/** 后台把源字节 POST 给预览服务；失败按无事发生处理（页面会用 SSE 报错） */
-function streamPostToPreview(baseUrl: string, token: string, id: string, file: string, filename: string): Promise<void> {
+/** 后台把源字节 POST 给预览服务；失败按无事发生处理（页面会用 SSE 报错）。upload 上的句柄可被 revoke 中止 */
+function streamPostToPreview(baseUrl: string, token: string, id: string, file: string, filename: string, upload: Upload): Promise<void> {
   return new Promise(resolve => {
     const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
+    let done = false
+    const finish = () => { if (!done) { done = true; resolve() } }
     const request = clientFor(target).request(target, { method: 'POST', headers: { 'x-filename': filename, 'content-type': 'application/octet-stream' } }, response => response.resume())
-    request.on('error', () => resolve())
-    request.on('close', () => resolve())
     const source = createReadStream(file)
-    source.on('error', () => { request.destroy(); resolve() })
+    upload.request = request
+    upload.source = source
+    upload.controller.signal.addEventListener('abort', () => { source.destroy(); request.destroy() }, { once: true })
+    request.on('error', finish)
+    request.on('close', finish)
+    source.on('error', () => { request.destroy(); finish() })
     source.pipe(request)
   })
 }
@@ -85,6 +97,7 @@ function releaseSession(baseUrl: string, token: string, id: string): Promise<voi
 export class OfficePreviewHost {
   private views = new Map<string, Preview>()
   private partitions = new Set<string>()
+  private uploads = new Map<string, Upload>()
 
   private isolated(accountId: string) {
     const partition = 'persist:monkeyai-office-' + accountId
@@ -139,7 +152,11 @@ export class OfficePreviewHost {
     view.webContents.on('will-navigate', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
     view.webContents.on('will-frame-navigate', event => { if (!this.allowed(origin, (event as { url?: string }).url)) event.preventDefault() })
     view.webContents.on('will-redirect', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
-    void streamPostToPreview(baseUrl, token, id, source, basename(path))
+    const upload: Upload = { controller: new AbortController() }
+    this.uploads.set(id, upload)
+    void streamPostToPreview(baseUrl, token, id, source, basename(path), upload).finally(() => {
+      if (this.uploads.get(id) === upload) this.uploads.delete(id)
+    })
     try {
       await view.webContents.loadURL(url)
       return { id, url }
@@ -188,6 +205,14 @@ export class OfficePreviewHost {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner) return
     this.views.delete(url)
+    // 先中断后台上传：POST 可能还在往已经不要的会话里写字节。
+    const upload = this.uploads.get(preview.id)
+    if (upload) {
+      this.uploads.delete(preview.id)
+      upload.controller.abort()
+      upload.source?.destroy()
+      upload.request?.destroy()
+    }
     if (!owner.isDestroyed()) owner.contentView.removeChildView(preview.view)
     if (!preview.view.webContents.isDestroyed()) preview.view.webContents.close({ waitForBeforeUnload: false })
     const endpoint = officePreviewEndpoint()

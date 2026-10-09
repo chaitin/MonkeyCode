@@ -194,6 +194,20 @@ test('revoke closes the view and best-effort releases the server session', async
   assert.match(f.http.deletes[0], /\/p\/[a-f0-9]{32}\?t=tok$/)
 })
 
+test('revoke aborts the in-flight upload instead of leaving an orphaned POST', async () => {
+  const f = fixture()
+  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const owner = f.owner()
+  const host = new f.module.OfficePreviewHost()
+  const { url } = await host.create(owner, scope, '/a.docx')
+  assert.equal(f.http.posts.length, 1)
+  assert.equal(f.http.posts[0].request.destroyed, false)
+  host.revoke(owner, url)
+  assert.equal(f.http.posts[0].request.destroyed, true, 'the in-flight POST is destroyed on revoke')
+  await settle()
+  assert.equal(f.http.deletes.length, 1, 'the session is still released')
+})
+
 test('a window keeps at most the per-owner limit and evicts the oldest hidden view', async () => {
   const f = fixture()
   const owner = f.owner()
