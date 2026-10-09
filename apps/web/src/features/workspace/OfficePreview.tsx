@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { host } from '@/services/host'
 import { OfficePreviewViewport } from './OfficePreviewViewport'
@@ -9,6 +10,7 @@ import './office-preview.css'
 export function OfficePreview({ scope, path }: { scope: WorkspaceScope; path: string }) {
   const { t } = useTranslation()
   const [state, setState] = useState<{ url?: string; error?: boolean } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (host.kind !== 'electron') {
       setState({ error: true })
@@ -29,8 +31,13 @@ export function OfficePreview({ scope, path }: { scope: WorkspaceScope; path: st
       current = false
       if (url) void host.officePreview.revoke(url).catch(() => {})
     }
-  }, [scope.accountId, scope.sessionId, path])
-  if (state?.error) return <div className="file-panel-empty" role="alert">{t('errors.codes.office_preview_unavailable')}</div>
+  }, [scope.accountId, scope.sessionId, path, attempt])
+  if (state?.error) return (
+    <div className="file-panel-empty" role="alert">
+      <p>{t('errors.codes.office_preview_unavailable')}</p>
+      <Button variant="outline" size="sm" onClick={() => { setState(null); setAttempt(value => value + 1) }}>{t('session.retry')}</Button>
+    </div>
+  )
   if (!state?.url) return <div className="file-panel-empty" role="status"><Spinner className="size-4" /></div>
   return <OfficePreviewViewport url={state.url} />
 }

@@ -15,6 +15,7 @@ test('office preview creates a session, hands the url to the viewport, and revok
   const revoked: string[] = []
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/services/host': { host: { kind: 'electron', officePreview: {
       create: async (value: unknown, path: string) => { created.push([value, path]); return { id: 'abc123', url } },
@@ -37,12 +38,45 @@ test('office preview creates a session, hands the url to the viewport, and revok
   }
 })
 
+test('office preview retries create after a failed attempt', async () => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let calls = 0
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@/services/host': { host: { kind: 'electron', officePreview: {
+      create: async () => { calls += 1; if (calls === 1) throw new Error('office_preview_unavailable'); return { id: 'abc123', url } },
+      revoke: async () => {},
+    } } },
+    './OfficePreviewViewport': { OfficePreviewViewport: ({ url }: { url: string }) => React.createElement('div', { 'data-testid': 'office-viewport' }, url) },
+  })
+  const { OfficePreview } = loader.load(loader.source('features/workspace/OfficePreview.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await React.act(async () => root.render(React.createElement(OfficePreview, { scope, path: 'docs/report.docx' })))
+    assert.equal(calls, 1)
+    const retry = container.querySelector<HTMLButtonElement>('[role="alert"] button')
+    assert.ok(retry, 'the error state offers a retry')
+    await React.act(async () => retry.click())
+    assert.equal(calls, 2)
+    assert.equal(container.querySelector('[data-testid="office-viewport"]')?.textContent, url)
+  } finally {
+    await React.act(async () => root.unmount())
+    dom.close()
+  }
+})
+
 test('office preview degrades instead of calling the host when not running in electron', async () => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   let called = false
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/services/host': { host: { kind: 'browser', officePreview: {
       create: async () => { called = true; return { id: 'abc123', url } },
