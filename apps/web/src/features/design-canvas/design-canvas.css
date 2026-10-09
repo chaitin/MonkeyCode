@@ -916,37 +916,44 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-settings-more {
   display: flex;
   width: 100%;
+  height: 34px;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 10px;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
+  padding: 0 10px 0 12px;
+  border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+  border-radius: 9px;
+  background: var(--background);
+  color: var(--foreground);
   cursor: pointer;
   font-size: 13px;
+  text-align: left;
 }
-.design-canvas-settings-more:hover { color: var(--foreground); }
-.design-canvas-settings-more svg { width: 12px; height: 12px; }
+.design-canvas-settings-more:hover,
+.design-canvas-settings-more[aria-expanded='true'] { border-color: color-mix(in oklab, var(--foreground) 34%, var(--border)); }
+.design-canvas-settings-more:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.design-canvas-settings-more svg { width: 12px; height: 12px; color: var(--muted-foreground); transition: transform 120ms ease; }
+.design-canvas-settings-more[aria-expanded='true'] svg { transform: rotate(180deg); }
 .design-canvas-settings-colors {
   display: grid;
   gap: 2px;
   margin-top: 6px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 5px;
+  border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
+  border-radius: 11px;
   background: var(--background);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.08);
 }
 .design-canvas-settings-colors button,
 .design-canvas-settings-colors label {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 34px;
+  padding: 0 9px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -956,7 +963,10 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   text-align: left;
 }
 .design-canvas-settings-colors button:hover,
-.design-canvas-settings-colors label:hover { background: var(--muted); }
+.design-canvas-settings-colors label:hover,
+.design-canvas-settings-colors .is-selected { background: var(--muted); }
+.design-canvas-settings-colors button:focus-visible,
+.design-canvas-settings-colors label:focus-within { outline: 2px solid var(--ring); outline-offset: -2px; }
 .design-canvas-settings-colors i {
   width: 16px;
   height: 16px;
@@ -966,11 +976,15 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-settings-colors input[type='color'] {
   width: 16px;
   height: 16px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
   cursor: pointer;
 }
+.design-canvas-settings-colors input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+.design-canvas-settings-colors input[type='color']::-webkit-color-swatch { border: 0; border-radius: 2px; }
 .design-canvas-settings-colors svg { width: 14px; height: 14px; }
 
 .design-canvas-global-toolbar {
