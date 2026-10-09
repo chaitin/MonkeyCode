@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
@@ -129,6 +129,27 @@ test('a frontend left incomplete by a concurrent build fails packaging instead o
   writeFileSync(join(web, 'assets/index-1s6xy5CH.js'), 'export {}')
   assert.deepEqual(webPayloadProblems(web), [])
   verifyWebPayload(root, target)
+})
+
+test('PPTX exporter resources are required in every packaged platform layout', t => {
+  for (const target of [{ os: 'mac', arch: 'arm64' }, { os: 'win', arch: 'x64' }, { os: 'linux', arch: 'x64' }]) {
+    const root = temporary(t)
+    mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+    writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+    const resources = join(webPayloadDir(join(root, 'apps/desktop/dist'), target), '..')
+    assert.throws(() => verifyPptxPayload(root, target), /缺少 PPTX 导出资源/)
+    for (const file of [
+      'web/pptx-export/dom-to-pptx.bundle.js',
+      'design-expert/skills/ppt-designer/assets/dom-to-pptx.bundle.js.gz',
+      'design-expert/skills/ppt-designer/scripts/editable_export_core.mjs',
+      'design-expert/skills/ppt-designer/scripts/native_chart.mjs',
+    ]) {
+      const path = join(resources, file)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, 'fixture')
+    }
+    verifyPptxPayload(root, target)
+  }
 })
 
 test('a package without the Go runtime for its target is rejected', t => {

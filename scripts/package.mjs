@@ -115,6 +115,21 @@ export function verifyWebPayload(project, target, output = join(project, 'apps/d
   console.log('[package] 前端产物核对通过')
 }
 
+/** PPTX 导出同时依赖 Web 同源引擎和主进程使用的设计专家脚本，两套资源都必须进入各平台安装包。 */
+export function verifyPptxPayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  const required = [
+    join(resources, 'web/pptx-export/dom-to-pptx.bundle.js'),
+    join(resources, 'design-expert/skills/ppt-designer/assets/dom-to-pptx.bundle.js.gz'),
+    join(resources, 'design-expert/skills/ppt-designer/scripts/editable_export_core.mjs'),
+    join(resources, 'design-expert/skills/ppt-designer/scripts/native_chart.mjs'),
+  ]
+  const missing = required.filter(file => !existsSync(file))
+  if (missing.length) throw new Error(`安装包缺少 PPTX 导出资源：\n  ${missing.join('\n  ')}`)
+  console.log('[package] PPTX 导出资源核对通过')
+}
+
 /** Browser control must ship both halves, with matching extension identities. */
 export function verifyBrowserPayload(project, target, output = join(project, 'apps/desktop/dist')) {
   const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -188,6 +203,7 @@ async function main() {
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
   verifyWebPayload(root, target)
+  verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
