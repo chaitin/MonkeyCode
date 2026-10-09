@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HtmlPreviewPages } from '../src/main/html-preview.ts'
+import { MAX_RENDER_BYTES, HtmlPreviewPages } from '../src/main/html-preview.ts'
 
 function fixture() {
   return { pages: new HtmlPreviewPages() }
@@ -44,9 +44,11 @@ test('refresh preserves storage origin while files, accounts and sessions have s
   assert.equal(new URL(restarted.create(1, scope, '/project/game.html', content)).host, new URL(url).host)
 })
 
-test('preview input is bounded in UTF-8 bytes', () => {
+test('interactive preview input stays bounded while offscreen renders accept inlined images', () => {
   const { pages } = fixture()
   assert.throws(() => pages.create(1, scope, '', content), /invalid_html_preview/)
   assert.throws(() => pages.create(1, scope, '/game.html', null), /invalid_html_preview/)
-  assert.throws(() => pages.create(1, scope, '/game.html', '好'.repeat(1024 * 1024)), /invalid_html_preview/)
+  const inlinedImage = '好'.repeat(1024 * 1024)
+  assert.throws(() => pages.create(1, scope, '/game.html', inlinedImage), /invalid_html_preview/)
+  assert.doesNotThrow(() => pages.create(1, scope, '/render.html', inlinedImage, MAX_RENDER_BYTES))
 })

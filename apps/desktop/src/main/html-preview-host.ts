@@ -2,7 +2,7 @@ import { BrowserWindow, WebContentsView, session } from 'electron'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
-import { HTML_PREVIEW_SCHEME, HtmlPreviewPages } from './html-preview'
+import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
 
 interface Preview extends WorkspaceScope {
@@ -115,7 +115,7 @@ export class HtmlPreviewHost {
   /** 隐藏窗口里渲染一页 HTML 并截图；ownerId 只用来归属临时文档（窗口 ID，或能力调用方的固定 ID） */
   async render(ownerId: number, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
     if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
-    const url = this.documents.create(ownerId, scope, path, content)
+    const url = this.documents.create(ownerId, scope, path, content, MAX_RENDER_BYTES)
     const renderer = new BrowserWindow({
       show: false,
       frame: false,
