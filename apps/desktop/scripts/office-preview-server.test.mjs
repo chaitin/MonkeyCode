@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,7 +23,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture() {
+function fixture(binPath = '/bin/office-preview-server') {
   const children = []
   class Child extends EventEmitter {
     stdout = new EventEmitter()
@@ -40,7 +41,7 @@ function fixture() {
     electron: { app: { on: (name, handler) => appEvents.set(name, handler) } },
     'node:child_process': childProcess,
     './restart-policy': loadModule(join(desktop, 'restart-policy.ts')),
-    './runtime-bin': { officePreviewBin: () => '/bin/office-preview-server' },
+    './runtime-bin': { officePreviewBin: () => binPath },
   })
   return { module, children, appEvents }
 }
@@ -92,6 +93,33 @@ test('ready resets the backoff, an exit rejects the pending wait, and stop is fi
   t.mock.timers.tick(120_000)
   await settle()
   assert.equal(f.children.length, spawned, 'nothing restarts after a planned stop')
+})
+
+test('points the child at the bundled font map and disables remote fonts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'office-server-'))
+  const bin = join(dir, 'office-preview-server')
+  writeFileSync(bin, '')
+  writeFileSync(join(dir, 'font_subtitution.yaml'), 'font_subtitution: {}\n')
+  const f = fixture(bin)
+  const first = f.module.ensureOfficePreview()
+  const child = f.children[0]
+  assert.equal(child.options.env.FONT_SUBSTITUTION_FILE, join(dir, 'font_subtitution.yaml'))
+  assert.equal(child.options.env.DISABLE_REMOTE_FONTS, '1')
+  child.ready(41000)
+  await first
+})
+
+test('omits the font map env when no map is bundled', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'office-server-'))
+  const bin = join(dir, 'office-preview-server')
+  writeFileSync(bin, '')
+  const f = fixture(bin)
+  const first = f.module.ensureOfficePreview()
+  const child = f.children[0]
+  assert.equal(child.options.env.FONT_SUBSTITUTION_FILE, undefined)
+  assert.equal(child.options.env.DISABLE_REMOTE_FONTS, '1')
+  child.ready(41001)
+  await first
 })
 
 test('before-quit stops the supervised process', async () => {

@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
-import { officePreviewBinaryPath } from './office-preview-server.mjs'
+import { officePreviewBinaryPath, officePreviewFontPath, stageOfficePreviewFont } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
@@ -271,6 +271,20 @@ test('a package without the office preview server for its target is rejected', t
     assert.throws(() => verifyOfficePreviewPayload(root, target), /office 预览服务二进制/)
     writeFileSync(executable, binary(target.os, target.arch))
     verifyOfficePreviewPayload(root, target)
+  }
+})
+
+test('the font substitution map ships next to the office preview server binary', t => {
+  const root = temporary(t)
+  const yaml = 'font_subtitution:\n  simsun.ttc: [宋体]\n'
+  mkdirSync(join(root, 'mso-preview-server'), { recursive: true })
+  writeFileSync(join(root, 'mso-preview-server/font_subtitution.yaml'), yaml)
+  const project = join(root, 'monkeyai-desktop')
+  for (const target of [{ os: 'linux', arch: 'x64' }, { os: 'win', arch: 'arm64' }]) {
+    const dest = stageOfficePreviewFont(project, target)
+    assert.equal(dest, officePreviewFontPath(project, target))
+    assert.equal(dest, join(project, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, 'font_subtitution.yaml'))
+    assert.equal(readFileSync(dest, 'utf8'), yaml)
   }
 })
 

@@ -34,6 +34,20 @@ export function officePreviewBinaryPath(project, { os, arch }) {
   return join(project, 'apps/desktop/resources/bin', `${os}-${arch}`, os === 'win' ? 'office-preview-server.exe' : 'office-preview-server')
 }
 
+/** 随二进制一起放到 resources/bin/<os>-<arch>/ 的字体替换映射；server 从 FONT_SUBSTITUTION_FILE 指向它 */
+export function officePreviewFontPath(project, { os, arch }) {
+  return join(project, 'apps/desktop/resources/bin', `${os}-${arch}`, 'font_subtitution.yaml')
+}
+
+/** 把 mso-preview-server 仓库的字体替换映射拷到二进制旁边；返回产物路径 */
+export function stageOfficePreviewFont(project, { os, arch }) {
+  const source = resolve(project, '..', 'mso-preview-server', 'font_subtitution.yaml')
+  const dest = officePreviewFontPath(project, { os, arch })
+  mkdirSync(dirname(dest), { recursive: true })
+  copyFileSync(source, dest)
+  return dest
+}
+
 /** 编译 office-preview-server 并复制到 resources/bin；返回产物路径 */
 export function buildOfficePreview(project, { os, arch }) {
   const key = `${os}-${arch}`
@@ -54,6 +68,7 @@ export function buildOfficePreview(project, { os, arch }) {
   const name = os === 'win' ? 'office-preview-server.exe' : 'office-preview-server'
   const built = cross ? join(crate, 'target', triple, 'release', name) : join(crate, 'target', 'release', name)
   copyFileSync(built, out)
+  stageOfficePreviewFont(project, { os, arch })
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out
 }

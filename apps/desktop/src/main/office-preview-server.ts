@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { officePreviewBin } from './runtime-bin'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, type RestartState } from './restart-policy'
@@ -53,6 +55,14 @@ export function ensureOfficePreview(): Promise<OfficePreviewEndpoint> {
   })
 }
 
+/** 子进程环境：不抓远程字体；随包分发的替换映射存在时指给它，开发时缺文件就退回内置默认 */
+function previewEnv(bin: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, DISABLE_REMOTE_FONTS: '1' }
+  const substitution = join(dirname(bin), 'font_subtitution.yaml')
+  if (existsSync(substitution)) env.FONT_SUBSTITUTION_FILE = substitution
+  return env
+}
+
 /** ready 行里的端口；格式不对按没有处理 */
 function endpointFor(port: unknown, token: string): OfficePreviewEndpoint | null {
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
@@ -69,7 +79,7 @@ function start(): void {
     settleReadyWaiters(error instanceof Error ? error : new Error(ErrorCode.officePreviewUnavailable))
     return
   }
-  const proc = spawn(bin, [token], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const proc = spawn(bin, [token], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: previewEnv(bin) })
   child = proc
   proc.stderr?.on('data', (data: Buffer) => console.warn('[office-preview] ' + String(data).trim()))
   let pending = ''
