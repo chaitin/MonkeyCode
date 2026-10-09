@@ -30,6 +30,7 @@
 //   FAKE_ENGINE_PERMISSION_TIMEOUT_MS 审批等待上限，超时发 permission/cancelled(timeout) 并按拒绝处理
 //   FAKE_ENGINE_LOG                   每条收发消息追加成 JSON 行，供测试断言
 //   FAKE_ENGINE_ECHO_DELAY_MS         回显（"其它"那一类消息）之前先等这么久，给测试时间在这一轮里插入工具调用
+//   FAKE_ENGINE_STEER_MODE           missing: 接收但不发消费事件；reject-stopping/reject-stopped: 收尾后拒收；默认立即消费
 //   OHMYAGENT_CONFIG_DIR              引擎数据目录（适配器会传）；已知会话记在这里，重启后可 resume
 
 import { randomUUID } from 'node:crypto'
@@ -610,6 +611,26 @@ function handle(req: Request): void {
       }
       reply(id, { status: 'ok' })
       void runTurn(s, String(p.message ?? ''))
+      return
+    }
+    case 'session/steer': {
+      const s = session(id, p)
+      if (!s) return
+      if (!s.turn) { fail(id, -32000, 'Session is not running'); return }
+      // The two rejection messages and queued ACK match handleSteer in stdio.go.
+      // Consumption is a user_message event, independently of that ACK.
+      const mode = env.FAKE_ENGINE_STEER_MODE
+      if (mode === 'reject-stopping' || mode === 'reject-stopped') {
+        finish(s, s.turn, 'complete', {})
+        fail(id, -32000, mode === 'reject-stopping' ? 'Session is no longer accepting steer messages' : 'Session is not running')
+        return
+      }
+      reply(id, { status: 'queued' })
+      if (mode !== 'missing') {
+        event(s, 'user_message', { message: String(p.message ?? ''), source: 'steer' })
+        event(s, 'model_start', {})
+        stream(s, 'steered: ' + String(p.message ?? ''))
+      }
       return
     }
     case 'cancel': {
