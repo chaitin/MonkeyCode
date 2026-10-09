@@ -81,37 +81,33 @@ async function rasterizeInlineSvg(doc: Document): Promise<void> {
     const width = Math.max(1, Math.round(rect.width || Number(svg.getAttribute('width')) || 1))
     const height = Math.max(1, Math.round(rect.height || Number(svg.getAttribute('height')) || 1))
     const markup = new XMLSerializer().serializeToString(svg)
-    const source = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }))
-    try {
-      const image = new Image()
-      image.decoding = 'sync'
-      const ready = new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve()
-        image.onerror = () => reject(new Error('pptx_svg_render_failed'))
-      })
-      image.src = source
-      await ready
-      const scale = Math.min(2, Math.sqrt(16_000_000 / (width * height)))
-      const canvas = doc.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(width * scale))
-      canvas.height = Math.max(1, Math.round(height * scale))
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('pptx_svg_render_failed')
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const replacement = doc.createElement('img')
-      replacement.src = canvas.toDataURL('image/png')
-      replacement.alt = svg.getAttribute('aria-label') ?? ''
-      replacement.setAttribute('style', svg.getAttribute('style') ?? '')
-      replacement.style.width = `${width}px`
-      replacement.style.height = `${height}px`
-      for (const attribute of ['class', 'data-ppt-chart-id', 'data-ppt-chart-spec']) {
-        const value = svg.getAttribute(attribute)
-        if (value !== null) replacement.setAttribute(attribute, value)
-      }
-      svg.replaceWith(replacement)
-    } finally {
-      URL.revokeObjectURL(source)
+    const source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`
+    const image = new Image()
+    image.decoding = 'sync'
+    const ready = new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('pptx_svg_render_failed'))
+    })
+    image.src = source
+    await ready
+    const scale = Math.min(2, Math.sqrt(16_000_000 / (width * height)))
+    const canvas = doc.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * scale))
+    canvas.height = Math.max(1, Math.round(height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('pptx_svg_render_failed')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const replacement = doc.createElement('img')
+    replacement.src = canvas.toDataURL('image/png')
+    replacement.alt = svg.getAttribute('aria-label') ?? ''
+    replacement.setAttribute('style', svg.getAttribute('style') ?? '')
+    replacement.style.width = `${width}px`
+    replacement.style.height = `${height}px`
+    for (const attribute of ['class', 'data-ppt-chart-id', 'data-ppt-chart-spec']) {
+      const value = svg.getAttribute(attribute)
+      if (value !== null) replacement.setAttribute(attribute, value)
     }
+    svg.replaceWith(replacement)
   }
 }
 
