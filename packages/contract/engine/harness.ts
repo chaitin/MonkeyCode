@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、模型剧本及会话断言工具。
+ * [OUTPUT]: 提供实引擎场景、模型剧本及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -212,7 +212,7 @@ export const toolNames = (request: ModelRequest): string[] => (request.tools ?? 
 /** 本轮最后一条工具结果的文本 */
 export const lastToolResult = (request: ModelRequest): string => String(request.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? '')
 
-/** 目录树里没有任何文件含这段文字（凭据不落盘） */
+/** 调用方先等待 runtime 停止并保留 profile；再逐个读取全部文件，断言凭据不以明文落盘。 */
 export function assertNotPersisted(dir: string, secret: string): void {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)

@@ -62,6 +62,9 @@ jobs:
         run: pnpm check:layers
 
       - name: Lint
+        env:
+          # 类型感知 lint 会保留多个项目的类型信息，显式留出堆余量。
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm lint
 
       - name: Test packaging scripts

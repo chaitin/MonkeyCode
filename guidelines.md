@@ -17,6 +17,7 @@ release-notes/ - 发布说明。
 package.json - 工作区命令与工具版本。
 pnpm-workspace.yaml - 工作区成员。
 turbo.json - 构建任务依赖。
+eslint.config.mjs - Promise 类型规则；同一项目复用类型缓存，生成目录不参与扫描。
 tsconfig.base.json - TypeScript 共享配置。
 apps/runtime/go.mod - Go 运行时依赖。
 </config>

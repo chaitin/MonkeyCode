@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实引擎夹具、模型剧本与 MCP 服务替身。
+ * [OUTPUT]: 验证延迟工具加载、可信调用标识及凭据不落盘。
+ * [POS]: 能力工具的端到端契约；正常停机并释放文件锁后扫描完整 profile。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GATEWAY_KEY } from '../src/control-plane.ts'
@@ -67,7 +73,9 @@ test('the real engine preloads a capability entry point, activates deferred tool
   assert.notEqual(params._meta?.tool_call_id, 'model-chosen-id', 'the model does not choose the operation identity')
   assert.equal(params._meta?.session_id, sessionId)
 
-  // 凭据不进会话记录：能力的请求头与网关密钥都不在 profile 的任何文件里（网关密钥只以密文保存）
+  // 停机完成后再扫描：Windows 禁止读取引擎仍独占锁住的 session.lock；stop 保留目录供落盘断言使用。
+  assert.equal(await live.rt.stop(), 0, live.rt.logs())
+  // 凭据不进会话记录：包含停机刷盘后的全部文件；能力请求头无明文，网关密钥只以密文保存。
   assertNotPersisted(live.rt.profileDir, SECRET)
   assertNotPersisted(live.rt.profileDir, GATEWAY_KEY)
 })
