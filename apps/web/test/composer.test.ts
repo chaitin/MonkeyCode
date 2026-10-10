@@ -18,6 +18,7 @@ new Function('require', 'exports', 'module', skillCode)((name: string) => name =
 const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
+const composerCss = readFileSync(new URL('../src/features/sessions/composer.css', import.meta.url), 'utf8')
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 // @ 搜索有 100ms 防抖，等它发出请求并拿到结果
 const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
@@ -193,6 +194,11 @@ function textContent(node: any): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   return node?.props ? textContent(node.props.children) : ''
 }
+
+test('canvas composers keep the labeled more-actions trigger at every width', () => {
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-options-(?:icon|label|chevron)/)
+  assert.match(composerCss, /\.conversation-composer:not\(\[data-canvas-layout\]\) \.composer-options-label/)
+})
 
 test('composer activity follows running and approval states while preserving the next draft', () => {
   const composer = fixture().mount('activity', { running: true })

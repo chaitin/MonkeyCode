@@ -447,16 +447,6 @@
   width: 17px;
   height: 17px;
 }
-.conversation-composer[data-canvas-layout] .composer-options-icon {
-  display: block;
-}
-.conversation-composer[data-canvas-layout] .composer-options-label,
-.conversation-composer[data-canvas-layout] .composer-options-chevron {
-  display: none;
-}
-.conversation-composer[data-canvas-layout] .composer-options {
-  padding-inline: 6px;
-}
 .conversation-composer[data-canvas-layout] .composer-actions {
   width: 100%;
   justify-content: flex-start;
@@ -915,15 +905,15 @@
   .composer-permission {
     padding-inline: 6px;
   }
-  /* 左侧的"更多操作"与右侧的权限标签同一档收起，否则 .composer-tools 不收缩，模型名会先被截到只剩一个字 */
-  .composer-options-icon {
+  /* 紧凑对话可以收起文字；画布式任务输入框固定保留“更多操作”和箭头。 */
+  .conversation-composer:not([data-canvas-layout]) .composer-options-icon {
     display: block;
   }
-  .composer-options-label,
-  .composer-options-chevron {
+  .conversation-composer:not([data-canvas-layout]) .composer-options-label,
+  .conversation-composer:not([data-canvas-layout]) .composer-options-chevron {
     display: none;
   }
-  .composer-options {
+  .conversation-composer:not([data-canvas-layout]) .composer-options {
     padding-inline: 6px;
   }
   .composer-actions {
