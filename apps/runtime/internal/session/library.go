@@ -123,6 +123,8 @@ type Resolved struct {
 	Connectors []map[string]any
 	Issues     []map[string]any
 	Bindings   map[string]string
+	// Problem 是解析没能完成时给用户看的话；为空时按 Issues 推导
+	Problem string
 }
 
 // zipEntry 是包里的一个文件。
@@ -1447,10 +1449,22 @@ func (l *Library) ValidateChange(change store.PreferenceChange, expert *Compiled
 }
 
 // ResolveConnectors 解析会话的连接器；没有账号目录时只报缺失的必需依赖。
+// 目录就绪后，绑定里指向已删除连接器或凭证的条目不再送去解析，也不再写回会话：
+// 服务端会因为一个不存在的 ID 拒绝整次解析，而用户在工具菜单里已经看不到它，无从取消。
 func (l *Library) ResolveConnectors(ctx context.Context, preferences store.ResourcePreferences, expert *CompiledExpert) (*Resolved, error) {
 	var dependencies []ConnectorDependency
 	if expert != nil {
 		dependencies = expert.Definition.Connectors
+	}
+	var catalog []map[string]any
+	catalogReady := false
+	if l.source != nil {
+		catalog = l.source.Connectors()
+		catalogReady = l.source.Ready("connectors")
+	}
+	stale := staleBindings(preferences.ConnectorBindings, catalog, catalogReady)
+	if len(stale) > 0 && l.log != nil {
+		l.log("connector resolution: dropped bindings no longer in the directory: " + strings.Join(sortedKeys(stale), ", "))
 	}
 	selected := map[string]bool{}
 	var order []string
@@ -1460,16 +1474,14 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 			order = append(order, id)
 		}
 	}
-	if l.source != nil {
-		for _, connector := range l.source.Connectors() {
-			id, _ := connector["id"].(string)
-			if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
-				add(id)
-			}
+	for _, connector := range catalog {
+		id, _ := connector["id"].(string)
+		if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+			add(id)
 		}
 	}
 	for _, id := range sortedKeys(preferences.ConnectorBindings) {
-		if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+		if !stale[id] && preferences.Enabled["mcp/"+store.ConnectorName(id)] {
 			add(id)
 		}
 	}
@@ -1480,7 +1492,7 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	}
 	bindings := map[string]string{}
 	for id, credential := range preferences.ConnectorBindings {
-		if selected[id] {
+		if selected[id] && !stale[id] {
 			bindings[id] = credential
 		}
 	}
@@ -1617,12 +1629,49 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	}
 	merged := map[string]string{}
 	for id, credential := range preferences.ConnectorBindings {
-		merged[id] = credential
+		if !stale[id] {
+			merged[id] = credential
+		}
 	}
 	for id, credential := range bindings {
 		merged[id] = credential
 	}
 	return &Resolved{Connectors: connectors, Issues: issues, Bindings: merged}, nil
+}
+
+// staleBindings 找出目录里已经没有的绑定：连接器被删了，或独立授权连接器上绑定的凭证被删了。
+// 目录未就绪时不下判断，沿用原绑定。
+func staleBindings(bindings map[string]string, catalog []map[string]any, ready bool) map[string]bool {
+	out := map[string]bool{}
+	if !ready {
+		return out
+	}
+	known := map[string]map[string]any{}
+	for _, connector := range catalog {
+		if id, _ := connector["id"].(string); id != "" {
+			known[id] = connector
+		}
+	}
+	for id, credential := range bindings {
+		connector, listed := known[id]
+		if !listed {
+			out[id] = true
+			continue
+		}
+		if connector["authorization_mode"] != "independent" {
+			continue
+		}
+		found := false
+		for _, item := range listAny(connector["credentials"]) {
+			if c, _ := item.(map[string]any); c != nil && c["id"] == credential {
+				found = true
+			}
+		}
+		if !found {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 func jsonText(value any) string {

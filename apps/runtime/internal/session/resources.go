@@ -118,6 +118,22 @@ func staleCatalog(err error) (int, bool) {
 	return 0, false
 }
 
+// connectorResolutionMessage 把连接器解析失败说成用户能处理的话：404 是所选资源已不在服务端，网络失败和其他状态码不该让用户去改选择。
+func connectorResolutionMessage(err error) string {
+	var apiErr *controlplane.Error
+	if errors.As(err, &apiErr) {
+		switch apiErr.Status {
+		case 404:
+			return "连接或所选凭证已不可用（服务端返回 HTTP 404），请在工具菜单中重新选择或刷新配置"
+		case 0:
+			return "连接器解析失败：网络请求未完成，请检查网络后重试"
+		default:
+			return fmt.Sprintf("连接器解析失败（服务端返回 HTTP %d），请稍后重试或刷新配置", apiErr.Status)
+		}
+	}
+	return "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置"
+}
+
 type resolvedEntry struct {
 	key      string
 	resolved *Resolved
@@ -546,7 +562,7 @@ func (r *Resources) connectorProblem(issues []map[string]any) string {
 				}
 			}
 		}
-		messages := map[string]string{"credential_selection_required": "请选择本会话使用的凭证", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用"}
+		messages := map[string]string{"credential_selection_required": "请选择本会话使用的凭证", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置"}
 		message, ok := messages[code]
 		if !ok {
 			message = "所选资源暂不可用"
@@ -637,6 +653,9 @@ func (r *Resources) rememberConnections(s *LiveSession, result *Resolved) {
 	s.connectorIssues = result.Issues
 	s.hasConnectors = true
 	s.connectorError = r.connectorProblem(result.Issues)
+	if result.Problem != "" {
+		s.connectorError = result.Problem
+	}
 	previous := r.preferences(s)
 	before, _ := json.Marshal(previous.ConnectorBindings)
 	after, _ := json.Marshal(result.Bindings)
@@ -1134,10 +1153,33 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
+	if _, stale := staleCatalog(err); err != nil && stale && r.deps.syncCatalogs != nil {
+		// 目录过期：同步后按新目录再试一次，别急着把会话标成连接不可用
+		r.deps.log(fmt.Sprintf("session %s: connector resolution rejected by the server (%v); syncing catalogs before retrying", id, err))
+		r.deps.syncCatalogs(ctx)
+		r.deps.lock()
+		if r.deps.closing() || !r.deps.current(s) {
+			r.deps.unlock()
+			r.library().Release(id)
+			return nil, errors.New("Session closed during activation")
+		}
+		preferences = r.preferences(s)
+		if expert, err = r.library().Expert(s.stored.ExpertID); err != nil {
+			r.deps.unlock()
+			r.library().Release(id)
+			return nil, err
+		}
+		s.resourceExpert = expert
+		r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
+		catalog = r.library().CurrentRevision()
+		r.deps.unlock()
+		resolved, err = r.library().ResolveConnectors(ctx, preferences, expert)
+	}
 	if err != nil {
 		r.library().Release(id)
+		r.deps.log(fmt.Sprintf("session %s: connector resolution failed: %v", id, err))
 		r.deps.lock()
-		s.connectorError = "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置"
+		s.connectorError = connectorResolutionMessage(err)
 		s.connectorIssues = []map[string]any{{"code": "resolution_failed", "blocking": true}}
 		s.hasConnectors = true
 		r.notify(s)
@@ -1275,6 +1317,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 	current := func() bool {
 		return !r.deps.closing() && isActive(s) && s.resourceInstance == instance && r.deps.current(s)
 	}
+	syncedCatalogs := false
 	defer func() {
 		r.deps.lock()
 		if s.resourceTask == task {
@@ -1328,10 +1371,22 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 				var err error
 				resolved, err = r.library().ResolveConnectors(ctx, preferences, expert)
 				if err != nil {
-					resolved = &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{{"code": "resolution_failed", "blocking": true}}, Bindings: preferences.ConnectorBindings}
+					r.deps.log(fmt.Sprintf("session %s: connector resolution failed: %v", s.stored.ID, err))
 					r.mu.Lock()
 					delete(r.resolvedFor, s)
 					r.mu.Unlock()
+					if _, stale := staleCatalog(err); stale && !syncedCatalogs && r.deps.syncCatalogs != nil {
+						// 目录过期：同步一次后按新目录重新解析；只同步一次，免得服务端持续拒绝时空转
+						syncedCatalogs = true
+						r.deps.syncCatalogs(ctx)
+						r.deps.lock()
+						if current() {
+							s.resourceWanted = true
+						}
+						r.deps.unlock()
+						continue
+					}
+					resolved = &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{{"code": "resolution_failed", "blocking": true}}, Bindings: preferences.ConnectorBindings, Problem: connectorResolutionMessage(err)}
 				} else {
 					blocking := false
 					for _, issue := range resolved.Issues {

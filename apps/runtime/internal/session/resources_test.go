@@ -1,0 +1,241 @@
+/**
+ * [INPUT]: 依赖真实管理器、资源协调器与资源库，library_test.go 的账号目录替身，以及隔离的 Go 子进程引擎替身。
+ * [OUTPUT]: 验证恢复会话与热更新被服务端以 404 拒绝解析时同步目录再试一次，失效绑定从会话里移除且会话正常激活；持续被拒绝时提示带上状态码。
+ * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+)
+
+const (
+	connectorExtra  = "44444444-4444-4444-8444-444444444444"
+	credentialExtra = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	storedSessionID = "33333333-3333-4333-8333-333333333333"
+)
+
+// catalogSync 记录运行时要求同步目录的次数；onSync 模拟服务端在这次同步里给出的新清单。
+type catalogSync struct {
+	mu     sync.Mutex
+	calls  int
+	onSync func()
+}
+
+func (c *catalogSync) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
+// resourcesManager 组一个能真正激活会话的管理器：引擎是只应答恢复与资源更新的子进程替身。
+func resourcesManager(t *testing.T, source *connectorSource) (*Manager, *catalogSync) {
+	t.Helper()
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), true)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.NewOhMyAgent(engine.Options{Bin: binary, Args: []string{"-test.run=^TestResourcesEngineProcess$", "--"}, ProfileDir: profile, Env: map[string]string{"MONKEYAI_TEST_RESOURCES_ENGINE": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := store.NewStore(profile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.FlushAll)
+	reporter, err := reporting.New(reporting.Options{ProfileDir: profile, Device: reporting.Device{MachineID: "20000000-0000-4000-8000-000000000002", ClientType: "desktop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reporter.Stop)
+	t.Cleanup(e.Stop)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := e.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sync := &catalogSync{}
+	var m *Manager
+	deps := Deps{
+		Reporting: reporter, Engine: e, Store: sessions, Models: models.NewRegistry(local, creationCatalog{}), Local: local, ProfileDir: profile,
+		Clients: NewRegistry(nil), APIKey: func() string { return "fixture" }, Log: func(string) {},
+		EnsureEngine: func(context.Context) error { return nil }, Closing: func() bool { return false },
+		SyncCatalogs: func(context.Context) {
+			sync.mu.Lock()
+			sync.calls++
+			onSync := sync.onSync
+			sync.mu.Unlock()
+			if onSync != nil {
+				onSync()
+			}
+			m.resources.RefreshCatalogs()
+		},
+	}
+	deps.Library = NewLibrary(profile, local, source, deps.Log)
+	m = NewManager(deps)
+	return m, sync
+}
+
+// storedSession 写一个关闭后再打开的会话：两个连接器都开着，绑定里还留着 bindings 给的凭证。
+func storedSession(t *testing.T, m *Manager, bindings map[string]string) *LiveSession {
+	t.Helper()
+	preferences := bothEnabled(bindings)
+	one, two := int64(1), int64(2)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	info := &store.SessionInfo{ID: storedSessionID, Cwd: t.TempDir(), Model: "fixture", ResourcePreferences: &preferences, ResourcePreferencesRevision: &one, SkillSelectionVersion: &two, Mode: "default", Status: "idle", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
+	if _, err := m.deps.Store.Create(info); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.must(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func storedBindings(t *testing.T, m *Manager) map[string]string {
+	t.Helper()
+	info, err := m.deps.Store.Get(storedSessionID)
+	if err != nil || info == nil || info.ResourcePreferences == nil {
+		t.Fatalf("stored session unavailable: %v", err)
+	}
+	return info.ResourcePreferences.ConnectorBindings
+}
+
+func lastRequestIDs(t *testing.T, source *connectorSource) string {
+	t.Helper()
+	requests := source.requests()
+	if len(requests) == 0 {
+		t.Fatal("no resolve request recorded")
+	}
+	return strings.Join(requests[len(requests)-1]["connector_ids"].([]string), ",")
+}
+
+func TestActivationResyncsCatalogsWhenServerRejectsStaleBinding(t *testing.T) {
+	// 服务端已删除 connectorDeleted，本地目录还没同步到：第一次解析被 404 拒绝
+	source := &connectorSource{}
+	source.publish(independentConnector(connectorKept, credentialKept), independentConnector(connectorDeleted, credentialGone))
+	source.reject(connectorDeleted)
+	m, sync := resourcesManager(t, source)
+	sync.onSync = func() { source.publish(independentConnector(connectorKept, credentialKept)) }
+	s := storedSession(t, m, map[string]string{connectorKept: credentialKept, connectorDeleted: credentialGone})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.ensureActive(ctx, s); err != nil {
+		t.Fatalf("activation must recover after syncing the directory: %v", err)
+	}
+	m.mu.Lock()
+	active, problem := isActive(s), s.connectorError
+	m.mu.Unlock()
+	if !active || problem != "" {
+		t.Fatalf("session must be active without a connector problem, active %v problem %q", active, problem)
+	}
+	if sync.count() != 1 || len(source.requests()) != 2 {
+		t.Fatalf("expected one catalog sync and two resolve requests, got %d and %d", sync.count(), len(source.requests()))
+	}
+	if ids := lastRequestIDs(t, source); ids != connectorKept {
+		t.Fatalf("retry must leave the deleted connector out, got %q", ids)
+	}
+	if bindings := storedBindings(t, m); bindings[connectorKept] != credentialKept || bindings[connectorDeleted] != "" {
+		t.Fatalf("stale binding must be removed from the stored session, got %v", bindings)
+	}
+
+	// 会话已激活后服务端又删掉 connectorKept：热更新同样同步后重试，而不是把会话标成连接不可用
+	source.publish(independentConnector(connectorKept, credentialKept), independentConnector(connectorExtra, credentialExtra))
+	source.reject(connectorKept)
+	sync.onSync = func() { source.publish(independentConnector(connectorExtra, credentialExtra)) }
+	if _, err := m.resources.change(ctx, s, store.PreferenceChange{Kind: "resource", ID: "mcp/" + store.ConnectorName(connectorExtra), Enabled: boolPtr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	problem, resourceProblem := s.connectorError, s.resourceError
+	m.mu.Unlock()
+	if problem != "" || resourceProblem != "" {
+		t.Fatalf("hot update must recover after syncing the directory, got connector %q resource %q", problem, resourceProblem)
+	}
+	if sync.count() != 2 {
+		t.Fatalf("hot update must sync the directory exactly once, got %d syncs", sync.count())
+	}
+	if ids := lastRequestIDs(t, source); ids != connectorExtra {
+		t.Fatalf("retry must resolve only the connectors still in the directory, got %q", ids)
+	}
+	if bindings := storedBindings(t, m); bindings[connectorExtra] != credentialExtra || bindings[connectorKept] != "" {
+		t.Fatalf("bindings must follow the directory after the hot update, got %v", bindings)
+	}
+}
+
+func TestActivationReportsServerStatusWhenResolutionKeepsFailing(t *testing.T) {
+	// 同步后服务端仍然拒绝：只同步一次，提示里带上状态码，会话保持未激活
+	source := &connectorSource{}
+	source.publish(independentConnector(connectorKept, credentialKept))
+	source.reject(connectorKept)
+	m, sync := resourcesManager(t, source)
+	s := storedSession(t, m, map[string]string{connectorKept: credentialKept})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := m.ensureActive(ctx, s)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Fatalf("activation must fail with the server status, got %v", err)
+	}
+	m.mu.Lock()
+	active, problem := isActive(s), s.connectorError
+	m.mu.Unlock()
+	if active || problem != err.Error() {
+		t.Fatalf("session must stay inactive with the same problem recorded, active %v problem %q", active, problem)
+	}
+	if sync.count() != 1 || len(source.requests()) != 2 {
+		t.Fatalf("expected exactly one sync and one retry, got %d syncs and %d requests", sync.count(), len(source.requests()))
+	}
+}
+
+// ---------- 隔离引擎替身：接受恢复，对资源更新与查询给空应答 ----------
+func TestResourcesEngineProcess(t *testing.T) {
+	if os.Getenv("MONKEYAI_TEST_RESOURCES_ENGINE") == "" {
+		return
+	}
+	encoder := json.NewEncoder(os.Stdout)
+	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources"}}})
+	decoder := json.NewDecoder(os.Stdin)
+	for {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				SessionID string `json:"session_id"`
+				Resume    string `json:"resume"`
+			} `json:"params"`
+		}
+		if decoder.Decode(&request) != nil {
+			break
+		}
+		if len(request.ID) == 0 {
+			continue
+		}
+		result := map[string]any{}
+		if request.Method == "session/create" {
+			id := request.Params.Resume
+			if id == "" {
+				id = request.Params.SessionID
+			}
+			result["session_id"] = id
+			result["resumed"] = request.Params.Resume != ""
+		}
+		_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+	}
+	os.Exit(0)
+}
