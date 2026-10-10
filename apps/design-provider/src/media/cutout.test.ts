@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import { chromaKeyHex, rankChromaKeys } from './chroma-key.ts'
-import { chromaKeyToAlpha } from './cutout.ts'
+import { chromaKeyToAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
 
 async function alphaAt(data: Buffer, width: number, x: number, y: number): Promise<number> {
   const output = await sharp(data).ensureAlpha().raw().toBuffer()
@@ -17,6 +17,17 @@ test('cutout finds a varying chroma background when the border is obstructed', a
   const result = await chromaKeyToAlpha({ data: png, mimeType: 'image/png' })
   assert.equal(await alphaAt(result.data, width, 4, 4), 0)
   assert.equal(await alphaAt(result.data, width, 10, 10), 255)
+})
+
+test('cutout follows a Grok-painted key on the border when a tight subject leaves little background', async () => {
+  const width = 100, height = 100, requested = [255, 0, 255] as const
+  const pixels = Buffer.alloc(width * height * 3)
+  for (let pixel = 0; pixel < width * height; pixel++) pixels.set([216, 46, 147], pixel * 3)
+  for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) pixels.set([80, 90, 100], (y * width + x) * 3)
+  const png = await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  const result = await chromaKeyToAlpha({ data: png, mimeType: 'image/png' }, undefined, requested)
+  assert.equal(await alphaAt(result.data, width, 0, 0), 0, 'painted magenta border becomes transparent')
+  assert.equal(await alphaAt(result.data, width, 50, 50), 255, 'tightly framed subject remains opaque')
 })
 
 test('model cutout ignores malformed native alpha and rebuilds it from chroma', async () => {
@@ -39,6 +50,38 @@ test('grayscale output cannot be mistaken for an observed chroma key', async () 
   }
   const png = await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
   await assert.rejects(chromaKeyToAlpha({ data: png, mimeType: 'image/png' }, undefined, [0, 255, 0]), /media_cutout_chroma_missing/)
+})
+
+test('local cutout removes a uniform background while preserving detached logo components', async () => {
+  const width = 80, height = 48, pixels = Buffer.alloc(width * height * 3, 255)
+  for (let y = 10; y < 38; y++) for (let x = 10; x < 30; x++) pixels.set([35, 45, 55], (y * width + x) * 3)
+  for (let y = 14; y < 34; y++) for (let x = 48; x < 70; x++) pixels.set([180, 150, 70], (y * width + x) * 3)
+  const source = { data: await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer(), mimeType: 'image/png' }
+  const result = await tryLocalBackgroundRemoval(source)
+  assert.ok(result)
+  assert.equal(await alphaAt(result.data, width, 0, 0), 0)
+  assert.equal(await alphaAt(result.data, width, 20, 20), 255)
+  assert.equal(await alphaAt(result.data, width, 55, 20), 255, 'detached logo parts must not be discarded')
+})
+
+test('local cutout declines a gradient photographic background', async () => {
+  const width = 80, height = 48, pixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const shade = 150 + Math.round(80 * x / (width - 1))
+    pixels.set([shade, shade - 10, shade - 20], (y * width + x) * 3)
+  }
+  const source = { data: await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer(), mimeType: 'image/png' }
+  assert.equal(await tryLocalBackgroundRemoval(source), undefined)
+})
+
+test('local cutout passes through an existing useful alpha channel', async () => {
+  const width = 20, height = 20, pixels = Buffer.alloc(width * height * 4)
+  for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) pixels.set([50, 60, 70, 255], (y * width + x) * 4)
+  const source = { data: await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer(), mimeType: 'image/png' }
+  const result = await tryLocalBackgroundRemoval(source)
+  assert.ok(result)
+  assert.equal(await alphaAt(result.data, width, 0, 0), 0)
+  assert.equal(await alphaAt(result.data, width, 10, 10), 255)
 })
 
 test('dynamic key selection is scoped to each layer bounds', async () => {

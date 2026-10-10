@@ -208,16 +208,6 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const imagePromptRef = useRef<HTMLTextAreaElement>(null)
   const [imagePromptComposer, setImagePromptComposer] = useState<{ nodeId: string; action: PromptedImageAction }>()
   const [imagePromptDraft, setImagePromptDraft] = useState('')
-  // 消除背景由 Agent 看图、写代码、跑脚本完成，服务端只在关键阶段报一次进度；轮换提示让状态在阶段之间也持续在变
-  const backgroundRunning = useMemo(() => Object.values(splitting ?? {}).some(task => task.action === 'remove_background' && task.status === 'running'), [splitting])
-  const [backgroundHint, setBackgroundHint] = useState(0)
-  useEffect(() => {
-    if (!backgroundRunning) return
-    setBackgroundHint(0)
-    const timer = setInterval(() => setBackgroundHint(value => value + 1), 4000)
-    return () => clearInterval(timer)
-  }, [backgroundRunning])
-
   useEffect(() => { setAssetPanel(null); void load(sessionId) }, [load, sessionId])
   useEffect(() => { setImagePromptComposer(undefined); setImagePromptDraft('') }, [selected])
   useEffect(() => { if (imagePromptComposer) imagePromptRef.current?.focus() }, [imagePromptComposer])
@@ -867,20 +857,19 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     const nodeLocked = isNodeLocked(node)
     const image = node.type === 'image' ? node : undefined
     const task = splitting?.[node.id]
-    const backgroundPhases = ['正在分析图片背景', '正在分离主体', '正在去除白色背景', '正在写回画布']
-    const backgroundCompactPhases = ['分析中', '分离主体中', '去白底中', '写回中']
-    const backgroundPhase = task?.progress?.stage === 'generating' ? 1 : task?.progress?.stage === 'compositing' ? 3 : [0, 2][backgroundHint % 2]!
+    const backgroundText = task?.progress?.stage === 'compositing' ? '正在写回画布' : '正在分离主体'
+    const backgroundCompactText = task?.progress?.stage === 'compositing' ? '写回中' : '分离主体中'
     const processingText = task?.action === 'extract_layers'
       ? task.progress?.stage === 'generating' ? `正在生成 ${task.progress.current ?? 1}/${task.progress.total ?? '?'}`
         : task.progress?.stage === 'compositing' ? '正在合成图层' : '正在识别元素'
-      : task?.action === 'remove_background' ? backgroundPhases[backgroundPhase]!
+      : task?.action === 'remove_background' ? backgroundText
         : task?.action === 'upscale' ? '正在高清处理'
           : task?.action === 'repair' ? '正在修复瑕疵'
             : task?.action === 'erase' ? '正在智能消除' : '正在处理'
     const compactProcessingText = task?.action === 'extract_layers'
       ? task.progress?.stage === 'generating' ? `生成 ${task.progress.current ?? 1}/${task.progress.total ?? '?'}`
         : task.progress?.stage === 'compositing' ? '合成中' : '识别中'
-      : task?.action === 'remove_background' ? backgroundCompactPhases[backgroundPhase]!
+      : task?.action === 'remove_background' ? backgroundCompactText
         : task?.action === 'upscale' ? '高清中'
           : task?.action === 'repair' ? '修复中'
             : task?.action === 'erase' ? '消除中' : '处理中'

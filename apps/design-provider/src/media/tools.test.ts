@@ -141,19 +141,39 @@ test('layer extraction requires an agent-provided layer plan', async () => {
   assert.equal(f.calls.length, 0)
 })
 
-test('remove background isolates the subject onto a pure white background through image editing', async () => {
+test('remove background uses the local fast path for a uniform logo background without resolving a model', async () => {
+  const width = 60, height = 40, pixels = Buffer.alloc(width * height * 3, 255)
+  for (let y = 8; y < 32; y++) for (let x = 12; x < 48; x++) pixels.set([45, 55, 65], (y * width + x) * 3)
+  const source = await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  let resolved = false, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => { resolved = true; return null },
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'logo.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/local.png', mimeType: input.mimeType, size: input.data.length } },
+  })
+  const result = await service.removeBackground('session-1', { source_path: 'logo.png' })
+  assert.equal(resolved, false)
+  assert.equal(result.model, 'local-uniform-cutout')
+  const alpha = await sharp(saved!).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  assert.equal(alpha[0], 0)
+  assert.equal(alpha[20 * width + 30], 255)
+})
+
+test('remove background isolates the subject on a chroma key and returns real alpha', async () => {
   const f = await fixture()
-  const result = await f.server.removeBackground('session-1', { source_path: 'source.png' })
+  const result = await f.server.removeBackground('session-1', { source_path: 'source.png', prompt: '只要红色方块' })
   const body = f.requestBody() as { images?: Array<{ file_id?: string }>; aspect_ratio?: string; prompt?: string }
   assert.equal(f.calls.length, 1)
   assert.equal(body.images?.[0]?.file_id, 'file-1')
-  assert.match(String(body.prompt), /pure white RGB\(255,255,255\)/)
+  assert.match(String(body.prompt), /#[0-9A-F]{6}/)
+  assert.match(String(body.prompt), /只要红色方块/)
+  assert.doesNotMatch(String(body.prompt), /pure white/)
   assert.equal(body.aspect_ratio, undefined)
   assert.equal(result.mime_type, 'image/png')
-  const rgb = await sharp(f.saved[0]!).removeAlpha().raw().toBuffer()
-  assert.deepEqual([...rgb.subarray(0, 3)], [255, 255, 255], '背景应被换成纯白，供后续代码去白')
-  const subject = (6 * f.width + 6) * 3
-  assert.deepEqual([...rgb.subarray(subject, subject + 3)], [220, 40, 30], '主体像素应保留')
+  const rgba = await sharp(f.saved[0]!).ensureAlpha().raw().toBuffer()
+  assert.equal(rgba[3], 0, '色键背景应变成透明')
+  const subject = (6 * f.width + 6) * 4
+  assert.deepEqual([...rgba.subarray(subject, subject + 4)], [100, 120, 140, 255], '主体像素应来自原图而不是模型重绘')
 })
 
 test('remove background uses direct semantic editing without injecting processed-image parameters', async () => {
@@ -166,18 +186,22 @@ test('remove background uses direct semantic editing without injecting processed
     saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/wide.png', mimeType: input.mimeType, size: input.data.length } },
     fetch: backendFetch(async body => {
       request = body
-      const pixels = Buffer.alloc(width * height * 3, 255)
+      const key = String(body.prompt).match(/#[0-9A-F]{6}/i)?.[0] ?? '#00FF00'
+      const value = Number.parseInt(key.slice(1), 16)
+      const pixels = Buffer.alloc(width * height * 3)
+      for (let pixel = 0; pixel < width * height; pixel++) pixels.set([(value >> 16) & 255, (value >> 8) & 255, value & 255], pixel * 3)
       for (let y = 3; y < 9; y++) for (let x = 6; x < 12; x++) pixels.set([30, 30, 30], (y * width + x) * 3)
       return sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
     }),
   })
   await service.removeBackground('session-1', { source_path: 'wide.png' })
   assert.equal(request.aspect_ratio, undefined)
-  assert.match(String(request.prompt), /pure white RGB\(255,255,255\)/)
+  assert.match(String(request.prompt), /#[0-9A-F]{6}/)
   assert.equal((await sharp(saved!).metadata()).width, width)
+  assert.equal((await sharp(saved!).metadata()).hasAlpha, true)
 })
 
-test('remove background rejects a result that is not isolated on white', async () => {
+test('remove background rejects a result that is not isolated on the chroma key', async () => {
   const source = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#708090' } }).png().toBuffer()
   const notIsolated = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#204080' } }).png().toBuffer()
   let saved = false
@@ -187,23 +211,8 @@ test('remove background rejects a result that is not isolated on white', async (
     saveArtifact: () => { saved = true; return { sourcePath: '.monkeyai/media/generated/opaque.png', mimeType: 'image/png', size: notIsolated.length } },
     fetch: backendFetch(() => notIsolated),
   })
-  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_remove_background_not_isolated/)
+  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_cutout_chroma_missing/)
   assert.equal(saved, false)
-})
-
-test('transparent background verification requires real alpha and a surviving subject', async () => {
-  const opaque = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#ffffff' } }).png().toBuffer()
-  const pixels = Buffer.alloc(8 * 8 * 4)
-  for (let pixel = 0; pixel < 8 * 8; pixel++) pixels.set(pixel < 32 ? [200, 30, 30, 255] : [0, 0, 0, 0], pixel * 4)
-  const cutout = await sharp(pixels, { raw: { width: 8, height: 8, channels: 4 } }).png().toBuffer()
-  const service = new MediaService({
-    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
-    readSource: (_sessionId, path) => ({ data: path === 'cutout.png' ? cutout : opaque, mimeType: 'image/png', sourcePath: path }),
-    saveArtifact: () => { throw new Error('unused') },
-    fetch: async () => { throw new Error('unused') },
-  })
-  await assert.rejects(service.verifyTransparentBackground('session-1', 'opaque.png'), /media_background_removal_failed/)
-  await service.verifyTransparentBackground('session-1', 'cutout.png')
 })
 
 test('layer extraction uses edit capability without a provider extract_layers operation', async () => {
@@ -230,6 +239,7 @@ test('effect layers use footprint semantics instead of object-category assumptio
 test('provider rejection is preserved rather than replaced by a local capability error', async () => {
   const f = await fixture(400)
   await assert.rejects(f.server.removeBackground('session-1', { source_path: 'source.png' }), /reference image unsupported by provider/)
+  assert.equal(f.calls.length, 1, 'provider failures must not trigger a second paid edit')
   assert.notDeepEqual(f.requestBody(), {})
   assert.equal(f.saved.length, 0)
 })
