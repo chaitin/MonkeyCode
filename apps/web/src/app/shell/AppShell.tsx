@@ -60,7 +60,8 @@ export function AppShell() {
   return (
     <SidebarProvider
       className="app-shell"
-      style={{ '--sidebar-width-icon': '4.5rem' } as CSSProperties}
+      // 收起态图标栏。3rem 对齐 sidebar.css 里 32px 按钮的 8px 侧内边距，紧凑但不贴边。
+      style={{ '--sidebar-width-icon': '3rem' } as CSSProperties}
       open={sidebarOpen}
       onOpenChange={(open) => update({ sidebarOpen: open })}
     >

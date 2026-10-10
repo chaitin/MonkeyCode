@@ -80,14 +80,15 @@
   .group[data-collapsible='icon'] .sidebar-settings-tail {
     display: none;
   }
+  /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] .sidebar-navigation {
-    padding-inline: 18px;
+    padding-inline: 8px;
   }
   .group[data-collapsible='icon'] .sidebar-compose {
     display: none;
   }
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
-    padding-inline: 20px;
+    padding-inline: 8px;
   }
 }
 

@@ -60,7 +60,8 @@
   min-width: 0;
   min-height: 0;
   flex: 1;
-  padding: 8px;
+  /* 左侧紧贴收起的导航栏；导航图标到卡片的留白只由导航栏自身提供，避免视觉上右边比左边多 8px。 */
+  padding: 8px 8px 8px 0;
   background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
 }
 
@@ -81,7 +82,7 @@
   pointer-events: none;
 }
 
-.workspace-stage.is-docking[data-dock-preview='left']::after { left: 8px; }
+.workspace-stage.is-docking[data-dock-preview='left']::after { left: 0; }
 .workspace-stage.is-docking[data-dock-preview='right']::after { right: 8px; }
 
 .workspace-stage > [data-group] {
