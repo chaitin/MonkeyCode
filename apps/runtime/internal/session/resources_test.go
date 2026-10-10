@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖真实管理器、资源协调器与资源库，library_test.go 的账号目录替身，以及隔离的 Go 子进程引擎替身。
- * [OUTPUT]: 验证恢复会话与热更新被服务端以 404 拒绝解析时同步目录再试一次，失效绑定从会话里移除且会话正常激活；持续被拒绝时提示带上状态码。
+ * [OUTPUT]: 验证恢复会话与热更新被服务端以 404 拒绝解析时同步目录再试一次，失效绑定从会话里移除且会话正常激活；
+ *           持续被拒绝时提示带上状态码；凭证需要重新认证（403）时提示点名对应连接器。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -200,6 +201,33 @@ func TestActivationReportsServerStatusWhenResolutionKeepsFailing(t *testing.T) {
 	}
 	if sync.count() != 1 || len(source.requests()) != 2 {
 		t.Fatalf("expected exactly one sync and one retry, got %d syncs and %d requests", sync.count(), len(source.requests()))
+	}
+}
+
+func TestActivationNamesConnectorWhenCredentialNeedsAuthorization(t *testing.T) {
+	// 凭证还在但已失效：服务端整体 403，不说是哪一个；运行时按同步后的目录点名
+	source := &connectorSource{}
+	source.publish(revoked(independentConnector(connectorKept, credentialKept), credentialKept))
+	source.rejectUnauthorized(connectorKept)
+	m, sync := resourcesManager(t, source)
+	s := storedSession(t, m, map[string]string{connectorKept: credentialKept})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := m.ensureActive(ctx, s)
+	if err == nil || !strings.Contains(err.Error(), "Connector 1111") || !strings.Contains(err.Error(), "重新认证") {
+		t.Fatalf("activation must name the connector whose credential needs authorization, got %v", err)
+	}
+	m.mu.Lock()
+	active, problem := isActive(s), s.connectorError
+	m.mu.Unlock()
+	if active || problem != err.Error() {
+		t.Fatalf("session must stay inactive with the same problem recorded, active %v problem %q", active, problem)
+	}
+	if sync.count() != 1 || len(source.requests()) != 2 {
+		t.Fatalf("expected one sync and one retry before giving up, got %d syncs and %d requests", sync.count(), len(source.requests()))
+	}
+	if bindings := storedBindings(t, m); bindings[connectorKept] != credentialKept {
+		t.Fatalf("a credential that still exists must stay bound for re-authorization, got %v", bindings)
 	}
 }
 

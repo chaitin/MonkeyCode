@@ -17,7 +17,7 @@
 - `inputs.go`：附件：和旧 desktop 一样，文件在本地直拷进工作区的 .monkeyai/uploads/attachment-<批次>/；。
 - `inputs_test.go`：附件编号是十进制，第 10 个、第 44 个不能变成 ':' 和 '\'。
 - `library.go`：实现 library 的模块边界；入口 hashHex、packageVersion、readSkillDirectory、publishPackage。
-- `library_test.go`：连接器解析回归；目录里已删除的连接器或凭证绑定不再送去解析也不写回，目录未就绪时沿用原绑定。
+- `library_test.go`：连接器解析回归；目录里已删除的连接器或凭证绑定不再送去解析也不写回，目录未就绪时沿用原绑定，403 时按目录点名需重新认证的连接器。
 - `live.go`：内存中的会话：磁盘上的 SessionInfo 加上运行期状态。
 - `manager.go`：已建会话的恢复、输入调度、取消及收尾；创建入口位于 creation.go。
 - `oneshot.go`：单轮临时会话；正常释放、引擎退出和账号退出使用同一统计收尾路径。
@@ -25,6 +25,6 @@
 - `reporting.go`：同步标题及会话元数据；输入前保存统计上下文，收尾时封存轮次；后台聚合统计。
 - `reporting_test.go`：输入标题、Agent 摘要、手动改名和恢复会话的上报回归。
 - `resources.go`：资源准备、激活与热更新；准备阶段上限 120 秒，继承创建请求的总截止时间。
-- `resources_test.go`：恢复会话与热更新被服务端 404 拒绝时同步目录再试一次、移除失效绑定并正常激活；持续被拒绝时提示带状态码。
+- `resources_test.go`：恢复会话与热更新被服务端 404 拒绝时同步目录再试一次、移除失效绑定并正常激活；持续被拒绝时提示带状态码，403 时点名需重新认证的连接器。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

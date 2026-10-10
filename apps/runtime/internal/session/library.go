@@ -1639,6 +1639,35 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	return &Resolved{Connectors: connectors, Issues: issues, Bindings: merged}, nil
 }
 
+// UnauthorizedBindings 列出绑定的凭证按目录已需要重新认证的连接器名字（按名字排序）。
+// 服务端整体以 403 拒绝解析时不会说是哪一个，用它告诉用户；目录里没有名字就给 ID。
+func (l *Library) UnauthorizedBindings(preferences store.ResourcePreferences) []string {
+	if l.source == nil {
+		return nil
+	}
+	var out []string
+	for _, connector := range l.source.Connectors() {
+		id, _ := connector["id"].(string)
+		credential := preferences.ConnectorBindings[id]
+		if credential == "" || !preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+			continue
+		}
+		for _, item := range listAny(connector["credentials"]) {
+			c, _ := item.(map[string]any)
+			if c == nil || c["id"] != credential || c["authorization_status"] == "authorized" {
+				continue
+			}
+			name, _ := connector["name"].(string)
+			if name == "" {
+				name = id
+			}
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // staleBindings 找出目录里已经没有的绑定：连接器被删了，或独立授权连接器上绑定的凭证被删了。
 // 目录未就绪时不下判断，沿用原绑定。
 func staleBindings(bindings map[string]string, catalog []map[string]any, ready bool) map[string]bool {

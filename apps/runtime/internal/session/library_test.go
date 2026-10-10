@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖真实资源库与一个可控的账号目录替身（连接器清单、就绪状态、解析请求记录）。
- * [OUTPUT]: 验证目录里已删除的连接器或凭证绑定不再送去解析也不再写回，目录未就绪时沿用原绑定，以及解析失败提示带上服务端状态码。
+ * [OUTPUT]: 验证目录里已删除的连接器或凭证绑定不再送去解析也不再写回，目录未就绪时沿用原绑定，解析失败提示带上服务端状态码，
+ *           以及 403 要求重新认证时能按目录点出是哪个连接器的凭证。
  * [POS]: 连接器解析的回归测试；复现删除 MCP 连接器后会话一直报"连接或所选凭证已不可用"的问题。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,12 +69,21 @@ func (s *connectorSource) publish(connectors ...map[string]any) {
 
 // reject 让解析在请求里出现某个连接器时像服务端那样以 404 拒绝。
 func (s *connectorSource) reject(id string) {
+	s.rejectWith(id, &controlplane.Error{Status: 404, Code: "not_found", Message: "资源不存在或无权访问"})
+}
+
+// rejectUnauthorized 模拟服务端对需要重新认证的凭证整体返回 403。
+func (s *connectorSource) rejectUnauthorized(id string) {
+	s.rejectWith(id, &controlplane.Error{Status: 403, Code: "authorization_required", Message: "所选凭证需要认证"})
+}
+
+func (s *connectorSource) rejectWith(id string, failure error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.resolve = func(input map[string]any) (*resourcesync.ExpertManifest, error) {
 		for _, requested := range input["connector_ids"].([]string) {
 			if requested == id {
-				return nil, &controlplane.Error{Status: 404, Message: "not found"}
+				return nil, failure
 			}
 		}
 		return s.answer(input), nil
@@ -135,6 +145,16 @@ func independentConnector(id string, credentials ...string) map[string]any {
 		list = append(list, map[string]any{"id": credential, "authorization_status": "authorized", "mcp_gateway": map[string]any{}})
 	}
 	return map[string]any{"id": id, "name": "Connector " + id[:4], "authorization_mode": "independent", "credentials": list, "tools": []any{}}
+}
+
+// revoked 把连接器上某个凭证标成需要重新认证，模拟目录同步后看到的状态。
+func revoked(connector map[string]any, credential string) map[string]any {
+	for _, item := range listAny(connector["credentials"]) {
+		if c, _ := item.(map[string]any); c != nil && c["id"] == credential {
+			c["authorization_status"] = "authorization_required"
+		}
+	}
+	return connector
 }
 
 func connectorLibrary(t *testing.T, source *connectorSource) (*Library, *[]string) {
@@ -225,17 +245,45 @@ func TestResolveConnectorsKeepsBindingsUntilDirectoryIsReady(t *testing.T) {
 }
 
 func TestConnectorResolutionMessageNamesServerStatus(t *testing.T) {
-	rejected := connectorResolutionMessage(&controlplane.Error{Status: 404, Message: "not found"})
+	rejected := connectorResolutionMessage(&controlplane.Error{Status: 404, Message: "not found"}, nil)
 	if !strings.Contains(rejected, "HTTP 404") || !strings.Contains(rejected, "连接或所选凭证已不可用") {
 		t.Fatalf("server rejection must carry the status for support, got %q", rejected)
 	}
-	if network := connectorResolutionMessage(&controlplane.Error{Status: 0, Message: "network request failed"}); !strings.Contains(network, "网络") || strings.Contains(network, "重新选择") {
+	unauthorized := &controlplane.Error{Status: 403, Code: "authorization_required", Message: "所选凭证需要认证"}
+	if named := connectorResolutionMessage(unauthorized, []string{"Tavily"}); !strings.Contains(named, "Tavily") || !strings.Contains(named, "重新认证") || strings.Contains(named, "稍后重试") {
+		t.Fatalf("a credential needing authorization must be named with re-auth guidance, got %q", named)
+	}
+	if anonymous := connectorResolutionMessage(unauthorized, nil); !strings.Contains(anonymous, "重新认证") || strings.Contains(anonymous, "HTTP") {
+		t.Fatalf("without a name the message still asks for re-authorization, got %q", anonymous)
+	}
+	if forbidden := connectorResolutionMessage(&controlplane.Error{Status: 403, Code: "forbidden", Message: "forbidden"}, nil); !strings.Contains(forbidden, "HTTP 403") || strings.Contains(forbidden, "稍后重试") {
+		t.Fatalf("other 403s must not suggest retrying, got %q", forbidden)
+	}
+	if network := connectorResolutionMessage(&controlplane.Error{Status: 0, Message: "network request failed"}, nil); !strings.Contains(network, "网络") || strings.Contains(network, "重新选择") {
 		t.Fatalf("network failures must not send the user to reselect tools, got %q", network)
 	}
-	if outage := connectorResolutionMessage(&controlplane.Error{Status: 503, Message: "unavailable"}); !strings.Contains(outage, "HTTP 503") || strings.Contains(outage, "重新选择") {
+	if outage := connectorResolutionMessage(&controlplane.Error{Status: 503, Message: "unavailable"}, nil); !strings.Contains(outage, "HTTP 503") || strings.Contains(outage, "重新选择") {
 		t.Fatalf("server outages must name the status without blaming the selection, got %q", outage)
 	}
-	if plain := connectorResolutionMessage(errors.New("Invalid credential resolution")); strings.Contains(plain, "HTTP") || !strings.Contains(plain, "连接或所选凭证已不可用") {
+	if plain := connectorResolutionMessage(errors.New("Invalid credential resolution"), nil); strings.Contains(plain, "HTTP") || !strings.Contains(plain, "连接或所选凭证已不可用") {
 		t.Fatalf("non-server failures keep the plain wording, got %q", plain)
+	}
+}
+
+func TestUnauthorizedBindingsNamesConnectorsNeedingAuthorization(t *testing.T) {
+	source := &connectorSource{ready: true, connectors: []map[string]any{
+		revoked(independentConnector(connectorKept, credentialKept), credentialKept),
+		independentConnector(connectorDeleted, credentialGone),
+	}}
+	library, _ := connectorLibrary(t, source)
+	// 两个连接器都绑定了凭证：第一个凭证已失效要点名，第二个凭证正常不提
+	if names := library.UnauthorizedBindings(bothEnabled(map[string]string{connectorKept: credentialKept, connectorDeleted: credentialGone})); strings.Join(names, ",") != "Connector 1111" {
+		t.Fatalf("only the connector whose bound credential needs authorization is named, got %v", names)
+	}
+	// 关掉的连接器不参与解析，也不该被点名
+	disabled := bothEnabled(map[string]string{connectorKept: credentialKept})
+	disabled.Enabled["mcp/"+store.ConnectorName(connectorKept)] = false
+	if names := library.UnauthorizedBindings(disabled); len(names) != 0 {
+		t.Fatalf("disabled connectors must not be named, got %v", names)
 	}
 }

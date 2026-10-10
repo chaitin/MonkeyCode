@@ -118,14 +118,32 @@ func staleCatalog(err error) (int, bool) {
 	return 0, false
 }
 
-// connectorResolutionMessage 把连接器解析失败说成用户能处理的话：404 是所选资源已不在服务端，网络失败和其他状态码不该让用户去改选择。
-func connectorResolutionMessage(err error) string {
+// needsCatalogSync 判断解析失败是否值得同步一次目录再试：404 是目录过期；403 要求重新认证时，
+// 同步后的目录才能点出是哪个凭证，用户若已重新授权也能直接成功。
+func needsCatalogSync(err error) bool {
+	if _, stale := staleCatalog(err); stale {
+		return true
+	}
+	var apiErr *controlplane.Error
+	return errors.As(err, &apiErr) && apiErr.Status == 403 && apiErr.Code == "authorization_required"
+}
+
+// connectorResolutionMessage 把连接器解析失败说成用户能处理的话：404 是所选资源已不在服务端，
+// 403 要求重新认证时点名目录里凭证已失效的连接器，网络失败和其他状态码不该让用户去改选择。
+func connectorResolutionMessage(err error, unauthorized []string) string {
 	var apiErr *controlplane.Error
 	if errors.As(err, &apiErr) {
-		switch apiErr.Status {
-		case 404:
+		switch {
+		case apiErr.Status == 404:
 			return "连接或所选凭证已不可用（服务端返回 HTTP 404），请在工具菜单中重新选择或刷新配置"
-		case 0:
+		case apiErr.Status == 403 && apiErr.Code == "authorization_required":
+			if len(unauthorized) > 0 {
+				return "凭证需要重新认证：" + strings.Join(unauthorized, "、") + "。请在工具菜单中重新授权或更换凭证"
+			}
+			return "所选凭证需要重新认证，请在工具菜单中重新授权或更换凭证"
+		case apiErr.Status == 403:
+			return "无权使用所选连接器或凭证（服务端返回 HTTP 403），请在工具菜单中重新选择或刷新配置"
+		case apiErr.Status == 0:
 			return "连接器解析失败：网络请求未完成，请检查网络后重试"
 		default:
 			return fmt.Sprintf("连接器解析失败（服务端返回 HTTP %d），请稍后重试或刷新配置", apiErr.Status)
@@ -1153,8 +1171,8 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
-	if _, stale := staleCatalog(err); err != nil && stale && r.deps.syncCatalogs != nil {
-		// 目录过期：同步后按新目录再试一次，别急着把会话标成连接不可用
+	if err != nil && needsCatalogSync(err) && r.deps.syncCatalogs != nil {
+		// 目录过期或凭证失效：同步后按新目录再试一次，别急着把会话标成连接不可用
 		r.deps.log(fmt.Sprintf("session %s: connector resolution rejected by the server (%v); syncing catalogs before retrying", id, err))
 		r.deps.syncCatalogs(ctx)
 		r.deps.lock()
@@ -1178,8 +1196,9 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if err != nil {
 		r.library().Release(id)
 		r.deps.log(fmt.Sprintf("session %s: connector resolution failed: %v", id, err))
+		unauthorized := r.library().UnauthorizedBindings(preferences)
 		r.deps.lock()
-		s.connectorError = connectorResolutionMessage(err)
+		s.connectorError = connectorResolutionMessage(err, unauthorized)
 		s.connectorIssues = []map[string]any{{"code": "resolution_failed", "blocking": true}}
 		s.hasConnectors = true
 		r.notify(s)
@@ -1375,8 +1394,8 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 					r.mu.Lock()
 					delete(r.resolvedFor, s)
 					r.mu.Unlock()
-					if _, stale := staleCatalog(err); stale && !syncedCatalogs && r.deps.syncCatalogs != nil {
-						// 目录过期：同步一次后按新目录重新解析；只同步一次，免得服务端持续拒绝时空转
+					if needsCatalogSync(err) && !syncedCatalogs && r.deps.syncCatalogs != nil {
+						// 目录过期或凭证失效：同步一次后按新目录重新解析；只同步一次，免得服务端持续拒绝时空转
 						syncedCatalogs = true
 						r.deps.syncCatalogs(ctx)
 						r.deps.lock()
@@ -1386,7 +1405,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 						r.deps.unlock()
 						continue
 					}
-					resolved = &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{{"code": "resolution_failed", "blocking": true}}, Bindings: preferences.ConnectorBindings, Problem: connectorResolutionMessage(err)}
+					resolved = &Resolved{Connectors: []map[string]any{}, Issues: []map[string]any{{"code": "resolution_failed", "blocking": true}}, Bindings: preferences.ConnectorBindings, Problem: connectorResolutionMessage(err, r.library().UnauthorizedBindings(preferences))}
 				} else {
 					blocking := false
 					for _, issue := range resolved.Issues {
