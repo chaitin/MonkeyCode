@@ -89,7 +89,7 @@ test('browser preview displays image canvas artifacts', async t => {
   assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,preview')
 })
 
-test('web prototype and PPTX are selectable while creating a task', async t => {
+test('web prototype, PPTX, and video are selectable while creating a task', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: string[] = []
@@ -121,6 +121,10 @@ test('web prototype and PPTX are selectable while creating a task', async t => {
   assert.equal(pptx.disabled, false)
   await React.act(async () => pptx.click())
   assert.equal(choices.includes('pptx'), true)
+  const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
+  assert.equal(video.disabled, false)
+  await React.act(async () => video.click())
+  assert.equal(choices.includes('video'), true)
   for (const designType of ['prototype', 'slide_deck', 'image']) {
     await React.act(async () => root.render(React.createElement(DesignExamples, {
       value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},

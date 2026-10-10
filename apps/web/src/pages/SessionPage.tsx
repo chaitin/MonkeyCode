@@ -67,7 +67,7 @@ export function SessionPage() {
     const nodes = new Map(canvasDocument?.nodes.map(node => [node.id, node]))
     return (canvasSelection?.nodeIds ?? []).flatMap(nodeId => {
       const node = nodes.get(nodeId)
-      return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
+      return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : '文字图层'), nodeType: node.type }] : []
     })
   }, [canvasDocument, canvasSelection])
   const open = useSessions((s) => s.open)
@@ -302,7 +302,7 @@ export function SessionPage() {
                 const nodes = new Map(canvas.documents[view.id]?.nodes.map(node => [node.id, node]))
                 const selected = (canvas.selected[view.id]?.nodeIds ?? []).flatMap(nodeId => {
                   const node = nodes.get(nodeId)
-                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : '文字图层'), nodeType: node.type }] : []
+                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : '文字图层'), nodeType: node.type }] : []
                 })
                 if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
                 else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
@@ -376,6 +376,11 @@ export function SessionPage() {
             setDesignChatCollapsed(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
+          }} onRegenerateVideo={async (node, prompt, parameters) => {
+            setDesignChatCollapsed(false)
+            await useDesignCanvas.getState().syncSelection(view.id)
+            const overrides = Object.keys(parameters).length ? `用户明确指定的参数覆盖为 ${JSON.stringify(parameters)}；` : ''
+            await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${overrides}用户没有明确指定的模型、比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
           }} />
         </DesignSessionCanvas>
         <div id="design-session-chat" className="design-session-chat" style={designChatWidth ? { width: designChatWidth } : undefined} hidden={designChatCollapsed}>

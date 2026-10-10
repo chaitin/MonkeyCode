@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
-import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode } from '@monkeyai/protocol'
+import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
 import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates, type CatalogGet } from '../catalog/catalog.ts'
 
@@ -62,6 +62,7 @@ export const CANVAS_TOOLS: Tool[] = [
     },
   },
   { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建同尺寸的新图片容器，方便对照结果。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: 'string', description: '作为放置参照的已选图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
+  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
   { name: 'canvas_create_layer_group', description: '把 media_extract_layers 的成功结果原子导入为对齐的图片图层组。传 anchor_node_id 时，空图片容器原位填充；非空图片容器保留，新图层组自动放到其右侧并保持内部对齐。只有隔离的画布分层任务可传 replace_anchor=true，将预建副本原位替换为图层组。', inputSchema: { type: 'object', properties: { layers: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', properties: { source_path: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['background', 'object', 'text', 'effect'] } }, required: ['source_path', 'title'], additionalProperties: false } }, anchor_node_id: { type: 'string', description: '作为新图层组放置参照的图片容器节点 ID。' }, replace_anchor: { type: 'boolean', description: '仅隔离分层任务使用：原位替换预建副本，避免额外保留一份副本。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['layers'], additionalProperties: false } },
   {
     name: 'canvas_update_node',
@@ -267,6 +268,20 @@ export class CanvasTools {
       if (typeof sourcePath !== 'string' || title === null || (args.anchor_node_id !== undefined && typeof args.anchor_node_id !== 'string') || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_image')
       const replaceNodeId = args.anchor_node_id as string | undefined
       const result = await this.service.createImage(sessionId, { sourcePath, replaceNodeId, placeBeside: true, title, x, y, width, height })
+      this.changed(sessionId, result.operation, result.document)
+      return { node: result.node, document: result.document }
+    }
+    if (name === 'canvas_create_video') {
+      const sourcePath = args.source_path, title = optionalString(args.title), x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height), durationMs = optionalNumber(args.duration_ms)
+      if (typeof sourcePath !== 'string' || title === null || durationMs === undefined || Number.isNaN(durationMs) || durationMs <= 0 || (args.anchor_node_id !== undefined && typeof args.anchor_node_id !== 'string') || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_video')
+      let parameters: VideoGenerationParameters | undefined
+      if (args.generation_parameters !== undefined) {
+        if (!record(args.generation_parameters) || Object.keys(args.generation_parameters).some(key => !['model', 'aspect_ratio', 'resolution', 'duration_seconds', 'fps'].includes(key))) throw new Error('invalid_canvas_video_parameters')
+        const raw = args.generation_parameters
+        if ([raw.model, raw.aspect_ratio, raw.resolution].some(value => value !== undefined && typeof value !== 'string') || [raw.duration_seconds, raw.fps].some(value => value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0))) throw new Error('invalid_canvas_video_parameters')
+        parameters = { ...(typeof raw.model === 'string' ? { model: raw.model } : {}), ...(typeof raw.aspect_ratio === 'string' ? { aspectRatio: raw.aspect_ratio } : {}), ...(typeof raw.resolution === 'string' ? { resolution: raw.resolution } : {}), ...(typeof raw.duration_seconds === 'number' ? { durationSeconds: raw.duration_seconds } : {}), ...(typeof raw.fps === 'number' ? { fps: raw.fps } : {}) }
+      }
+      const result = await this.service.createVideo(sessionId, { sourcePath, replaceNodeId: args.anchor_node_id as string | undefined, title, x, y, width, height, durationMs, parameters })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, document: result.document }
     }

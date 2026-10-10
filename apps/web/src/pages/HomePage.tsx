@@ -173,7 +173,7 @@ export function HomePage() {
               setDesignPrimary(primary)
               setDesignCategory(category)
               if (!styleStillFits) setSelectedStyle(null)
-              setDesign({ designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', designTypeSource: 'user', initialArtifactType: primary, templateRef: null, styleRef: styleStillFits ? design?.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design?.designSystemRef ?? null : null, mediaModelId: null })
+              setDesign({ designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : primary === 'video' ? 'video' : 'image', designTypeSource: 'user', initialArtifactType: primary, templateRef: null, styleRef: styleStillFits ? design?.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design?.designSystemRef ?? null : null, mediaModelId: null })
             }}
           />
         </div>}

@@ -52,6 +52,22 @@ test('an initial poster task mandates the poster workflow and layered delivery',
   assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
 })
 
+test('an initial video task requires the asynchronous media tool and a canvas video node', t => {
+  const cwd = temporary(t)
+  const state = initializeDesignTask(cwd, 'video-session', {
+    designType: 'video',
+    designTypeSource: 'user',
+    initialArtifactType: 'video',
+    templateRef: null,
+    designSystemRef: null,
+    mediaModelId: null,
+  })
+  const task = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /call `media_generate_video`.*pass its `source_path`.*to `canvas_create_video`/s)
+  assert.match(task, /asynchronous video task succeeds.*video node is on the canvas/s)
+  assert.match(task, /Do not fall back to an HTML animation/)
+})
+
 test('design task guides result-oriented image editing without prescribing a special-case workflow', t => {
   const cwd = temporary(t)
   const state = initializeDesignTask(cwd, 'image-edit-session', {

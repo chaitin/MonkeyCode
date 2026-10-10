@@ -225,6 +225,35 @@ test('image anchors fill empty containers and place occupied-container results b
   assert.deepEqual({ x: replaced.node.x, y: replaced.node.y, zIndex: replaced.node.zIndex }, { x: adjacent.node.x, y: adjacent.node.y, zIndex: adjacent.node.zIndex })
 })
 
+test('video anchors fill empty containers and retain prior generations as versions', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-video-container-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Videos' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  writeFileSync(join(workspace, 'first.mp4'), Buffer.from('first-video'))
+  writeFileSync(join(workspace, 'second.mp4'), Buffer.from('second-video'))
+
+  const blank = (await canvas.createBlankVideo('session', { x: 10, y: 20 })).node
+  assert.equal(blank.empty, true)
+  const filled = await canvas.createVideo('session', { sourcePath: 'first.mp4', replaceNodeId: blank.id, durationMs: 6000, parameters: { model: 'video-1', aspectRatio: '16:9', durationSeconds: 6 } })
+  assert.equal(filled.node.id, blank.id)
+  assert.equal(filled.node.empty, undefined)
+  assert.equal(filled.node.versions?.length, 0, 'the active generation is not duplicated in version history')
+  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 800, height: 450 })
+  await assert.rejects(canvas.previewTarget('session', filled.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'canvas_preview_unsupported')
+
+  const regenerated = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: filled.node.id, durationMs: 8000, title: 'Second' })
+  assert.equal(regenerated.node.id, filled.node.id)
+  assert.equal(regenerated.document.nodes.length, 1)
+  assert.equal(regenerated.node.versions?.length, 1)
+  assert.equal(regenerated.node.versions?.[0]?.source, filled.node.source)
+  assert.equal(regenerated.node.versions?.[0]?.action, 'generated')
+  assert.deepEqual(regenerated.node.parameters, { model: 'video-1', aspectRatio: '16:9', durationSeconds: 8 })
+  assert.deepEqual({ x: regenerated.node.x, y: regenerated.node.y, width: regenerated.node.width, height: regenerated.node.height }, { x: 10, y: 20, width: 800, height: 450 })
+})
+
 test('layer groups fill empty anchors and sit beside occupied anchors', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-layer-container-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

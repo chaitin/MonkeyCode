@@ -55,6 +55,8 @@ type AgentModel struct {
 	Kind                string          `json:"kind,omitempty"`
 	ImageConfig         json.RawMessage `json:"image_config,omitempty"`
 	ImagePricing        json.RawMessage `json:"image_pricing,omitempty"`
+	VideoConfig         json.RawMessage `json:"video_config,omitempty"`
+	VideoPricing        json.RawMessage `json:"video_pricing,omitempty"`
 	OwnershipType       string          `json:"ownership_type"`
 	User                *UserSummary    `json:"user"`
 	SharedUsers         []UserSummary   `json:"shared_users,omitempty"`

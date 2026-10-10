@@ -38,6 +38,22 @@ export interface ImageModelPricing {
   operation_multipliers?: Array<{ name: string; multiplier: string }>
 }
 
+export type VideoMode = 'text_to_video' | 'image_to_video' | 'last_frame_to_video' | 'first_last_to_video' | 'reference_image_to_video'
+export interface VideoModelConfig {
+  modes: VideoMode[]
+  limits?: Partial<Record<VideoMode, Record<string, { choices?: unknown[]; min?: number; max?: number; step?: number }>>>
+  defaults: Partial<Record<VideoMode, Record<string, unknown>>>
+  params: Array<{ name: string; type: string; choices?: unknown[]; min?: number; max?: number; step?: number }>
+  param_rules?: Array<{ when: { modes?: VideoMode[]; param_equals?: Record<string, unknown> }; name: string; choices?: unknown[]; min?: number; max?: number; step?: number }>
+  references: Array<{ role: string; media_type: string; max_count: number; mime: string[]; max_bytes: number; min_width?: number; max_width?: number; min_height?: number; max_height?: number; min_aspect_ratio?: string; max_aspect_ratio?: string }>
+  reference_modes: Array<{ mode: VideoMode; required_roles: string[]; optional_roles: string[] }>
+  prompt_max_characters: number
+  prompt_required_when?: Array<{ modes?: VideoMode[]; param_equals?: Record<string, unknown> }>
+}
+export interface VideoModelPricing {
+  rates: Array<{ resolution: string; credits_per_second: string }>
+}
+
 export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export interface ModelThinking {
   enabled: boolean
@@ -70,6 +86,8 @@ export interface AgentModel extends ModelCapabilities {
   kind?: ModelKind
   image_config?: ImageModelConfig
   image_pricing?: ImageModelPricing
+  video_config?: VideoModelConfig
+  video_pricing?: VideoModelPricing
   ownership_type: 'system' | 'user'
   user: UserSummary
   shared_users?: UserSummary[]

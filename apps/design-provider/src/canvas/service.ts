@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
-import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
+import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode, VideoCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, parseCanvasOperation } from './store.ts'
 import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore } from '../media/artifacts.ts'
@@ -34,7 +34,7 @@ const visualBounds = (node: CanvasNode) => {
   return { left: centerX - rotated.width / 2, top: centerY - rotated.height / 2, right: centerX + rotated.width / 2, bottom: centerY + rotated.height / 2 }
 }
 
-const previewLayer = (node: CanvasNode, x: number, y: number, width = node.width, height = node.height, rotation = node.type === 'image' ? node.rotation : undefined): CanvasPreviewLayer => ({
+const previewLayer = (node: ImageCanvasNode | HtmlCanvasNode, x: number, y: number, width = node.width, height = node.height, rotation = node.type === 'image' ? node.rotation : undefined): CanvasPreviewLayer => ({
   nodeId: node.id,
   type: node.type,
   path: '',
@@ -179,6 +179,17 @@ export class DesignCanvasService {
     return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height, empty: true })
   }
 
+  async createBlankVideo(sessionId: string, input: { x: number; y: number }) {
+    const location = await this.location(sessionId)
+    if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_position' })
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      const node: VideoCanvasNode = { id: randomUUID(), type: 'video', title: '视频容器', x: input.x, y: input.y, width: 800, height: 450, zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: '16:9', durationSeconds: 6 }, versions: [] }
+      const operation = parseCanvasOperation({ type: 'node.create', node })
+      return { operation, node, document: this.canvases.apply(location, operation) }
+    })
+  }
+
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
@@ -265,6 +276,7 @@ export class DesignCanvasService {
     const document = this.wrap(() => this.canvases.get(location))
     const node = document.nodes.find(candidate => candidate.id === nodeId)
     if (!node) throw RequestError.invalidParams({ reason: 'canvas_node_not_found' })
+    if (node.type === 'video') throw RequestError.invalidParams({ reason: 'canvas_preview_unsupported' })
     const path = node.type === 'html' ? node.entry : node.source
     const workspacePath = (relativePath: string) => `.monkeyai/design/${location.canvasId}/${relativePath}`
     if (!includeNodeIds.length) return { path: workspacePath(path), width: Math.round(node.width), height: Math.round(node.height) }
@@ -273,24 +285,26 @@ export class DesignCanvasService {
     const nodes = ids.map(id => document.nodes.find(candidate => candidate.id === id))
     if (nodes.some(candidate => !candidate || candidate.hidden)) throw RequestError.invalidParams({ reason: 'canvas_preview_node_not_found' })
     const visible = nodes as CanvasNode[]
+    if (visible.some(candidate => candidate.type === 'video')) throw RequestError.invalidParams({ reason: 'canvas_preview_unsupported' })
+    const previewable = visible as Array<ImageCanvasNode | HtmlCanvasNode>
     let width: number, height: number, layers: CanvasPreviewLayer[]
     if (compositeMode === 'align') {
-      const reference = visible.filter((candidate): candidate is ImageCanvasNode => candidate.type === 'image').sort((a, b) => b.width * b.height - a.width * a.height)[0]
+      const reference = previewable.filter((candidate): candidate is ImageCanvasNode => candidate.type === 'image').sort((a, b) => b.width * b.height - a.width * a.height)[0]
       if (!reference) throw RequestError.invalidParams({ reason: 'canvas_composite_image_required' })
       const rotated = rotatedSize(reference.width, reference.height, reference.rotation)
       width = rotated.width
       height = rotated.height
       const x = (width - reference.width) / 2, y = (height - reference.height) / 2
-      layers = visible.map(candidate => previewLayer(candidate, x, y, reference.width, reference.height, reference.rotation)).sort((a, b) => a.zIndex - b.zIndex)
+      layers = previewable.map(candidate => previewLayer(candidate, x, y, reference.width, reference.height, reference.rotation)).sort((a, b) => a.zIndex - b.zIndex)
     } else {
       const bounds = visible.map(visualBounds)
       const left = Math.min(...bounds.map(value => value.left)), top = Math.min(...bounds.map(value => value.top))
       const right = Math.max(...bounds.map(value => value.right)), bottom = Math.max(...bounds.map(value => value.bottom))
       width = right - left
       height = bottom - top
-      layers = visible.map(candidate => previewLayer(candidate, candidate.x - left, candidate.y - top)).sort((a, b) => a.zIndex - b.zIndex)
+      layers = previewable.map(candidate => previewLayer(candidate, candidate.x - left, candidate.y - top)).sort((a, b) => a.zIndex - b.zIndex)
     }
-    layers = layers.map((layer) => ({ ...layer, path: workspacePath(visible.find(candidate => candidate.id === layer.nodeId)!.type === 'html' ? (visible.find(candidate => candidate.id === layer.nodeId) as HtmlCanvasNode).entry : (visible.find(candidate => candidate.id === layer.nodeId) as ImageCanvasNode).source) }))
+    layers = layers.map((layer) => ({ ...layer, path: workspacePath(previewable.find(candidate => candidate.id === layer.nodeId)!.type === 'html' ? (previewable.find(candidate => candidate.id === layer.nodeId) as HtmlCanvasNode).entry : (previewable.find(candidate => candidate.id === layer.nodeId) as ImageCanvasNode).source) }))
     return { path: workspacePath(path), width: Math.round(width), height: Math.round(height), compositeMode, layers }
   }
 
@@ -307,6 +321,7 @@ export class DesignCanvasService {
       const current = this.canvases.get(location)
       const node = current.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
+      if (node.type === 'video') throw new CanvasError('canvas_preview_unsupported')
       const saved = this.canvases.savePreview(location, nodeId, extension, data)
       const operations: CanvasAtomicOperation[] = [{ type: 'node.update', nodeId, patch: { type: node.type, preview: saved.relativePath } }]
       let outputPath: string | undefined, compositeNode: ImageCanvasNode | undefined
@@ -342,7 +357,7 @@ export class DesignCanvasService {
       if (input.round > 1 && !this.canvases.reviewExists(location, input.nodeId, input.round - 1)) throw new CanvasError('design_jury_previous_round_required')
       const node = document.nodes.find(candidate => candidate.id === input.nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
-      if (!node.preview) throw new CanvasError('canvas_preview_required')
+      if (node.type === 'video' || !node.preview) throw new CanvasError('canvas_preview_required')
       if (!Array.isArray(input.reviews) || input.reviews.length !== 5) throw new CanvasError('invalid_design_jury_reviews')
       const roles = ['designer', 'critic', 'brand', 'accessibility', 'copy'] as const
       const weights: Record<string, number> = { designer: 0, critic: 0.4, brand: 0.2, accessibility: 0.2, copy: 0.2 }
@@ -487,6 +502,40 @@ export class DesignCanvasService {
       }
       const operation: CanvasOperation = fillsContainer
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced!.id }, { type: 'node.create', node }] }
+        : parseCanvasOperation({ type: 'node.create', node })
+      return { operation, node, document: this.canvases.apply(location, operation) }
+    })
+  }
+
+  async createVideo(sessionId: string, input: { sourcePath: string; replaceNodeId?: string; title?: string; x?: number; y?: number; width?: number; height?: number; durationMs: number; parameters?: VideoGenerationParameters }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: VideoCanvasNode }> {
+    const location = await this.location(sessionId)
+    if (!Number.isFinite(input.durationMs) || input.durationMs <= 0 || [input.x, input.y, input.width, input.height].some(value => value !== undefined && !Number.isFinite(value)) || [input.width, input.height].some(value => value !== undefined && value <= 0)) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_metadata' })
+    return this.wrap(() => {
+      const document = this.canvases.get(location)
+      const replaced = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
+      if (input.replaceNodeId && (!replaced || replaced.type !== 'video' || replaced.locked)) throw new CanvasError('invalid_canvas_video_target')
+      const target = replaced as VideoCanvasNode | undefined
+      const imported = this.canvases.importVideo(location, input.sourcePath)
+      const versions = [...(target?.versions ?? [])]
+      if (target?.source) versions.push({
+        id: randomUUID(), source: target.source, createdAt: Date.now(), action: (target.trimStartMs ?? 0) > 0 || target.durationMs !== undefined && target.trimEndMs !== undefined && target.trimEndMs < target.durationMs ? 'trimmed' : 'generated',
+        ...(target.durationMs === undefined ? {} : { durationMs: target.durationMs }),
+        ...(target.trimStartMs === undefined ? {} : { trimStartMs: target.trimStartMs }),
+        ...(target.trimEndMs === undefined ? {} : { trimEndMs: target.trimEndMs }),
+        ...(target.parameters === undefined ? {} : { parameters: target.parameters }),
+      })
+      const parameters = { ...target?.parameters, ...input.parameters, durationSeconds: input.durationMs / 1000 }
+      const node: VideoCanvasNode = {
+        id: target?.id ?? randomUUID(), type: 'video', source: imported.source,
+        title: input.title?.trim() || target?.title || '视频',
+        x: target?.x ?? input.x ?? 0, y: target?.y ?? input.y ?? 0,
+        width: target?.width ?? input.width ?? 800, height: target?.height ?? input.height ?? 450,
+        zIndex: target?.zIndex ?? document.nodes.length,
+        durationMs: input.durationMs, trimStartMs: 0, trimEndMs: input.durationMs,
+        parameters, versions: versions.slice(-50),
+      }
+      const operation: CanvasOperation = target
+        ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: target.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })

@@ -7,7 +7,7 @@ export function previewablePages(nodes: CanvasNode[] | undefined): HtmlCanvasNod
 
 /** 浏览器统一预览画布产物：已提交 HTML 和非空图片都可打开。 */
 export function previewableArtifacts(nodes: CanvasNode[] | undefined): CanvasNode[] {
-  return (nodes ?? []).filter(node => !node.hidden && (node.type === 'image' ? !node.empty : !node.draft))
+  return (nodes ?? []).filter(node => !node.hidden && (node.type === 'image' ? !node.empty : node.type === 'html' ? !node.draft : false))
 }
 
 /**

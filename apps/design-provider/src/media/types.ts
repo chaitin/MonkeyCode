@@ -14,16 +14,47 @@ export interface ResolvedMediaModel {
   timeoutMs?: number
 }
 
+export interface ResolvedVideoModel {
+  id: string
+  protocol: 'monkeyai_video'
+  baseUrl: string
+  apiKey: string
+  model: string
+  headers?: Record<string, string>
+  timeoutMs?: number
+}
+
 export interface GeneratedImage {
   data: Buffer
   mimeType: string
   revisedPrompt?: string
 }
 
+export interface GeneratedVideo {
+  data: Buffer
+  mimeType: string
+  width: number
+  height: number
+  durationMs: number
+  taskId: string
+}
+
 export interface GenerateImageInput {
   prompt: string
   parameters: Record<string, unknown>
   images?: MediaSource[]
+}
+
+export interface VideoReferenceInput {
+  role: 'first_frame' | 'last_frame' | 'reference_image'
+  source: MediaSource
+}
+
+export interface GenerateVideoInput {
+  prompt: string
+  mode: 'text_to_video' | 'image_to_video' | 'last_frame_to_video' | 'first_last_to_video' | 'reference_image_to_video'
+  parameters: Record<string, unknown>
+  references: VideoReferenceInput[]
 }
 
 export interface MediaSource {
@@ -44,10 +75,12 @@ export interface SaveMediaArtifactInput {
   model: string
   prompt: string
   revisedPrompt?: string
+  metadata?: Record<string, unknown>
 }
 
 export interface MediaServiceDeps {
   resolveModel(sessionId: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
+  resolveVideoModel?(sessionId: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
   readSource(sessionId: string, sourcePath: string): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch

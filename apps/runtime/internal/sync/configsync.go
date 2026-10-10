@@ -144,6 +144,17 @@ func (c *ConfigSync) ImageModel() *models.AgentModel {
 	return nil
 }
 
+// VideoModel 是目录里的视频模型（第一个）。
+func (c *ConfigSync) VideoModel() *models.AgentModel {
+	for _, m := range c.Models() {
+		if m.Kind == "video" {
+			copied := m
+			return &copied
+		}
+	}
+	return nil
+}
+
 // Gateway 是模型网关。
 func (c *ConfigSync) Gateway() *models.Gateway {
 	_, gateway := c.parsed()
@@ -471,6 +482,22 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 				normalized["kind"] = "image"
 				raw = normalized
 			}
+		case kind == "video" || protocol == "video_generation":
+			// 视频模式同样要求类型与协议成对，并在进入生成流程前校验目录能力。
+			if kind != "video" || protocol != "video_generation" {
+				c.reportSkipped(id, "kind/protocol "+kind+"/"+protocol)
+				continue
+			}
+			if !multiplierOK {
+				c.reportSkipped(id, "credit_multiplier")
+				continue
+			}
+			window, _ := m["context_window_tokens"].(float64)
+			output, _ := m["max_output_tokens"].(float64)
+			if window != 0 || output != 0 || !validVideoConfig(m["video_config"]) {
+				c.reportSkipped(id, "capabilities")
+				continue
+			}
 		default:
 			// 对话之外的其他类型：只要求积分倍率合法，能力细节留给将来对应的模式在使用时核对
 			if !multiplierOK {
@@ -486,6 +513,45 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 	}
 	out["models"] = kept
 	return out, nil
+}
+
+func validVideoConfig(value any) bool {
+	config, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	modes, ok := config["modes"].([]any)
+	if !ok || len(modes) == 0 {
+		return false
+	}
+	for _, mode := range modes {
+		if value, ok := mode.(string); !ok || value == "" {
+			return false
+		}
+	}
+	if _, ok := config["defaults"].(map[string]any); !ok {
+		return false
+	}
+	params, ok := config["params"].([]any)
+	if !ok || len(params) == 0 {
+		return false
+	}
+	for _, raw := range params {
+		param, ok := raw.(map[string]any)
+		name, nameOK := param["name"].(string)
+		kind, kindOK := param["type"].(string)
+		if !ok || !nameOK || name == "" || !kindOK || kind == "" {
+			return false
+		}
+	}
+	if _, ok := config["references"].([]any); !ok {
+		return false
+	}
+	if _, ok := config["reference_modes"].([]any); !ok {
+		return false
+	}
+	limit, ok := config["prompt_max_characters"].(float64)
+	return ok && limit > 0 && limit == float64(int64(limit))
 }
 
 func validImageConfig(value any) bool {

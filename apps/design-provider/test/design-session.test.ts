@@ -92,6 +92,7 @@ test('design selection must be explicit, user-owned, and supported', () => {
   assert.deepEqual(designSelection(selection), selection)
   assert.equal(designSelection({ ...selection, designType: 'image' })?.designType, 'image')
   assert.deepEqual(designSelection({ ...selection, designType: 'slide_deck' }), { ...selection, designType: 'slide_deck' })
+  assert.deepEqual(designSelection({ ...selection, designType: 'video' }), { ...selection, designType: 'video' })
   assert.equal(designSelection(undefined), undefined)
   assert.throws(() => designSelection({ ...selection, designTypeSource: 'agent' }))
   assert.throws(() => designSelection({ ...selection, designType: 'mobile' }))

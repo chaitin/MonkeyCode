@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type VideoCanvasVersion, type VideoGenerationParameters } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden'])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm'])
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -64,6 +65,30 @@ function safeInteger(value: unknown, reason: string): asserts value is number {
   if (!Number.isSafeInteger(value)) fail(reason)
 }
 
+function parseVideoParameters(value: unknown): VideoGenerationParameters {
+  if (!record(value) || Object.keys(value).some(key => !['model', 'aspectRatio', 'resolution', 'durationSeconds', 'fps'].includes(key))) fail('invalid_canvas_video_parameters')
+  for (const key of ['model', 'aspectRatio', 'resolution'] as const) if (value[key] !== undefined && (typeof value[key] !== 'string' || value[key].length > 200)) fail('invalid_canvas_video_parameters')
+  if (value.durationSeconds !== undefined) positive(value.durationSeconds, 'invalid_canvas_video_parameters')
+  if (value.fps !== undefined) positive(value.fps, 'invalid_canvas_video_parameters')
+  return value as VideoGenerationParameters
+}
+
+function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
+  if (!Array.isArray(value) || value.length > 50) fail('invalid_canvas_video_versions')
+  return value.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'createdAt', 'action', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters'].includes(key))) fail('invalid_canvas_video_versions')
+    validId(item.id, 'invalid_canvas_video_versions')
+    relativePath(item.source, 'assets/videos/', 'invalid_canvas_video_versions')
+    finite(item.createdAt, 'invalid_canvas_video_versions')
+    if (item.action !== 'generated' && item.action !== 'trimmed' && item.action !== 'restored') fail('invalid_canvas_video_versions')
+    if (item.durationMs !== undefined) positive(item.durationMs, 'invalid_canvas_video_versions')
+    if (item.trimStartMs !== undefined) { finite(item.trimStartMs, 'invalid_canvas_video_versions'); if (item.trimStartMs < 0) fail('invalid_canvas_video_versions') }
+    if (item.trimEndMs !== undefined) positive(item.trimEndMs, 'invalid_canvas_video_versions')
+    if (item.trimStartMs !== undefined && item.trimEndMs !== undefined && item.trimStartMs >= item.trimEndMs) fail('invalid_canvas_video_versions')
+    return { id: item.id, source: item.source, createdAt: item.createdAt, action: item.action, ...(item.durationMs === undefined ? {} : { durationMs: item.durationMs }), ...(item.trimStartMs === undefined ? {} : { trimStartMs: item.trimStartMs }), ...(item.trimEndMs === undefined ? {} : { trimEndMs: item.trimEndMs }), ...(item.parameters === undefined ? {} : { parameters: parseVideoParameters(item.parameters) }) } as VideoCanvasVersion
+  })
+}
+
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path)
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
@@ -76,7 +101,7 @@ function relativePath(value: unknown, prefix: string, reason: string): asserts v
 function parseNode(value: unknown): CanvasNode {
   if (!record(value)) fail('invalid_canvas_node')
   validId(value.id, 'invalid_canvas_node_id')
-  if (value.type !== 'image' && value.type !== 'html') fail('invalid_canvas_node_type')
+  if (value.type !== 'image' && value.type !== 'html' && value.type !== 'video') fail('invalid_canvas_node_type')
   finite(value.x, 'invalid_canvas_node_x')
   finite(value.y, 'invalid_canvas_node_y')
   positive(value.width, 'invalid_canvas_node_width')
@@ -121,6 +146,26 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.layerKind === undefined ? {} : { layerKind: value.layerKind as 'background' | 'object' | 'text' | 'effect' }),
     }
   }
+  if (value.type === 'video') {
+    if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
+    if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
+    if (!value.empty && value.source === undefined) fail('invalid_canvas_video_source')
+    if (value.durationMs !== undefined) positive(value.durationMs, 'invalid_canvas_video_duration')
+    if (value.trimStartMs !== undefined) { finite(value.trimStartMs, 'invalid_canvas_video_trim'); if (value.trimStartMs < 0) fail('invalid_canvas_video_trim') }
+    if (value.trimEndMs !== undefined) positive(value.trimEndMs, 'invalid_canvas_video_trim')
+    if (value.trimStartMs !== undefined && value.trimEndMs !== undefined && value.trimStartMs >= value.trimEndMs) fail('invalid_canvas_video_trim')
+    if (value.durationMs !== undefined && value.trimEndMs !== undefined && value.trimEndMs > value.durationMs + 1) fail('invalid_canvas_video_trim')
+    return {
+      ...base, type: 'video',
+      ...(value.source === undefined ? {} : { source: value.source }),
+      ...(value.empty === undefined ? {} : { empty: value.empty }),
+      ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
+      ...(value.trimStartMs === undefined ? {} : { trimStartMs: value.trimStartMs }),
+      ...(value.trimEndMs === undefined ? {} : { trimEndMs: value.trimEndMs }),
+      ...(value.parameters === undefined ? {} : { parameters: parseVideoParameters(value.parameters) }),
+      ...(value.versions === undefined ? {} : { versions: parseVideoVersions(value.versions) }),
+    }
+  }
   relativePath(value.entry, `artifacts/${value.id}/`, 'invalid_canvas_html_entry')
   if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
   if (value.preview !== undefined) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
@@ -144,16 +189,16 @@ function parseNode(value: unknown): CanvasNode {
 }
 
 function parsePatch(value: unknown): CanvasNodePatch {
-  if (!record(value) || (value.type !== 'image' && value.type !== 'html')) fail('invalid_canvas_node_patch')
+  if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video')) fail('invalid_canvas_node_patch')
   const allowed = new Set(COMMON_PATCH_KEYS)
   if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind']) allowed.add(key)
-  else {
+  else if (value.type === 'html') {
     allowed.add('entry')
     allowed.add('empty')
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
-  }
+  } else for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions']) allowed.add(key)
   if (Object.keys(value).some(key => !allowed.has(key)) || Object.keys(value).length === 1) fail('invalid_canvas_node_patch')
   if (value.x !== undefined) finite(value.x, 'invalid_canvas_node_x')
   if (value.y !== undefined) finite(value.y, 'invalid_canvas_node_y')
@@ -174,12 +219,20 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.mask !== undefined && value.mask !== null) parseMask(value.mask)
     if (value.layerGroupId !== undefined && value.layerGroupId !== null) validId(value.layerGroupId, 'invalid_canvas_layer_group')
     if (value.layerKind !== undefined && value.layerKind !== null && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
-  } else {
+  } else if (value.type === 'html') {
     if (value.entry !== undefined && typeof value.entry !== 'string') fail('invalid_canvas_html_entry')
     if (value.empty !== undefined && value.empty !== null && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
     if (value.draft !== undefined && typeof value.draft !== 'boolean') fail('invalid_canvas_html_draft')
     if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
     if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
+  } else {
+    if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
+    if (value.empty !== undefined && value.empty !== null && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
+    if (value.durationMs !== undefined && value.durationMs !== null) positive(value.durationMs, 'invalid_canvas_video_duration')
+    if (value.trimStartMs !== undefined && value.trimStartMs !== null) { finite(value.trimStartMs, 'invalid_canvas_video_trim'); if (value.trimStartMs < 0) fail('invalid_canvas_video_trim') }
+    if (value.trimEndMs !== undefined && value.trimEndMs !== null) positive(value.trimEndMs, 'invalid_canvas_video_trim')
+    if (value.parameters !== undefined && value.parameters !== null) parseVideoParameters(value.parameters)
+    if (value.versions !== undefined) parseVideoVersions(value.versions)
   }
   return value as unknown as CanvasNodePatch
 }
@@ -333,7 +386,7 @@ export class CanvasStore {
       ensureDirectory(monkeyai)
       ensureDirectory(design)
       ensureDirectory(canvas)
-      for (const path of ['artifacts', 'assets', 'assets/images', 'previews', 'reviews', 'history']) ensureDirectory(join(canvas, path))
+      for (const path of ['artifacts', 'assets', 'assets/images', 'assets/videos', 'previews', 'reviews', 'history']) ensureDirectory(join(canvas, path))
     } else {
       for (const path of [monkeyai, design, canvas]) requireDirectory(path)
     }
@@ -381,6 +434,24 @@ export class CanvasStore {
     const destination = join(root, 'assets', 'images', name)
     copyFileSync(source, destination, constants.COPYFILE_EXCL)
     return { source: `assets/images/${name}`, absolutePath: destination }
+  }
+
+  importVideo(input: { workspace: string; canvasId: string }, sourcePath: string): { source: string; absolutePath: string } {
+    if (typeof sourcePath !== 'string' || !sourcePath || sourcePath.includes('\0')) fail('invalid_canvas_video_source')
+    const workspace = realpathSync(input.workspace)
+    const requested = resolve(workspace, sourcePath)
+    if (!inside(workspace, requested) || !existsSync(requested)) fail('invalid_canvas_video_source')
+    const requestedStat = lstatSync(requested)
+    if (requestedStat.isSymbolicLink() || !requestedStat.isFile()) fail('invalid_canvas_video_source')
+    const source = realpathSync(requested)
+    if (!inside(workspace, source)) fail('invalid_canvas_video_source')
+    const extension = extname(source).toLowerCase()
+    if (!VIDEO_EXTENSIONS.has(extension)) fail('invalid_canvas_video_source')
+    const root = this.root(input.workspace, input.canvasId)
+    const name = `${randomUUID()}${extension}`
+    const destination = join(root, 'assets', 'videos', name)
+    copyFileSync(source, destination, constants.COPYFILE_EXCL)
+    return { source: `assets/videos/${name}`, absolutePath: destination }
   }
 
   importHtmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, sourcePath: string): { relativePath: string; absolutePath: string } {
