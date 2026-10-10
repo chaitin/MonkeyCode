@@ -15,7 +15,7 @@ import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 import { parentDirectory, workspaceRelativePath } from './workspace-path'
 import './file-panel.css'
 
-const OFFICE = /\.(docx|pptx|xlsx)$/i
+const OFFICE = /\.(docx|pptx|xlsx|pdf)$/i
 
 export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean }) {
   const { t } = useTranslation()
