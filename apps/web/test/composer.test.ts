@@ -195,6 +195,15 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
+test('expand control stays in the top-right of every composer', () => {
+  const expand = composerCss.match(/\.composer-expand\s*\{[^}]*\}/s)
+  assert.ok(expand)
+  assert.match(expand[0], /position:\s*absolute/)
+  assert.match(expand[0], /top:\s*8px/)
+  assert.match(expand[0], /right:\s*8px/)
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-expand\s*\{[^}]*position:\s*absolute/s)
+})
+
 test('canvas composers keep the labeled more-actions trigger at every width', () => {
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-options-(?:icon|label|chevron)/)
   assert.match(composerCss, /\.conversation-composer:not\(\[data-canvas-layout\]\) \.composer-options-label/)

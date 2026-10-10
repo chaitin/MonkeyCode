@@ -595,6 +595,9 @@ function ComposerBody({
       </div>}
       {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
       <div className="composer-frame">
+        <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
+          <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+        </Button>
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
@@ -715,18 +718,6 @@ function ComposerBody({
                 {modelControl}
                 <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
               </div>
-              {/* 每个输入框都能长出一块浮层写长提示词：画布式布局把它放到右上角，紧凑工具栏里排在发送键前面。 */}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="composer-expand"
-                aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')}
-                title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')}
-                onClick={() => setExpanded(value => !value)}
-              >
-                <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
-              </Button>
               <Button
                 type="button"
                 size="icon-sm"

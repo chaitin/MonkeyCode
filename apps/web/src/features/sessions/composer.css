@@ -460,13 +460,21 @@
   color: var(--primary-foreground);
   background: var(--primary);
 }
-/* 画布式输入框把展开键放到右上角，和左上角的素材入口对称；紧凑工具栏里它跟发送键并排。 */
-.conversation-composer[data-canvas-layout] .composer-expand {
+/* 展开键统一在卡片右上角，不再跟发送键并排。 */
+.composer-frame {
+  position: relative;
+}
+.composer-expand {
   position: absolute;
   z-index: 4;
   top: 8px;
   right: 8px;
   color: var(--muted-foreground);
+}
+.conversation-composer:not([data-canvas-layout]) .composer-input,
+.conversation-composer:not([data-canvas-layout]) .composer-canvas-selection,
+.conversation-composer:not([data-canvas-layout]) .composer-attachments {
+  padding-right: 44px;
 }
 .conversation-composer[data-canvas-layout] .composer-footnote {
   display: none;
