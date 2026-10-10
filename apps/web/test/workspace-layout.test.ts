@@ -95,6 +95,11 @@ new Function('require', 'exports', 'module', code)(
   module,
 )
 
+test('application content stays below an expanded sidebar', () => {
+  const styles = readFileSync(new URL('../src/app/styles.css', import.meta.url), 'utf8')
+  assert.match(styles, /\.app-viewport\s*\{[^}]*isolation:\s*isolate/s)
+})
+
 for (const initiallyVisible of [false, true]) {
   test(`real panel registration supports repeated workspace toggles (initially ${initiallyVisible ? 'open' : 'closed'})`, async (t) => {
     const container = document.createElement('div')

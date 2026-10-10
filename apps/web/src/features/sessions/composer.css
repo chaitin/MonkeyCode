@@ -400,7 +400,7 @@
 }
 .conversation-composer[data-canvas-layout] .composer-frame {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--card);

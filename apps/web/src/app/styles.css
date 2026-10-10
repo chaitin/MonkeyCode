@@ -40,6 +40,7 @@
   padding-top: var(--titlebar-height);
 }
 .app-viewport {
+  isolation: isolate;
   height: calc(100svh - var(--titlebar-height));
 }
 

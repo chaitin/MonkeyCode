@@ -203,6 +203,11 @@ test('canvas attachment is compact and aligned to the text inset', () => {
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
 })
 
+test('canvas composers do not clip file and skill suggestions', () => {
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-frame\s*\{[^}]*overflow:\s*visible/s)
+  assert.match(composerCss, /\[data-expanded\] \.composer-frame\s*\{[^}]*overflow:\s*hidden/s)
+})
+
 test('composer actions and hints share the input text inset', () => {
   assert.match(composerCss, /\.composer-options\s*\{[^}]*padding-left:\s*0/)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
