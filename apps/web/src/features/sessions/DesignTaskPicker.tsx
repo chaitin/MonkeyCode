@@ -9,7 +9,7 @@ import { useSessions } from '@/features/sessions/store'
 import '@/shared/styles/design-task.css'
 
 export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
-export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
+export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
 
 export function DesignTaskPicker({ active, onChange, disabled }: { active: boolean; onChange(active: boolean): void; disabled?: boolean }) {
   const { t } = useTranslation()
@@ -68,7 +68,7 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled>
       <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('video')}>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
     </button>
     <button type="button" disabled>
@@ -84,6 +84,7 @@ const categoryQueries: Record<DesignCategory, { mode: string; category?: string;
   image: { mode: 'image', category: 'products-ecommerce', query: '' },
   prototype: { mode: 'prototype', query: '' },
   pptx: { mode: 'deck', query: '' },
+  video: { mode: 'video', query: '' },
 }
 
 export function useDesignCatalog(designType: DesignType | undefined, category: DesignCategory | undefined) {
@@ -191,7 +192,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
               title={item.description || item.name}
               onClick={() => openDetail(item)}
             >
-              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck'} />
+              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck' || value.designType === 'video'} />
               <span className="design-example-name">{item.name}</span>
             </button>
           })}

@@ -206,6 +206,19 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
+test('video composer uses a canvas layout with a lower attachment menu and expandable input', () => {
+  const video = fixture().mount('video', { appearance: 'video' })
+  assert.equal(video.find('ComposerMenu')[0].props.side, 'bottom')
+  const expand = video.button('composer.expandInput')
+  assert.ok(expand)
+  expand.props.onClick()
+  assert.ok(video.button('composer.collapseInput'))
+
+  const regular = fixture().mount('regular')
+  assert.equal(regular.find('ComposerMenu')[0].props.side, 'top')
+  assert.equal(regular.button('composer.expandInput'), undefined)
+})
+
 test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', async () => {
   const changes: string[] = []
   const composer = fixture().mount('permission', { mode: 'plan', onModeChange: (mode: string) => changes.push(mode) })

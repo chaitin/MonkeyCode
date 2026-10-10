@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -67,6 +67,7 @@ interface ComposerProps {
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
   designControls?: ReactNode
+  appearance?: 'default' | 'video'
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
@@ -109,6 +110,7 @@ function ComposerBody({
   pendingSlot,
   headerSlot,
   designControls,
+  appearance = 'default',
   queueEditingIds,
   queueEventSeq,
   error,
@@ -127,6 +129,7 @@ function ComposerBody({
   const [draggingFiles, setDraggingFiles] = useState(false)
   const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
+  const [videoExpanded, setVideoExpanded] = useState(false)
   const inFlight = useRef(false)
   const beginningEdit = useRef(false)
   const acceptedEdit = useRef<string | undefined>(undefined)
@@ -550,7 +553,7 @@ function ComposerBody({
   const activeWork = currentActivity === 'preparing' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
 
   return (
-    <div className="conversation-composer" data-new-session={newSession || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-video-expanded={videoExpanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
@@ -562,6 +565,9 @@ function ComposerBody({
         </Button>}
       </div>}
       <div className="composer-frame">
+        {appearance === 'video' && <Button type="button" variant="ghost" size="icon-sm" className="composer-video-expand" aria-label={t(videoExpanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(videoExpanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setVideoExpanded(value => !value)}>
+          <HugeiconsIcon icon={Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+        </Button>}
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
@@ -650,7 +656,7 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}
+              <ComposerMenu side={appearance === 'video' ? 'bottom' : 'top'} onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>

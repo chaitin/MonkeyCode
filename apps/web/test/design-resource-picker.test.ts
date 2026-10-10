@@ -11,7 +11,9 @@ test('creation picker opens a compact dropdown and closes on outside click or Es
   const requested: Array<Record<string, unknown>> = []
   const load = async (params: Record<string, unknown> = {}) => { requested.push(params); return { styles: [{ ref: { kind: 'style', id: 'minimal', version: 'v1', digest: 'sha256:a' }, name: 'Minimal', description: 'Simple' }], designSystems: [] } }
   const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', 'Design style').replace('design.resource.system', 'Design system').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '') ) }) } })
-  const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
+  const { DesignResourcePicker, styleContextForPrimary } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
+  assert.equal(styleContextForPrimary('prototype'), 'prototype')
+  assert.equal(styleContextForPrimary('video'), undefined, 'video tasks do not expose design style or design system controls')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)

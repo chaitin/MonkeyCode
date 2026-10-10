@@ -24,7 +24,6 @@ export function styleContextForPrimary(primary?: string): StyleContext | undefin
   if (primary === 'pptx' || primary === 'slide_deck') return 'deck'
   if (primary === 'poster' || primary === 'image' || primary === 'logo') return 'image'
   if (primary === 'prototype') return 'prototype'
-  if (primary === 'video') return 'video'
   return undefined
 }
 

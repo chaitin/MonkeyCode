@@ -391,6 +391,114 @@
   min-height: 88px;
 }
 
+/* 视频任务把素材入口、描述区和生成操作收进同一块大画布，避免沿用普通对话的紧凑工具栏。 */
+.conversation-composer[data-appearance='video'] .composer-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 12px 32px -26px color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+.conversation-composer[data-appearance='video'] .composer-surface {
+  position: relative;
+  display: flex;
+  min-height: 262px;
+  flex-direction: column;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  box-shadow: none;
+}
+.conversation-composer[data-appearance='video'] .composer-surface:focus-within {
+  box-shadow: none;
+}
+.conversation-composer[data-appearance='video'] .composer-input,
+.conversation-composer[data-appearance='video'][data-new-session] .composer-input {
+  min-height: 210px;
+  max-height: min(52vh, 520px);
+  padding: 76px 16px 16px;
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+.conversation-composer[data-appearance='video'] .composer-toolbar {
+  margin-top: auto;
+  padding: 0 8px 8px;
+}
+.conversation-composer[data-appearance='video'] .composer-tools {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+}
+.conversation-composer[data-appearance='video'] .composer-options {
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: transparent;
+}
+.conversation-composer[data-appearance='video'] .composer-options:hover,
+.conversation-composer[data-appearance='video'] .composer-options[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.conversation-composer[data-appearance='video'] .composer-options-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+.conversation-composer[data-appearance='video'] .composer-options-label,
+.conversation-composer[data-appearance='video'] .composer-options-chevron {
+  display: none;
+}
+.conversation-composer[data-appearance='video'] .composer-actions {
+  width: 100%;
+  justify-content: flex-start;
+}
+.conversation-composer[data-appearance='video'] .composer-model-context {
+  order: -1;
+}
+.conversation-composer[data-appearance='video'] .composer-send {
+  margin-left: auto;
+  border-radius: 10px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.conversation-composer[data-appearance='video'] .composer-video-expand {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  right: 8px;
+  color: var(--muted-foreground);
+}
+.conversation-composer[data-appearance='video'] .composer-footnote {
+  display: none;
+}
+.conversation-composer[data-appearance='video'] .composer-attachments {
+  padding: 10px 56px 0 68px;
+}
+.conversation-composer[data-appearance='video'][data-video-expanded] .composer-frame {
+  position: fixed;
+  z-index: 80;
+  inset: 24px;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  box-shadow: 0 24px 80px #00000038;
+}
+.conversation-composer[data-appearance='video'][data-video-expanded] .composer-surface {
+  min-height: 0;
+  flex: 1;
+}
+.conversation-composer[data-appearance='video'][data-video-expanded] .composer-input {
+  max-height: none;
+  flex: 1;
+}
+
 .composer-toolbar {
   min-width: 0;
   flex-wrap: nowrap;

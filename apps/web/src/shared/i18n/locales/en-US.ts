@@ -338,7 +338,7 @@ export default {
   },
   mode: { auto: 'Partial trust', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {
-    actions: 'More actions', backToActions: 'Back to actions',
+    actions: 'More actions', backToActions: 'Back to actions', expandInput: 'Expand input', collapseInput: 'Collapse input',
     activity: {
       preparing: 'Preparing conversation…',
       submitting: 'Sending…',

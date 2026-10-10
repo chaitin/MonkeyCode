@@ -92,7 +92,7 @@ test('browser preview displays image canvas artifacts', async t => {
 test('web prototype, PPTX, and video are selectable while creating a task', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const choices: string[] = []
+  const choices: Array<{ primary: string; category?: string }> = []
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -111,21 +111,21 @@ test('web prototype, PPTX, and video are selectable while creating a task', asyn
   const designMode = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.designTask')!
   await React.act(async () => designMode.click())
   assert.deepEqual(modes, [true], 'entering design mode must not silently select a web prototype')
-  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string) => choices.push(primary) })))
+  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
   const buttons = [...container.querySelectorAll('button')]
   const prototype = buttons.find(item => item.textContent === 'design.prototypeDesign')!
   assert.equal(prototype.disabled, false)
   await React.act(async () => prototype.click())
-  assert.equal(choices.at(-1), 'prototype')
+  assert.equal(choices.at(-1)?.primary, 'prototype')
   const pptx = buttons.find(item => item.textContent === 'design.pptxDesign')!
   assert.equal(pptx.disabled, false)
   await React.act(async () => pptx.click())
-  assert.equal(choices.includes('pptx'), true)
+  assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
   assert.equal(video.disabled, false)
   await React.act(async () => video.click())
-  assert.equal(choices.includes('video'), true)
-  for (const designType of ['prototype', 'slide_deck', 'image']) {
+  assert.deepEqual(choices.at(-1), { primary: 'video', category: 'video' }, 'video selection must request its template catalog')
+  for (const designType of ['prototype', 'slide_deck', 'image', 'video']) {
     await React.act(async () => root.render(React.createElement(DesignExamples, {
       value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},
     })))
@@ -133,7 +133,37 @@ test('web prototype, PPTX, and video are selectable while creating a task', asyn
   }
 })
 
-test('prototype and PPTX templates play preview video on hover and autoplay details', async t => {
+test('video task loads video templates from the catalog', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requested: Array<Record<string, unknown>> = []
+  const load = async (params: Record<string, unknown>) => {
+    requested.push(params)
+    return { templates: [], designSystems: [] }
+  }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/dialog': { Dialog: 'div', DialogContent: 'div', DialogDescription: 'div', DialogTitle: 'div' },
+    '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector({ designCatalog: load }) },
+  })
+  const { useDesignCatalog } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const Probe = () => {
+    const { loading } = useDesignCatalog('video', 'video')
+    return React.createElement('span', null, String(loading))
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  await React.act(async () => root.render(React.createElement(Probe)))
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  assert.deepEqual(requested, [{ designType: 'video', mode: 'video', query: '' }])
+})
+
+test('prototype, PPTX, and video templates play preview video on hover and autoplay details', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
@@ -154,7 +184,7 @@ test('prototype and PPTX templates play preview video on hover and autoplay deta
   const render = async (designType: string) => React.act(async () => root.render(React.createElement(DesignExamples, {
     value: { designType, templateRef: null }, catalog: { templates: [item] }, loading: false, onChange: () => {}, onUse: () => {},
   })))
-  for (const designType of ['prototype', 'slide_deck']) {
+  for (const designType of ['prototype', 'slide_deck', 'video']) {
     await render(designType)
     const preview = container.querySelector('.design-example-preview')!
     assert.equal(preview.querySelector('video'), null)
