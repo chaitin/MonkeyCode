@@ -45,8 +45,10 @@ function fixture() {
   // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
   const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
   const module = loader.load(loader.source('features/sessions/store.ts'))
+  const mediaPreview = loader.load(loader.source('features/sessions/media-preview.ts'))
   return {
     store: module.useSessions,
+    mediaPreview,
     loader,
     handlers,
     requests,
@@ -75,6 +77,25 @@ test('session file summaries survive paging and live changes update the summary 
   assert.deepEqual(f.store.getState().views, {})
 })
 
+test('completed media generation publishes its workspace preview path', () => {
+  const f = fixture()
+  const seen: Array<[string, string]> = []
+  const unsubscribe = f.mediaPreview.subscribeGeneratedMedia((sessionId: string, path: string) => seen.push([sessionId, path]))
+  const path = '.monkeyai/media/generated/generated-image.png'
+  f.handlers.onUpdate({
+    sessionId: 's',
+    update: {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'media-1',
+      name: 'mcp__monkeyai-media__media_generate_image',
+      status: 'completed',
+      rawOutput: JSON.stringify({ source_path: path }),
+    },
+  })
+  unsubscribe()
+  assert.deepEqual(seen, [['s', path]])
+})
+
 test('late initialization and list responses cannot repopulate a different account', async () => {
   for (const fail of [false, true]) {
     const f = fixture()
@@ -100,7 +121,9 @@ test('ordinary conversation creation uses the runtime workspace and queues its f
   const cwd = '/profile/workspaces/chat-test'
   f.setResponder(method => method === methods.agent.session.new ? { sessionId: 'plain', _meta: { cwd, isDefaultWorkspace: true, model: 'model' } } : {})
   await f.store.getState().create('', 'Hello', { model: 'model' })
-  assert.equal(f.requests.find(request => request.method === methods.agent.session.new).params.cwd, '')
+  const creation = f.requests.find(request => request.method === methods.agent.session.new).params
+  assert.equal(creation.cwd, '')
+  assert.deepEqual(creation._meta.capabilities, { design: { profile: 'media' } })
   assert.equal(f.store.getState().views.plain.cwd, cwd)
   assert.equal(f.store.getState().views.plain.isDefaultWorkspace, true)
   assert.equal(f.store.getState().sessions[0].cwd, cwd)
@@ -445,6 +468,7 @@ test('creation sends model, expert, thinking and permission mode before queueing
     thinking: { enabled: true, effort: 'high' },
     mode: 'plan',
     resourceChanges: [{ kind: 'resource', id: 'skill/local/notes', enabled: false }],
+    capabilities: { design: { profile: 'media' } },
   })
   assert.deepEqual(f.store.getState().views.s.thinking, { enabled: true, effort: 'high' })
   assert.equal(f.store.getState().views.s.model, 'chosen')

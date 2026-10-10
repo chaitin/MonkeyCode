@@ -3,10 +3,10 @@ import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
 import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
-import { bounds, fitSessionView, nodeBounds, type Point, type Rect } from './navigation-geometry'
+import { bounds, fitSessionView, hitMinimapNode, nodeBounds, type Point, type Rect } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, appearance, onAppearance, onView }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, appearance, onAppearance, onView, onFocusNode }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
@@ -16,14 +16,16 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
   appearance: CanvasAppearance
   onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
+  onFocusNode?(nodeId: string): void
 }) {
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState(false)
   const [size, setSize] = useState({ width: 1, height: 1 })
   const [measured, setMeasured] = useState(false)
   const mapId = useId()
+  const [hoverNodeId, setHoverNodeId] = useState<string>()
   const [dragProjection, setDragProjection] = useState<{ area: Rect; factor: number; origin: Point } | null>(null)
-  const drag = useRef<{ id: number; start: Point; offset: Point; unitsX: number; unitsY: number; scale: number } | null>(null)
+  const drag = useRef<{ id: number; start: Point; offset: Point; unitsX: number; unitsY: number; scale: number; hitNodeId?: string; panning: boolean } | null>(null)
   useEffect(() => {
     const element = viewport.current
     if (!element) return
@@ -36,7 +38,8 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
     observer.observe(element)
     return () => observer.disconnect()
   }, [viewport])
-  const rects = useMemo(() => nodes.filter(node => !node.hidden).map(nodeBounds), [nodes])
+  const mapNodes = useMemo(() => nodes.filter(node => !node.hidden).map(node => ({ id: node.id, zIndex: node.zIndex, rect: nodeBounds(node) })).sort((a, b) => a.zIndex - b.zIndex), [nodes])
+  const rects = useMemo(() => mapNodes.map(node => node.rect), [mapNodes])
   const preferred = useMemo(() => {
     const node = focusedNodeId ? nodes.find(item => item.id === focusedNodeId && !item.hidden) : undefined
     return node ? nodeBounds(node) : undefined
@@ -56,19 +59,42 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
   const factor = dragProjection?.factor ?? Math.min(224 / Math.max(1, area.width), 144 / Math.max(1, area.height))
   const origin = dragProjection?.origin ?? { x: (248 - area.width * factor) / 2, y: (168 - area.height * factor) / 2 }
   const project = (r: Rect) => ({ x: origin.x + (r.x - area.x) * factor, y: origin.y + (r.y - area.y) * factor, width: r.width * factor, height: r.height * factor })
+  const canvasPoint = (event: PointerEvent<SVGSVGElement>, box: DOMRect) => {
+    const unitsX = 248 / box.width / factor
+    const unitsY = 168 / box.height / factor
+    return {
+      unitsX, unitsY,
+      point: { x: area.x + (event.clientX - box.left) * unitsX - origin.x / factor, y: area.y + (event.clientY - box.top) * unitsY - origin.y / factor },
+    }
+  }
   const moveMap = (event: PointerEvent<SVGSVGElement>) => {
     event.stopPropagation()
     const current = drag.current
     if (!current || current.id !== event.pointerId) return
-    onView({ x: current.offset.x - (event.clientX - current.start.x) * current.unitsX * current.scale, y: current.offset.y - (event.clientY - current.start.y) * current.unitsY * current.scale }, current.scale, 'custom')
+    const dx = event.clientX - current.start.x
+    const dy = event.clientY - current.start.y
+    if (!current.panning && Math.hypot(dx, dy) < 4) return
+    current.panning = true
+    setHoverNodeId(undefined)
+    onView({ x: current.offset.x - dx * current.unitsX * current.scale, y: current.offset.y - dy * current.unitsY * current.scale }, current.scale, 'custom')
   }
   const endMap = (event: PointerEvent<SVGSVGElement>) => {
     event.stopPropagation()
-    if (drag.current?.id !== event.pointerId) return
-    if (event.type === 'pointerup') moveMap(event)
+    const current = drag.current
+    if (current?.id !== event.pointerId) return
+    if (event.type === 'pointerup') {
+      const dx = event.clientX - current.start.x
+      const dy = event.clientY - current.start.y
+      if (current.panning || Math.hypot(dx, dy) >= 4) {
+        current.panning = true
+        onView({ x: current.offset.x - dx * current.unitsX * current.scale, y: current.offset.y - dy * current.unitsY * current.scale }, current.scale, 'custom')
+      }
+    }
+    const focusId = event.type === 'pointerup' && !current.panning ? current.hitNodeId : undefined
     drag.current = null
     setDragProjection(null)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    if (focusId) onFocusNode?.(focusId)
   }
   const zoomTo = (value: number) => {
     const next = Math.min(4, Math.max(0.01, value))
@@ -102,8 +128,8 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
       </DropdownMenu>
     </div>
     {settings && <CanvasSettingsPanel appearance={appearance} onChange={onAppearance} onClose={() => setSettings(false)} />}
-    {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '')}>
-      <svg viewBox="0 0 248 168" tabIndex={0} role="group" aria-label="画布小地图，拖动定位或使用方向键平移" onKeyDown={event => {
+    {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '') + (hoverNodeId && !dragProjection ? ' is-node-target' : '')}>
+      <svg viewBox="0 0 248 168" tabIndex={0} role="group" aria-label="画布小地图，拖动平移，点击容器聚焦" onKeyDown={event => {
         const delta = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[event.key]
         event.stopPropagation()
         if (delta) { event.preventDefault(); onView({ x: offset.x - delta[0]!, y: offset.y - delta[1]! }, scale, 'custom') }
@@ -114,17 +140,26 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
         event.preventDefault()
         event.currentTarget.focus()
         const box = event.currentTarget.getBoundingClientRect()
-        const unitsX = 248 / box.width / factor, unitsY = 168 / box.height / factor
-        const x = area.x + (event.clientX - box.left) * unitsX - origin.x / factor
-        const y = area.y + (event.clientY - box.top) * unitsY - origin.y / factor
-        const inside = x >= visible.x && x <= visible.x + visible.width && y >= visible.y && y <= visible.y + visible.height
-        const startOffset = inside ? offset : { x: size.width / 2 - x * scale, y: size.height / 2 - y * scale }
-        drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY }, offset: startOffset, unitsX, unitsY, scale }
+        const { unitsX, unitsY, point } = canvasPoint(event, box)
+        const hitNodeId = hitMinimapNode(mapNodes, point, 4 / factor)
+        const inside = point.x >= visible.x && point.x <= visible.x + visible.width && point.y >= visible.y && point.y <= visible.y + visible.height
+        const jump = !hitNodeId && !inside
+        const startOffset = jump ? { x: size.width / 2 - point.x * scale, y: size.height / 2 - point.y * scale } : offset
+        drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY }, offset: startOffset, unitsX, unitsY, scale, hitNodeId, panning: false }
         setDragProjection({ area, factor, origin })
         event.currentTarget.setPointerCapture(event.pointerId)
-        if (!inside) onView(startOffset, scale, 'custom')
-      }} onPointerMove={moveMap} onPointerUp={endMap} onPointerCancel={endMap} onLostPointerCapture={endMap}>
-        {rects.map((rect, index) => <rect key={index} {...project(rect)} className="design-minimap-node" />)}
+        if (jump) onView(startOffset, scale, 'custom')
+      }} onPointerMove={event => {
+        if (drag.current) { moveMap(event); return }
+        const box = event.currentTarget.getBoundingClientRect()
+        const next = hitMinimapNode(mapNodes, canvasPoint(event, box).point, 4 / factor)
+        setHoverNodeId(current => current === next ? current : next)
+      }} onPointerLeave={() => { if (!drag.current) setHoverNodeId(undefined) }} onPointerUp={endMap} onPointerCancel={endMap} onLostPointerCapture={endMap}>
+        {mapNodes.map(node => {
+          const shape = project(node.rect)
+          const state = node.id === focusedNodeId ? ' is-focused' : node.id === hoverNodeId ? ' is-hover' : ''
+          return <rect key={node.id} {...shape} rx={Math.min(3, shape.width / 5, shape.height / 5)} className={'design-minimap-node' + state} />
+        })}
         <rect {...project(visible)} className="design-minimap-viewport" />
       </svg>
     </div>}

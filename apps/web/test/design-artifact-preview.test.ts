@@ -65,6 +65,30 @@ test('only a visible deck enables page turns, using its published slide address'
   }
 })
 
+test('browser preview displays image canvas artifacts', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const seen: Array<{ content?: React.ReactNode; contentTitle?: string }> = []
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; contentTitle?: string }) => { seen.push(props); return React.createElement('div', null, props.content) } },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ path: 'poster.png', kind: 'image', imageUrl: 'data:image/png;base64,preview' }) }) },
+    '@/services/host': { host: { htmlPreview: {} } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => undefined },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes: [{ id: 'poster', type: 'image', title: '合成海报', source: 'outputs/poster.png' }], focusedNodeId: 'poster', deck: false, active: true, navigation: null,
+  })))
+  await React.act(async () => {})
+  assert.equal(seen.at(-1)?.contentTitle, '合成海报')
+  assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,preview')
+})
+
 test('web prototype and PPTX are selectable while creating a task', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

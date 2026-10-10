@@ -139,17 +139,17 @@ test('the optional thinking submenu can select a model with a specific depth', a
   const submenu = nodes.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
   const children = elements(submenu)
   const choices = children.filter((node) => node.type === 'DropdownMenuRadioItem').map((node) => node.props.value)
-  assert.ok(choices.includes('max'))
-  assert.equal(choices.includes('xhigh'), false)
+  assert.ok(choices.includes('xhigh'))
+  assert.equal(choices.includes('max'), false)
   assert.equal(choices.includes('default'), false)
   assert.equal(choices.includes('auto'), false)
-  await children.find((node) => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
-  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'max' }] }])
-  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'max' })
-  const updated = elements(fixture('shared', { enabled: true, effort: 'max' }).tree)
-  assert.match(textContent(updated.find((node) => node.type === 'DropdownMenuTrigger')), /thinkingShort.max/)
+  await children.find((node) => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
+  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'xhigh' }] }])
+  assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })
+  const updated = elements(fixture('shared', { enabled: true, effort: 'xhigh' }).tree)
+  assert.match(textContent(updated.find((node) => node.type === 'DropdownMenuTrigger')), /thinkingShort.xhigh/)
   const active = updated.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.match(textContent(elements(active).find((node) => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.max/)
+  assert.match(textContent(elements(active).find((node) => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.xhigh/)
 })
 
 test('clicking an unseen model uses medium thinking; clicking the active model retains its depth', async () => {
@@ -212,7 +212,7 @@ test('failed changes and account switches cannot save a choice for the new accou
 test('DeepSeek V4 exposes its current model efforts through Anthropic and restores valid preferences', async () => {
   const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
   const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'low', 'high', 'max'])
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('high')
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'high' }] }])
   assert.deepEqual(f.saved.shared, { enabled: true, effort: 'high' })
@@ -221,8 +221,18 @@ test('DeepSeek V4 exposes its current model efforts through Anthropic and restor
     const remembered = fixture('team', null, { shared: { enabled: true, effort: savedEffort } }, { model: 'deepseek-v4-flash', protocol: 'anthropic' })
     const row = elements(remembered.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
     await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
-    assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: savedEffort === 'xhigh' ? 'low' : 'high' }])
+    assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: savedEffort }])
   }
+})
+
+test('declared thinking efforts override the five-level client fallback', () => {
+  const kimi = fixture('shared', { enabled: true, effort: 'high' }, {}, { model: 'kimi-k3', protocol: 'anthropic' })
+  const kimiMenu = elements(kimi.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  assert.deepEqual(elements(kimiMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['low', 'high', 'max'])
+
+  const fallback = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'kimi-k2.5', protocol: 'anthropic' })
+  const fallbackMenu = elements(fallback.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  assert.deepEqual(elements(fallbackMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
 test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {

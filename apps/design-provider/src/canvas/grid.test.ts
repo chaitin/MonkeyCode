@@ -62,7 +62,20 @@ test('a new web prototype cannot be created before a user style decision', async
   const canvas = new DesignCanvasService(sessions, canvases)
   await assert.rejects(canvas.createHtml('session', { title: 'Too early' }), (error: { data?: { reason?: string } }) => error.data?.reason === 'prototype_style_choice_required')
   assert.equal(canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.length, 0)
+  const empty = await canvas.createHtml('session', { title: 'Legacy user container', userInitiated: true, content: '<!doctype html><!-- monkeyai-empty-container -->' })
+  await canvas.setSelection('session', { nodeIds: [empty.node.id], focusedNodeId: empty.node.id })
+  const selected = await canvas.getSelection('session')
+  assert.equal(selected.nodes[0]?.type === 'html' ? selected.nodes[0].empty : undefined, true, 'legacy marker is migrated before the agent can overwrite it')
+  writeFileSync(join(empty.artifactPath, 'index.html'), '<!doctype html><h1>Must wait for style</h1>')
+  await assert.rejects(canvas.commitHtml('session', empty.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'prototype_style_choice_required')
+  assert.equal(canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.find(node => node.id === empty.node.id)?.type === 'html'
+    ? (canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.find(node => node.id === empty.node.id) as { empty?: boolean }).empty
+    : undefined, true)
   design.styleDecision = 'skipped'
+  const committed = await canvas.commitHtml('session', empty.node.id)
+  assert.equal(committed.document.nodes.find(node => node.id === empty.node.id)?.type === 'html'
+    ? (committed.document.nodes.find(node => node.id === empty.node.id) as { empty?: boolean }).empty
+    : undefined, undefined)
   await assert.rejects(canvas.createHtml('session', { title: 'Prototype with slide index', slideIndex: 1 }), /invalid_canvas_slide_index/)
   const html = await canvas.createHtml('session', { title: 'Allowed after skip' })
   assert.equal(html.node.type, 'html')
@@ -120,6 +133,28 @@ test('a new slide deck cannot be created before a user style decision', async t 
   assert.equal(html.node.slideIndex, 1)
 })
 
+test('an existing deck edit can inherit its learned style without opening the style picker', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'slide-inherited-style-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Deck patches' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'slide_deck' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+
+  writeFileSync(join(workspace, 'DESIGN.md'), '# Inherited source deck style')
+  await assert.rejects(canvas.createHtml('session', { title: 'Patch', slideIndex: 1, styleSource: 'inherited' }), (error: { data?: { reason?: string } }) => error.data?.reason === 'slide_style_choice_required')
+  writeFileSync(join(workspace, 'EDIT_PLAN.json'), '{"mode":"strict","operations":[{"type":"replace","source_slide_index":7,"generated_slide_index":1}]}')
+  const html = await canvas.createHtml('session', { title: 'Replace source slide 7', slideIndex: 1, styleSource: 'inherited' })
+  assert.equal(html.node.slideIndex, 1)
+  assert.equal((await canvas.styleChoice('session')).inheritedStyle, true)
+  const empty = await canvas.createHtml('session', { title: 'Prepared patch container', userInitiated: true, empty: true, slideIndex: 2, content: '<!doctype html><!-- monkeyai-empty-container -->' })
+  writeFileSync(join(empty.artifactPath, 'index.html'), '<h1>Inherited patch</h1>')
+  const committed = await canvas.commitHtml('session', empty.node.id)
+  assert.equal(committed.document.nodes.find(node => node.id === empty.node.id)?.type === 'html'
+    ? (committed.document.nodes.find(node => node.id === empty.node.id) as { empty?: boolean }).empty
+    : undefined, undefined)
+})
+
 test('slide deck html nodes keep unique slide indexes and recover omitted indexes', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-slide-index-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
@@ -156,6 +191,64 @@ test('slide deck html nodes keep unique slide indexes and recover omitted indexe
   const manifest = JSON.parse(readFileSync(prepared.manifestPath, 'utf8')) as { slides: Array<{ slide_index: number; artifact_path: string }> }
   assert.deepEqual(manifest.slides.map(slide => slide.slide_index), [1, 2])
   assert.equal(realpathSync(manifest.slides[0]!.artifact_path), realpathSync(cover.artifactPath))
+})
+
+test('image anchors fill empty containers and place occupied-container results beside the source', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-image-container-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Images' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  writeFileSync(join(workspace, 'first.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="red"/></svg>')
+  writeFileSync(join(workspace, 'second.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="blue"/></svg>')
+
+  const blank = (await canvas.createBlankImage('session', { x: 10, y: 20 })).node
+  assert.equal(blank.empty, true)
+  const filled = await canvas.createImage('session', { sourcePath: 'first.svg', replaceNodeId: blank.id, title: 'First' })
+  assert.equal(filled.node.id, blank.id)
+  assert.equal(filled.node.empty, undefined)
+  assert.equal(filled.document.nodes.length, 1)
+  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 800, height: 600 })
+
+  const adjacent = await canvas.createImage('session', { sourcePath: 'second.svg', replaceNodeId: filled.node.id, placeBeside: true, title: 'Second' })
+  assert.notEqual(adjacent.node.id, filled.node.id)
+  assert.equal(adjacent.document.nodes.length, 2)
+  assert.ok(adjacent.document.nodes.some(node => node.id === filled.node.id), 'occupied source container must remain')
+  assert.deepEqual({ x: adjacent.node.x, y: adjacent.node.y, width: adjacent.node.width, height: adjacent.node.height }, { x: 842, y: 20, width: 800, height: 600 })
+  assert.ok(adjacent.node.zIndex > filled.node.zIndex)
+  assert.equal(adjacent.operation.type, 'node.create')
+
+  const replaced = await canvas.createImage('session', { sourcePath: 'second.svg', replaceNodeId: adjacent.node.id, replaceOccupied: true, title: 'Processed' })
+  assert.equal(replaced.node.id, adjacent.node.id)
+  assert.equal(replaced.document.nodes.length, 2, 'processed output replaces the prepared copy in place')
+  assert.deepEqual({ x: replaced.node.x, y: replaced.node.y, zIndex: replaced.node.zIndex }, { x: adjacent.node.x, y: adjacent.node.y, zIndex: adjacent.node.zIndex })
+})
+
+test('layer groups fill empty anchors and sit beside occupied anchors', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-layer-container-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Layers' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  writeFileSync(join(workspace, 'layer.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>')
+
+  const blank = (await canvas.createBlankImage('session', { x: 5, y: 6 })).node
+  const filled = await canvas.createLayerGroup('session', { replaceNodeId: blank.id, layers: [{ sourcePath: 'layer.svg', title: 'Layer' }] })
+  assert.equal(filled.nodes[0]?.id, blank.id)
+  assert.equal(filled.document.nodes.length, 1)
+
+  const occupied = (await canvas.createImage('session', { sourcePath: 'layer.svg', title: 'Occupied', x: 200, y: 100, width: 100, height: 100 })).node
+  const adjacent = await canvas.createLayerGroup('session', { replaceNodeId: occupied.id, placeBeside: true, layers: [{ sourcePath: 'layer.svg', title: 'Adjacent' }] })
+  assert.notEqual(adjacent.nodes[0]?.id, occupied.id)
+  assert.equal(adjacent.document.nodes.length, 3)
+  assert.ok(adjacent.document.nodes.some(node => node.id === occupied.id), 'occupied source image must remain')
+  assert.deepEqual({ x: adjacent.nodes[0]?.x, y: adjacent.nodes[0]?.y }, { x: 332, y: 100 })
+
+  const replaced = await canvas.createLayerGroup('session', { replaceNodeId: occupied.id, replaceOccupied: true, layers: [{ sourcePath: 'layer.svg', title: 'Processed layer' }] })
+  assert.equal(replaced.nodes[0]?.id, occupied.id)
+  assert.equal(replaced.document.nodes.length, 3, 'layer output replaces the prepared copy in place')
 })
 
 test('grid slices a canvas SVG into aligned independent image nodes beside the source', async t => {

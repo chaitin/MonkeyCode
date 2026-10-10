@@ -107,7 +107,7 @@ function connectionLost(error: unknown): boolean {
  * 调能力的一个工具，返回它的结构化结果；工具报错时以它给的原因抛出。
  * 连不上或会话失效时换新客户端再试一次；工具本身执行过的不重试，免得改动做两遍。
  * 一个服务的客户端由所有调用和订阅共用：只有会话失效或连接断了才换掉它，超时和工具自己的错误不动它，
- * 否则一次超时会让同一客户端上正在跑的长操作（分层、抠图）一起失败，还会悄悄断掉画布通知
+ * 否则一次超时会让同一客户端上正在跑的长操作（分层、消除背景）一起失败，还会悄悄断掉画布通知
  */
 export async function callCapability<T>(server: string, tool: string, args: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
   const call = async () => {

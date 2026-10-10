@@ -99,6 +99,7 @@ function parseNode(value: unknown): CanvasNode {
   }
   if (value.type === 'image') {
     relativePath(value.source, 'assets/images/', 'invalid_canvas_image_source')
+    if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_image_empty')
     if (value.preview !== undefined) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
     if (value.rotation !== undefined) finite(value.rotation, 'invalid_canvas_image_rotation')
     if (value.flipX !== undefined && typeof value.flipX !== 'boolean') fail('invalid_canvas_image_flip')
@@ -108,6 +109,7 @@ function parseNode(value: unknown): CanvasNode {
     if (value.layerKind !== undefined && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
     return {
       ...base, type: 'image', source: value.source,
+      ...(value.empty === undefined ? {} : { empty: value.empty }),
       ...(value.preview === undefined ? {} : { preview: value.preview }),
       ...(value.rotation === undefined ? {} : { rotation: value.rotation }),
       ...(value.flipX === undefined ? {} : { flipX: value.flipX }),
@@ -120,6 +122,7 @@ function parseNode(value: unknown): CanvasNode {
     }
   }
   relativePath(value.entry, `artifacts/${value.id}/`, 'invalid_canvas_html_entry')
+  if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
   if (value.preview !== undefined) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
   if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
   if (value.contentWidth !== undefined) positive(value.contentWidth, 'invalid_canvas_html_content_width')
@@ -130,6 +133,7 @@ function parseNode(value: unknown): CanvasNode {
     ...base,
     type: 'html',
     entry: value.entry,
+    ...(value.empty === undefined ? {} : { empty: value.empty }),
     ...(value.slideIndex === undefined ? {} : { slideIndex: value.slideIndex }),
     ...(value.draft === undefined ? {} : { draft: value.draft }),
     ...(value.preview === undefined ? {} : { preview: value.preview }),
@@ -145,6 +149,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
   if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind']) allowed.add(key)
   else {
     allowed.add('entry')
+    allowed.add('empty')
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
@@ -171,6 +176,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.layerKind !== undefined && value.layerKind !== null && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
   } else {
     if (value.entry !== undefined && typeof value.entry !== 'string') fail('invalid_canvas_html_entry')
+    if (value.empty !== undefined && value.empty !== null && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
     if (value.draft !== undefined && typeof value.draft !== 'boolean') fail('invalid_canvas_html_draft')
     if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
     if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import { MediaService } from './media-service.ts'
-import { mediaTools } from './tools.ts'
+import { MEDIA_TOOLS, mediaTools } from './tools.ts'
 
 async function fixture(providerStatus = 200) {
   const width = 12, height = 12, pixels = Buffer.alloc(width * height * 3)
@@ -52,7 +52,7 @@ async function fixture(providerStatus = 200) {
   return { server, saved, requestBody: () => requestBody, requestBodies, width, calls, plan, uploads }
 }
 
-function backendFetch(output: (body: Record<string, any>) => Buffer | Promise<Buffer>, onBody?: (body: Record<string, any>) => void): typeof fetch {
+function backendFetch(output: (body: Record<string, any>) => Buffer | Promise<Buffer>, onBody?: (body: Record<string, any>) => void, mimeType = 'image/png'): typeof fetch {
   let generated: Buffer = Buffer.alloc(0)
   return async (input, init) => {
     const url = String(input)
@@ -61,11 +61,19 @@ function backendFetch(output: (body: Record<string, any>) => Buffer | Promise<Bu
       const body = JSON.parse(String(init?.body)) as Record<string, any>
       onBody?.(body)
       generated = await output(body)
-      return Response.json({ id: 'task-1', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/result.png', mime_type: 'image/png' }] }, { status: 202 })
+      return Response.json({ id: 'task-1', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/result', mime_type: mimeType }] }, { status: 202 })
     }
-    return new Response(generated, { headers: { 'content-type': 'image/png' } })
+    return new Response(generated, { headers: { 'content-type': mimeType } })
   }
 }
+
+test('image tools expose common and provider-specific generation parameters to the agent', () => {
+  const generate = MEDIA_TOOLS.find(tool => tool.name === 'media_generate_image')!
+  const parameters = (generate.inputSchema.properties?.parameters ?? {}) as Record<string, any>
+  assert.equal(parameters.additionalProperties, true)
+  assert.deepEqual(Object.keys(parameters.properties), ['quality', 'aspect_ratio', 'count', 'output_format', 'background', 'input_fidelity'])
+  assert.match(String(parameters.description), /直接透传/)
+})
 
 test('verbatim user-prompt tool sends session-owned text to the image provider', async t => {
   const f = await fixture()
@@ -131,15 +139,71 @@ test('layer extraction requires an agent-provided layer plan', async () => {
   assert.equal(f.calls.length, 0)
 })
 
-test('remove background uses the backend image edit capability', async () => {
+test('remove background isolates the subject onto a pure white background through image editing', async () => {
   const f = await fixture()
-  const result = await f.server.removeBackground('session-1', { source_path: 'source.png' })
-  const body = f.requestBody() as { images?: Array<{ file_id?: string }> }
+  const result = await f.server.removeBackground('session-1', { source_path: 'source.png', parameters: { background: 'transparent', output_format: 'png' } })
+  const body = f.requestBody() as { images?: Array<{ file_id?: string }>; aspect_ratio?: string; background?: string; output_format?: string; prompt?: string }
+  assert.equal(f.calls.length, 1)
   assert.equal(body.images?.[0]?.file_id, 'file-1')
+  assert.match(String(body.prompt), /pure white RGB\(255,255,255\)/)
+  assert.equal(body.aspect_ratio, undefined)
+  assert.equal(body.background, undefined)
+  assert.equal(body.output_format, undefined)
   assert.equal(result.mime_type, 'image/png')
-  const rgba = await sharp(f.saved[0]!).ensureAlpha().raw().toBuffer()
-  assert.equal(rgba[(1 * f.width + 1) * 4 + 3], 0)
-  assert.equal(rgba[(5 * f.width + 5) * 4 + 3], 255)
+  const rgb = await sharp(f.saved[0]!).removeAlpha().raw().toBuffer()
+  assert.deepEqual([...rgb.subarray(0, 3)], [255, 255, 255], '背景应被换成纯白，供后续代码去白')
+  const subject = (6 * f.width + 6) * 3
+  assert.deepEqual([...rgb.subarray(subject, subject + 3)], [220, 40, 30], '主体像素应保留')
+})
+
+test('remove background uses direct semantic editing without injecting processed-image parameters', async () => {
+  const width = 18, height = 12
+  const source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+  let request: Record<string, any> = {}, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'wide.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/wide.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(async body => {
+      request = body
+      const pixels = Buffer.alloc(width * height * 3, 255)
+      for (let y = 3; y < 9; y++) for (let x = 6; x < 12; x++) pixels.set([30, 30, 30], (y * width + x) * 3)
+      return sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    }),
+  })
+  await service.removeBackground('session-1', { source_path: 'wide.png' })
+  assert.equal(request.aspect_ratio, undefined)
+  assert.match(String(request.prompt), /pure white RGB\(255,255,255\)/)
+  assert.equal((await sharp(saved!).metadata()).width, width)
+})
+
+test('remove background rejects a result that is not isolated on white', async () => {
+  const source = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#708090' } }).png().toBuffer()
+  const notIsolated = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#204080' } }).png().toBuffer()
+  let saved = false
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: () => { saved = true; return { sourcePath: '.monkeyai/media/generated/opaque.png', mimeType: 'image/png', size: notIsolated.length } },
+    fetch: backendFetch(() => notIsolated),
+  })
+  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_remove_background_not_isolated/)
+  assert.equal(saved, false)
+})
+
+test('transparent background verification requires real alpha and a surviving subject', async () => {
+  const opaque = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const pixels = Buffer.alloc(8 * 8 * 4)
+  for (let pixel = 0; pixel < 8 * 8; pixel++) pixels.set(pixel < 32 ? [200, 30, 30, 255] : [0, 0, 0, 0], pixel * 4)
+  const cutout = await sharp(pixels, { raw: { width: 8, height: 8, channels: 4 } }).png().toBuffer()
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: (_sessionId, path) => ({ data: path === 'cutout.png' ? cutout : opaque, mimeType: 'image/png', sourcePath: path }),
+    saveArtifact: () => { throw new Error('unused') },
+    fetch: async () => { throw new Error('unused') },
+  })
+  await assert.rejects(service.verifyTransparentBackground('session-1', 'opaque.png'), /media_background_removal_failed/)
+  await service.verifyTransparentBackground('session-1', 'cutout.png')
 })
 
 test('layer extraction uses edit capability without a provider extract_layers operation', async () => {

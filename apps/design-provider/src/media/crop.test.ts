@@ -23,6 +23,36 @@ test('free crop removes the full-image margins and preserves transparent corners
   assert.equal(data[(50 * info.width + 5) * 4 + 3], 255)
 })
 
+test('bezier pen cutout preserves curves and trims to their bounds', async () => {
+  const result = await cropCanvasImage(await source(), node, { path: [
+    { point: { x: 0.5, y: 0.1 }, handleIn: { x: 0.279, y: 0.1 }, handleOut: { x: 0.721, y: 0.1 } },
+    { point: { x: 0.9, y: 0.5 }, handleIn: { x: 0.9, y: 0.279 }, handleOut: { x: 0.9, y: 0.721 } },
+    { point: { x: 0.5, y: 0.9 }, handleIn: { x: 0.721, y: 0.9 }, handleOut: { x: 0.279, y: 0.9 } },
+    { point: { x: 0.1, y: 0.5 }, handleIn: { x: 0.1, y: 0.721 }, handleOut: { x: 0.1, y: 0.279 } },
+  ] })
+  const output = await sharp(result.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual([output.info.width, output.info.height, result.width, result.height], [80, 160, 160, 320])
+  const alpha = (x: number, y: number) => output.data[(y * output.info.width + x) * 4 + 3]
+  assert.equal(alpha(40, 80), 255)
+  assert.equal(alpha(1, 1), 0)
+})
+
+test('bezier pen cutout accepts handles beyond the image boundary', async () => {
+  const result = await cropCanvasImage(await source(), node, { path: [
+    { point: { x: 0.1, y: 0.2 }, handleOut: { x: 0.5, y: -0.3 } },
+    { point: { x: 0.9, y: 0.2 }, handleIn: { x: 0.5, y: -0.3 } },
+    { point: { x: 0.5, y: 0.9 } },
+  ] })
+  assert.equal((await sharp(result.data).metadata()).format, 'png')
+})
+
+test('bezier pen cutout rejects malformed and degenerate paths', async () => {
+  const data = await source()
+  await assert.rejects(cropCanvasImage(data, node, { path: [{ point: { x: 0, y: 0 } }, { point: { x: 1, y: 1 } }] }))
+  await assert.rejects(cropCanvasImage(data, node, { path: [{ point: { x: 0, y: 0 } }, { point: { x: 0.5, y: 0.5 } }, { point: { x: 1, y: 1 } }] }))
+  await assert.rejects(cropCanvasImage(data, node, { path: [{ point: { x: 0, y: 0 } }, { point: { x: 1, y: 0 } }, { point: { x: 1, y: 1 }, handleOut: { x: 6, y: 1 } }] }))
+})
+
 test('repeated crop operates on the already cropped visible image', async () => {
   const result = await cropCanvasImage(await source(), { ...node, crop: { x: 0.5, y: 0, width: 0.5, height: 1 } }, { crop: { x: 0, y: 0, width: 0.5, height: 1 } })
   assert.equal((await sharp(result.data).metadata()).width, 25)

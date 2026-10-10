@@ -22,6 +22,8 @@ test('header and sidebar use the same request, execution, completion and error p
 test('a pending style gate is user input rather than ordinary execution', () => {
   assert.equal(hasPendingStyleChoice({ style: { name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'in_progress' } }), true)
   assert.equal(hasPendingStyleChoice({ create: { name: 'mcp__monkeyai-canvas__canvas_create_html', status: 'pending' } }), true)
+  assert.equal(hasPendingStyleChoice({ selection: { name: 'mcp__monkeyai-canvas__canvas_get_selection', status: 'in_progress' } }, true), true)
+  assert.equal(hasPendingStyleChoice({ selection: { name: 'mcp__monkeyai-canvas__canvas_get_selection', status: 'in_progress' } }), false, 'ordinary selection reads are not style gates')
   assert.equal(hasPendingStyleChoice({ style: { name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'completed' } }), false)
   assert.equal(sessionBadgeStatus('running', false, hasPendingStyleChoice({ style: { name: 'design_await_style_choice', status: 'in_progress' } })), 'awaitingInput')
 })

@@ -52,6 +52,27 @@ test('an initial poster task mandates the poster workflow and layered delivery',
   assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
 })
 
+test('design task guides result-oriented image editing without prescribing a special-case workflow', t => {
+  const cwd = temporary(t)
+  const state = initializeDesignTask(cwd, 'image-edit-session', {
+    designType: 'image',
+    designTypeSource: 'user',
+    templateRef: null,
+    designSystemRef: null,
+    mediaModelId: null,
+  })
+  const task = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(task, /call `canvas_get_selection` first/)
+  assert.match(task, /user's intended visual result/)
+  assert.match(task, /consider a suitable image-to-image edit or generation approach instead/)
+  assert.match(task, /real format and properties, including transparency when required/)
+  assert.match(task, /`canvas_create_image\.anchor_node_id`/)
+  assert.match(task, /fills an empty image container in place/)
+  assert.match(task, /preserves a non-empty image container beside the new result/)
+  assert.match(task, /Never delete a canvas container unless the user explicitly asks/)
+  assert.doesNotMatch(task, /flat, strongly contrasting background/)
+})
+
 test('design task binds materialized style and system files into agent instructions', t => {
   const cwd = temporary(t)
   const styleRef = bundledStyleRef('prototype-quiet-saas')!
@@ -71,6 +92,7 @@ test('design task binds materialized style and system files into agent instructi
   assert.match(task, /resources\/design-systems\/linear-app\//)
   assert.match(task, /`tokens\.css` supplies concrete tokens/)
   assert.match(task, /One canvas HTML node represents exactly one page/)
+  assert.match(task, /whether the HTML container is empty or already contains content; do not copy it/)
   assert.match(task, /real relative artifact path/)
   assert.equal(context.styleResources.files[0], 'STYLE.md')
   assert.deepEqual(context.designSystemResources.files, ['DESIGN.md', 'tokens.css', 'components.html'])

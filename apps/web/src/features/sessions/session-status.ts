@@ -2,9 +2,10 @@ import type { SessionNotice, SessionStatus } from './store'
 
 export type DisplayStatus = 'running' | 'success' | 'error' | 'interrupted' | 'awaitingApproval' | 'awaitingInput'
 
-export function hasPendingStyleChoice(toolCalls?: Record<string, { name?: string; status?: string }>): boolean {
+export function hasPendingStyleChoice(toolCalls?: Record<string, { name?: string; status?: string }>, selectedEmptyHtml = false): boolean {
   return Object.values(toolCalls ?? {}).some(tool => ['pending', 'in_progress'].includes(tool.status ?? '')
-    && ((tool.name ?? '').endsWith('design_await_style_choice') || (tool.name ?? '').endsWith('canvas_create_html')))
+    && ((tool.name ?? '').endsWith('design_await_style_choice') || (tool.name ?? '').endsWith('canvas_create_html')
+      || (selectedEmptyHtml && (tool.name ?? '').endsWith('canvas_get_selection'))))
 }
 
 /**

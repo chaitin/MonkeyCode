@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
@@ -13,7 +13,7 @@ import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-orde
 export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas }: {
   scope: WorkspaceScope
   designPath: string
-  nodes: HtmlCanvasNode[]
+  nodes: CanvasNode[]
   focusedNodeId?: string
   revision?: number
   deck: boolean
@@ -23,23 +23,25 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
 }) {
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
   const [contentRefresh, setContentRefresh] = useState(0)
+  const htmlNodes = useMemo(() => nodes.filter((item): item is HtmlCanvasNode => item.type === 'html'), [nodes])
   useEffect(() => {
     if (!deck) return
     let current = true
     void connect().then(async agent => {
       const found: Record<string, ReturnType<typeof slideMarker>> = {}
-      await Promise.all(nodes.map(async item => {
+      await Promise.all(htmlNodes.map(async item => {
         const result = await agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: `${designPath}/${item.entry}` })
         found[item.id] = result.kind === 'html' && typeof result.content === 'string' ? slideMarker(result.content) : undefined
       }))
       if (current) setFooterPages(assignSlidePages(nodes.map(item => item.id), found))
     }).catch(() => {})
     return () => { current = false }
-  }, [deck, designPath, revision, scope.sessionId, nodes])
-  const slides = deck ? deckSlideOrder(nodes, footerPages) : nodes
+  }, [deck, designPath, revision, scope.sessionId, htmlNodes])
+  const slides = deck ? deckSlideOrder(htmlNodes, footerPages) : htmlNodes
+  const artifacts: CanvasNode[] = deck ? slides : nodes
   const [chosenId, setChosenId] = useState(focusedNodeId)
   useEffect(() => { if (focusedNodeId) setChosenId(focusedNodeId) }, [focusedNodeId])
-  const node = slides.find(item => item.id === chosenId) ?? slides.find(item => item.id === focusedNodeId) ?? slides.at(0)
+  const node = artifacts.find(item => item.id === chosenId) ?? artifacts.find(item => item.id === focusedNodeId) ?? artifacts.at(0)
   const slidesRef = useRef(slides)
   const focusedRef = useRef(focusedNodeId)
   const stepRef = useRef<(delta: number) => void>(() => {})
@@ -70,13 +72,15 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       stop?.()
     }
   }, [deck, active])
-  const published = useCanvasBrowserNavigation(scope, { designPath, nodes: slides, focusedNodeId: node?.id, revision, deck }, active)
+  const published = useCanvasBrowserNavigation(scope, { designPath, nodes: htmlNodes, focusedNodeId: node?.type === 'html' ? node.id : undefined, revision, deck }, active && node?.type === 'html')
   const previewKey = `${scope.accountId}:${scope.sessionId}:${designPath}`
   const displayedSlide = useRef<{ previewKey: string; published: NonNullable<typeof published>; node: HtmlCanvasNode; identity: string } | undefined>(undefined)
   if (displayedSlide.current?.previewKey !== previewKey) displayedSlide.current = undefined
-  if (published && node) displayedSlide.current = { previewKey, published, node, identity: `${node.id}:${revision}:${contentRefresh}` }
-  const displayed = deck && node ? displayedSlide.current : undefined
-  const content = displayed
+  if (published && node?.type === 'html') displayedSlide.current = { previewKey, published, node, identity: `${node.id}:${revision}:${contentRefresh}` }
+  const displayed = deck && node?.type === 'html' ? displayedSlide.current : undefined
+  const content = node?.type === 'image'
+    ? <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={revision} />
+    : displayed
     ? <SlidePreviewFrame identity={displayed.identity} content={displayed.published.content} width={displayed.node.contentWidth ?? displayed.node.width} height={displayed.node.contentHeight ?? displayed.node.height} />
     : undefined
   const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
@@ -90,7 +94,21 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane scope={scope} active={active} navigation={displayed?.published.navigation ?? published?.navigation ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} pageTurnUrl={deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+  return <BrowserPane scope={scope} active={active} navigation={displayed?.published.navigation ?? published?.navigation ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} pageTurnUrl={deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+}
+
+function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision?: number }) {
+  const [preview, setPreview] = useState<SessionFilePreview>()
+  useEffect(() => {
+    let current = true
+    setPreview(undefined)
+    void connect().then(agent => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: `${designPath}/${node.source}` }))
+      .then(value => { if (current) setPreview(value) }).catch(() => { if (current) setPreview({ path: node.source, kind: 'unavailable', reason: 'missing' }) })
+    return () => { current = false }
+  }, [designPath, node.source, revision, scope.sessionId])
+  return <div className="design-artifact-image-preview">{preview?.kind === 'image' && preview.imageUrl
+    ? <img src={preview.imageUrl} alt={node.title ?? ''} draggable={false} />
+    : <span>{preview ? '图片不可用' : '正在加载图片…'}</span>}</div>
 }
 
 interface SlideFrame {
@@ -143,7 +161,7 @@ function SlidePreviewFrame({ identity, content, width, height }: { identity: str
     setCurrent(currentFrame => item.identity === pending?.identity ? item : currentFrame)
     setPending(candidate => candidate?.identity === item.identity ? undefined : candidate)
   }
-  return <div ref={container} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#111' }}>
+  return <div ref={container} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#f4f4f5' }}>
     <iframe key={current.identity} title="幻灯片预览" srcDoc={current.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(current, true)} />
     {pending && <iframe key={pending.identity} title="正在加载幻灯片" srcDoc={pending.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(pending, false)} onLoad={() => showPending(pending)} />}
   </div>

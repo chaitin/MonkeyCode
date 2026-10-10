@@ -3,17 +3,14 @@ import type { ModelThinking, TextModelProtocol, ThinkingEffort } from './models'
 
 export interface ThinkingCapabilities { canDisable: boolean; efforts: ThinkingEffort[] }
 const protocols: Record<TextModelProtocol, string> = { anthropic: 'anthropic', openai_chat_completions: 'openai-chat', openai_responses: 'openai-responses' }
-const openAI: ThinkingEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
-const anthropic: ThinkingEffort[] = ['low', 'medium', 'high', 'max']
+const defaults: ThinkingEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
 
 /** Matches the bundled engine's model catalog and per-protocol overrides. */
 export function thinkingCapabilities(protocol: TextModelProtocol, model: string, baseUrl?: string): ThinkingCapabilities {
-  // The Responses provider validates the protocol range and does not apply model overrides.
-  if (protocol === 'openai_responses') return { canDisable: true, efforts: [...openAI] }
   const entry = engineModelEntry(model, baseUrl)
   const caps: Pick<EngineModelEntry, 'thinking_control' | 'thinking_efforts'> = { ...entry, ...entry.protocols?.[protocols[protocol]] }
   const control = caps.thinking_control ?? 'standard'
-  const efforts = caps.thinking_efforts?.length ? caps.thinking_efforts : control === 'binary' || control === 'always' || control === 'effort' ? [] : protocol === 'anthropic' ? anthropic : openAI
+  const efforts = caps.thinking_efforts !== undefined ? caps.thinking_efforts : defaults
   return { canDisable: control !== 'effort' && control !== 'always', efforts: [...efforts] }
 }
 

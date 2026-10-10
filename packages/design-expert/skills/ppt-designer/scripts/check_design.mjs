@@ -22,6 +22,15 @@ export function checkDesign(markdown) {
   return errors
 }
 
+export function checkTemplateDesign(markdown) {
+  const errors = checkDesign(markdown)
+  const required = ['来源', '字号层级', '画布与留白', '版式规律', '图表与表格', '图片处理', '重复装饰', '避免项', '不确定项']
+  for (const name of required) {
+    if (!section(markdown, name).trim()) errors.push(`模板学习结果必须包含非空的「${name}」章节`)
+  }
+  return errors
+}
+
 function section(markdown, name) {
   const match = markdown.match(new RegExp(`(?:^|\\n)#\\s+${name}\\s*\\n([\\s\\S]*?)(?=\\n#\\s+|$)`))
   return match?.[1] ?? ''
@@ -29,12 +38,13 @@ function section(markdown, name) {
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])
 if (isMain) {
-  const file = process.argv[2]
+  const file = process.argv.slice(2).find(argument => !argument.startsWith('--'))
   if (!file) {
-    console.error('usage: node check_design.mjs DESIGN.md')
+    console.error('usage: node check_design.mjs DESIGN.md [--template]')
     process.exit(1)
   }
-  const errors = checkDesign(await readFile(file, 'utf8'))
+  const markdown = await readFile(file, 'utf8')
+  const errors = process.argv.includes('--template') ? checkTemplateDesign(markdown) : checkDesign(markdown)
   if (errors.length) {
     console.error(errors.join('\n'))
     process.exit(1)

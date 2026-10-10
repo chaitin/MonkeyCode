@@ -94,10 +94,23 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	if err != nil {
 		return nil, err
 	}
+	parentID, _ := meta["parentSessionId"].(string)
+	var parent *store.SessionInfo
+	if parentID != "" {
+		if !m.deps.Clients.IsCapability(client) {
+			return nil, jsonrpc.InvalidParams("capability_only")
+		}
+		parent, err = m.deps.Store.Get(parentID)
+		if err != nil || parent == nil || parent.Parent != nil {
+			return nil, jsonrpc.InvalidParams("invalid_parent_session")
+		}
+	}
 	thinkingValue, present := meta["thinking"]
 	thinking, _ := thinkingOf(thinkingValue, present)
 	if !present {
-		if remembered, ok := m.deps.Local.ModelThinking()[model]; ok {
+		if parent != nil {
+			thinking = parent.Thinking
+		} else if remembered, ok := m.deps.Local.ModelThinking()[model]; ok {
 			copied := remembered
 			thinking = &copied
 		}
@@ -135,16 +148,7 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 		release()
 		return nil, err
 	}
-	if parentID, _ := meta["parentSessionId"].(string); parentID != "" {
-		if !m.deps.Clients.IsCapability(client) {
-			release()
-			return nil, jsonrpc.InvalidParams("capability_only")
-		}
-		parent, err := m.deps.Store.Get(parentID)
-		if err != nil || parent == nil || parent.Parent != nil {
-			release()
-			return nil, jsonrpc.InvalidParams("invalid_parent_session")
-		}
+	if parent != nil {
 		info := &store.SessionInfo{ID: sessionID, Cwd: cwd, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Model: model, Thinking: thinking, Mode: mode, Parent: &store.Parent{SessionID: parentID}}
 		if err := m.oneShots.attachReporting(sessionID, info); err != nil {
 			release()

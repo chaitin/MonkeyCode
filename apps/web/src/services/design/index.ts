@@ -4,7 +4,7 @@ import { callCapability, onCapabilityNotification, type CallOptions } from '@/se
 // 设计能力的界面接口（docs/RUNTIME-ARCHITECTURE.md 4.6）：画布、媒体、设计目录与设计状态经 runtime 的 /cap
 // 调设计能力（apps/design-provider）的 MCP 服务 monkeyai-design，参数与原来的 _monkeyai/design/* 方法同形。
 
-/** 媒体处理（抠图、分层、超分）由生图模型决定要多久；分层有进度时从最近一次进度重新计时 */
+/** 媒体处理（消除背景、分层、超分）由生图模型决定要多久；分层有进度时从最近一次进度重新计时 */
 export const DESIGN_MEDIA_TIMEOUT_MS = 10 * 60_000
 
 export function designCall<T>(tool: string, args: Record<string, unknown>, options?: CallOptions): Promise<T> {

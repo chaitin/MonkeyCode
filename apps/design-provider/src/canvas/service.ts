@@ -5,7 +5,7 @@ import sharp from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import type { CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, parseCanvasOperation } from './store.ts'
-import type { CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
+import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore } from '../media/artifacts.ts'
 import { cropCanvasImage, sliceCanvasImage, validateGridLines } from '../media/crop.ts'
 import { layerBounds } from '../media/layer-bounds.ts'
@@ -22,6 +22,11 @@ const normalizedPrototypeHtml = (value: string) => value
   .replace(/>\s+</g, '><')
   .replace(/\s+/g, ' ')
   .trim()
+
+const hasInheritedDeckStyle = (workspace: string) => ['DESIGN.md', 'EDIT_PLAN.json'].every(file => {
+  const path = join(workspace, file)
+  return existsSync(path) && lstatSync(path).isFile() && lstatSync(path).size > 0
+})
 
 const visualBounds = (node: CanvasNode) => {
   const rotated = rotatedSize(node.width, node.height, node.type === 'image' ? node.rotation : 0)
@@ -64,24 +69,26 @@ export class DesignCanvasService {
     this.selections.delete(sessionId)
   }
 
-  async styleChoice(sessionId: string): Promise<{ decision?: 'selected' | 'skipped'; styleRef?: unknown }> {
-    const design = designState(await this.sessions.context(sessionId))
-    return { ...(design.styleDecision ? { decision: design.styleDecision } : {}), ...(design.styleRef ? { styleRef: design.styleRef } : {}) }
+  async styleChoice(sessionId: string): Promise<{ designType?: string; inheritedStyle?: true; decision?: 'selected' | 'skipped'; styleRef?: unknown }> {
+    const context = await this.sessions.context(sessionId)
+    const design = designState(context)
+    return { ...(design.designType ? { designType: design.designType } : {}), ...(design.designType === 'slide_deck' && hasInheritedDeckStyle(context.cwd) ? { inheritedStyle: true as const } : {}), ...(design.styleDecision ? { decision: design.styleDecision } : {}), ...(design.styleRef ? { styleRef: design.styleRef } : {}) }
   }
 
-  async cropImage(sessionId: string, nodeId: string, selection: { crop?: CanvasCrop; mask?: CanvasPoint[] }) {
+  async cropImage(sessionId: string, nodeId: string, selection: { crop?: CanvasCrop; mask?: CanvasPoint[]; path?: CanvasBezierAnchor[] }) {
     const location = await this.location(sessionId)
     const target = await this.imageTarget(sessionId, nodeId)
     if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
     const media = new MediaArtifactStore(this.sessions)
     const source = await media.read(sessionId, target.sourcePath, { allowCanvasSvg: true })
     const cropped = await cropCanvasImage(source.data, target.node, selection)
-    const artifact = await media.save(sessionId, { data: cropped.data, mimeType: 'image/png', model: 'local-crop', prompt: '本地裁切' })
+    const penCutout = Boolean(selection.path)
+    const artifact = await media.save(sessionId, { data: cropped.data, mimeType: 'image/png', model: penCutout ? 'local-pen-cutout' : 'local-crop', prompt: penCutout ? '本地钢笔抠图' : '本地裁切' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
       const node: ImageCanvasNode = {
         id: randomUUID(), type: 'image', source: this.canvases.importImage(location, artifact.sourcePath).source,
-        title: `${target.node.title ?? '图片'} · 裁切`, x: target.node.x + target.node.width + 32, y: target.node.y,
+        title: `${target.node.title ?? '图片'} · ${penCutout ? '钢笔抠图' : '裁切'}`, x: target.node.x + target.node.width + 32, y: target.node.y,
         width: cropped.width, height: cropped.height, zIndex: Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1,
         rotation: target.node.rotation ?? 0, flipX: target.node.flipX ?? false, flipY: target.node.flipY ?? false, opacity: target.node.opacity ?? 1,
       }
@@ -169,13 +176,13 @@ export class DesignCanvasService {
     const width = 800, height = 600
     const data = await sharp({ create: { width, height, channels: 4, background: '#00000000' } }).png().toBuffer()
     const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType: 'image/png', model: 'local-blank', prompt: '空白图片容器' })
-    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height })
+    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height, empty: true })
   }
 
   async get(sessionId: string): Promise<CanvasGetResponse> {
     const location = await this.location(sessionId)
     return this.wrap(() => {
-      const document = this.canvases.get(location)
+      const document = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
       // 旧的 slide deck 节点可能是在布局规则生效前创建的，仍然带有模型给出的
       // 重叠坐标。首次读取时迁移到稳定的横向分页布局，避免预览看起来像多张幻灯片叠在一起。
       if (location.designType === 'slide_deck') {
@@ -213,7 +220,7 @@ export class DesignCanvasService {
 
   async getSelection(sessionId: string): Promise<{ selection: CanvasSelection; nodes: Array<CanvasNode & { artifact_path?: string }> }> {
     const location = await this.location(sessionId)
-    const document = this.wrap(() => this.canvases.get(location))
+    const document = this.wrap(() => this.migrateEmptyHtmlContainers(location, this.canvases.get(location)))
     const existing = new Set(document.nodes.map(node => node.id))
     const current = this.selections.get(sessionId) ?? { nodeIds: [] }
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
@@ -365,14 +372,15 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; content?: string; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; styleSource?: 'inherited'; content?: string; empty?: boolean; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
       const designType = design.designType
-      if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef
-        && !this.canvases.get(location).nodes.some(node => node.type === 'html')) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
-      const current = this.canvases.get(location)
+      const current = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
+      const inheritedDeckStyle = designType === 'slide_deck' && input.styleSource === 'inherited' && hasInheritedDeckStyle(location.workspace)
+      if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef && !inheritedDeckStyle
+        && !current.nodes.some(node => node.type === 'html' && !node.empty)) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const requestedSlideIndex = input.slideIndex
       if (designType !== 'slide_deck' && requestedSlideIndex !== undefined) throw new Error('invalid_canvas_slide_index')
       if (requestedSlideIndex !== undefined && (!Number.isSafeInteger(requestedSlideIndex) || requestedSlideIndex < 1)) throw new Error('invalid_canvas_slide_index')
@@ -409,6 +417,7 @@ export class DesignCanvasService {
         contentWidth: width,
         contentHeight: height,
         zIndex: this.canvases.get(location).nodes.length,
+        ...(input.empty === undefined ? {} : { empty: input.empty }),
         ...(slideIndex === undefined ? {} : { slideIndex, draft: input.draft ?? true }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
@@ -435,30 +444,55 @@ export class DesignCanvasService {
     })
   }
 
-  async createImage(sessionId: string, input: { sourcePath: string; replaceNodeId?: string; title?: string; x?: number; y?: number; width?: number; height?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
+  async createImage(sessionId: string, input: { sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
     const location = await this.location(sessionId)
-    return this.wrap(() => {
+    const prepared = this.wrap(() => {
       const document = this.canvases.get(location)
       const replaced = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
       if (input.replaceNodeId && (!replaced || replaced.type !== 'image' || replaced.locked || replaced.layerGroupId)) throw new CanvasError('invalid_canvas_layer_target')
-      const imported = this.canvases.importImage(location, input.sourcePath)
+      return { document, replaced: replaced as ImageCanvasNode | undefined, imported: this.canvases.importImage(location, input.sourcePath) }
+    })
+    let defaultWidth = 800, defaultHeight = 600
+    if (!prepared.replaced && (input.width === undefined || input.height === undefined)) {
+      try {
+        const metadata = await sharp(prepared.imported.absolutePath, { limitInputPixels: 20_000_000 }).metadata()
+        if (metadata.width && metadata.height) {
+          if (input.width === undefined && input.height === undefined) {
+            const scale = Math.min(1, 800 / metadata.width, 600 / metadata.height)
+            defaultWidth = Math.round(metadata.width * scale)
+            defaultHeight = Math.round(metadata.height * scale)
+          } else if (input.width !== undefined) {
+            defaultHeight = Math.round(input.width * metadata.height / metadata.width)
+          } else if (input.height !== undefined) {
+            defaultWidth = Math.round(input.height * metadata.width / metadata.height)
+          }
+        }
+      } catch { /* 已导入图片无法读取尺寸时沿用安全默认值。 */ }
+    }
+    return this.wrap(() => {
+      const { document, replaced, imported } = prepared
+      const fillsContainer = replaced?.empty === true || Boolean(replaced && input.replaceOccupied)
       const node: ImageCanvasNode = {
-        id: replaced?.id ?? randomUUID(),
+        id: fillsContainer ? replaced!.id : randomUUID(),
         type: 'image',
         title: input.title?.trim() || '图片',
-        x: replaced?.x ?? input.x ?? 0,
+        x: replaced ? replaced.x + (!fillsContainer && input.placeBeside ? replaced.width + 32 : 0) : input.x ?? 0,
         y: replaced?.y ?? input.y ?? 0,
-        width: replaced?.width ?? input.width ?? 800,
-        height: replaced?.height ?? input.height ?? 600,
-        zIndex: replaced?.zIndex ?? document.nodes.length,
+        width: replaced?.width ?? input.width ?? defaultWidth,
+        height: replaced?.height ?? input.height ?? defaultHeight,
+        zIndex: fillsContainer ? replaced!.zIndex : replaced ? Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1 : document.nodes.length,
         source: imported.source,
+        ...(replaced && replaced.empty !== true ? { rotation: replaced.rotation ?? 0, flipX: replaced.flipX ?? false, flipY: replaced.flipY ?? false, opacity: replaced.opacity ?? 1 } : {}),
+        ...(input.empty ? { empty: true } : {}),
       }
-      const operation: CanvasOperation = replaced ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced.id }, { type: 'node.create', node }] } : parseCanvasOperation({ type: 'node.create', node })
+      const operation: CanvasOperation = fillsContainer
+        ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced!.id }, { type: 'node.create', node }] }
+        : parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
   }
 
-  async createLayerGroup(sessionId: string, input: { replaceNodeId?: string; layers: Array<{ sourcePath: string; title: string; kind?: ImageCanvasNode['layerKind'] }>; x?: number; y?: number; width?: number; height?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; nodes: ImageCanvasNode[]; groupId: string }> {
+  async createLayerGroup(sessionId: string, input: { replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; layers: Array<{ sourcePath: string; title: string; kind?: ImageCanvasNode['layerKind'] }>; x?: number; y?: number; width?: number; height?: number }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; nodes: ImageCanvasNode[]; groupId: string }> {
     const location = await this.location(sessionId)
     if (!input.layers.length || input.layers.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_layer_group' })
     const prepared: Array<{ layer: typeof input.layers[number]; source: string; crop: CanvasCrop }> = []
@@ -471,17 +505,22 @@ export class DesignCanvasService {
     if (!prepared.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
-      const replaced = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
-      if (input.replaceNodeId && (!replaced || replaced.type !== 'image' || replaced.locked || replaced.layerGroupId)) throw new CanvasError('invalid_canvas_layer_target')
+      const target = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
+      if (input.replaceNodeId && (!target || target.type !== 'image' || target.locked || target.layerGroupId)) throw new CanvasError('invalid_canvas_layer_target')
+      const replaced = target as ImageCanvasNode | undefined
+      const fillsContainer = replaced?.empty === true || Boolean(replaced && input.replaceOccupied)
       const groupId = input.replaceNodeId ?? randomUUID()
       const width = replaced?.width ?? input.width ?? 800, height = replaced?.height ?? input.height ?? 600
+      const baseX = replaced ? replaced.x + (!fillsContainer && input.placeBeside ? replaced.width + 32 : 0) : input.x ?? 0
+      const baseY = replaced?.y ?? input.y ?? 0
+      const baseZIndex = fillsContainer ? replaced!.zIndex : replaced ? Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1 : document.nodes.length
       const nodes = prepared.map(({ layer, source, crop }, index): ImageCanvasNode => ({
-        id: index === 0 && replaced ? replaced.id : randomUUID(), type: 'image', title: layer.title.trim() || '图层',
-        x: (replaced?.x ?? input.x ?? 0) + crop.x * width, y: (replaced?.y ?? input.y ?? 0) + crop.y * height,
-        width: crop.width * width, height: crop.height * height, zIndex: (replaced?.zIndex ?? document.nodes.length) + index,
+        id: index === 0 && fillsContainer ? replaced!.id : randomUUID(), type: 'image', title: layer.title.trim() || '图层',
+        x: baseX + crop.x * width, y: baseY + crop.y * height,
+        width: crop.width * width, height: crop.height * height, zIndex: baseZIndex + index,
         source, crop, layerGroupId: groupId, ...(layer.kind ? { layerKind: layer.kind } : {}),
       }))
-      const operation: CanvasOperation = { type: 'node.batch', operations: [...(replaced ? [{ type: 'node.delete' as const, nodeId: replaced.id }] : []), ...nodes.map(node => ({ type: 'node.create' as const, node }))] }
+      const operation: CanvasOperation = { type: 'node.batch', operations: [...(fillsContainer ? [{ type: 'node.delete' as const, nodeId: replaced!.id }] : []), ...nodes.map(node => ({ type: 'node.create' as const, node }))] }
       return { operation, nodes, groupId, document: this.canvases.apply(location, operation) }
     })
   }
@@ -558,11 +597,15 @@ export class DesignCanvasService {
     const location = await this.location(sessionId)
     const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
-      const entry = this.canvases.commitHtmlArtifact(location, nodeId)
-      const document = this.canvases.get(location)
+      const document = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
       const node = document.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
+      if (node.empty && (design.designType === undefined || design.designType === 'prototype' || design.designType === 'slide_deck') && !design.styleDecision && !design.styleRef
+        && !(design.designType === 'slide_deck' && hasInheritedDeckStyle(location.workspace))) {
+        throw new CanvasError(design.designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
+      }
+      const entry = this.canvases.commitHtmlArtifact(location, nodeId)
       const firstHtml = document.nodes.find(candidate => candidate.type === 'html')
       if (design.initialArtifactType === 'poster' && firstHtml?.id === node.id) {
         if (!node.passThrough) throw new CanvasError('poster_text_layer_required')
@@ -578,7 +621,7 @@ export class DesignCanvasService {
         })
         if (duplicate) throw new CanvasError('duplicate_prototype_html')
       }
-      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, draft: false, preview: null } })
+      const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, empty: null, draft: false, preview: null } })
       return { operation, document: this.canvases.apply(location, operation) }
     })
   }
@@ -587,6 +630,21 @@ export class DesignCanvasService {
     const { cwd, payload } = await this.sessions.context(sessionId)
     if (!payload.canvasId) throw RequestError.invalidParams({ reason: 'design_canvas_not_initialized' })
     return { workspace: cwd, canvasId: payload.canvasId, ...(payload.designType ? { designType: payload.designType } : {}) }
+  }
+
+  private migrateEmptyHtmlContainers(location: { workspace: string; canvasId: string }, document: CanvasApplyResponse['document']): CanvasApplyResponse['document'] {
+    const operations = document.nodes.flatMap(node => {
+      if (node.type !== 'html' || node.empty !== undefined) return []
+      const entry = join(location.workspace, '.monkeyai/design', location.canvasId, node.entry)
+      try {
+        return existsSync(entry) && readFileSync(entry, 'utf8').includes('<!-- monkeyai-empty-container -->')
+          ? [{ type: 'node.update' as const, nodeId: node.id, patch: { type: 'html' as const, empty: true } }]
+          : []
+      } catch {
+        return []
+      }
+    })
+    return operations.length ? this.canvases.apply(location, { type: 'node.batch', operations }) : document
   }
 
   private wrap<T>(run: () => T): T {

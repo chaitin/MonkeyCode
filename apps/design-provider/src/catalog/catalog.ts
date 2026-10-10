@@ -83,12 +83,14 @@ export async function searchDesignCatalogTemplates(query: string, page = 1, getJ
 }
 
 export async function loadDesignCatalogDetail(id: string, getJSON: CatalogGet = fetchCatalog): Promise<DesignCatalogItem> {
-  const templateId = id.trim()
-  if (!templateId) throw new Error('模板 ID 不能为空')
+  const resourceId = id.trim()
+  if (!resourceId) throw new Error('目录资源 ID 不能为空')
+  const bundledStyle = searchStyles('', '', 'all').find(style => style.ref.id === resourceId)
+  if (bundledStyle) return bundledStyle
   const headers = { Accept: 'application/json' }
-  const detail = catalogData(await getJSON(`${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/templates/${encodeURIComponent(templateId)}`, headers))
+  const detail = catalogData(await getJSON(`${OHMYINSPIRE_OPENAPI_BASE}/openapi/v1/catalog/templates/${encodeURIComponent(resourceId)}`, headers))
   const item = catalogItem(detail, 'template')
-  if (!item || item.ref.id !== templateId) throw new Error('模板详情无效')
+  if (!item || item.ref.id !== resourceId) throw new Error('模板详情无效')
   return item
 }
 

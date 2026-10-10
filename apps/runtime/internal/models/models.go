@@ -302,14 +302,10 @@ type Capabilities struct {
 	Efforts    []string
 }
 
-var openAIEfforts = []string{"minimal", "low", "medium", "high", "xhigh"}
-var anthropicEfforts = []string{"low", "medium", "high", "max"}
+var defaultThinkingEfforts = []string{"minimal", "low", "medium", "high", "xhigh"}
 
 // ThinkingCapabilities 与引擎的模型目录及按协议的覆盖一致。
 func ThinkingCapabilities(protocol, model, baseURL string) Capabilities {
-	if protocol == "openai_responses" {
-		return Capabilities{CanDisable: true, Efforts: append([]string{}, openAIEfforts...)}
-	}
 	entry := EngineModelEntry(model, baseURL)
 	control := entry.ThinkingControl
 	efforts := entry.ThinkingEfforts
@@ -324,17 +320,8 @@ func ThinkingCapabilities(protocol, model, baseURL string) Capabilities {
 	if control == "" {
 		control = "standard"
 	}
-	if len(efforts) == 0 {
-		switch control {
-		case "binary", "always", "effort":
-			efforts = []string{}
-		default:
-			if protocol == "anthropic" {
-				efforts = anthropicEfforts
-			} else {
-				efforts = openAIEfforts
-			}
-		}
+	if efforts == nil {
+		efforts = defaultThinkingEfforts
 	}
 	return Capabilities{CanDisable: control != "effort" && control != "always", Efforts: append([]string{}, efforts...)}
 }

@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `background.ts`：临时会话归属到发起任务的设计会话；临时消除背景 Agent 的执行入口。
 - `capability.ts`：设计进程组合根；凭据只在能力进程使用；设计能力及媒体依赖组装。
 - `index.ts`：设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。

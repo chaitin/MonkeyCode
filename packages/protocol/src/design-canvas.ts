@@ -74,6 +74,8 @@ export interface CanvasNodeBase {
 export interface ImageCanvasNode extends CanvasNodeBase {
   type: 'image'
   source: string
+  /** 由用户创建、尚未填充内容的空白图片容器。 */
+  empty?: boolean
   preview?: string
   rotation?: number
   flipX?: boolean
@@ -86,11 +88,14 @@ export interface ImageCanvasNode extends CanvasNodeBase {
 }
 
 export interface CanvasPoint { x: number; y: number }
+export interface CanvasBezierAnchor { point: CanvasPoint; handleIn?: CanvasPoint; handleOut?: CanvasPoint }
 export interface CanvasCrop { x: number; y: number; width: number; height: number }
 
 export interface HtmlCanvasNode extends CanvasNodeBase {
   type: 'html'
   entry: string
+  /** 用户预建、尚未填入实际页面内容的 HTML 容器。 */
+  empty?: boolean
   /** PPTX 页序，从 1 开始，与最终 .pptx 一致。封面是 1。只有 slide_deck 使用。 */
   slideIndex?: number
   /** 页面创建后、HTML 首次提交前的草稿状态。 */
@@ -116,7 +121,7 @@ export interface CanvasNodeCommonPatch {
 
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null })
-  | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; draft?: boolean; preview?: string | null; passThrough?: boolean })
+  | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
 
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }
@@ -132,15 +137,18 @@ export interface CanvasGetRequest { sessionId: string }
 export interface CanvasGetResponse { document: CanvasDocument }
 export interface CanvasApplyRequest { sessionId: string; operation: CanvasOperation }
 export interface CanvasApplyResponse { document: CanvasDocument }
+export interface CanvasEraseStroke { points: CanvasPoint[]; radius: number }
 export interface CanvasMediaRequest {
   sessionId: string
   nodeId: string
-  action: 'remove_background' | 'extract_layers' | 'upscale' | 'repair' | 'crop' | 'grid_slice' | 'erase'
+  action: 'remove_background' | 'extract_layers' | 'upscale' | 'repair' | 'crop' | 'pen_cutout' | 'grid_slice' | 'erase'
   crop?: CanvasCrop
   columns?: number[]
   rows?: number[]
   mask?: CanvasPoint[]
+  path?: CanvasBezierAnchor[]
   points?: CanvasPoint[]
+  strokes?: CanvasEraseStroke[]
   radius?: number
   replaceNodeId?: string
   prompt?: string

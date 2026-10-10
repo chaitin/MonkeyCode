@@ -1,5 +1,5 @@
 {
-  "revision": "ca72915ab5a50eeca2737452ecfe515f5c4e7aeb",
+  "revision": "bba32e68dd930c86ada05eeb82674e9ef48ceef3",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -66,8 +66,7 @@
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ]
     },
     "deepseek-coder": {
@@ -80,8 +79,7 @@
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ]
     },
     "deepseek-reasoner": {
@@ -94,8 +92,7 @@
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ]
     },
     "model:*deepseek-v4.1-flash*": {
@@ -104,9 +101,11 @@
       "supports_images": true,
       "thinking_control": "binary",
       "thinking_efforts": [
+        "minimal",
         "low",
+        "medium",
         "high",
-        "max"
+        "xhigh"
       ]
     },
     "model:*deepseek-v4-flash-vision-exp*": {
@@ -115,9 +114,11 @@
       "supports_images": true,
       "thinking_control": "binary",
       "thinking_efforts": [
+        "minimal",
         "low",
+        "medium",
         "high",
-        "max"
+        "xhigh"
       ]
     },
     "model:*deepseek-v4-flash*": {
@@ -126,9 +127,11 @@
       "supports_images": true,
       "thinking_control": "binary",
       "thinking_efforts": [
+        "minimal",
         "low",
+        "medium",
         "high",
-        "max"
+        "xhigh"
       ]
     },
     "model:*deepseek-flash*": {
@@ -137,9 +140,11 @@
       "supports_images": true,
       "thinking_control": "binary",
       "thinking_efforts": [
+        "minimal",
         "low",
+        "medium",
         "high",
-        "max"
+        "xhigh"
       ]
     },
     "model:*deepseek*": {
@@ -149,8 +154,7 @@
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ]
     },
     "host:api.deepseek.com": {
@@ -160,8 +164,7 @@
         "low",
         "medium",
         "high",
-        "xhigh",
-        "max"
+        "xhigh"
       ]
     },
     "model:*kimi-k3*": {

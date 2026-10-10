@@ -32,6 +32,7 @@ import { uiTools, UI_TOOLS } from './ui.ts'
 /** 拖入画布的图片可达 14 MB（data URL） */
 const MAX_BODY_BYTES = 20 * 1024 * 1024
 const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
+const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image'] as const
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
 /** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
 const PREVIOUS_BEARER_GRACE_MS = 30_000
@@ -159,11 +160,22 @@ export class DesignCapability implements CapabilityProvider {
             // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
             restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
           },
+          // 普通任务：只提供通用生图与图片编辑，不加载设计专家、画布或设计任务规则
+          media: {
+            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
+            preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
+          },
           // 自动分层的一次性会话：只能看图、分层、写回图层组
           'layer-agent': {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_extract_layers'] }, [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_create_layer_group'] } },
             builtin_tools: { whitelist: ['Read'] },
             preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_extract_layers`, `mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_create_layer_group`],
+          },
+          // 消除背景的一次性会话：看图、白底隔离、写代码转透明；不碰画布，写回由界面原位替换
+          'background-agent': {
+            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_remove_background'] } },
+            builtin_tools: { whitelist: ['Read', 'Write', 'Bash'] },
+            preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_remove_background`],
           },
         },
       },

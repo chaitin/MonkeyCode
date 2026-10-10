@@ -8,7 +8,7 @@ import { errorMessage } from '@/shared/errors'
 
 interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
 type ProcessingNodes = Record<string, true>
-interface ImageTask { nodeId: string; action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase'; status: 'running' | 'failed'; progress?: CanvasMediaProgressNotification; error?: string }
+interface ImageTask { nodeId: string; action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase'; status: 'running' | 'failed'; progress?: CanvasMediaProgressNotification; error?: string; prompt?: string }
 const selectionSyncs = new Map<string, Promise<void>>()
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
@@ -25,8 +25,8 @@ interface CanvasViewState {
   loading: Record<string, boolean | undefined>
   processing: Record<string, ProcessingNodes | undefined>
   splitting: Record<string, Record<string, ImageTask> | undefined>
-  split(sessionId: string, nodeId: string, retry?: boolean, action?: 'extract_layers' | 'remove_background' | 'upscale' | 'repair'): Promise<void>
-  erase(sessionId: string, nodeId: string, points: Array<{ x: number; y: number }>, radius: number): Promise<void>
+  split(sessionId: string, nodeId: string, retry?: boolean, action?: 'extract_layers' | 'remove_background' | 'upscale' | 'repair', prompt?: string): Promise<void>
+  erase(sessionId: string, nodeId: string, strokes: Array<{ points: Array<{ x: number; y: number }>; radius: number }>): Promise<void>
   errors: Record<string, string | undefined>
   selected: Record<string, CanvasSelection | undefined>
   jury: Record<string, CanvasJuryResult | undefined>
@@ -161,17 +161,18 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
   },
-  split: async (sessionId, nodeId, retry = false, action = 'extract_layers') => {
+  split: async (sessionId, nodeId, retry = false, action = 'extract_layers', prompt?: string) => {
     if (get().processing[sessionId]?.[nodeId]) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
     const legacyPoster = source?.type === 'html' && action === 'extract_layers' && Boolean(source.preview)
     if (!source || source.locked || (source.type !== 'image' && !legacyPoster)) return
-    const actionTitle = action === 'remove_background' ? '抠图' : action === 'upscale' ? '高清' : action === 'repair' ? '修复' : '分层'
+    const subject = prompt?.trim().slice(0, 2_000)
+    const actionTitle = action === 'remove_background' ? '消除背景' : action === 'upscale' ? '高清' : action === 'repair' ? '修复' : '分层'
     const copy: ImageCanvasNode = retry && source.type === 'image' ? source : source.type === 'image'
       ? { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · ${actionTitle}副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
       : { id: crypto.randomUUID(), type: 'image', source: source.preview!, title: `${source.title ?? '海报'} · 分层副本`, x: source.x + source.width + 40, y: source.y, width: source.width, height: source.height, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
-    const task: ImageTask = { nodeId: copy.id, action, status: 'running', ...(action === 'extract_layers' ? { progress: { sessionId, nodeId: copy.id, stage: 'identifying' as const } } : {}) }
+    const task: ImageTask = { nodeId: copy.id, action, status: 'running', ...(subject ? { prompt: subject } : {}), ...(action === 'extract_layers' ? { progress: { sessionId, nodeId: copy.id, stage: 'identifying' as const } } : {}) }
     set(state => ({
       processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], true) },
       splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, task) },
@@ -179,7 +180,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     try {
       if (!retry) await get().apply(sessionId, { type: 'node.create', node: copy })
       get().select(sessionId, [copy.id], copy.id)
-      await get().media(sessionId, { nodeId: copy.id, action, replaceNodeId: copy.id })
+      await get().media(sessionId, { nodeId: copy.id, action, replaceNodeId: copy.id, ...(subject ? { prompt: subject } : {}) })
       set(state => ({
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
@@ -188,12 +189,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       set(state => ({
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
         errors: { ...state.errors, [sessionId]: errorMessage(error) },
-        splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action, status: 'failed', error: errorMessage(error) }) },
+        splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action, status: 'failed', error: errorMessage(error), ...(subject ? { prompt: subject } : {}) }) },
       }))
       throw error
     }
   },
-  erase: async (sessionId, nodeId, points, radius) => {
+  erase: async (sessionId, nodeId, strokes) => {
     if (get().processing[sessionId]?.[nodeId]) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
@@ -206,7 +207,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     try {
       await get().apply(sessionId, { type: 'node.create', node: copy })
       get().select(sessionId, [copy.id], copy.id)
-      await get().media(sessionId, { nodeId: source.id, action: 'erase', points, radius, replaceNodeId: copy.id })
+      await get().media(sessionId, { nodeId: source.id, action: 'erase', strokes, replaceNodeId: copy.id })
       set(state => ({
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
@@ -225,8 +226,9 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const processingNodeId = request.replaceNodeId ?? request.nodeId
     set(state => ({ processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [processingNodeId], true) }, errors: { ...state.errors, [sessionId]: undefined } }))
     try {
-      // 分层的阶段经 MCP 进度报来：message 是阶段名，progress/total 是第几层/共几层
-      const onprogress = request.action === 'extract_layers' ? ({ progress, total, message }: { progress: number; total?: number; message?: string }) => {
+      // 分层的阶段经 MCP 进度报来：message 是阶段名，progress/total 是第几层/共几层；消除背景也报阶段，只是没有数量
+      const reportsStages = request.action === 'extract_layers' || request.action === 'remove_background'
+      const onprogress = reportsStages ? ({ progress, total, message }: { progress: number; total?: number; message?: string }) => {
         const stage = DESIGN_MEDIA_STAGES.find(item => item === message)
         if (stage) get().mediaProgress({ sessionId, nodeId: request.nodeId, stage, ...(progress ? { current: progress } : {}), ...(total ? { total } : {}) })
       } : undefined

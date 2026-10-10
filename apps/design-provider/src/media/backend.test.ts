@@ -33,9 +33,67 @@ test('backend image generation submits the first catalog model and downloads its
   assert.match(logs[1] ?? '', /task accepted.*task_id=task-1.*status=succeeded/)
   assert.match(logs[2] ?? '', /media backend complete.*task_id=task-1.*outputs=1.*bytes=12.*mime_type=image\/png/)
   assert.doesNotMatch(logs.join('\n'), /Draw a product hero|invoke-key/)
-  assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), { model: 'image-router@image-1', prompt: 'Draw a product hero', quality: '2K', aspect_ratio: '16:9' })
+  assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), { model: 'image-router@image-1', prompt: 'Draw a product hero', quality: '2K', aspect_ratio: '16:9', count: 1 })
   assert.equal(new Headers(calls[0]?.init?.headers).get('x-api-key'), 'invoke-key')
   assert.equal(new Headers(calls[1]?.init?.headers).get('x-api-key'), 'invoke-key')
+})
+
+test('backend supplies valid defaults when image generation only has a prompt', async () => {
+  let body: Record<string, unknown> = {}
+  await generateBackendImage(config, { prompt: 'Draw without optional parameters', parameters: {} }, async (input, init) => {
+    if (String(input).endsWith('/images/generations')) {
+      body = JSON.parse(String(init?.body))
+      return Response.json({ id: 'task-defaults', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/defaults', mime_type: 'image/png' }] })
+    }
+    return new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
+  })
+  assert.deepEqual(body, {
+    model: 'image-router@image-1',
+    prompt: 'Draw without optional parameters',
+    quality: '1K',
+    aspect_ratio: '1:1',
+    count: 1,
+  })
+})
+
+test('backend forwards provider-specific image parameters without silently filtering them', async () => {
+  let body: Record<string, unknown> = {}
+  await generateBackendImage(config, {
+    prompt: 'Create a reusable asset',
+    parameters: {
+      output_format: 'png',
+      background: 'transparent',
+      input_fidelity: 'high',
+      seed: 42,
+      provider_options: { safety: 'standard' },
+    },
+  }, async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/images/generations')) {
+      body = JSON.parse(String(init?.body))
+      return Response.json({ id: 'task-parameters', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/parameters', mime_type: 'image/png' }] })
+    }
+    return new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
+  })
+  assert.deepEqual(body, {
+    model: 'image-router@image-1',
+    prompt: 'Create a reusable asset',
+    quality: '1K',
+    aspect_ratio: '1:1',
+    count: 1,
+    output_format: 'png',
+    background: 'transparent',
+    input_fidelity: 'high',
+    seed: 42,
+    provider_options: { safety: 'standard' },
+  })
+})
+
+test('backend rejects parameters that could override the request contract', async () => {
+  await assert.rejects(
+    () => generateBackendImage(config, { prompt: 'Draw safely', parameters: { model: 'attacker-model' } }, async () => new Response()),
+    /reserved_media_parameter/,
+  )
 })
 
 test('backend image editing uploads references before creating an edit task', async () => {

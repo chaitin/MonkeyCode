@@ -43,12 +43,15 @@ export async function preserveSourceAlpha(image: GeneratedImage, source: MediaSo
   return { ...image, data, mimeType: 'image/png' }
 }
 
-export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSource, key: ChromaKey = [0, 255, 0]): Promise<GeneratedImage> {
+export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSource, key: ChromaKey = [0, 255, 0], options: { trustNativeAlpha?: boolean | 'validated' } = {}): Promise<GeneratedImage> {
   const metadata = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_PIXELS) throw new MediaProviderError('invalid_generated_image')
   const { data, info } = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-  // Native alpha is authoritative; applying another color key could erase foreground pixels.
-  if (metadata.hasAlpha && data.some((value, index) => index % info.channels === 3 && value === 0)) {
+  // Native alpha is authoritative only when the caller permits it and the provider returned a usable matte.
+  const hasNativeTransparency = metadata.hasAlpha && data.some((value, index) => index % info.channels === 3 && value === 0)
+  const useNativeAlpha = hasNativeTransparency && options.trustNativeAlpha !== false
+    && (options.trustNativeAlpha !== 'validated' || validNativeAlpha(data, info.width, info.height, info.channels))
+  if (useNativeAlpha) {
     const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await sharp(data, { raw: info }).png().toBuffer()
     return { ...image, data: output, mimeType: 'image/png' }
   }
@@ -63,6 +66,18 @@ export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSour
 
   const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await sharp(data, { raw: info }).png().toBuffer()
   return { data: output, mimeType: 'image/png', ...(image.revisedPrompt ? { revisedPrompt: image.revisedPrompt } : {}) }
+}
+
+function validNativeAlpha(data: Buffer, width: number, height: number, channels: number): boolean {
+  const count = width * height
+  let transparent = 0, opaque = 0, partial = 0
+  for (let pixel = 0; pixel < count; pixel++) {
+    const alpha = data[pixel * channels + 3]!
+    if (alpha <= 8) transparent++
+    else if (alpha >= 247) opaque++
+    else partial++
+  }
+  return transparent >= count * 0.05 && opaque >= count * 0.01 && partial <= count * 0.5
 }
 
 async function applyAlphaToSource(sourceData: Buffer, keyedData: Buffer, keyedWidth: number, keyedHeight: number, keyedChannels: number): Promise<Buffer> {

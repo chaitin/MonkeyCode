@@ -1,6 +1,6 @@
 ---
 name: ppt-designer
-description: 在 MonkeyAI 画布逐页创建 HTML 幻灯片，并导出可在 Office 编辑文字和形状的 PPTX。
+description: 学习上传 PPTX 的模板风格，或在 MonkeyAI 画布逐页创建 HTML 幻灯片并导出可编辑 PPTX。
 metadata:
   monkeyai:
     design_type: slide_deck
@@ -18,15 +18,23 @@ PPTX 中的标题、正文和基础形状应是 Office 原生对象，可直接�
 
 本技能必须通过 `Skill` 以精确名称 `ppt-designer` 加载。加载成功后，`{skill_root}` 只使用当前 `DESIGN_TASK.md` 中 Host 写入的 `Host-provided PPT designer skill root`；禁止用 `Bash`、`find`、`grep`、`Glob`、`ToolSearch` 或其他本地目录扫描寻找、猜测或重建路径。Skill 加载成功前，不得读取或执行本技能的脚本、布局文件或文档；加载失败时停止并报告失败，不要回退到路径搜索。
 
+## Workflow 路由
+
+PPTX 任务必须先调用 OMA Workflow，并按 `workflow.json` 逐步推进；不能只靠提示词自行循环。`workflow.json` 的当前步骤是唯一进度来源：每完成当前步骤就立刻调用 `Workflow(action=complete_step)`，收到下一步后才执行下一步；不得在 `story` 步骤一次性提前完成 `story-check`、`design`、`design-check` 或 `visual-plan`，也不得等多项门禁全部完成后再补报进度。
+
+- 用户仅要求“学习 / 分析 / 提取”上传 PPTX 的模板或视觉风格，且没有同时要求创建或修改演示文稿时，选择 `learn-template` route。优先读取全部渲染联系表并按需检查代表性单页；渲染依赖缺失或失败时自动读取 OOXML `STYLE_STRUCTURE.json` 并记录视觉不确定项，禁止询问用户选择后端、安装软件或解析方式。该路线必须写出并校验工作区 `DESIGN.md`，得到 `design_ok` 后才算完成；不创建 `STORY.md`、`visual-plan.json`、Canvas 页面或新 PPTX，也不调用 `design_await_style_choice`。
+- 用户要求在已有 PPTX 中替换指定页面或在指定位置插页，并要求其他原页面保持不变时，选择 `edit-existing-deck` route。读取 `docs/edit-existing-deck.md`，只在 Canvas 重建 `EDIT_PLAN.json` 列出的页面；创建这些页面时给 `canvas_create_html` 传 `style_source=inherited`，让 Host 使用已验证的 `DESIGN.md` 而不弹风格选择卡。再用 `scripts/patch_pptx.py` 定点合并到源 PPTX 的新副本；继承源稿视觉风格，不调用 `design_await_style_choice`，不弹设计风格推荐卡片；不得覆盖源文件、不得重建无关页面、不得回退为全量导出。
+- 用户要求创建全新演示文稿，或续写、重建章节、修改当前 Canvas 已有演示文稿时选择 `create-deck` route；这类当前产物修改不得因为工作区里已有导出的 `.pptx` 就切到 `edit-existing-deck`。只有用户把既有 PPTX 作为只读源文件，并明确要求未涉及的原页面保持不变时，才选择 `edit-existing-deck`。即使先学习了上传模板，只要目标是重建整套新 PPT，也使用 `create-deck`，并把学到的规则写入该项目的 `DESIGN.md`。
+
 ## 审批和研究
 
-PPTX 必须先调用 OMA Workflow 选择本 skill 的 `create-deck` route，并按 `workflow.json` 逐步推进；不能只靠提示词自行循环。构建顺序以 `docs/construction-flow.md` 为准，设计分支以 `docs/design-branches.md` 为准，页面零件以 `docs/page-parts.md` 为准。内容优先：核心结论、章节判断、逐页证据和“所以呢”没有写清之前，不得挑模板、做样张、生成图片或写 `DESIGN.md`。画某一页之前，先读该页用到的零件节。
+`create-deck` 的构建顺序以 `docs/construction-flow.md` 为准，设计分支以 `docs/design-branches.md` 为准，页面零件以 `docs/page-parts.md` 为准。内容优先：核心结论、章节判断、逐页证据和“所以呢”没有写清之前，不得挑模板、做样张、生成图片或写 `DESIGN.md`。这一限制不适用于只产出模板视觉契约的 `learn-template` route，也不覆盖 `edit-existing-deck` 的局部修改流程。画某一页之前，先读该页用到的零件节。
 
 - 阅读 `docs/content-research-and-evidence.md`。草拟大纲和写 `research.md` 之前，对公开主题必须先检索。`mcp__monkeyai_browser__browser_research` 已在工具列表里时，同一轮直接调用它获取候选结果；检查候选后由你选择多个可信且相关的 URL，再逐个调用 `mcp__monkeyai_browser__browser_builtin_open` 进入具体网站并读取正文。你可以直接打开任意有依据的 HTTP(S) URL，不局限于搜索页链接。搜索摘要不是证据。只有内置工具未加载、被禁用或调用失败时才回退到已可调用的 `WebSearch` 和 `WebFetch`。不要先用 ToolSearch 找“研究工具”，那不是联网检索。两套流程都不可用时才列出证据缺口。私人公司或未公开客户不免除公开行业、政策、案例和趋势检索。结果必须把来源写进工作区 `research.md`。用户明确要求只用提供的材料，或整套内容都是未公开内部事实时才跳过；搜不到时列出证据缺口，不造数据、不假装搜过。
 - 用金字塔原理排章节：先写一句核心结论，再用互不重叠的子结论支撑它，最后才落到页。阅读 `docs/audience-and-story.md` 和 `docs/outline-style-and-sample.md`。场合、详略或目标无法从原话推断时，先用 `AskUserQuestion` 一轮问完缺失项（最多 3 个，选项按本次主题现写）并停止。这时不要写风格口令，也不要创建页面。能推断的不问。
-- 上述问题已经明确或用户答完之后，若还没有风格选择记录，调用 `design_await_style_choice` 并在同一轮等待返回；挂起的工具调用会弹出设计风格推荐卡片，不能结束或取消当前轮次，也不要输出风格口令。不要用 `AskUserQuestion` 询问视觉方向或「沿用当前视觉方向」。工具返回后继续当前轮，后续每一页的色彩、字体、留白和装饰必须沿用用户选择消息里的风格名称和描述，以及任务文件中的 Visual style reference，不要另起视觉方向。跳过时才按用户文字或自行决定。
-- 风格选定或跳过之后、创建任何幻灯片之前，先按 `docs/story-routes.md` 选择报告/总结、产品/销售、培训/教育、路演/融资或活动/宣传及对应章节流程，再按叙事原则完成工作区 `STORY.md`：核心结论、章节判断、逐页 claim/evidence/implication/transition/visual/visual_role/anti_pattern、数据后的判断和内容边界必须齐全；再写 `DESIGN.md`，其中必须锁定整套唯一的色板（含背景和文本色）、标题/正文字体、圆角与阴影。分别运行 `node {skill_root}/scripts/check_story.mjs {workspace}/STORY.md` 和 `node {skill_root}/scripts/check_design.mjs {workspace}/DESIGN.md`。两者通过后读取 `docs/visual-assets.md`，创建覆盖全部页的 `{workspace}/visual-plan.json`，再运行 `node {skill_root}/scripts/check_visual_plan.mjs {workspace}/STORY.md {workspace}/DESIGN.md {workspace}/visual-plan.json`。没有 `story_ok`、`design_ok` 和 `visual_plan_ok` 就不能进入创建页面步骤。内容页标题必须是判断，不能是「介绍 / 分析 / 总结」。不准把页序改成资料清单。每页必须完成 `create-slide → build-slide → slide-check → commit-slide → review-slide`，并通过真实预览和五视角 Jury 后才允许 `next-slide`。导出前必须运行 `check_export_manifest.mjs`。对于单页的内容结构，可从 `narratives/index.json` 选择一个叙事模板；它只规定信息角色、分组和顺序，不提供视觉样式，也不能把其中的示例文案当成事实。先按叙事树填充真实内容，再从 `layouts/` 选择兼容的视觉排版；不能为了套布局改动叙事顺序。
-- 保留已确认内容和样张；局部修改只更新受影响页面，并重新导出 PPTX。
+- 仅在 `create-deck` route 中，上述问题已经明确或用户答完之后，若还没有风格选择记录，调用 `design_await_style_choice` 并在同一轮等待返回；挂起的工具调用会弹出设计风格推荐卡片，不能结束或取消当前轮次，也不要输出风格口令。`learn-template` 和 `edit-existing-deck` route 禁止调用该工具；后者必须从源 PPTX 与 `DESIGN.md` 继承视觉风格。不要用 `AskUserQuestion` 询问视觉方向或「沿用当前视觉方向」。工具返回后继续当前轮，后续每一页的色彩、字体、留白和装饰必须沿用用户选择消息里的风格名称和描述，以及任务文件中的 Visual style reference，不要另起视觉方向。跳过时才按用户文字或自行决定。
+- 风格选定或跳过后严格服从 Workflow 当前步骤，一次只完成一个产物或门禁：在 `story` 写 `STORY.md` 后立刻推进；在 `story-check` 单独运行 `check_story.mjs` 并得到 `story_ok` 后立刻推进；在 `design` 写 `DESIGN.md` 后立刻推进；在 `design-check` 单独运行 `check_design.mjs` 并得到 `design_ok` 后立刻推进；在 `visual-plan` 创建 `visual-plan.json` 后立刻推进；在 `visual-plan-check` 单独运行 `check_visual_plan.mjs` 并得到 `visual_plan_ok` 后立刻推进。不得跨步骤批量写完再集中调用 Workflow。`STORY.md` 必须按 `docs/story-routes.md` 选择报告/总结、产品/销售、培训/教育、路演/融资或活动/宣传及对应章节流程，并包含核心结论、章节判断、逐页 claim/evidence/implication/transition/visual/visual_role/anti_pattern、数据后的判断和内容边界；`DESIGN.md` 必须锁定整套唯一的色板（含背景和文本色）、标题/正文字体、圆角与阴影；`visual-plan.json` 必须覆盖全部页。没有 `story_ok`、`design_ok` 和 `visual_plan_ok` 就不能进入创建页面步骤。内容页标题必须是判断，不能是「介绍 / 分析 / 总结」。不准把页序改成资料清单。每页必须完成 `create-slide → build-slide → slide-check → commit-slide → review-slide`，并通过真实预览和五视角 Jury 后才允许 `next-slide`。导出前必须运行 `check_export_manifest.mjs`。对于单页的内容结构，可从 `narratives/index.json` 选择一个叙事模板；它只规定信息角色、分组和顺序，不提供视觉样式，也不能把其中的示例文案当成事实。先按叙事树填充真实内容，再从 `layouts/` 选择兼容的视觉排版；不能为了套布局改动叙事顺序。
+- 保留已确认内容和样张。修改当前 Canvas 演示文稿时仍留在 `create-deck`，只更新受影响 Artifact 并重新导出；对上传的只读源 PPTX 做定点替换或插页时才使用 `edit-existing-deck` 和 OOXML patcher。
 
 ## 逐页 HTML 创作
 
