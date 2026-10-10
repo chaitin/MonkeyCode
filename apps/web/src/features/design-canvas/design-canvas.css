@@ -2606,7 +2606,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   padding: 0 6px;
   color: var(--foreground);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;

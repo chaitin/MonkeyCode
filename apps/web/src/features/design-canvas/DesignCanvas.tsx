@@ -59,14 +59,13 @@ function ContainerTypeTag({ node, designType, side = false, style }: { node: Can
   return <span className={`design-canvas-node-type is-${typeTag.kind}${side ? ' is-side' : ''}`} style={style}><ContainerTypeIcon kind={typeTag.kind} /><span>{typeTag.label}</span></span>
 }
 
-function ToolbarIdentity({ node, designType }: { node: CanvasNode; designType?: DesignType }) {
+function ToolbarIdentity({ node }: { node: CanvasNode }) {
   const fallback = node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : '图片'
   const rawTitle = node.title?.trim() || fallback
   const slideIndex = node.type === 'html' ? node.slideIndex : undefined
   const index = slideIndex === undefined ? undefined : String(slideIndex).padStart(2, '0')
   const title = index ? rawTitle.replace(new RegExp(`^(?:第\\s*)?0*${slideIndex}(?:\\s*[.、:：-]|\\s+)`), '').trim() || rawTitle : rawTitle
   return <>
-    <ContainerTypeTag node={node} designType={designType} />
     {index && <span className="design-canvas-image-toolbar-index">{index}</span>}
     <span className="design-canvas-image-toolbar-title">{title}</span>
   </>
@@ -978,8 +977,8 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     const nodeLabelStyle = { transform: `scale(${labelScale})`, transformOrigin: 'left bottom', bottom: `calc(100% + ${8 * labelScale}px)` } as CSSProperties
     const sideTagStyle = { transform: `scale(${labelScale})`, transformOrigin: 'right top', right: `calc(100% + ${8 * labelScale}px)`, top: 0 } as CSSProperties
     return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (video ? ' is-video' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }} onPointerMove={event => { if (tool === 'erase' && image && selected === node.id && !nodeLocked) setEraseCursor({ nodeId: node.id, point: imagePoint(image, worldPoint(event)) }) }} onPointerLeave={() => { if (interactionRef.current?.kind !== 'erase') setEraseCursor(null) }}>
-      <ContainerTypeTag node={node} designType={designType} side style={sideTagStyle} />
-      <div className="design-canvas-node-label" style={nodeLabelStyle} hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}><span className="design-canvas-node-label-text">{nodeLabel}</span></div>
+      {isNodeSelected(node) && <ContainerTypeTag node={node} designType={designType} side style={sideTagStyle} />}
+      <div className="design-canvas-node-label" style={nodeLabelStyle} hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{!isNodeSelected(node) && <ContainerTypeTag node={node} designType={designType} />}<span className="design-canvas-node-label-text">{nodeLabel}</span></div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} designType={designType} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} statusText={task?.status === 'running' ? processingText : agentRunning ? generationStatusText(designType, node.type) : undefined} onDone={() => setEditingHtmlId(undefined)} />
       </div>
@@ -1037,7 +1036,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         })()}
         {selectedCanvasVideo && videoComposerStyle && <div className="design-video-composer-position" style={videoComposerStyle}><VideoPromptComposer node={selectedCanvasVideo} disabled={agentRunning || selectedCanvasVideo.locked} onSubmit={onRegenerateVideo ? (prompt, parameters) => onRegenerateVideo(selectedCanvasVideo, prompt, parameters) : undefined} /></div>}
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
-          <ToolbarIdentity node={toolbarNode} designType={designType} />
+          <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
           {onPreview && !toolbarNode.empty && <button type="button" title="在浏览器中预览图片" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {editingNodeId === toolbarNode.id && tool === 'select' && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
@@ -1119,7 +1118,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           </DropdownMenu>}
         </div>}
         {toolbarNode && !multiSelection && toolbarNode.type === 'video' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar design-canvas-video-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="视频容器工具" onPointerDown={event => event.stopPropagation()}>
-          <ToolbarIdentity node={toolbarNode} designType={designType} />
+          <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
           <button type="button" disabled={!toolbarNode.source || toolbarNode.locked} onClick={() => setTrimmingVideoId(toolbarNode.id)}><span className="design-video-tool-icon is-trim" aria-hidden="true" /><span>剪辑</span></button>
           <button type="button" onClick={() => videoToolPlaceholder('水印')}><span className="design-video-tool-icon is-watermark" aria-hidden="true" /><span>水印</span></button>
@@ -1136,7 +1135,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           </DropdownMenu>
         </div>}
         {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
-          <ToolbarIdentity node={toolbarNode} designType={designType} />
+          <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
           {onPreview && supportsBrowserPreview(designType, [toolbarNode]) && <button type="button" title="在浏览器中预览当前画布" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {designType === 'image' && toolbarNode.preview && !toolbarNode.passThrough && <button type="button" title="从旧海报的预览图生成可独立移动的图层" disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
