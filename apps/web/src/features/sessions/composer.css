@@ -478,6 +478,10 @@
 .conversation-composer[data-appearance='video'] .composer-footnote {
   display: none;
 }
+.conversation-composer[data-appearance='video'] .composer-canvas-selection {
+  padding-right: 48px;
+  padding-left: 68px;
+}
 .conversation-composer[data-appearance='video'] .composer-attachments {
   padding: 10px 56px 0 68px;
 }
