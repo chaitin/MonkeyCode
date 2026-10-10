@@ -85,7 +85,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const splitLayers = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '图像分层') as HTMLButtonElement
   await React.act(async () => splitLayers.click())
   const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLInputElement
-  assert.match(layerRequirement.placeholder, /分成几层/)
+  assert.match(layerRequirement.placeholder, /描述希望分成几层.*如果不输入，模型将自主判断层数/)
   await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始图像分层"]') as HTMLButtonElement).click())
 

@@ -944,7 +944,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           const placeholder = action === 'remove_background'
             ? '不填则自动识别主体；也可描述要保留的内容，例如「只要耳机」'
             : action === 'extract_layers'
-              ? '描述希望分成几层，例如「分成 3 层：背景、人物、文字」'
+              ? '描述希望分成几层，例如「分成 3 层：背景、人物、文字」；如果不输入，模型将自主判断层数'
               : '描述重点修复图片的哪个部分，例如「修复人物面部和手部」'
           const icon = action === 'remove_background' ? AiBackgroundEraserIcon : action === 'extract_layers' ? Layers01Icon : RepairIcon
           return <form className="design-background-composer" style={imagePromptComposerStyle} aria-label={label} onPointerDown={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (selectedNodeProcessing || toolbarNode.locked) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === action; splitImage(toolbarNode.id, failed, action, imagePromptDraft.trim() || undefined); setImagePromptComposer(undefined); setImagePromptDraft('') }}><input ref={imagePromptRef} aria-label={inputLabel} placeholder={placeholder} value={imagePromptDraft} maxLength={2000} disabled={selectedNodeProcessing} onChange={event => setImagePromptDraft(event.target.value)} /><div className="design-background-composer-bar"><span className="design-background-composer-action"><HugeiconsIcon icon={icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></span><button type="submit" aria-label={`开始${label}`} title={`开始${label}`} disabled={selectedNodeProcessing}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg></button></div></form>
