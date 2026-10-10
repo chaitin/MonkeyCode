@@ -10,6 +10,11 @@ interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
 type ProcessingNodes = Record<string, true>
 interface ImageTask { nodeId: string; action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase'; status: 'running' | 'failed'; progress?: CanvasMediaProgressNotification; error?: string; prompt?: string }
 const selectionSyncs = new Map<string, Promise<void>>()
+interface PendingApply { id: number; operation: CanvasOperation }
+// Keep pointer-release order over the async transport while replaying newer local previews over responses and notifications.
+const pendingApplies = new Map<string, PendingApply[]>()
+const applyQueues = new Map<string, Promise<void>>()
+let nextApplyId = 0
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
   const task = (selectionSyncs.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
@@ -120,11 +125,32 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   apply: async (sessionId, operation) => {
     const before = get().documents[sessionId]
     const undo = before ? inverse(before, operation) : undefined
-    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
-    set(state => ({
-      documents: { ...state.documents, [sessionId]: result.document }, errors: { ...state.errors, [sessionId]: undefined },
-      ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: operation }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
-    }))
+    const pending: PendingApply = { id: ++nextApplyId, operation }
+    pendingApplies.set(sessionId, [...(pendingApplies.get(sessionId) ?? []), pending])
+    if (before) set(state => ({ documents: { ...state.documents, [sessionId]: applyLocally(before, operation) } }))
+
+    const previous = applyQueues.get(sessionId) ?? Promise.resolve()
+    const task = previous.catch(() => {}).then(async () => {
+      try {
+        const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
+        removePendingApply(sessionId, pending.id)
+        set(state => ({
+          documents: { ...state.documents, [sessionId]: applyPending(sessionId, result.document) }, errors: { ...state.errors, [sessionId]: undefined },
+          ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: operation }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
+        }))
+      } catch (error) {
+        removePendingApply(sessionId, pending.id)
+        try {
+          const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
+          set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, result.document) } }))
+        } catch {
+          if (!(pendingApplies.get(sessionId)?.length) && before) set(state => ({ documents: { ...state.documents, [sessionId]: before } }))
+        }
+        throw error
+      }
+    })
+    applyQueues.set(sessionId, task)
+    try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
   },
   importImage: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_import_image', { sessionId, ...input })
@@ -280,9 +306,10 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const operations = operation.type === 'node.batch' ? operation.operations : [operation]
     const composite = operations.find(item => item.type === 'node.create' && item.node.type === 'image' && item.node.title === '合成海报')
     const nodeId = composite?.type === 'node.create' ? composite.node.id : undefined
+    const nextDocument = applyPending(sessionId, document)
     set(state => ({
-      documents: { ...state.documents, [sessionId]: document },
-      selected: { ...state.selected, [sessionId]: nodeId ? { nodeIds: [nodeId], focusedNodeId: nodeId } : validSelection(state.selected[sessionId], document) },
+      documents: { ...state.documents, [sessionId]: nextDocument },
+      selected: { ...state.selected, [sessionId]: nodeId ? { nodeIds: [nodeId], focusedNodeId: nodeId } : validSelection(state.selected[sessionId], nextDocument) },
     }))
     if (nodeId) void enqueueSelectionSync(sessionId, { nodeIds: [nodeId], focusedNodeId: nodeId }).catch(() => {})
   },
@@ -296,8 +323,27 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     errors: { ...state.errors, [sessionId]: undefined },
   } : state),
   juryChanged: (value) => set(state => ({ jury: { ...state.jury, [value.sessionId]: value } })),
-  reset: () => set({ documents: {}, loading: {}, processing: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {} }),
+  reset: () => {
+    pendingApplies.clear()
+    applyQueues.clear()
+    set({ documents: {}, loading: {}, processing: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {} })
+  },
 }))
+
+function removePendingApply(sessionId: string, id: number): void {
+  const next = (pendingApplies.get(sessionId) ?? []).filter(item => item.id !== id)
+  if (next.length) pendingApplies.set(sessionId, next)
+  else pendingApplies.delete(sessionId)
+}
+
+function applyPending(sessionId: string, document: CanvasDocument): CanvasDocument {
+  return (pendingApplies.get(sessionId) ?? []).reduce((current, pending) => applyLocally(current, pending.operation), document)
+}
+
+function applyLocally(document: CanvasDocument, operation: CanvasOperation): CanvasDocument {
+  if (operation.type === 'node.batch') return operation.operations.reduce(simulate, document)
+  return simulate(document, operation)
+}
 
 function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOperation | undefined {
   if (operation.type === 'node.batch') {
@@ -323,7 +369,7 @@ function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOp
 }
 
 function simulate(document: CanvasDocument, operation: Exclude<CanvasOperation, { type: 'node.batch' }>): CanvasDocument {
-  if (operation.type === 'node.create') return { ...document, nodes: [...document.nodes, operation.node] }
+  if (operation.type === 'node.create') return { ...document, nodes: [...document.nodes.filter(node => node.id !== operation.node.id), operation.node] }
   if (operation.type === 'node.delete') return { ...document, nodes: document.nodes.filter(node => node.id !== operation.nodeId) }
   return { ...document, nodes: document.nodes.map(node => node.id !== operation.nodeId ? node : updateNode(node, operation)) }
 }
