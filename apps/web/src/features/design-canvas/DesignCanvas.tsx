@@ -35,6 +35,25 @@ type PromptedImageAction = 'extract_layers' | 'remove_background' | 'repair'
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[]; clientStart?: Point }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+type ContainerKind = 'image' | 'video' | 'html' | 'slide' | 'text'
+
+function containerTypeTag(node: CanvasNode, designType?: DesignType): { kind: ContainerKind; label: string } {
+  if (node.type === 'image') return { kind: 'image', label: '图片' }
+  if (node.type === 'video') return { kind: 'video', label: '视频' }
+  if (node.passThrough) return { kind: 'text', label: '文字' }
+  if (node.slideIndex !== undefined || designType === 'slide_deck') return { kind: 'slide', label: '幻灯片' }
+  if (designType === 'prototype' || designType === 'mobile' || designType === 'wireframe') return { kind: 'html', label: '网页' }
+  return { kind: 'html', label: 'HTML' }
+}
+
+function ContainerTypeIcon({ kind }: { kind: ContainerKind }) {
+  if (kind === 'video') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /></svg>
+  if (kind === 'slide') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></svg>
+  if (kind === 'text') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 6h14M12 6v12M8 18h8" /></svg>
+  if (kind === 'html') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 8-4 4 4 4M15 8l4 4-4 4" /></svg>
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg>
+}
+
 function ToolbarIdentity({ node }: { node: CanvasNode }) {
   const fallback = node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : '图片'
   const rawTitle = node.title?.trim() || fallback
@@ -948,8 +967,10 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     const editingHtml = node.type === 'html' && editingHtmlId === node.id
     const editingNode = editingNodeId === node.id
     const slide = node.type === 'html' && node.slideIndex !== undefined
+    const typeTag = containerTypeTag(node, designType)
+    const nodeLabel = node.title || (node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : '图片')
     return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (video ? ' is-video' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={agentRunning ? 'AI 正在生成，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation() }} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }} onPointerMove={event => { if (tool === 'erase' && image && selected === node.id && !nodeLocked) setEraseCursor({ nodeId: node.id, point: imagePoint(image, worldPoint(event)) }) }} onPointerLeave={() => { if (interactionRef.current?.kind !== 'erase') setEraseCursor(null) }}>
-      <div className="design-canvas-node-label" hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{node.title || (node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : '图片')}</div>
+      <div className="design-canvas-node-label" hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}><span className={`design-canvas-node-type is-${typeTag.kind}`}><ContainerTypeIcon kind={typeTag.kind} /><span>{typeTag.label}</span></span><span className="design-canvas-node-label-text">{nodeLabel}</span></div>
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
         <NodeContent sessionId={sessionId} designPath={designPath} designType={designType} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml} statusText={task?.status === 'running' ? processingText : agentRunning ? generationStatusText(designType, node.type) : undefined} onDone={() => setEditingHtmlId(undefined)} />
       </div>

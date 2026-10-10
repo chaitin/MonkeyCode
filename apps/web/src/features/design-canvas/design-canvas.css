@@ -2162,16 +2162,41 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   position: absolute;
   bottom: calc(100% + 7px);
   left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   max-width: 100%;
   overflow: hidden;
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  opacity: 0.72;
+  opacity: 0.92;
 }
+.design-canvas-node-label[hidden] { display: none !important; }
+.design-canvas-node-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.design-canvas-node-type {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  padding: 2px 5px 2px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+.design-canvas-node-type svg { width: 11px; height: 11px; }
+.design-canvas-node-type.is-image { color: #8f4e2f; background: color-mix(in oklab, #b86e46 16%, var(--background)); }
+.design-canvas-node-type.is-video { color: #2f5f86; background: color-mix(in oklab, #3d7eae 16%, var(--background)); }
+.design-canvas-node-type.is-html { color: #3d6b4f; background: color-mix(in oklab, #4f8f68 16%, var(--background)); }
+.design-canvas-node-type.is-slide { color: #8a5a22; background: color-mix(in oklab, #c48a3a 18%, var(--background)); }
+.design-canvas-node-type.is-text { color: #5c5470; background: color-mix(in oklab, #7a708f 14%, var(--background)); }
 
 .design-canvas-node.is-slide.is-selected .design-canvas-node-label,
 .design-canvas-node.is-html-editing .design-canvas-node-label { display: none; }
@@ -2185,6 +2210,10 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   color: white;
   cursor: move;
   opacity: 1;
+}
+.design-canvas-node.is-selected .design-canvas-node-type {
+  background: rgb(255 255 255 / 0.18);
+  color: white;
 }
 .design-canvas-node-preview {
   flex: none;
