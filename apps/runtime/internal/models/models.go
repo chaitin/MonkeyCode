@@ -65,9 +65,12 @@ type AgentModel struct {
 	CreditMultiplier    float64         `json:"credit_multiplier"`
 }
 
-// IsChat 判断能不能拿它跑对话。
+// ChatKind 判断这个类型能不能对话：只有文本模型；kind 缺省按 text（老服务端不带这个字段）。
+func ChatKind(kind string) bool { return kind == "" || kind == "text" }
+
+// IsChat 判断能不能拿它跑对话：文本模型配对话协议。生图、视频等其他类型留在目录里展示，不参与对话。
 func (m *AgentModel) IsChat() bool {
-	if m.Kind == "image" {
+	if !ChatKind(m.Kind) {
 		return false
 	}
 	for _, protocol := range ChatProtocols {

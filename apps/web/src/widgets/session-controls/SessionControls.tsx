@@ -22,7 +22,7 @@ import {
 } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
-import { MODEL_PROTOCOL_LABELS, compareResourceNames, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { compareResourceNames, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { modelBrand } from '@/shared/model-brand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
@@ -64,7 +64,7 @@ export function SessionControls({
   // 来源全都一样时写它没有意义；同名的几条里也只挑第一个真正有差别的字段，多写无益。
   const sourcesVary = new Set(models.map((model) => resourceCategory(model, userId))).size > 1
   const DISCRIMINATORS: ((model: ModelListing) => string)[] = [
-    (model) => MODEL_PROTOCOL_LABELS[model.protocol] ?? '',
+    (model) => modelProtocolLabel(model.protocol),
     (model) => modelUpstreamLabel(model),
     (model) => model.user?.name ?? '',
   ]

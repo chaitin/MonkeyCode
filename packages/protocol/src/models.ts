@@ -5,13 +5,17 @@ import type { GroupSummary, ResourceOwnership } from './resources'
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
 export type TextModelProtocol = ModelProtocol
 export const CHAT_PROTOCOLS = ['openai_chat_completions', 'openai_responses', 'anthropic'] as const satisfies readonly ModelProtocol[]
-/** 目录里还有对话之外的模型，交给别的模式使用（如生图 agent），客户端照常展示但不拿它发消息。 */
-export type CatalogModelProtocol = ModelProtocol | 'image_generation'
-export type ModelKind = 'text' | 'image'
+/**
+ * 目录里还有对话之外的模型（生图、视频……），交给别的模式使用，客户端照常展示但不拿它发消息。
+ * 服务端会继续新增类型，所以协议与类型都不穷举：认识的给出字面量便于补全，其余按普通字符串处理，
+ * 界面对不认识的值也要能照常展示。
+ */
+export type CatalogModelProtocol = ModelProtocol | 'image_generation' | 'video_generation' | (string & Record<never, never>)
+export type ModelKind = 'text' | 'image' | 'video' | (string & Record<never, never>)
 
-/** 能不能拿它跑对话。`kind` 缺省按 `text`，老服务端不带这个字段时靠协议判断。 */
+/** 能不能拿它跑对话：只有文本模型（`kind` 缺省按 `text`，老服务端不带这个字段）配对话协议才算。 */
 export function isChatModel<T extends { protocol: CatalogModelProtocol; kind?: ModelKind }>(model: T): model is T & { protocol: ModelProtocol } {
-  return model.kind !== 'image' && (CHAT_PROTOCOLS as readonly string[]).includes(model.protocol)
+  return (!model.kind || model.kind === 'text') && (CHAT_PROTOCOLS as readonly string[]).includes(model.protocol)
 }
 
 export interface ImageModelConfig {

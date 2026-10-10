@@ -377,6 +377,8 @@ func chatProtocol(protocol string) bool {
 }
 
 // validateDirectory 校验模型目录；身份不对整份目录不提交，其余问题只跳过这一个模型。
+// 只有文本模型配对话协议才是对话模型，要过容量校验；生图模型要求类型、协议与生图配置对得上；
+// 其余类型（视频或将来新增的）桌面端还不会用，但照样保留在目录里，设置页按类型标注。
 func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplane.Document, error) {
 	if _, ok := value["version"].(string); !ok {
 		return nil, errors.New("Invalid model directory")
@@ -427,23 +429,12 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 		}
 		kind, _ := m["kind"].(string)
 		protocol, _ := m["protocol"].(string)
-		switch {
-		case kind != "" && kind != "text" && kind != "image":
-			c.reportSkipped(id, "kind "+kind)
-			continue
-		case kind == "image" && protocol != "image_generation":
-			c.reportSkipped(id, "kind/protocol "+kind+"/"+protocol)
-			continue
-		case protocol == "image_generation" && kind != "" && kind != "image":
-			c.reportSkipped(id, "kind/protocol "+kind+"/"+protocol)
-			continue
-		case !(kind != "image" && chatProtocol(protocol)) && protocol != "image_generation":
-			c.reportSkipped(id, "protocol "+protocol)
+		if multiplier, ok := m["credit_multiplier"].(float64); !ok || multiplier < 0 {
+			c.reportSkipped(id, "credit_multiplier")
 			continue
 		}
-		multiplier, hasMultiplier := m["credit_multiplier"].(float64)
-		multiplierOK := hasMultiplier && multiplier >= 0
-		if kind != "image" && chatProtocol(protocol) {
+		switch {
+		case models.ChatKind(kind) && chatProtocol(protocol):
 			var broken []string
 			if window, ok := m["context_window_tokens"].(float64); !ok || window <= 0 || window != float64(int64(window)) {
 				broken = append(broken, "context_window_tokens")
@@ -454,20 +445,24 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 			if _, ok := m["supports_vision"].(bool); !ok {
 				broken = append(broken, "supports_vision")
 			}
-			if !multiplierOK {
-				broken = append(broken, "credit_multiplier")
-			}
 			if len(broken) > 0 {
 				c.reportSkipped(id, "capabilities "+joinStrings(broken))
 				continue
 			}
-		} else {
+		case kind == "image" || protocol == "image_generation":
+			// 生图模式按 kind 取第一个生图模型，所以类型与协议必须成对
+			if (kind != "" && kind != "image") || protocol != "image_generation" {
+				c.reportSkipped(id, "kind/protocol "+kind+"/"+protocol)
+				continue
+			}
 			window, _ := m["context_window_tokens"].(float64)
 			output, _ := m["max_output_tokens"].(float64)
-			if window != 0 || output != 0 || !multiplierOK || !validImageConfig(m["image_config"]) {
+			if window != 0 || output != 0 || !validImageConfig(m["image_config"]) {
 				c.reportSkipped(id, "capabilities")
 				continue
 			}
+		default:
+			// 对话之外的其他类型：不校验能力细节，留给将来对应的模式在使用时核对
 		}
 		kept = append(kept, raw)
 	}

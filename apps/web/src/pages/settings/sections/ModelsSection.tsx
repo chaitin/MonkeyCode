@@ -5,7 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
-import { resourceSharingSummary, MODEL_PROTOCOL_LABELS, groupResources, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { resourceSharingSummary, groupResources, modelKindLabel, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
@@ -13,9 +13,6 @@ import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '.
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ModelDialog } from './ModelDialog'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
-
-const TYPES = MODEL_PROTOCOL_LABELS
-
 
 export function ModelsSection() {
   const { t } = useTranslation()
@@ -31,7 +28,7 @@ export function ModelsSection() {
   }, [sharingId, config])
   const entries = useMemo(() => (config?.models.all ?? []).map(model => ({
     id: model.id, name: model.display_name, category: resourceCategory(model, userId),
-    search: [modelUpstreamLabel(model), TYPES[model.protocol], model.user?.name].filter(Boolean).join(' '), value: model,
+    search: [modelUpstreamLabel(model), modelProtocolLabel(model.protocol), model.user?.name].filter(Boolean).join(' '), value: model,
   })), [config?.models.all, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
@@ -53,11 +50,11 @@ export function ModelsSection() {
         actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.models')} empty={!library.total}>
           {library.visible.map(({ value: model }) => {
-            // 生图模型留在目录里给生图这类模式用，能看能共享，但不能当对话模型编辑或选用
+            // 对话之外的模型（生图、视频或将来新增的类型）留在目录里，能看能共享，但不能当对话模型编辑或选用
             const chat = isChatModel(model)
             const editable = category === 'mine' && model.source === 'mine' && chat
             const metadata = [
-              chat ? TYPES[model.protocol] : t('settings.models.imageModel'),
+              chat ? modelProtocolLabel(model.protocol) : modelKindLabel(model.kind, t),
               modelUpstreamLabel(model),
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               chat && model.supports_vision ? t('settings.models.visionTag') : '',
@@ -94,7 +91,7 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
   const userId = useAuth((s) => s.account?.user.id)
   const upstream = modelUpstreamLabel(model)
   const fields = [
-    [t('settings.models.type'), TYPES[model.protocol]],
+    [t('settings.models.type'), modelProtocolLabel(model.protocol)],
     ...(upstream ? [[t('settings.models.model'), upstream]] : []),
     ...(isChatModel(model)
       ? [
@@ -102,7 +99,7 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
           [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
           [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
         ]
-      : [[t('settings.models.usage'), t('settings.models.imageUsage')]]),
+      : [[t('settings.models.usage'), modelKindUsage(model.kind, t)]]),
     ...(model.credit_multiplier !== 1 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
   ]
   return (

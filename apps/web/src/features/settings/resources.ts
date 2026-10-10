@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { TFunction } from 'i18next'
-import type { CatalogModelProtocol, ModelListing, UserSummary, ResourceOwnership } from '@monkeyai/protocol'
+import type { CatalogModelProtocol, ModelKind, ModelListing, ModelProtocol, UserSummary, ResourceOwnership } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 
 export { resourceCategory, groupResources, RESOURCE_CATEGORIES } from '@monkeyai/protocol/resource-ownership'
@@ -14,11 +14,30 @@ export type { ResourceCategory } from '@monkeyai/protocol'
 const resourceNames = new Intl.Collator('zh-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' })
 export const compareResourceNames = (a: { id: string; name: string }, b: { id: string; name: string }) => resourceNames.compare(a.name, b.name) || a.id.localeCompare(b.id)
 
-export const MODEL_PROTOCOL_LABELS: Record<CatalogModelProtocol, string> = {
+const MODEL_PROTOCOL_LABELS: Record<ModelProtocol | 'image_generation' | 'video_generation', string> = {
   anthropic: 'Anthropic',
   openai_chat_completions: 'OpenAI Chat',
   openai_responses: 'OpenAI Responses',
   image_generation: 'Image',
+  video_generation: 'Video',
+}
+
+/** 接口类型的展示名；目录里出现不认识的协议时原样显示，新类型不能把设置页搞坏。 */
+export function modelProtocolLabel(protocol: CatalogModelProtocol): string {
+  return (MODEL_PROTOCOL_LABELS as Record<string, string>)[protocol] ?? protocol
+}
+
+const MODEL_KIND_LABEL_KEYS: Record<string, string> = { image: 'settings.models.kinds.image', video: 'settings.models.kinds.video' }
+
+/** 对话之外的模型按类型标注：认识的类型有专门文案，没见过的类型用通用文案，照常列出来。 */
+export function modelKindLabel(kind: ModelKind | undefined, t: TFunction): string {
+  const value = kind || 'text'
+  const key = MODEL_KIND_LABEL_KEYS[value]
+  return key ? t(key) : t('settings.models.kinds.other', { kind: value })
+}
+
+export function modelKindUsage(kind: ModelKind | undefined, t: TFunction): string {
+  return t(kind === 'image' ? 'settings.models.usages.image' : 'settings.models.usages.other')
 }
 
 /**

@@ -9,7 +9,7 @@
 - `resources.go`：账号资源目录与专家依赖；显式请求才准备技能包。
 - `skillpackages.go`：技能包下载、校验和缓存；隔离授权上下文与版本。
 - `json.go`：模型与网关目录的 JSON 转换；空输入不触发解析。
-- `configsync_test.go`：验证模型目录对不认识的模型类型只跳过那一行。
+- `configsync_test.go`：验证对话之外的模型类型保留展示、只有对话模型可选。
 - `resources_test.go`：验证目录缓存、按需准备、撤权与描述符重试。
 - `skillpackages_test.go`：验证下载合并、授权隔离、包校验和缓存迁移。
 

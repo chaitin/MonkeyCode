@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync 与分页模型目录 HTTP 替身。
- * [OUTPUT]: 验证模型目录对不认识的模型类型只跳过那一行。
+ * [OUTPUT]: 验证对话之外的模型类型保留展示、只有对话模型可选。
  * [POS]: sync 模型目录同步的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,9 +12,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 )
 
 type staticKeys struct{ key *identity.GatewayKey }
@@ -22,20 +24,36 @@ type staticKeys struct{ key *identity.GatewayKey }
 func (s *staticKeys) Key() *identity.GatewayKey       { return s.key }
 func (s *staticKeys) SetKey(key *identity.GatewayKey) { s.key = key }
 
+type noDefault struct{}
+
+func (noDefault) DefaultModel() string { return "" }
+
 func chatModel(id string) map[string]any {
 	return map[string]any{"id": id, "model": id, "display_name": id, "protocol": "openai_chat_completions", "ownership_type": "system", "context_window_tokens": 128000.0, "max_output_tokens": 4096.0, "supports_vision": false, "credit_multiplier": 1.0}
 }
 
-func TestModelDirectorySkipsUnknownKindWithoutLosingTheRest(t *testing.T) {
-	rows := make([]any, 0, 101)
+func otherModel(id, kind, protocol string) map[string]any {
+	return map[string]any{"id": id, "model": id, "display_name": id, "kind": kind, "protocol": protocol, "ownership_type": "system", "context_window_tokens": 0.0, "max_output_tokens": 0.0, "supports_vision": false, "credit_multiplier": 1.0}
+}
+
+func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t *testing.T) {
+	rows := make([]any, 0, 108)
 	for i := 0; i < 100; i++ {
 		rows = append(rows, chatModel(fmt.Sprintf("chat-%d", i)))
 	}
-	// 服务端新增了视频模型，落在第二页：桌面端不认识它，但其余模型必须照常可用
-	video := chatModel("video-1")
-	video["kind"] = "video"
-	video["protocol"] = "video_generation"
-	rows = append(rows, video)
+	// 第二页：服务端新增的类型、将来可能出现的类型、桌面端不认识的对话协议——都保留给设置页展示
+	rows = append(rows, otherModel("video-1", "video", "video_generation"))
+	rows = append(rows, otherModel("audio-1", "audio", "audio_generation"))
+	rows = append(rows, otherModel("future-chat", "text", "some_new_chat_protocol"))
+	rows = append(rows, otherModel("image-1", "image", "image_generation"))
+	// 这些仍然只跳过那一条：生图类型与协议不成对、对话模型容量非法、积分倍率缺失
+	rows = append(rows, otherModel("image-bad", "image", "openai_chat_completions"))
+	broken := chatModel("chat-broken")
+	broken["context_window_tokens"] = 0.0
+	rows = append(rows, broken)
+	noRate := otherModel("video-no-rate", "video", "video_generation")
+	delete(noRate, "credit_multiplier")
+	rows = append(rows, noRate)
 	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/models" {
 			w.WriteHeader(404)
@@ -56,25 +74,47 @@ func TestModelDirectorySkipsUnknownKindWithoutLosingTheRest(t *testing.T) {
 	c := New(Options{API: api, UserID: "owner", Keys: &staticKeys{key: &identity.GatewayKey{ID: "k", APIKey: "sk", KeyPrefix: "sk"}}, Log: func(line string) { logs = append(logs, line) }})
 	t.Cleanup(c.Stop)
 	c.RefreshModels(context.Background())
-	status := c.Status()
-	if status.Error != nil {
+	if status := c.Status(); status.Error != nil {
 		t.Fatalf("directory refresh failed: %s", *status.Error)
 	}
-	if got := len(c.Models()); got != 100 {
-		t.Fatalf("got %d models, want the 100 chat models", got)
-	}
+	kinds := map[string]string{}
 	for _, m := range c.Models() {
-		if m.ID == "video-1" {
-			t.Fatal("unknown kind must be skipped, not published")
+		kinds[m.ID] = m.Kind
+	}
+	if len(kinds) != 104 {
+		t.Fatalf("got %d models, want 100 chat + video + audio + future-chat + image", len(kinds))
+	}
+	for _, id := range []string{"video-1", "audio-1", "future-chat", "image-1"} {
+		if _, ok := kinds[id]; !ok {
+			t.Fatalf("%s must stay in the directory for display", id)
 		}
 	}
-	skipped := false
-	for _, line := range logs {
-		if line == "模型目录跳过 video-1：kind video" {
-			skipped = true
+	for _, id := range []string{"image-bad", "chat-broken", "video-no-rate"} {
+		if _, ok := kinds[id]; ok {
+			t.Fatalf("%s must be skipped", id)
 		}
 	}
-	if !skipped {
-		t.Fatalf("expected the video model to be reported as skipped, logs %q", logs)
+	// 只有对话模型能选来发消息
+	registry := models.NewRegistry(noDefault{}, c)
+	chat := registry.ChatModels()
+	if len(chat) != 100 {
+		t.Fatalf("got %d chat models, want 100", len(chat))
+	}
+	for _, m := range chat {
+		if m.Kind != "" {
+			t.Fatalf("%s (kind %q) must not be selectable", m.ID, m.Kind)
+		}
+	}
+	if image := c.ImageModel(); image == nil || image.ID != "image-1" {
+		t.Fatalf("image model = %+v", image)
+	}
+	joined := strings.Join(logs, "\n")
+	for _, want := range []string{"模型目录跳过 image-bad：kind/protocol image/openai_chat_completions", "模型目录跳过 chat-broken：capabilities context_window_tokens", "模型目录跳过 video-no-rate：credit_multiplier"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing log %q in:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "video-1") || strings.Contains(joined, "audio-1") {
+		t.Fatalf("kept models must not be reported as skipped:\n%s", joined)
 	}
 }

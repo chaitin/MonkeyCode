@@ -255,7 +255,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。
 `models[].id` 用于客户端引用，`models[].model` 用于网关调用（统一成 `上游型号@资源id` 后送入引擎），`display_name` 可重复。
-目录里还有对话之外的模型：生图模型是 `kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0，供生图这类模式使用。它们**保留在目录里**，在设置页的模型列表中标出用途，但不参与对话——`isChatModel()`（`@monkeyai/protocol/models`）是唯一判定，模型选择器、默认模型、专家默认模型和 `runtimeConfig()` 都只认它。完全不认识的 `kind` 或协议逐条跳过并记一次日志；身份字段缺失或重复、以及对话模型的容量非法仍然让整份目录作废，不提交新版本。
+目录里还有对话之外的模型：生图模型是 `kind: 'image'` + 协议 `image_generation`，上下文与最大输出都是 0，供生图这类模式使用；视频模型是 `kind: 'video'` + `video_generation`；服务端还会继续新增类型。它们**都保留在目录里**，设置页按 `kind` 标注（认识的类型有专门文案，没见过的类型用通用文案），但不参与对话——`isChatModel()`（`@monkeyai/protocol/models`）是唯一判定：`kind` 缺省或为 `text` 且协议是对话协议；模型选择器、默认模型、专家默认模型和 `runtimeConfig()` 都只认它。runtime 校验目录时，对话模型容量非法、生图模型类型与协议不成对、积分倍率缺失只跳过那一条并记一次日志；只有身份字段缺失或重复、目录缺版本或网关信息才让整份目录作废，不提交新版本。分页核对只看服务端原始行数，跳过的行不会被当成目录变化。
 归属使用服务端的 `ownership_type` 和 `user.id`。个人模型创建和编辑通过服务端 API，
 `UserModelInput.model_id` 表示上游型号，不能用于替换调用目录中的 `model`。
 新增模型时有两处运行时直连上游：列出服务商型号（`_monkeyai/config/models/discover`）与试调用还没保存的草稿（`_monkeyai/config/models/test` 带接入信息）。

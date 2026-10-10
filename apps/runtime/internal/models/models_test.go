@@ -33,3 +33,26 @@ func TestThinkingCapabilitiesPreferAgentDeclaration(t *testing.T) {
 		})
 	}
 }
+
+func TestIsChatRequiresTextKindAndChatProtocol(t *testing.T) {
+	tests := []struct {
+		kind, protocol string
+		want           bool
+	}{
+		{"", "anthropic", true},
+		{"text", "openai_responses", true},
+		{"text", "image_generation", false},
+		{"text", "video_generation", false},
+		{"image", "image_generation", false},
+		// 类型不是文本就不能对话，哪怕协议是对话协议
+		{"image", "anthropic", false},
+		{"video", "openai_chat_completions", false},
+		{"something_new", "anthropic", false},
+	}
+	for _, tc := range tests {
+		m := AgentModel{Kind: tc.kind, Protocol: tc.protocol}
+		if got := m.IsChat(); got != tc.want {
+			t.Fatalf("IsChat(kind=%q, protocol=%q) = %v, want %v", tc.kind, tc.protocol, got, tc.want)
+		}
+	}
+}

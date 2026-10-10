@@ -1536,20 +1536,25 @@ test('local MCP edits retain transport configuration and preserve other servers'
   assert.deepEqual(messages, ['settings.liveResources.saved'])
 })
 
-test('image models are listed with their purpose and cannot be edited as conversation models', async (t) => {
+test('non-chat models are listed by kind and cannot be edited as conversation models', async (t) => {
   const data: any = config()
   const base = { source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, supports_vision: false, credit_multiplier: 1, ready: true }
   data.models.all = [
     { ...base, id: 'chat', model: 'chat', display_name: 'Chat model', protocol: 'anthropic', context_window_tokens: 200000, max_output_tokens: 8192, supports_vision: true },
     // 生图模型：上下文和最大输出都是 0，协议不是对话协议
     { ...base, id: 'poster', model: 'poster', display_name: 'Poster model', protocol: 'image_generation', kind: 'image', context_window_tokens: 0, max_output_tokens: 0 },
+    // 视频模型和将来新增的类型同样列出来：认识的类型有专门文案，没见过的用通用文案
+    { ...base, id: 'clip', model: 'clip', display_name: 'Clip model', protocol: 'video_generation', kind: 'video', context_window_tokens: 0, max_output_tokens: 0 },
+    { ...base, id: 'voice', model: 'voice', display_name: 'Voice model', protocol: 'speech_synthesis', kind: 'speech', context_window_tokens: 0, max_output_tokens: 0 },
   ]
   const view = await mount(t, ModelsSection, { config: data, getModel: () => assert.fail('生图模型没有编辑入口，不该读取编辑接口') })
   await click(button('settings.resources.categories.mine', view))
   const row = (name: string) => button(name, view).closest('[data-resource-row]')!
   assert.match(view.textContent!, /Poster model/, '生图模型留在模型列表里')
-  assert.match(row('Poster model').textContent!, /settings.models.imageModel/)
-  assert.doesNotMatch(row('Poster model').textContent!, /settings.models.contextSummary/, '生图模型不显示上下文窗口')
+  assert.match(row('Poster model').textContent!, /settings.models.kinds.image/)
+  assert.match(row('Clip model').textContent!, /settings.models.kinds.video/, '视频模型按类型标注')
+  assert.match(row('Voice model').textContent!, /settings.models.kinds.other/, '没见过的类型用通用文案，照常列出')
+  for (const name of ['Poster model', 'Clip model', 'Voice model']) assert.doesNotMatch(row(name).textContent!, /settings.models.contextSummary/, '对话之外的模型不显示上下文窗口')
   assert.match(row('Chat model').textContent!, /Anthropic · settings.models.contextSummary/)
   await click(button('settings.resources.actions: Poster model', view))
   const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
@@ -1557,8 +1562,10 @@ test('image models are listed with their purpose and cannot be edited as convers
   assert.ok(items.includes('settings.resources.sharing.action') && items.includes('settings.common.remove'), '仍可共享和删除')
   await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
   await click(button('Poster model', view))
-  const dialog = document.querySelector('[role="dialog"]')!
-  assert.match(dialog.textContent!, /settings.models.imageUsage/, '详情说明它给什么模式用')
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.usages.image/, '详情说明它给什么模式用')
+  await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
+  await click(button('Voice model', view))
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.usages.other/, '没见过的类型说明暂不支持')
 })
 
 test('team and shared model names open public details without requesting owner-only data', async (t) => {
