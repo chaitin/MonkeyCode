@@ -39,13 +39,14 @@
 .design-crop-handle.handle-s { left: 50%; top: 100%; cursor: ns-resize; }
 .design-crop-handle.handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .design-crop-handle.handle-w { left: 0; top: 50%; cursor: ew-resize; }
-.design-pen-overlay { position: absolute; inset: 0; z-index: 3; overflow: visible; cursor: crosshair; touch-action: none; }
+.design-pen-overlay { position: absolute; z-index: 3; overflow: visible; cursor: crosshair; touch-action: none; pointer-events: all; }
 .design-pen-hitarea { fill: transparent; pointer-events: all; }
 .design-pen-path { fill: rgb(255 122 22 / 0.14); stroke: #ff7a16; stroke-width: 2px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .design-pen-handle-line { stroke: rgb(255 255 255 / 0.9); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .design-pen-anchor { fill: white; stroke: #ff7a16; stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: move; }
 .design-pen-anchor.is-first { fill: #ff7a16; }
-.design-pen-handle { fill: #ff7a16; stroke: white; stroke-width: 1px; vector-effect: non-scaling-stroke; cursor: move; }
+.design-pen-handle-hit { fill: transparent; cursor: move; }
+.design-pen-handle { fill: #ff7a16; stroke: white; stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .design-grid-overlay { position: absolute; inset: 0; overflow: hidden; background: rgb(0 0 0 / 0.12); }
 .design-grid-line { position: absolute; z-index: 1; padding: 0; border: 0; border-radius: 0; background: transparent; touch-action: none; }
 .design-grid-line::after { content: ''; position: absolute; background: #ff7a16; pointer-events: none; }

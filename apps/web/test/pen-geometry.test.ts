@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
-import { bezierPath, mirrorHandle, moveBezierAnchor } from '../src/features/design-canvas/pen-geometry.ts'
+import { bezierPath, clampHandle, mirrorHandle, moveBezierAnchor, penOverlayFrame, snapEdgeAnchor } from '../src/features/design-canvas/pen-geometry.ts'
 
 test('pen geometry mirrors handles and moves a complete anchor', () => {
   const mirrored = mirrorHandle({ x: 0.5, y: 0.5 }, { x: 0.7, y: 0.4 })
@@ -58,6 +58,69 @@ test('pen overlay captures blank-area clicks and permits handles outside the ima
   assert.deepEqual(anchors[1].point, { x: 0.5, y: 0.5 })
   assert.deepEqual(anchors[1].handleOut, { x: 1.5, y: -0.2 }, '手柄应允许超出容器')
   assert.deepEqual(anchors[1].handleIn, { x: -0.5, y: 1.2 })
+  const box = svg.getAttribute('viewBox')!.split(/[\s,]+/).map(Number)
+  assert.ok(box[0]! < 0 && box[1]! < 0, '命中区应伸出图片边缘，贴边才能点上锚点')
+  await React.act(async () => {
+    hitarea.dispatchEvent(pointer('pointerdown', 104, 40, 3))
+    window.dispatchEvent(pointer('pointerup', 104, 40, 3))
+  })
+  assert.deepEqual(anchors[2].point, { x: 1, y: 0.4 }, '略超出图片的点击应落到边缘')
+  await React.act(async () => {
+    hitarea.dispatchEvent(pointer('pointerdown', 20, 20, 4))
+    window.dispatchEvent(pointer('pointermove', 170, -30, 4))
+    window.dispatchEvent(pointer('pointerup', 170, -30, 4))
+  })
+  assert.deepEqual(anchors[3].point, { x: 0.2, y: 0.2 })
+  assert.deepEqual(anchors[3].handleOut, { x: 1.7, y: -0.3 }, '指针离开图片后仍应能拉出手柄')
+})
+
+test('closed pen path pulls handles from a corner anchor', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({})
+  const { PenSelection } = loader.load(loader.source('features/design-canvas/PenSelection.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const initial = [{ point: { x: 0.2, y: 1 } }, { point: { x: 0.8, y: 1 } }, { point: { x: 0.5, y: 0.2 } }]
+  let anchors: any[] = initial
+  const Harness = () => {
+    const [value, setValue] = React.useState(initial)
+    anchors = value
+    return React.createElement(PenSelection, {
+      node: { id: 'image', type: 'image', source: 'source.png', x: 0, y: 0, width: 100, height: 100, zIndex: 1 },
+      anchors: value, closed: true, scale: 1, disabled: false,
+      pointAt: (event: any) => ({ x: event.clientX / 100, y: event.clientY / 100 }),
+      onChange: setValue, onClose: () => {},
+    })
+  }
+  await React.act(async () => root.render(React.createElement(Harness)))
+  const svg = container.querySelector('svg') as SVGSVGElement
+  ;(svg as any).setPointerCapture = () => {}
+  const anchor = container.querySelector('.design-pen-anchor') as SVGEllipseElement
+  const pointer = (type: string, x: number, y: number, id: number) => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: id })
+    return event
+  }
+  await React.act(async () => {
+    anchor.dispatchEvent(pointer('pointerdown', 20, 100, 1))
+    window.dispatchEvent(pointer('pointermove', 20, 140, 1))
+    window.dispatchEvent(pointer('pointerup', 20, 140, 1))
+  })
+  assert.deepEqual(anchors[0].point, { x: 0.2, y: 1 }, '拉手柄时锚点应留在原位')
+  assert.deepEqual(anchors[0].handleOut, { x: 0.2, y: 1.4 })
+  assert.ok(Math.abs(anchors[0].handleIn.x - 0.2) < 1e-12 && Math.abs(anchors[0].handleIn.y - 0.6) < 1e-12)
+})
+
+test('pen overlay reaches past the image edge and snaps borderline clicks onto it', () => {
+  const frame = penOverlayFrame({ width: 200, height: 100 }, 1, [{ point: { x: 1, y: 0.5 }, handleOut: { x: 1.4, y: -0.3 } }])
+  assert.ok(frame.hit.x < 0 && frame.hit.y < -0.3, '命中区要盖住图片外侧和已拖出的手柄')
+  assert.ok(frame.hit.x + frame.hit.width > 1.4)
+  assert.deepEqual(snapEdgeAnchor({ x: 1.04, y: 0.02 }, 200, 100, 1), { x: 1, y: 0 })
+  assert.deepEqual(snapEdgeAnchor({ x: 0.5, y: 0.5 }, 200, 100, 1), { x: 0.5, y: 0.5 })
+  assert.deepEqual(clampHandle({ x: 9, y: -8 }), { x: 5, y: -4 })
 })
 
 test('pen geometry emits cubic segments and closes only completed paths', () => {

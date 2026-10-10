@@ -962,7 +962,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
             <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>取消</button>
             <button type="button" className="design-crop-confirm" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => sliceImage(selectedCanvasImage)}>{selectedNodeProcessing ? '切图中…' : '生成切图'}</button>
           </> : tool === 'pen' ? <>
-            <span className="design-pen-toolbar-status" title={penClosed ? '路径已闭合，可拖动锚点和手柄微调' : '点击添加直角点，拖动新点拉出手柄，点击首个节点闭合'}>{penAnchors.length} 点 · {penClosed ? '已闭合' : '未闭合'}</span>
+            <span className="design-pen-toolbar-status" title={penClosed ? '路径已闭合。拖直角锚点拉出手柄，按住 Alt 移动锚点；已有手柄时直接拖是移动，Alt 调整手柄' : '点击添加直角点；贴着或略超出图片边缘会落到边上。拖动新点拉出手柄，点击首个节点闭合'}>{penAnchors.length} 点 · {penClosed ? '已闭合' : '未闭合'}</span>
             <span className="design-canvas-image-toolbar-divider" />
             <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title="回退上个节点（⌘/Ctrl+Z 或 Backspace）" aria-label="回退上个节点" onClick={undoPenAnchor}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.5 4 2.5 7l3 3" /><path d="M3 7h5.5a4 4 0 0 1 4 4v1" /></svg><span>回退</span></button>
             <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title="清空全部节点" aria-label="清空全部节点" onClick={() => { setPenAnchors([]); setPenClosed(false) }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 4.5h9M6 2.5h4M5 4.5l.5 8h5l.5-8" /><path d="M7 6.5v4M9 6.5v4" /></svg><span>清空</span></button>
