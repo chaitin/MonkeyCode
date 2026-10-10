@@ -30,6 +30,7 @@ interface Point { x: number; y: number }
 interface EraseStroke { points: Point[]; size: number }
 interface ContainerMenu { left: number; top: number; origin: Point }
 type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase'
+type PromptedImageAction = 'extract_layers' | 'remove_background' | 'repair'
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; selectionBase?: string[]; clientStart?: Point }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -204,9 +205,9 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const splitting = useDesignCanvas(state => state.splitting[sessionId])
   const splitImage = (nodeId: string, retry = false, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' = 'extract_layers', prompt?: string) => void useDesignCanvas.getState().split(sessionId, nodeId, retry, action, prompt).catch(error => notifyError(error, '处理失败，副本已保留，可重试'))
   const retrySplitImage = (nodeId: string, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase') => { if (action !== 'erase') splitImage(nodeId, true, action, splitting?.[nodeId]?.prompt) }
-  const backgroundPromptRef = useRef<HTMLInputElement>(null)
-  const [backgroundComposerId, setBackgroundComposerId] = useState<string>()
-  const [backgroundDraft, setBackgroundDraft] = useState('')
+  const imagePromptRef = useRef<HTMLInputElement>(null)
+  const [imagePromptComposer, setImagePromptComposer] = useState<{ nodeId: string; action: PromptedImageAction }>()
+  const [imagePromptDraft, setImagePromptDraft] = useState('')
   // 消除背景由 Agent 看图、写代码、跑脚本完成，服务端只在关键阶段报一次进度；轮换提示让状态在阶段之间也持续在变
   const backgroundRunning = useMemo(() => Object.values(splitting ?? {}).some(task => task.action === 'remove_background' && task.status === 'running'), [splitting])
   const [backgroundHint, setBackgroundHint] = useState(0)
@@ -218,8 +219,8 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   }, [backgroundRunning])
 
   useEffect(() => { setAssetPanel(null); void load(sessionId) }, [load, sessionId])
-  useEffect(() => { setBackgroundComposerId(undefined); setBackgroundDraft('') }, [selected])
-  useEffect(() => { if (backgroundComposerId) backgroundPromptRef.current?.focus() }, [backgroundComposerId])
+  useEffect(() => { setImagePromptComposer(undefined); setImagePromptDraft('') }, [selected])
+  useEffect(() => { if (imagePromptComposer) imagePromptRef.current?.focus() }, [imagePromptComposer])
   useEffect(() => { setZoomMode('fit'); setAppearance(readCanvasAppearance(sessionId)) }, [sessionId])
   const selectedNode = document?.nodes.find(node => node.id === selected)
   const isNodeLocked = useCallback((node: CanvasNode | undefined) => Boolean(node && (agentRunning || node.locked || processing?.[node.id])), [agentRunning, processing])
@@ -847,8 +848,8 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
     left: offset.x + (toolbarNode.x + (containerToolbarCentered ? toolbarNode.width / 2 : 0)) * scale,
     top: containerToolbarBelow ? selectedNodeTop + toolbarNode.height * scale : selectedNodeTop,
   } : undefined
-  const showBackgroundComposer = Boolean(backgroundComposerId && toolbarNode?.id === backgroundComposerId && toolbarNode.type === 'image' && !multiSelection && tool === 'select')
-  const backgroundComposerStyle: CSSProperties | undefined = showBackgroundComposer && toolbarNode ? {
+  const showImagePromptComposer = Boolean(imagePromptComposer && toolbarNode?.id === imagePromptComposer.nodeId && toolbarNode.type === 'image' && !multiSelection && tool === 'select')
+  const imagePromptComposerStyle: CSSProperties | undefined = showImagePromptComposer && toolbarNode ? {
     left: offset.x + (toolbarNode.x + toolbarNode.width / 2) * scale,
     top: offset.y + (toolbarNode.y + toolbarNode.height) * scale + (containerToolbarBelow ? 56 : 12),
     width: Math.min(420, Math.max(320, toolbarNode.width * scale)),
@@ -936,7 +937,18 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           <button type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>创建空白图片容器</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>HTML 容器</strong><small>创建透明网页原型容器</small></span></button>
         </div>}
-        {backgroundComposerStyle && toolbarNode?.type === 'image' && <form className="design-background-composer" style={backgroundComposerStyle} aria-label="消除背景" onPointerDown={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (selectedNodeProcessing || toolbarNode.locked) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === 'remove_background'; splitImage(toolbarNode.id, failed, 'remove_background', backgroundDraft.trim() || undefined); setBackgroundComposerId(undefined); setBackgroundDraft('') }}><input ref={backgroundPromptRef} aria-label="消除背景主体" placeholder="不填则自动识别主体；也可描述要保留的内容，例如「只要耳机」" value={backgroundDraft} maxLength={2000} disabled={selectedNodeProcessing} onChange={event => setBackgroundDraft(event.target.value)} /><div className="design-background-composer-bar"><span className="design-background-composer-action"><HugeiconsIcon icon={AiBackgroundEraserIcon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></span><button type="submit" aria-label="开始消除背景" title="开始消除背景" disabled={selectedNodeProcessing}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg></button></div></form>}
+        {imagePromptComposerStyle && imagePromptComposer && toolbarNode?.type === 'image' && (() => {
+          const action = imagePromptComposer.action
+          const label = action === 'remove_background' ? '消除背景' : action === 'extract_layers' ? '图像分层' : '修复'
+          const inputLabel = action === 'remove_background' ? '消除背景主体' : action === 'extract_layers' ? '图像分层要求' : '重点修复区域'
+          const placeholder = action === 'remove_background'
+            ? '不填则自动识别主体；也可描述要保留的内容，例如「只要耳机」'
+            : action === 'extract_layers'
+              ? '描述希望分成几层，例如「分成 3 层：背景、人物、文字」'
+              : '描述重点修复图片的哪个部分，例如「修复人物面部和手部」'
+          const icon = action === 'remove_background' ? AiBackgroundEraserIcon : action === 'extract_layers' ? Layers01Icon : RepairIcon
+          return <form className="design-background-composer" style={imagePromptComposerStyle} aria-label={label} onPointerDown={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (selectedNodeProcessing || toolbarNode.locked) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === action; splitImage(toolbarNode.id, failed, action, imagePromptDraft.trim() || undefined); setImagePromptComposer(undefined); setImagePromptDraft('') }}><input ref={imagePromptRef} aria-label={inputLabel} placeholder={placeholder} value={imagePromptDraft} maxLength={2000} disabled={selectedNodeProcessing} onChange={event => setImagePromptDraft(event.target.value)} /><div className="design-background-composer-bar"><span className="design-background-composer-action"><HugeiconsIcon icon={icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></span><button type="submit" aria-label={`开始${label}`} title={`开始${label}`} disabled={selectedNodeProcessing}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg></button></div></form>
+        })()}
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div ref={containerToolbar} className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') + (containerToolbarCentered ? ' is-centered' : '')} style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           {onPreview && !toolbarNode.empty && <button type="button" title="在浏览器中预览图片" onClick={() => onPreview(toolbarNode.id)}>预览</button>}
@@ -986,9 +998,9 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
             <button type="button" className="design-crop-confirm" disabled={!eraseStrokes.length || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => startErase(selectedCanvasImage)}>开始消除</button>
           </> : <>
             <button type="button" title="涂抹图片中需要消除的区域（快捷键 E）" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('erase')}><HugeiconsIcon icon={Eraser01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>橡皮擦</span></button>
-            <button type="button" title="在容器下方描述要保留的主体，留空则自动识别" disabled={selectedNodeProcessing} onClick={() => setBackgroundComposerId(selectedCanvasImage.id)}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></button>
-            <button type="button" title="保留原图，在旁边生成可独立移动的透明图层" disabled={selectedNodeProcessing} onClick={() => splitImage(selectedCanvasImage.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>
-            <button type="button" title="复制图片容器，自动修复瑕疵并增强局部细节" disabled={selectedNodeProcessing} onClick={() => splitImage(selectedCanvasImage.id, false, 'repair')}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
+            <button type="button" title="在容器下方描述要保留的主体，留空则自动识别" disabled={selectedNodeProcessing} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'remove_background' }); setImagePromptDraft('') }}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></button>
+            <button type="button" title="描述期望的分层数量和内容，再生成可独立移动的透明图层" disabled={selectedNodeProcessing} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'extract_layers' }); setImagePromptDraft('') }}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>
+            <button type="button" title="描述要重点修复的区域，再生成修复副本" disabled={selectedNodeProcessing} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'repair' }); setImagePromptDraft('') }}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
             <button type="button" title="复制图片容器，在副本中生成 2K 高清版本" disabled={selectedNodeProcessing} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>高清</span></button>
           </>)}
           {tool !== 'grid' && tool !== 'pen' && <DropdownMenu>

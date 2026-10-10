@@ -81,6 +81,24 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const start = container.querySelector('[aria-label="开始消除背景"]') as HTMLButtonElement
   await React.act(async () => start.click())
   assert.deepEqual(splits, [{ sessionId: 's', nodeId: 'flower', retry: false, action: 'remove_background', prompt: '只要耳机' }])
+
+  const splitLayers = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '图像分层') as HTMLButtonElement
+  await React.act(async () => splitLayers.click())
+  const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLInputElement
+  assert.match(layerRequirement.placeholder, /分成几层/)
+  await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始图像分层"]') as HTMLButtonElement).click())
+
+  const repair = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '修复') as HTMLButtonElement
+  await React.act(async () => repair.click())
+  const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLInputElement
+  assert.match(repairRequirement.placeholder, /哪个部分/)
+  await React.act(async () => { setter?.call(repairRequirement, '重点修复人物面部'); repairRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始修复"]') as HTMLButtonElement).click())
+  assert.deepEqual(splits.slice(1), [
+    { sessionId: 's', nodeId: 'flower', retry: false, action: 'extract_layers', prompt: '分成 3 层：背景、人物、文字' },
+    { sessionId: 's', nodeId: 'flower', retry: false, action: 'repair', prompt: '重点修复人物面部' },
+  ])
   Object.defineProperty(imageToolbar, 'scrollWidth', { configurable: true, value: 500 })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const centeredToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement

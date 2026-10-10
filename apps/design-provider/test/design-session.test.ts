@@ -319,7 +319,7 @@ test('design session initializes its local workspace and its canvas and media to
   assert.equal(blockedJury.result?.passed, false)
   assert.equal(blockedJury.result?.mustFixCount, 1)
 
-  const generated = await f.agentTool<{ source_path?: string; mime_type?: string; model?: string }>(id, 'monkeyai-media', 'media_generate_image', { prompt: 'A polished product hero', parameters: { quality: '1K', aspect_ratio: '16:9' } })
+  const generated = await f.agentTool<{ source_path?: string; mime_type?: string; model?: string }>(id, 'monkeyai-media', 'media_generate_image', { prompt: 'A polished product hero', parameters: { size: '1K', ratio: '16:9' } })
   assert.equal(mediaAuthorization, 'gateway-secret', 'the gateway key came from the runtime')
   assert.equal(generated.result?.model, 'image-model')
   assert.equal(generated.result?.mime_type, 'image/png')
@@ -490,7 +490,7 @@ test('one-click split runs in a run-once agent session and preserves its copy wh
   const copy: ImageCanvasNode = { ...original, id: 'split-copy', x: 240, zIndex: 1 }
   await f.ui('canvas_apply', { sessionId, operation: { type: 'node.batch', operations: [original, copy].map(node => ({ type: 'node.create', node })) } })
   const stages: (string | undefined)[] = []
-  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'extract_layers', replaceNodeId: copy.id }, value => stages.push(value.message)), /media_layer_extraction_failed/)
+  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'extract_layers', replaceNodeId: copy.id, prompt: '分成 3 层：背景、人物、文字' }, value => stages.push(value.message)), /media_layer_extraction_failed/)
   assert.deepEqual(stages, ['identifying'])
   const isolatedCreate = [...f.engineLog()].reverse().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.cwd === f.workspace && entry.message.params?.permission_mode === 'bypassPermissions')
   const isolatedModelConfig = isolatedCreate?.message.params?.model_config as { thinking?: { enabled: boolean; effort?: string } } | undefined
@@ -510,6 +510,7 @@ test('one-click split runs in a run-once agent session and preserves its copy wh
   assert.match(String(isolatedPrompt?.message.params?.message), /已经预加载，可以直接调用/)
   assert.doesNotMatch(String(isolatedPrompt?.message.params?.message), /ToolSearch/)
   assert.match(String(isolatedPrompt?.message.params?.message), /不得省略 layers/)
+  assert.match(String(isolatedPrompt?.message.params?.message), /分成 3 层：背景、人物、文字/)
   assert.notEqual(isolatedPrompt?.message.params?.session_id, sessionId)
   await until(() => f.engineLog().some(entry => entry.direction === 'in' && ['session/delete', 'session/destroy'].includes(entry.message.method ?? '') && entry.message.params?.session_id === isolatedPrompt?.message.params?.session_id), 'run-once session removed')
   await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: copy.id }), /media_background_removal_failed/)

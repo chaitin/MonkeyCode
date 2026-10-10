@@ -88,7 +88,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
       if (!params.layers) {
         // 没给图层清单：让 Agent 看图规划，它自己调分层与写回画布
-        await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height }, progress })
+        await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height, ...(params.prompt?.trim() ? { prompt: params.prompt.trim() } : {}) }, progress })
         const completed = await canvas.get(sessionId)
         const layerNodes = completed.document.nodes.filter(node => node.type === 'image' && node.layerGroupId === nodeId)
         if (!layerNodes.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
