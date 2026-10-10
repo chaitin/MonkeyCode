@@ -161,6 +161,7 @@ function fixture() {
           nodes()
             .filter((node) => node.props.className === 'composer-file-name')
             .map((node) => node.props.children),
+        attachmentImages: () => nodes().filter((node) => node.type === 'AttachmentImage'),
         key: (options: Record<string, unknown> = {}) => {
           let prevented = false
           nodes()
@@ -427,6 +428,11 @@ test('file drops merge path metadata with existing attachments, preserve text, a
   assert.equal(composer.dragging(), undefined)
   assert.deepEqual(f.drops, [nativeFiles])
   assert.deepEqual(composer.filenames(), [first.name, second.name])
+  assert.deepEqual(composer.attachmentImages().map(image => image.props), [{
+    variant: 'thumb',
+    source: { kind: 'host', uri: first.uri },
+    name: first.name,
+  }], 'images render as thumbnails before the message is sent')
   assert.equal(composer.input().props.value, 'Existing draft')
   assert.deepEqual(sent, [])
   composer.button('session.send').props.onClick()
@@ -840,14 +846,14 @@ test('the context ring opens a menu with the compaction action when a session ca
   assert.equal(elements(plain.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem'), undefined, 'new conversations have no compaction menu')
 })
 
-test('image attachments open a viewer from their chip: new files are read through the host and queued ones through the session', async () => {
+test('image attachments show thumbnails before sending: new files are read through the host and queued ones through the session', async () => {
   const f = fixture()
   f.files([{ name: 'shot.png', uri: 'file:///tmp/shot.png', size: 10 }, { name: 'notes.md', uri: 'file:///tmp/notes.md', size: 5 }])
   const composer = f.mount('images', { sessionId: 's1' })
   composer.button('composer.addAttachment').props.onClick()
   await tick()
   assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
-  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'chip', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become clickable, read by the host when opened')
+  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'thumb', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become thumbnails, read by the host when visible')
   const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
   await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
   assert.deepEqual(editing.filenames(), ['a.png', 'b.txt'])

@@ -617,12 +617,12 @@ function ComposerBody({
                 <ul className="composer-attachments" aria-label={t('composer.attachments')}>
                   {visibleFiles.map((file) => (
                     <li key={file.uri} className="composer-file" title={file.name}>
-                      {/* 图片不预读：点文件名才读取并放大。排队的附件已在工作区里经会话读，未发送的还在原位由宿主读 */}
+                      {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
                       {isImageFile(file.name) && (file.queued ? sessionId : true)
-                        ? <AttachmentImage variant="chip" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name}>
-                            <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} />
+                        ? <>
+                            <AttachmentImage variant="thumb" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name} />
                             <span className="composer-file-name">{file.name}</span>
-                          </AttachmentImage>
+                          </>
                         : <>
                             <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
                             <span className="composer-file-name">{file.name}</span>

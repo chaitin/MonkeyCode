@@ -833,12 +833,9 @@
 
 .composer-editing { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 12px 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 
-/* 图片附件：文件名可点，打开放大查看器；图标与其它附件一致 */
-.composer-file > .attachment-image[data-variant='chip'] {
-  gap: 6px;
-}
-.composer-file > .attachment-image[data-variant='chip'] > svg {
-  color: var(--muted-foreground);
+/* 图片附件在发送前直接展示缩略图，点击缩略图仍可打开放大查看器。 */
+.composer-file > .attachment-image[data-variant='thumb'] {
+  flex-shrink: 0;
 }
 
 /* 后台任务提示：同一状态行位置上唯一可点的变体，命中区和圆角对齐 TaskProgress 的触发行 */
