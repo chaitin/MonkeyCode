@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖全局设计变量、输入框结构与共享菜单组件的状态属性。
+ * [OUTPUT]: 提供输入框、能力菜单与附件的布局及交互样式。
+ * [POS]: features/sessions 的输入区域样式入口，由 ConversationComposer 导入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .conversation-composer,
 .composer-menu,
 .composer-tooltip {
@@ -594,23 +600,6 @@
 .composer-send {
   flex-shrink: 0;
 }
-.composer-menu-model-row {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-}
-.composer-menu-model-row > [data-slot='dropdown-menu-item'] {
-  flex: 1;
-  min-width: 0;
-}
-.composer-menu .composer-menu-thinking-trigger {
-  flex-shrink: 0;
-  gap: 3px;
-  padding-inline: 6px;
-}
-.composer-menu .composer-menu-thinking-trigger > svg:last-child {
-  margin-left: 0;
-}
 .composer-project {
   display: flex;
   align-items: center;
@@ -661,26 +650,6 @@
   --composer-tool-fg: var(--foreground);
 }
 
-.composer-model {
-  flex-shrink: 1;
-}
-.composer-model-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.composer-model-depth {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-.composer-model-depth::before {
-  content: '·';
-  opacity: 0.55;
-}
 .composer-model-chevron {
   color: var(--muted-foreground);
   transition: transform 140ms;
@@ -759,36 +728,6 @@
   width: 12px;
   height: 12px;
   color: var(--muted-foreground);
-}
-.composer-menu-model {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-}
-.composer-menu-model > span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.composer-menu-model-detail {
-  font-size: var(--text-xs);
-  color: var(--muted-foreground);
-}
-.composer-menu-depth {
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  flex-shrink: 0;
-}
-.composer-menu-check {
-  color: var(--foreground);
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-}
-.composer-menu.composer-thinking-menu {
-  width: 174px;
 }
 .composer-menu-option {
   display: flex;
@@ -1014,9 +953,6 @@
     gap: 4px;
     padding-inline: 8px;
   }
-  .composer-model-depth {
-    gap: 4px;
-  }
   .composer-key-hint {
     display: none;
   }
@@ -1030,12 +966,6 @@
 @container composer (max-width: 360px) {
   .composer-actions {
     gap: 4px;
-  }
-  .composer-model {
-    padding-inline: 6px;
-  }
-  .composer-model-depth {
-    display: none;
   }
 }
 @container composer (max-width: 260px) {

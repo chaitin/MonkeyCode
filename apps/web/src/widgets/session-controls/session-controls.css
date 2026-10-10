@@ -1,0 +1,177 @@
+/*
+ * [INPUT]: 依赖全局设计变量、composer 菜单基础样式与 SessionControls 的状态属性。
+ * [OUTPUT]: 提供模型与深度入口、分组模型列表、共享所有者列、倍率对齐与底部设置布局。
+ * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* -- 工具栏：名称按可用宽度截断，当前思考深度作为弱提示。 -- */
+.composer-model {
+  flex-shrink: 1;
+}
+.composer-model-name,
+.composer-menu-model-name,
+.composer-model-owner {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-model-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.composer-model-depth::before {
+  content: '·';
+  opacity: 0.6;
+}
+.composer-model-rate {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  text-align: right;
+}
+
+/* -- 弹层：共享模型四列对齐，其余名称跨两列；倍率完整显示。 -- */
+.composer-menu.composer-model-menu {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: min(410px, var(--available-height));
+  padding: 6px;
+  overflow: hidden;
+  color-scheme: light;
+}
+.dark .composer-menu.composer-model-menu {
+  color-scheme: dark;
+}
+.composer-model-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 7px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.composer-model-search > svg {
+  flex-shrink: 0;
+}
+.composer-model-list {
+  min-height: 0;
+  max-height: 304px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
+  overflow-anchor: none;
+}
+.composer-model-list > [data-slot='dropdown-menu-radio-group'] {
+  display: grid;
+  grid-template-columns: 27px minmax(0, 1fr) minmax(40px, 56px) max-content;
+  column-gap: 10px;
+}
+.composer-model-list [data-slot='dropdown-menu-group'] {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.composer-model-menu .composer-model-list [data-slot='dropdown-menu-label'] {
+  grid-column: 1 / -1;
+  padding: 3px 9px 1px;
+  font-size: var(--text-xs);
+}
+.composer-menu.composer-model-menu .composer-menu-model-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 28px 7px 9px;
+  cursor: pointer;
+}
+.composer-menu-model-row[data-selected] {
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+}
+.composer-menu-model-row:hover,
+.composer-menu-model-row[data-highlighted] {
+  background: var(--accent);
+}
+.composer-menu-model-row[data-disabled] {
+  cursor: default;
+}
+.composer-menu-model-row:not([data-shared]) .composer-menu-model-name {
+  grid-column: 2 / 4;
+}
+.composer-model-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted-foreground);
+}
+.composer-model-icon img,
+.composer-model-icon svg {
+  width: 18px;
+  height: 18px;
+}
+/* 单色标志跟随主题，彩色品牌保留原色。 */
+.composer-model-icon[data-brand='Kimi'] img {
+  filter: brightness(0);
+}
+.dark .composer-model-icon:is([data-brand='Grok'], [data-brand='OpenAI'], [data-brand='Kimi']) img {
+  filter: brightness(0) invert(1);
+}
+.composer-model-owner {
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  text-align: right;
+}
+.composer-model-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.composer-model-footer [role='menuitem'] {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.composer-model-thinking {
+  flex: 1;
+  min-width: 0;
+}
+.composer-model-thinking-value {
+  margin-left: auto;
+  color: var(--foreground);
+}
+.composer-menu .composer-model-thinking > svg:last-child {
+  margin-left: 0;
+  transform: rotate(-90deg);
+}
+.composer-model-manage {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.composer-menu.composer-thinking-menu {
+  width: 174px;
+}
+
+/* -- 窄栏：缩减模型按钮边距。 -- */
+@container composer (max-width: 360px) {
+  .composer-model {
+    padding-inline: 5px;
+  }
+}

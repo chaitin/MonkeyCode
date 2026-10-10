@@ -1,39 +1,34 @@
+/**
+ * [INPUT]: 依赖模型目录、账号品牌、设置状态、思考能力规则与共享菜单组件。
+ * [OUTPUT]: 提供 SessionControls，在入口显示当前模型与深度，在弹窗内选择并保存偏好。
+ * [POS]: 首页与会话页共用的分组模型列表；仅共享模型在行内展示所有者。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, ArrowDown01Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import type { ChatModelListing, ModelListing, ModelThinking } from '@monkeyai/protocol'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel,
+  DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent,
 } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
+import { useBranding } from '@/entities/branding/useBranding'
 import { useSettings } from '@/features/settings/store'
-import { compareResourceNames, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
+import { compareResourceNames, groupResources, modelUpstreamLabel, resourceCategory, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { modelBrand } from '@/shared/model-brand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
+import './session-controls.css'
 
 export function SessionControls({
-  models,
-  modelId,
-  thinking,
-  disabled = false,
-  onModelChange,
-  onThinkingChange,
+  models, modelId, thinking, disabled = false, onModelChange, onThinkingChange,
 }: {
   models: ChatModelListing[]
   modelId?: string
@@ -44,6 +39,7 @@ export function SessionControls({
 }) {
   const { t } = useTranslation()
   const { show } = useSettingsDialog()
+  const { workspaceName } = useBranding()
   const accountId = useAuth((s) => s.account?.id)
   const userId = useAuth((s) => s.account?.user.id)
   const remembered = useSettings((s) => s.config?.models.thinking)
@@ -55,34 +51,29 @@ export function SessionControls({
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
-  const visible = models.filter(model => [model.display_name, model.model, model.user?.name].filter(Boolean).join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-    .sort((a, b) => Number(b.id === modelId) - Number(a.id === modelId) || compareResourceNames({ id: a.id, name: a.display_name }, { id: b.id, name: b.display_name }))
+
+  // -- 展示：归属由分组说明，共享模型补充所有者，倍率始终可见。 --
+  const owner = (model: ModelListing) => {
+    const category = resourceCategory(model, userId)
+    if (category === 'team') return workspaceName || t('session.modelGroups.team')
+    if (category === 'mine') return t('session.modelGroups.mine')
+    return model.user?.name?.trim() || model.user?.email?.trim() || t('session.modelGroups.shared')
+  }
+  const rate = (model: ModelListing) => Number.isFinite(model.credit_multiplier) && model.credit_multiplier >= 0 ? `${model.credit_multiplier}×` : '—'
+  const description = (model: ModelListing) => `${model.display_name} · ${owner(model)} · ${t('settings.models.creditRate')}: ${rate(model)}`
+  const visible = models.filter(model => [model.display_name, modelUpstreamLabel(model), owner(model), model.user?.name, model.user?.email].filter(Boolean).join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    .sort((a, b) => compareResourceNames({ id: a.id, name: a.display_name }, { id: b.id, name: b.display_name }))
+  const groups = groupResources(visible, userId)
   const current = models.find((model) => model.id === modelId)
   const value = thinkingValue(thinking)
+  const choices = current ? thinkingChoices(current, gatewayBaseUrl) : []
   const depth = (choice: ThinkingChoice) => t('session.thinkingShort.' + choice)
-  // 副标题只回答一个问题：这一行和别的行有什么不一样。答不出就不写。
-  // 来源全都一样时写它没有意义；同名的几条里也只挑第一个真正有差别的字段，多写无益。
-  const sourcesVary = new Set(models.map((model) => resourceCategory(model, userId))).size > 1
-  const DISCRIMINATORS: ((model: ModelListing) => string)[] = [
-    (model) => modelProtocolLabel(model.protocol),
-    (model) => modelUpstreamLabel(model),
-    (model) => model.user?.name ?? '',
-  ]
-  const distinguisher = (model: ModelListing) => {
-    const parts = sourcesVary ? [t('session.modelGroups.' + resourceCategory(model, userId))] : []
-    const peers = models.filter((other) => other.display_name === model.display_name)
-    if (peers.length > 1) {
-      const differing = DISCRIMINATORS.map((pick) => pick(model)).find((value, index) => value && peers.some((other) => DISCRIMINATORS[index](other) !== value))
-      if (differing) parts.push(differing)
-    }
-    return parts.join(' · ')
-  }
   const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : t('session.selectModel')
-  // 输入区的位置紧张，芯片上只留名字，重名时的区分放进悬停说明
-  const currentTitle = [currentLabel, current ? distinguisher(current) : ''].filter(Boolean).join(' · ')
+  const currentTitle = current ? `${description(current)} · ${t('session.thinkingDepth')}: ${depth(value)}` : currentLabel
 
+  // -- 应用：会话修改成功后再保存偏好，账号切换后不写入新账号。 --
   const select = async (model: ModelListing, choice: ThinkingChoice) => {
-    if (disabled || selecting) return
+    if (disabled || selecting || !model.ready) return
     setOpen(false)
     setSelecting(true)
     const next = thinkingFromValue(choice)
@@ -101,98 +92,88 @@ export function SessionControls({
   }
 
   return (
-    <DropdownMenu open={open} onOpenChange={value => { setOpen(value); if (value) setQuery('') }}>
+    <DropdownMenu open={open} onOpenChange={next => { setOpen(next); if (next) setQuery('') }}>
       <DropdownMenuTrigger
         disabled={disabled || selecting}
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={disabled || selecting}
-            className="composer-tool composer-model"
-            title={currentTitle + (current ? ' · ' + t('session.thinkingDepth') + ': ' + depth(value) : '')}
-            aria-label={t('session.modelAndThinking') + ': ' + currentTitle + (current ? ' · ' + depth(value) : '')}
-          />
-        }
+        render={<Button type="button" variant="ghost" size="xs" className="composer-tool composer-model" title={currentTitle} aria-label={t('session.selectModel') + ': ' + currentTitle} />}
       >
         <span className="composer-model-name">{currentLabel}</span>
         {current && <span className="composer-model-depth">{depth(value)}</span>}
         <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} className="composer-model-chevron" data-open={open || undefined} />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="start" side="top" sideOffset={8} className="composer-menu composer-resource-menu" aria-label={t('session.selectModel')}>
-        <div className="capability-panel">
-          <div className="capability-search">
-            <Input className="h-8 min-w-0 text-xs focus-visible:ring-1" value={query} onChange={event => { setQuery(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={t('session.modelSearch')} aria-label={t('session.modelSearch')} onKeyDown={event => {
+      <DropdownMenuContent align="end" side="top" sideOffset={8} className="composer-menu composer-model-menu" aria-label={t('session.selectModel')}>
+        <div className="composer-model-search">
+          <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+          <Input className="h-8 min-w-0 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-1" value={query}
+            placeholder={t('session.modelSearch')} aria-label={t('session.modelSearch')}
+            onChange={event => { setQuery(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.composer-model-list'); if (list) list.scrollTop = 0 }}
+            onKeyDown={event => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                const menu = event.currentTarget.closest('[role="menu"]')
-                const next = menu?.querySelector<HTMLElement>('.capability-list [role="menuitem"]:not([aria-disabled="true"])') ?? menu?.querySelector<HTMLElement>('.capability-panel-footer [role="menuitem"]')
+                const popup = event.currentTarget.closest('[role="menu"]')
+                const next = popup?.querySelector<HTMLElement>('[role="menuitemradio"]:not([aria-disabled="true"])') ?? popup?.querySelector<HTMLElement>('.composer-model-manage')
                 next?.focus()
               }
               if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
-            }} />
-          </div>
-          <div className="capability-list">
-            {visible.map(model => {
-              const selected = model.id === modelId
-              const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model, gatewayBaseUrl))
-              const detail = distinguisher(model)
-              // 按上游型号认品牌；显示名是自己起的，认不出就退回首字母
-              const brand = modelBrand(modelUpstreamLabel(model) || model.display_name)
-              return (
-                <div className="composer-menu-model-row" key={model.id}>
-                  <DropdownMenuItem
-                    className="capability-choice"
-                    disabled={!model.ready}
-                    label={model.display_name}
-                    onClick={() => select(model, preferred)}
-                    title={!model.ready ? t('session.modelUnavailable') : model.display_name}
-                  >
-                    <span className="capability-initial" aria-hidden="true">
-                      {brand ? <img src={brand.icon} alt="" width={16} height={16} /> : model.display_name.slice(0, 1).toLocaleUpperCase()}
-                    </span>
-                    <span className="composer-menu-model">
-                      <span>{model.display_name}</span>
-                      {detail && <span className="composer-menu-model-detail">{detail}</span>}
-                    </span>
-                    {selected && <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} className="composer-menu-check" />}
-                  </DropdownMenuItem>
-                  <DropdownMenuSub key={model.id}>
-                    <DropdownMenuSubTrigger
-                      disabled={!model.ready}
-                      openOnHover
-                      label={model.display_name + ' · ' + t('session.thinkingDepth')}
-                      aria-label={model.display_name + ' · ' + t('session.thinkingDepth')}
-                      className="composer-menu-thinking-trigger"
+            }}
+          />
+        </div>
+        <div className="composer-model-list">
+          <DropdownMenuRadioGroup value={modelId ?? ''}>
+            {RESOURCE_CATEGORIES.filter(category => groups[category].length).map(category => (
+              <DropdownMenuGroup key={category}>
+                <DropdownMenuLabel>{t('settings.resources.categories.' + category)}</DropdownMenuLabel>
+                {groups[category].map(model => {
+                  const selected = model.id === modelId
+                  const preferred = selected ? value : thinkingValue(thinkingForModel(remembered?.[model.id], model, gatewayBaseUrl))
+                  // 品牌取上游型号，显示名称可由用户自由修改。
+                  const brand = modelBrand(modelUpstreamLabel(model) || model.display_name)
+                  const title = description(model) + (model.ready ? '' : ' · ' + t('session.modelUnavailable'))
+                  return (
+                    <DropdownMenuRadioItem key={model.id} value={model.id} closeOnClick
+                      className="composer-menu-model-row" data-selected={selected || undefined} data-shared={category === 'shared' || undefined}
+                      disabled={!model.ready} label={model.display_name} onClick={() => select(model, preferred)}
+                      title={title} aria-label={title}
                     >
-                      <span className="composer-menu-depth">{depth(preferred)}</span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent sideOffset={5} alignOffset={-5} className="composer-menu composer-thinking-menu">
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
-                        <DropdownMenuRadioGroup value={selected ? value : ''} onValueChange={(choice) => select(model, choice as ThinkingChoice)}>
-                          {thinkingChoices(model, gatewayBaseUrl).map((choice, choiceIndex) => (
-                            <Fragment key={choice}>
-                              {choiceIndex === 1 && <DropdownMenuSeparator className="mx-1 my-1" />}
-                              <DropdownMenuRadioItem value={choice} closeOnClick>
-                                {depth(choice)}
-                              </DropdownMenuRadioItem>
-                            </Fragment>
-                          ))}
-                        </DropdownMenuRadioGroup>
-                      </DropdownMenuGroup>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </div>
-              )
-            })}
-            {!visible.length && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'session.noModelsInGroup')}</p>}
-          </div>
-          <div className="capability-panel-footer">
-            <DropdownMenuItem onClick={() => { setOpen(false); show('models') }}>{t('session.manageModels')}</DropdownMenuItem>
-          </div>
+                      <span className="composer-model-icon" data-brand={brand?.name} aria-hidden="true">
+                        {brand ? <img src={brand.icon} alt="" width={18} height={18} /> : <HugeiconsIcon icon={AiBrain01Icon} size={18} strokeWidth={1.6} />}
+                      </span>
+                      <span className="composer-menu-model-name">{model.display_name}</span>
+                      {category === 'shared' && <span className="composer-model-owner" title={owner(model)}>{owner(model)}</span>}
+                      <span className="composer-model-rate" title={t('settings.models.creditRate')}>{rate(model)}</span>
+                    </DropdownMenuRadioItem>
+                  )
+                })}
+              </DropdownMenuGroup>
+            ))}
+          </DropdownMenuRadioGroup>
+          {!visible.length && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'session.noModelsInGroup')}</p>}
+        </div>
+        <div className="composer-model-footer">
+          {current && <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={disabled || selecting || !current.ready} openOnHover={false}
+              className="composer-model-thinking" label={t('session.thinkingDepth')}
+              aria-label={t('session.thinkingDepth') + ': ' + depth(value)}
+            >
+              <span>{t('session.thinkingDepth')}</span>
+              <span className="composer-model-thinking-value">{depth(value)}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent side="top" align="start" sideOffset={5} alignOffset={0} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')}>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={value} onValueChange={choice => select(current, choice as ThinkingChoice)}>
+                  {choices.map((choice, index) => (
+                    <Fragment key={choice}>
+                      {index === 1 && choices[0] === 'off' && <DropdownMenuSeparator className="mx-1 my-1" />}
+                      <DropdownMenuRadioItem value={choice} closeOnClick>{depth(choice)}</DropdownMenuRadioItem>
+                    </Fragment>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>}
+          <DropdownMenuItem className="composer-model-manage" onClick={() => { setOpen(false); show('models') }}>{t('session.manageModels')}</DropdownMenuItem>
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

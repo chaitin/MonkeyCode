@@ -1,0 +1,70 @@
+# apps/web/src/features/sessions/
+
+> L2 | 父级: [guidelines.md](../../../guidelines.md)
+
+会话状态由 ACP 通知与历史页合并。
+页面组合输入框、消息流与模型控件。
+跨 feature 的回调由 app 组合根注入。
+
+成员清单：
+
+- `AssistantMessage.tsx`：渲染单条助手消息，将正文与执行过程分组展示。
+- `AssistantMessageBoundary.tsx`：隔离单条消息的渲染异常，回退纯文本并提供重试。
+- `BackgroundActivity.tsx`：展示后台任务数量，点击进入任务列表。
+- `CompactionNotice.tsx`：展示上下文压缩方式与释放用量。
+- `ComposerMenu.tsx`：组合输入区的更多操作菜单与能力子菜单。
+- `ContinuationNotice.tsx`：说明后台任务触发的继续回复及任务来源。
+- `ConversationComposer.tsx`：组合草稿、附件、待发送编辑与提交动作；模型控件由页面传入。
+- `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
+- `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
+- `DesignResourcePicker.tsx`：检索设计资源并展示风格建议，向调用方返回选中资源。
+- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例。
+- `DisconnectedBanner.tsx`：展示断线原因、重连倒计时与手动重试入口。
+- `ErrorNotice.tsx`：展示转录中的错误记录。
+- `FileMentionMenu.tsx`：展示工作区文件候选、加载状态与重试入口。
+- `MessageMetadata.tsx`：展示消息日期、时间及复制和复用操作。
+- `PendingMessages.tsx`：展示待发送队列，提供编辑、删除、排序与立即发送动作。
+- `ReplyFiles.tsx`：展示本轮成功改动的文件摘要，文件打开动作交给页面。
+- `SessionHeader.tsx`：组合会话标题、项目与工作区入口。
+- `SessionNotifications.tsx`：消费会话提醒并触发界面与宿主通知。
+- `SessionStatus.tsx`：按会话展示状态渲染标记。
+- `SkillCommandMenu.tsx`：展示技能命令候选，选择与焦点变化交给输入框。
+- `SubagentDialog.tsx`：在父会话上方展示子会话记录，支持返回上一层子会话。
+- `SubagentMenu.tsx`：展示子代理与后台命令列表，读取会话任务状态。
+- `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。
+- `TaskProgress.tsx`：展示计划步骤与当前执行活动。
+- `ToolProgressSummary.tsx`：展示工具批次摘要与进度。
+- `TranscriptView.tsx`：组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
+- `attention.ts`：保存会话待响应状态与提醒队列。
+- `composer.css`：输入框、附件和能力菜单的基础样式；模型专属样式位于 session-controls。
+- `connection.ts`：维护连接纪元与指数重连排期，使过期响应失效。
+- `conversation-outline.css`：对话导航轨与轮次列表的布局样式。
+- `design-next-step.css`：设计后续动作菜单的布局样式。
+- `design-resource-picker.css`：设计资源检索与选择面板的布局样式。
+- `design-system-catalog.ts`：读取内置设计系统目录。
+- `design-system-zh.ts`：提供设计系统名称与分类的中文映射。
+- `drafts.ts`：缓存按账号与会话隔离的草稿，通过注入的写入口保存到运行时。
+- `execution-trace.css`：助手执行过程与工具步骤的展示样式。
+- `hooks.ts`：定义会话与其他 feature 的协作回调，由 app 组合根接线。
+- `initial-design-preferences.ts`：组装设计资源偏好，并按账号与会话保存偏好。
+- `interactions.ts`：收口审批与提问的回答、取消和失效动作。
+- `media-preview.ts`：从成功的媒体工具调用提取安全路径，通知预览订阅者。
+- `mention-query.ts`：解析与补全输入框中的文件引用，生成消息中的引用片段。
+- `mention-search.ts`：防抖查询文件候选，缓存结果并隔离过期响应。
+- `message-blocks.ts`：将相邻思考与工具调用合成执行过程块，保留正文顺序。
+- `message-metadata.css`：消息日期、时间与消息操作的展示样式。
+- `outline.ts`：构造轮次列表与导航点，并计算当前轮次和历史分页位置。
+- `pending-messages.css`：待发送队列的折叠、编辑与排序布局。
+- `session-groups.ts`：按项目、置顶与时间分组会话，隔离归档和子代理会话。
+- `session-results.css`：会话产物与文件摘要的展示样式。
+- `session-status.ts`：统一会话标记优先级、状态展示与项目状态汇总。
+- `skill-commands.ts`：解析输入开头的技能命令，筛选候选并合并内置命令。
+- `steer-wait.ts`：筛选待接收补充指令，并判断等待原因。
+- `store.ts`：保存会话投影，协调连接、历史加载、提交与配置动作。
+- `style-card.ts`：根据设计状态与问题判断风格选择卡片是否显示。
+- `subagent.css`：子任务列表、执行步骤与子会话弹窗的展示样式。
+- `thinking.ts`：将模型能力转换为可选思考档位，并恢复或归一化模型偏好。
+- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份。
+- `types.ts`：定义会话摘要、转录视图、历史区间与待响应请求类型。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

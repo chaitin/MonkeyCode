@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议层的模型标识、思考能力与偏好归一化规则。
+ * [OUTPUT]: 提供思考选项、偏好恢复与界面选项值转换函数。
+ * [POS]: features/sessions 的思考配置适配层，供首页与模型控件复用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ChatModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'

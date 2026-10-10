@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖会话模型控件、思考能力表与隔离的界面替身。
- * [OUTPUT]: 验证模型切换、思考档位及偏好恢复的交互契约。
+ * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
+ * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复。
  * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -14,6 +14,9 @@ import * as resources from '../src/features/settings/resources.ts'
 import * as modelBrand from '../src/shared/model-brand.ts'
 import * as thinking from '../src/features/sessions/thinking.ts'
 import { errorMessage } from '../src/shared/errors.ts'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -43,6 +46,8 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
     '@/entities/account/store': { useAuth },
+    '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '研发团队' }) },
+    './session-controls.css': {},
     '@/features/settings/store': {
       useSettings: (selector: (state: unknown) => unknown) =>
         selector({
@@ -124,54 +129,59 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
-test('the optional thinking submenu can select a model with a specific depth', async () => {
-  const f = fixture()
+test('model rows group owners before sorting names and keep thinking inside the popup', async () => {
+  const f = fixture('shared', { enabled: true, effort: 'high' }, {}, { credit_multiplier: 0.25 })
   const nodes = elements(f.tree)
-  const menu = nodes.find((node) => node.type === 'DropdownMenuContent')
-  assert.deepEqual(nodes.filter(node => node.props.className === 'composer-menu-model-row').map(node => node.key), ['team', 'mine', 'shared'])
-  // 列表不分组，来源写在每一行自己身上；同名的几条只补一个真正有差别的字段
-  assert.match(textContent(menu), /Same model session\.modelGroups\.team · OpenAI Responses/)
-  assert.match(textContent(menu), /Same model session\.modelGroups\.shared · Anthropic/)
-  assert.doesNotMatch(textContent(menu), /Owner/)
+  const menu = nodes.find(node => node.props.className === 'composer-menu composer-model-menu')
+  const rows = elements(menu).filter(node => node.props.className === 'composer-menu-model-row')
+  assert.deepEqual(rows.map(node => node.key), ['team', 'mine', 'shared'])
+  assert.doesNotMatch(textContent(rows[0]), /研发团队/)
+  assert.doesNotMatch(textContent(rows[1]), /session\.modelGroups\.mine/)
+  for (const row of rows.slice(0, 2)) {
+    assert.equal(elements(row).some(node => node.props.className === 'composer-model-owner'), false)
+    assert.match(textContent(row), /1×/)
+  }
+  assert.match(textContent(rows[2]), /Same model Owner 0.25×/)
+  assert.doesNotMatch(rows.map(textContent).join(' '), /OpenAI|Anthropic|thinkingShort/)
+  const trigger = nodes.filter(node => node.type === 'DropdownMenuTrigger')
+  assert.equal(trigger.length, 1)
+  assert.match(textContent(trigger[0]), /Same model.*thinkingShort.high/)
   assert.ok(nodes.some(node => node.type === 'Input' && node.props['aria-label'] === 'session.modelSearch'))
-  assert.equal(nodes.filter((node) => node.type === 'DropdownMenuTrigger').length, 1)
   assert.deepEqual(f.calls, [])
-  const submenu = nodes.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  const children = elements(submenu)
-  const choices = children.filter((node) => node.type === 'DropdownMenuRadioItem').map((node) => node.props.value)
+  const thinkingMenu = nodes.find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const choices = elements(thinkingMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value)
   assert.ok(choices.includes('xhigh'))
   assert.equal(choices.includes('max'), false)
   assert.equal(choices.includes('default'), false)
   assert.equal(choices.includes('auto'), false)
-  await children.find((node) => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
-  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'xhigh' }] }])
+  await elements(thinkingMenu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('xhigh')
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'xhigh' }] }])
   assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })
   const updated = elements(fixture('shared', { enabled: true, effort: 'xhigh' }).tree)
-  assert.match(textContent(updated.find((node) => node.type === 'DropdownMenuTrigger')), /thinkingShort.xhigh/)
-  const active = updated.find((node) => node.type === 'DropdownMenuSub' && node.key === 'shared')
-  assert.match(textContent(elements(active).find((node) => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.xhigh/)
+  assert.match(textContent(updated.find(node => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.xhigh/)
+  assert.match(textContent(updated.find(node => node.type === 'DropdownMenuTrigger')), /thinkingShort.xhigh/)
 })
 
 test('clicking an unseen model uses medium thinking; clicking the active model retains its depth', async () => {
   const f = fixture()
   const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
   await elements(row)
-    .find((node) => node.type === 'DropdownMenuItem')
+    .find((node) => node.type === 'DropdownMenuRadioItem')
     .props.onClick()
   assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'medium' }] }])
   const current = fixture()
   const selected = elements(current.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'team')
   await elements(selected)
-    .find((node) => node.type === 'DropdownMenuItem')
+    .find((node) => node.type === 'DropdownMenuRadioItem')
     .props.onClick()
   assert.deepEqual(current.calls, [])
 })
 
 test('the current model remains selectable for depth changes without switching models', async () => {
   const f = fixture()
-  const submenu = elements(f.tree).find((node) => node.type === 'DropdownMenuSub' && node.key === 'team')
+  const submenu = elements(f.tree).find((node) => node.props.className === 'composer-menu composer-thinking-menu')
   const nodes = elements(submenu)
-  assert.equal(nodes.find((node) => node.type === 'DropdownMenuSubTrigger').props.disabled, false)
+  assert.equal(elements(f.tree).find(node => node.type === 'DropdownMenuSubTrigger').props.disabled, false)
   const choices = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
   assert.equal(choices.props.value, 'high')
   await choices.props.onValueChange('high')
@@ -185,7 +195,7 @@ test('reselecting a model restores its remembered level or off choice by resourc
     const f = fixture('team', null, { shared: preference, mine: { enabled: true, effort: 'high' } })
     const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
     await elements(row)
-      .find((node) => node.type === 'DropdownMenuItem')
+      .find((node) => node.type === 'DropdownMenuRadioItem')
       .props.onClick()
     assert.deepEqual(f.calls[0].args, ['shared', preference])
     assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
@@ -202,7 +212,7 @@ test('failed changes and account switches cannot save a choice for the new accou
     })
     const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
     await elements(row)
-      .find((node) => node.type === 'DropdownMenuItem')
+      .find((node) => node.type === 'DropdownMenuRadioItem')
       .props.onClick()
     assert.deepEqual(f.saved, {})
     if (kind === 'failed') assert.deepEqual(f.errors, ['rejected'])
@@ -211,7 +221,7 @@ test('failed changes and account switches cannot save a choice for the new accou
 
 test('DeepSeek V4 exposes its current model efforts through Anthropic and restores valid preferences', async () => {
   const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
-  const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  const menu = elements(f.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
   assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('high')
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'high' }] }])
@@ -220,25 +230,25 @@ test('DeepSeek V4 exposes its current model efforts through Anthropic and restor
   for (const savedEffort of ['high', 'xhigh'] as const) {
     const remembered = fixture('team', null, { shared: { enabled: true, effort: savedEffort } }, { model: 'deepseek-v4-flash', protocol: 'anthropic' })
     const row = elements(remembered.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
-    await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
+    await elements(row).find(node => node.type === 'DropdownMenuRadioItem').props.onClick()
     assert.deepEqual(remembered.calls[0].args, ['shared', { enabled: true, effort: savedEffort }])
   }
 })
 
 test('declared thinking efforts override the five-level client fallback', () => {
   const kimi = fixture('shared', { enabled: true, effort: 'high' }, {}, { model: 'kimi-k3', protocol: 'anthropic' })
-  const kimiMenu = elements(kimi.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  const kimiMenu = elements(kimi.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
   assert.deepEqual(elements(kimiMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['low', 'high', 'max'])
 
   const fallback = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'kimi-k2.5', protocol: 'anthropic' })
-  const fallbackMenu = elements(fallback.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  const fallbackMenu = elements(fallback.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
   assert.deepEqual(elements(fallbackMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
 test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {
-  const f = fixture()
+  const f = fixture('shared')
   f.onApply(async () => { throw Object.assign(new Error('Internal error'), { data: { details: 'thinking effort "max" is not supported by this model (supported: high, xhigh)' } }) })
-  const menu = elements(f.tree).find(node => node.type === 'DropdownMenuSub' && node.key === 'shared')
+  const menu = elements(f.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
   assert.deepEqual(f.errors, ['thinking effort "max" is not supported by this model (supported: high, xhigh)'])
   assert.deepEqual(f.saved, {})
@@ -248,8 +258,164 @@ test('a preference save failure is distinguished from an already applied model c
   const f = fixture()
   f.failRemember(new Error('Preferences could not be written'))
   const row = elements(f.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
-  await elements(row).find(node => node.type === 'DropdownMenuItem').props.onClick()
+  await elements(row).find(node => node.type === 'DropdownMenuRadioItem').props.onClick()
   assert.equal(f.calls[0].kind, 'model')
   assert.deepEqual(f.errorTitles, ['errors.rememberThinking'])
   assert.deepEqual(f.errors, ['Preferences could not be written'])
+})
+
+// -- 真实菜单：覆盖搜索、所有者识别、键盘焦点与弹窗内思考入口。 --
+async function mountControls(t: TestContext) {
+  const dom = createMarkdownDom()
+  const { createRoot } = require('react-dom/client')
+  const calls: { kind: string; args: unknown[] }[] = []
+  const saved: Record<string, ModelThinking> = { shared: { enabled: false } }
+  const account = { id: 'account', user: { id: 'me' } }
+  const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    '@hugeicons/react': await import('@hugeicons/react'),
+    'react-i18next': fakeTranslation(),
+    '@/entities/account/store': { useAuth: Object.assign((select: any) => select({ account }), { getState: () => ({ account }) }) },
+    '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '研发团队' }) },
+    '@/features/settings/store': { useSettings: (select: any) => select({ config: { models: { thinking: saved } }, rememberThinking: async (id: string, next: ModelThinking) => { saved[id] = next } }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => calls.push({ kind: 'manage', args: [section] }) }) },
+  })
+  const { SessionControls } = loader.load(loader.source('widgets/session-controls/SessionControls.tsx'))
+  const base = { protocol: 'openai_responses', ownership_type: 'user', ready: true, context_window_tokens: 128000, max_output_tokens: 8000, supports_vision: true }
+  const models = [
+    { ...base, id: 'team', model: 'gpt', display_name: 'Zulu model', source: 'system', ownership_type: 'system', user: { id: 'admin', name: 'Admin' }, credit_multiplier: 1 },
+    { ...base, id: 'mine', model: 'deepseek-chat@mine', display_name: 'deepseek-flash', source: 'mine', user: { id: 'me', name: 'Me' }, credit_multiplier: 0.5 },
+    { ...base, id: 'shared', model: 'deepseek-v3@shared', display_name: 'deepseek-flash', source: 'shared', user: { id: 'colleague', name: '小陈', email: 'chen@example.invalid' }, credit_multiplier: 1.25 },
+    { ...base, id: 'unavailable', model: 'kimi-k3', display_name: 'Unavailable model', source: 'shared', user: { id: 'no-name', name: '', email: 'owner@example.invalid' }, ready: false, credit_multiplier: 0 },
+    { ...base, id: 'alias', model: 'deepseek-r1', display_name: 'Claude helper', source: 'mine', user: { id: 'me', name: 'Me' }, credit_multiplier: 2 },
+    { ...base, id: 'custom', model: 'house-blend-7', display_name: 'Custom model', source: 'mine', user: { id: 'me', name: 'Me' }, credit_multiplier: 1 },
+  ]
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const props = {
+    models, modelId: 'team', thinking: { enabled: true, effort: 'high' } as ModelThinking, disabled: false,
+    onModelChange: async (id: string, next: ModelThinking) => {
+      calls.push({ kind: 'model', args: [id, next] })
+      props.modelId = id
+      props.thinking = next
+      root.render(React.createElement(SessionControls, props))
+    },
+    onThinkingChange: async (next: ModelThinking) => {
+      calls.push({ kind: 'thinking', args: [next] })
+      props.thinking = next
+      root.render(React.createElement(SessionControls, props))
+    },
+  }
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    container.remove()
+    dom.close()
+  })
+  async function render(overrides: Partial<typeof props> = {}) {
+    Object.assign(props, overrides)
+    await React.act(async () => root.render(React.createElement(SessionControls, props)))
+    await dom.settle()
+  }
+  async function click(element: HTMLElement) {
+    assert.ok(element)
+    await React.act(async () => element.click())
+    await dom.settle()
+  }
+  async function search(value: string) {
+    const input = document.querySelector<HTMLInputElement>('.composer-model-search input')!
+    await React.act(async () => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await dom.settle()
+    return input
+  }
+  await render()
+  return { dom, container, calls, saved, render, click, search }
+}
+
+test('model search keeps owners and rates visible and keyboard selection targets the matching resource', async t => {
+  const f = await mountControls(t)
+  await f.click(f.container.querySelector('.composer-model')!)
+  const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
+  const rows = [...menu.querySelectorAll<HTMLElement>('.composer-menu-model-row')]
+  assert.equal(rows.length, 6)
+  assert.deepEqual(rows.map(row => row.querySelector('.composer-menu-model-name')!.textContent), ['Zulu model', 'Claude helper', 'Custom model', 'deepseek-flash', 'deepseek-flash', 'Unavailable model'])
+  assert.deepEqual([...menu.querySelectorAll('[data-slot="dropdown-menu-label"]')].map(label => label.textContent), ['settings.resources.categories.team', 'settings.resources.categories.mine', 'settings.resources.categories.shared'])
+  assert.equal(rows[0].getAttribute('aria-checked'), 'true')
+  assert.equal(rows[0].querySelector('.composer-model-owner'), null)
+  assert.match(rows[0].getAttribute('aria-label')!, /研发团队/)
+  assert.equal(rows[0].querySelector('.composer-model-rate')!.textContent, '1×')
+  const mine = rows.find(row => row.querySelector('.composer-menu-model-name')!.textContent === 'deepseek-flash' && !row.querySelector('.composer-model-owner'))!
+  const shared = rows.find(row => row.querySelector('.composer-model-owner')?.textContent === '小陈')!
+  assert.equal(mine.querySelector('.composer-model-rate')!.textContent, '0.5×')
+  assert.equal(shared.querySelector('.composer-model-rate')!.textContent, '1.25×')
+  assert.match(shared.getAttribute('aria-label')!, /deepseek-flash.*小陈.*1.25×/)
+  const unavailable = rows.find(row => row.getAttribute('aria-disabled') === 'true')!
+  assert.equal(unavailable.querySelector('.composer-model-owner')!.textContent, 'owner@example.invalid')
+  assert.equal(unavailable.querySelector('.composer-model-rate')!.textContent, '0×')
+  assert.doesNotMatch(rows.map(row => row.textContent).join(' '), /OpenAI|Anthropic|deepseek-chat|deepseek-v3|thinkingShort/)
+  const alias = rows.find(row => row.querySelector('.composer-menu-model-name')!.textContent === 'Claude helper')!
+  assert.equal(alias.querySelector('img')!.src, mine.querySelector('img')!.src, '品牌取上游型号，不取自定义名称')
+  const customIcon = rows.find(row => row.querySelector('.composer-menu-model-name')!.textContent === 'Custom model')!.querySelector('.composer-model-icon')!
+  assert.ok(customIcon.querySelector('svg'), '未知品牌使用通用模型图标')
+  assert.equal(customIcon.querySelector('img'), null)
+  assert.equal(customIcon.textContent, '', '图标不再回退为首字母')
+
+  const input = await f.search('小陈')
+  assert.equal(menu.querySelectorAll('.composer-menu-model-row').length, 1)
+  await React.act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  await f.dom.settle()
+  const choice = menu.querySelector<HTMLElement>('[role="menuitemradio"]')!
+  assert.equal(document.activeElement, choice)
+  await f.click(choice)
+  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: false }] }])
+  assert.equal(f.container.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
+  assert.equal(f.container.querySelector('.composer-model-depth')!.textContent, 'session.thinkingShort.off')
+  assert.equal(f.container.querySelectorAll('button').length, 1)
+
+  await f.click(f.container.querySelector('.composer-model')!)
+  assert.equal(document.querySelectorAll('.composer-model-menu[data-open] .composer-menu-model-row').length, 6)
+  assert.match(document.querySelector('.composer-model-menu[data-open] .composer-menu-model-row')!.textContent!, /Zulu model/, '当前模型不会挤到团队模型之前')
+  assert.match(document.querySelector('.composer-model-thinking')!.textContent!, /thinkingShort.off/)
+  await f.search('not-a-model')
+  assert.match(document.querySelector('.composer-model-menu[data-open]')!.textContent!, /capabilities.noMatches/)
+  const manage = document.querySelector<HTMLElement>('.composer-model-menu[data-open] .composer-model-manage')!
+  const emptySearch = document.querySelector<HTMLInputElement>('.composer-model-search input')!
+  await React.act(async () => emptySearch.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  await f.dom.settle()
+  assert.equal(document.activeElement, manage)
+  await f.click(manage)
+  assert.deepEqual(f.calls.at(-1), { kind: 'manage', args: ['models'] })
+})
+
+test('thinking stays in the model popup and disabled controls close both menus', async t => {
+  const f = await mountControls(t)
+  assert.equal(f.container.querySelectorAll('button').length, 1)
+  assert.match(f.container.querySelector('button')!.textContent!, /Zulu model.*thinkingShort.high/)
+  await f.click(f.container.querySelector('.composer-model')!)
+  await f.click(document.querySelector('.composer-model-thinking')!)
+  const menu = document.querySelector<HTMLElement>('.composer-thinking-menu[data-open]')!
+  assert.ok(menu)
+  assert.ok(document.querySelector('.composer-model-menu[data-open]'))
+  assert.match(menu.querySelector('[aria-checked="true"]')!.textContent!, /thinkingShort.high/)
+  const low = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(row => row.textContent === 'session.thinkingShort.low')!
+  await f.click(low)
+  assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'low' }] }])
+  assert.deepEqual(f.saved.team, { enabled: true, effort: 'low' })
+  assert.match(f.container.querySelector('button')!.textContent!, /Zulu model.*thinkingShort.low/)
+  assert.match(f.container.querySelector('button')!.getAttribute('aria-label')!, /thinkingDepth.*thinkingShort.low/)
+  assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
+  await f.click(f.container.querySelector('.composer-model')!)
+  assert.match(document.querySelector('.composer-model-thinking')!.textContent!, /thinkingShort.low/)
+  await f.search('小陈')
+  assert.equal(document.querySelectorAll('.composer-model-list .composer-menu-model-row').length, 1)
+  assert.equal(document.querySelector('.composer-model-list .composer-model-owner')!.textContent, '小陈')
+  await f.click(document.querySelector('.composer-model-thinking')!)
+  await f.render({ disabled: true })
+  assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
+  assert.equal(document.querySelector('.composer-thinking-menu[data-open]'), null)
+  assert.ok([...f.container.querySelectorAll('button')].every(button => button.disabled))
 })

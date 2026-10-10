@@ -21,6 +21,7 @@
 - `browser-preview.test.ts`：验证预览资格由画布产物决定，排除隐藏、草稿和空图片。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。
 - `canvas-appearance.test.ts`：回归场景包括：canvas appearance persists per session and ignores invalid values。
+- `canvas-navigation.test.ts`：验证小地图的运行中节点波纹与已完成节点标记。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
 - `composer.test.ts`：回归场景包括：composer activity follows running and approval states while preserving the next draft。
 - `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back。
@@ -34,6 +35,7 @@
 - `design-canvas-processing.test.ts`：回归场景包括：selection sync preserves multi-select ordering before a prompt is sent。
 - `design-canvas-resync.test.ts`：回归场景包括：after the notification stream comes back the page reads the canvas the agent changed meanwhile and hands the selection back。
 - `design-canvas-svg-download.test.ts`：回归场景包括：SVG source is downloadable without rasterizing or renaming another image。
+- `design-canvas-video.test.ts`：验证视频工具、非破坏性裁剪历史与画布式生成参数提交。
 - `design-chat-dock.test.ts`：回归场景包括：clicking the chat dock button reveals a grip that can move the panel。
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
@@ -75,7 +77,9 @@
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `session-controls.test.ts`：模型与思考档位切换；能力目录升级后的选项、偏好保存和旧档位回退。
+- `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
+- `session-controls-preview.html`：真实输入框与模型选择器的浏览器预览入口。
+- `session-controls-preview.ts`：装配示例模型、所有者与倍率，支持暗色与英文验收，偏好只写页面内存。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
@@ -85,6 +89,7 @@
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
+- `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
 - `settings-editors.test.ts`：回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
@@ -107,6 +112,7 @@
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
+- `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：回归场景包括：workspace paths produce clickable ancestors and retain workspace boundaries across platforms。
 - `workspace-layout.test.ts`：验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
 

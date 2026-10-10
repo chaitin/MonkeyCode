@@ -112,7 +112,6 @@ const { RulesSection } = load(resolve(source, 'pages/settings/sections/RulesSect
 const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
-const { SessionControls } = load(resolve(source, 'widgets/session-controls/SessionControls.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
   children: (close: () => void) => React.createElement(CapabilityItems, { ...props, onCloseMenu: close }),
 })
@@ -485,82 +484,6 @@ test('composer experts and connectors place selections first without ownership g
   assert.match(menu.querySelector('.capability-connection')!.textContent!, /Zulu connection/)
   assert.equal(menu.querySelectorAll('.capability-connection').length, 3)
   assert.doesNotMatch(menu.textContent!, /settings.resources.categories|capabilities.tools.connectionCount/)
-})
-
-test('composer models search across sources, retain keyboard selection and open model settings', async t => {
-  const catalog = config()
-  catalog.models.all = ['team', 'mine', 'shared'].map((id, i) => ({ id, model: id, display_name: ['Zulu model', 'Alpha model', 'Middle model'][i], protocol: 'openai_responses', source: id === 'team' ? 'system' : id, ownership_type: id === 'team' ? 'system' : 'user', user: { id: id === 'mine' ? 'me' : 'other', name: 'Owner' }, ready: true, context_window_tokens: 200000, max_output_tokens: 2000, supports_vision: true, credit_multiplier: 1 }))
-  const calls: unknown[] = []
-  managedSections.length = 0
-  const view = await mount(t, SessionControls, { config: catalog, rememberThinking: async () => {} }, {
-    models: catalog.models.all, modelId: 'team', thinking: { enabled: true, effort: 'high' }, onModelChange: (...args: unknown[]) => calls.push(args), onThinkingChange: () => {},
-  })
-  await click(view.querySelector('button')!)
-  let menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
-  assert.match(menu.querySelector('.composer-menu-model-row')!.textContent!, /Zulu model/)
-  // 列表不分组，来源写在每一行自己身上
-  assert.match(menu.querySelector('.composer-menu-model-row')!.textContent!, /session\.modelGroups\.team/)
-  const input = menu.querySelector<HTMLInputElement>('input[aria-label="session.modelSearch"]')!
-  await React.act(async () => {
-    input.focus()
-    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Alpha')
-    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    await tick()
-  })
-  assert.equal(menu.querySelectorAll('.composer-menu-model-row').length, 1)
-  await React.act(async () => { input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick() })
-  const choice = menu.querySelector<HTMLElement>('.composer-menu-model-row [role="menuitem"]')!
-  assert.equal(document.activeElement, choice)
-  await click(choice)
-  assert.deepEqual(calls, [['mine', { enabled: true, effort: 'medium' }]])
-  await click(view.querySelector('button')!)
-  menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
-  assert.equal(menu.querySelectorAll('.composer-menu-model-row').length, 3, 'reopening clears the prior search')
-  await click(button('session.manageModels', menu))
-  assert.deepEqual(managedSections, ['models'])
-})
-
-test('composer rows tell same-named models apart by owner and model ID, never by resource ID', async t => {
-  const catalog = config()
-  const entry = (id: string, model: string, name: string, owner: string) => ({
-    id, model, display_name: name, protocol: 'openai_responses', source: 'mine', ownership_type: 'user',
-    user: { id: owner, name: owner === 'me' ? 'Me' : 'Colleague' }, ready: true,
-    context_window_tokens: 200000, max_output_tokens: 2000, supports_vision: false, credit_multiplier: 1,
-  })
-  catalog.models.all = [
-    entry('aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-chat@aaaaaaaa-1111-4000-8000-000000000001', 'deepseek-flash', 'me'),
-    entry('bbbbbbbb-2222-4000-8000-000000000002', 'deepseek-v3', 'deepseek-flash', 'other'),
-    entry('cccccccc-3333-4000-8000-000000000003', 'kimi-k2', 'Solo model', 'me'),
-    // 显示名说的是一个品牌，上游型号是另一个：图标该听上游的
-    entry('dddddddd-4444-4000-8000-000000000004', 'deepseek-r1', 'Claude helper', 'me'),
-    entry('eeeeeeee-5555-4000-8000-000000000005', 'house-blend-7', 'Mystery', 'me'),
-  ]
-  const view = await mount(t, SessionControls, { config: catalog, rememberThinking: async () => {} }, {
-    models: catalog.models.all, modelId: 'aaaaaaaa-1111-4000-8000-000000000001', thinking: { enabled: true, effort: 'high' },
-    onModelChange: () => {}, onThinkingChange: () => {},
-  })
-  // 输入区的芯片只显示名字，重名时的区分放在悬停说明里
-  assert.equal(view.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
-  assert.match(view.querySelector('button')!.title, /^deepseek-flash · session\.modelGroups\.mine · deepseek-chat · /)
-  await click(view.querySelector('button')!)
-  const menu = document.querySelector<HTMLElement>('.composer-resource-menu[data-open]')!
-  const rows = [...menu.querySelectorAll('.composer-menu-model-row')].map(row => row.textContent ?? '')
-  // 同名的两条：接口类型一样，差别在模型 ID，就只写模型 ID；创建者不写，那不是这里要回答的问题
-  assert.match(rows.find(text => text.includes('deepseek-chat'))!, /deepseek-flash.*session\.modelGroups\.mine · deepseek-chat/)
-  assert.match(rows.find(text => text.includes('deepseek-v3'))!, /deepseek-flash.*session\.modelGroups\.shared · deepseek-v3/)
-  for (const text of rows) assert.doesNotMatch(text, /Me|Colleague/, '创建者不影响选哪个模型')
-  // 不重名的那条只说明来源
-  assert.match(rows.find(text => text.includes('Solo model'))!, /Solo model.*session\.modelGroups\.mine/)
-  assert.doesNotMatch(rows.find(text => text.includes('Solo model'))!, /kimi-k2|OpenAI/)
-  for (const text of rows) assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}|aaaaaaaa|bbbbbbbb|cccccccc/, 'resource identifiers never reach the composer')
-  // 品牌图标：认识的型号出图标，认不出的退回首字母
-  const row = (marker: string) => [...menu.querySelectorAll('.composer-menu-model-row')].find(node => (node.textContent ?? '').includes(marker))!
-  const iconOf = (marker: string) => row(marker).querySelector('img')?.getAttribute('src') ?? ''
-  assert.match(iconOf('deepseek-chat'), /^data:image\/svg\+xml/)
-  assert.equal(iconOf('Claude helper'), iconOf('deepseek-chat'), '图标按上游型号认，不看显示名')
-  assert.notEqual(iconOf('Solo model'), iconOf('deepseek-chat'), '不同品牌用不同图标')
-  assert.equal(row('Mystery').querySelector('img'), null, '认不出品牌时不放图标')
-  assert.equal(row('Mystery').querySelector('.capability-initial')!.textContent!.trim(), 'M')
 })
 
 test('existing conversation menus omit expert selection while keeping rules, skills and tools', async t => {
