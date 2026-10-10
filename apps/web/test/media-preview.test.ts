@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 media-preview 的路径提取与订阅函数，以及工具调用事件夹具。
+ * [OUTPUT]: 验证生成图片路径、无效输出过滤与取消订阅。
+ * [POS]: test 的媒体预览回归入口；约束工具输出到预览通知的数据流。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { generatedMediaPath, publishGeneratedMedia, subscribeGeneratedMedia } from '../src/features/sessions/media-preview.ts'

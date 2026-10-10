@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享源码加载器加载 HTML 预览适配函数。
+ * [OUTPUT]: 验证宽度适配、纵向滚动与已有 viewport 保留。
+ * [POS]: test 的网页预览适配回归入口；检查注入 HTML 的布局约束。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'

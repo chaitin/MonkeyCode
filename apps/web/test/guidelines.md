@@ -18,6 +18,7 @@
 - `browser-control-preview.ts`：装配浏览器连接界面预览；经 MCP 提供会话状态和变化通知，ACP 提供资源开关。
 - `browser-control-ui.test.ts`：回归场景包括：connecting opens installation, and checking queries the host without claiming an unconnected browser is ready。
 - `browser-pane.test.ts`：回归场景包括：design preview refreshes stay on the preview tab while the user edits a new tab address。
+- `browser-preview.test.ts`：验证预览资格由画布产物决定，排除隐藏、草稿和空图片。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。
 - `canvas-appearance.test.ts`：回归场景包括：canvas appearance persists per session and ignores invalid values。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
@@ -37,6 +38,7 @@
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
 - `design-resource-picker.test.ts`：回归场景包括：creation picker opens a compact dropdown and closes on outside click or Escape。
+- `design-state.test.ts`：验证未指定设计类型时保留画布，缺少画布时不创建设计状态。
 - `design-surface-switch.test.ts`：回归场景包括：canvas and browser switch keeps a single embedded browser lease。
 - `diagnostics-section.test.ts`：回归场景包括：diagnostics keeps data paths in the expandable environment section。
 - `disconnected-banner.test.ts`：回归场景包括：the disconnected banner shows the reason, a countdown to the next attempt, and a manual retry。
@@ -44,11 +46,12 @@
 - `edit-menu-preview.html`：编辑菜单浏览器预览的 HTML 入口。
 - `edit-menu-preview.ts`：装配编辑菜单预览组件。
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
-- `error-boundary.test.ts`：回归场景包括：a throwing child is contained, the fallback can retry, and changed reset keys clear the error。
+- `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks。
 - `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths。
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
+- `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留。
 - `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working。
 - `html-artifact.test.ts`：回归场景包括：hydrates local poster images in HTML attributes and inline CSS。
 - `html-element-editor.test.ts`：回归场景包括：HTML element editor follows the iframe click in the top layer and exposes layout properties。
@@ -58,6 +61,7 @@
 - `login-page.test.ts`：验证本机账号继续登录、所选服务器品牌、历史账号等待与取消时的品牌切换。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：回归场景包括：completed answers replace deferred blocks when visibility changes without new content or props。
+- `media-preview.test.ts`：验证生成图片路径、失败及无效输出过滤与订阅取消。
 - `mention-query.test.ts`：回归场景包括：an @ token is only recognized at the start or after whitespace, with the caret at its end and no selection。
 - `mention-search.test.ts`：回归场景包括：mention search debounces keystrokes, serves repeats from cache, and drops stale responses。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
@@ -107,5 +111,8 @@
 - `workspace-layout.test.ts`：验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
+
+源码路径通过共享加载器的 source 或 fileURLToPath 获取。
+文件 URL 的 pathname 不作为本机文件路径使用。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、Go 运行时与真实引擎。
 # [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试；运行时集成场景统一使用 race 构建。
-# [POS]: 日常校验入口；质量、Linux 集成和 Windows 并行，check 汇总结果；每套集成测试执行一次。
+# [POS]: 日常校验入口；质量、Linux 集成和 Windows 并行，check 汇总结果；Web 测试覆盖 Linux 与 Windows。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
 name: ci
@@ -167,8 +167,8 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # Go 运行时与桌面主进程里有 Windows 专属的分支（文件地址、停进程不发 SIGTERM、.exe 路径、cmd.exe 起假引擎），只在 Linux 上跑测不到；
-  # 这里在 Windows 上跑 Go 的单测、方法表核对、浏览器连接组件的单测，再编出 Go 内核让桌面端测试（含起真 runtime 的能力进程测试）对着它跑。
+  # Go 运行时、桌面主进程和 Web 测试加载器依赖本机路径与进程语义，需要在 Windows 上验证。
+  # 这里运行 Go 单测、方法表核对、浏览器连接组件与 Web 测试，再让桌面端测试连接编好的 Go 内核。
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -205,6 +205,9 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      - name: Test web
+        run: pnpm --filter @monkeyai/web test
 
       - name: Test desktop
         run: pnpm --filter @monkeyai/desktop test

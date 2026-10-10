@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，check 汇总全部结果并保留原门禁名称。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Web 测试覆盖 Linux 与 Windows，check 汇总全部结果并保留原门禁名称。
 - `desktop.yml`：四平台 tag 构建；安装依赖前预检发行配置，预检和打包复用同一环境映射，产物只上传 artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。

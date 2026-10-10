@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、隔离 DOM 与共享源码加载器，加载真实错误边界组件。
+ * [OUTPUT]: 验证异常隔离、手动重试、重置键恢复和助手消息纯文本回退。
+ * [POS]: test 的错误边界回归入口；共享加载器提供源码路径和依赖替身。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -23,7 +29,8 @@ function mount(t: any) {
 
 test('a throwing child is contained, the fallback can retry, and changed reset keys clear the error', async (t) => {
   const { render, container } = mount(t)
-  const { ErrorBoundary } = createSourceLoader({}).load(new URL('../src/shared/ErrorBoundary.tsx', import.meta.url).pathname)
+  const loader = createSourceLoader({})
+  const { ErrorBoundary } = loader.load(loader.source('shared/ErrorBoundary.tsx'))
   let shouldThrow = true
   const caught: string[] = []
   function Child() {

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享源码加载器加载设计画布的浏览器预览规则。
+ * [OUTPUT]: 验证预览资格与产物筛选，排除隐藏、草稿和空图片。
+ * [POS]: test 的画布预览规则回归入口；验证产物决定预览资格。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'

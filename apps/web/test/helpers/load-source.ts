@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Node 文件与路径 API、TypeScript 编译器，以及调用方提供的依赖替身。
+ * [OUTPUT]: 提供 createSourceLoader 与 fakeTranslation，供测试加载源码和替换翻译。
+ * [POS]: test/helpers 的源码加载入口；source 将源码相对路径转换为本机文件路径。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
