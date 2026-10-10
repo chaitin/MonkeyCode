@@ -6,13 +6,15 @@ import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
 import { bounds, fitSessionView, hitMinimapNode, nodeBounds, type Point, type Rect } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, appearance, onAppearance, onView, onFocusNode }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
   scale: number
   fitMode: boolean
   focusedNodeId?: string
+  activeNodeIds?: ReadonlySet<string>
+  completedNodeIds?: ReadonlySet<string>
   appearance: CanvasAppearance
   onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
@@ -157,8 +159,18 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
       }} onPointerLeave={() => { if (!drag.current) setHoverNodeId(undefined) }} onPointerUp={endMap} onPointerCancel={endMap} onLostPointerCapture={endMap}>
         {mapNodes.map(node => {
           const shape = project(node.rect)
-          const state = node.id === focusedNodeId ? ' is-focused' : node.id === hoverNodeId ? ' is-hover' : ''
-          return <rect key={node.id} {...shape} rx={Math.min(3, shape.width / 5, shape.height / 5)} className={'design-minimap-node' + state} />
+          const active = activeNodeIds?.has(node.id) === true
+          const completed = !active && completedNodeIds?.has(node.id) === true
+          const state = active ? 'running' : completed ? 'completed' : node.id === focusedNodeId ? 'focused' : 'idle'
+          const classes = `design-minimap-node is-${state}${node.id === hoverNodeId ? ' is-hover' : ''}`
+          const radius = Math.min(3, shape.width / 5, shape.height / 5)
+          return <g key={node.id} data-minimap-node={node.id} data-minimap-state={state}>
+            {active && <>
+              <rect {...shape} rx={radius} className="design-minimap-node-radar" />
+              <rect {...shape} rx={radius} className="design-minimap-node-radar is-delayed" />
+            </>}
+            <rect {...shape} rx={radius} className={classes} />
+          </g>
         })}
         <rect {...project(visible)} className="design-minimap-viewport" />
       </svg>

@@ -718,7 +718,28 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   }
   const setImage = (patch: Partial<Pick<ImageCanvasNode, 'rotation' | 'flipX' | 'flipY' | 'opacity'>> & { crop?: ImageCanvasNode['crop'] | null; mask?: ImageCanvasNode['mask'] | null }) => selectedImage && !isNodeLocked(selectedImage) && void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', ...patch } })
   const nodes = useMemo(() => document?.nodes.map(node => effectiveNode(node, interaction, pointer)).filter(node => !node.hidden && !(node.type === 'html' && node.draft)) ?? [], [document, interaction, pointer])
-  const navigationNodes = useMemo(() => document?.nodes.filter(node => !(node.type === 'html' && node.draft)) ?? [], [document])
+  const navigationNodes = useMemo(() => document?.nodes.filter(node => !(node.type === 'html' && node.draft) || agentRunning) ?? [], [agentRunning, document])
+  const minimapActiveNodeIds = useMemo(() => new Set([
+    ...Object.keys(processing ?? {}),
+    ...Object.values(splitting ?? {}).filter(task => task.status === 'running').map(task => task.nodeId),
+    ...(agentRunning ? selection.nodeIds : []),
+    ...(agentRunning ? navigationNodes.filter(node => node.type === 'html' && node.draft).map(node => node.id) : []),
+  ]), [agentRunning, navigationNodes, processing, selection.nodeIds, splitting])
+  const [minimapCompletedNodeIds, setMinimapCompletedNodeIds] = useState<ReadonlySet<string>>(new Set())
+  const previousMinimapActiveNodeIds = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    const previous = previousMinimapActiveNodeIds.current
+    const existing = new Set(navigationNodes.map(node => node.id))
+    setMinimapCompletedNodeIds(current => {
+      const next = minimapActiveNodeIds.size > 0 && previous.size === 0
+        ? new Set<string>()
+        : new Set([...current].filter(nodeId => existing.has(nodeId)))
+      for (const nodeId of minimapActiveNodeIds) next.delete(nodeId)
+      for (const nodeId of previous) if (!minimapActiveNodeIds.has(nodeId) && existing.has(nodeId)) next.add(nodeId)
+      return next.size === current.size && [...next].every(nodeId => current.has(nodeId)) ? current : next
+    })
+    previousMinimapActiveNodeIds.current = new Set(minimapActiveNodeIds)
+  }, [minimapActiveNodeIds, navigationNodes])
   const selectedNodes = nodes.filter(node => selection.nodeIds.includes(node.id))
   const multiSelection = selectedNodes.length > 1
   const compositeNode = selectedNodes.find((node): node is HtmlCanvasNode => node.id === selected && node.type === 'html')
@@ -1082,7 +1103,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
           <span className="design-global-toolbar-divider" />
           <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} />
         </div>
-        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} focusedNodeId={selected} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} />
+        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} focusedNodeId={selected} activeNodeIds={minimapActiveNodeIds} completedNodeIds={minimapCompletedNodeIds} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} />
         {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">拖动框选保留区域</div>}
         {tool === 'erase' && selectedCanvasImage && !interaction && <div className="design-canvas-crop-hint">在图片上涂抹要消除的区域</div>}
         {toolbarNode && layerPanelStyle && <div className={'design-canvas-layer-panel' + (layerPanelOpen ? ' is-open' : '')} style={layerPanelStyle} onPointerDown={event => event.stopPropagation()} onMouseEnter={() => setLayerPanelOpen(true)} onMouseLeave={() => setLayerPanelOpen(false)}>

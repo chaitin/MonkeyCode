@@ -1825,7 +1825,19 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-minimap.is-dragging svg { cursor: grabbing; }
 .design-minimap-node { fill: color-mix(in oklab, var(--foreground) 46%, var(--muted)); stroke: none; }
 .design-minimap-node.is-hover { fill: color-mix(in oklab, var(--foreground) 68%, var(--muted)); }
-.design-minimap-node.is-focused { fill: var(--primary); }
+.design-minimap-node.is-focused,
+.design-minimap-node.is-running { fill: var(--primary); }
+.design-minimap-node.is-completed { fill: var(--primary); stroke: color-mix(in oklab, var(--primary) 58%, white); stroke-width: 1.4; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 3px color-mix(in oklab, var(--primary) 65%, transparent)); }
+.design-minimap-node-radar { fill: none; stroke: var(--primary); stroke-width: 1.5; opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: design-minimap-radar 1.8s ease-out infinite; }
+.design-minimap-node-radar.is-delayed { animation-delay: 0.9s; }
+@keyframes design-minimap-radar {
+  0% { opacity: 0.8; transform: scale(0.9); }
+  75%, 100% { opacity: 0; transform: scale(2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .design-minimap-node-radar { animation: none; opacity: 0.55; transform: scale(1.25); }
+  .design-minimap-node-radar.is-delayed { display: none; }
+}
 .design-minimap-viewport { fill: color-mix(in oklab, var(--background) 28%, transparent); stroke: color-mix(in oklab, var(--foreground) 55%, var(--background)); stroke-width: 1.4; pointer-events: none; }
 .design-canvas-minimap.is-dragging .design-minimap-viewport { stroke: color-mix(in oklab, var(--foreground) 65%, var(--background)); }
 
