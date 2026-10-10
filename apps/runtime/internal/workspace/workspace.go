@@ -112,6 +112,25 @@ func Path(root, input string) (string, error) {
 	return path, nil
 }
 
+// LinkPath 把客户端给的路径（绝对、file: URI 或相对）映射成 /files 能用的、相对工作区的路径。
+// 与 Read/Stat 一致接受 file: URI 与工作区内绝对路径；越界报错。
+func LinkPath(originalCwd, root, input string) (string, error) {
+	mapped := InputPath(originalCwd, root, input)
+	path := mapped
+	if filepath.IsAbs(path) {
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return "", errors.New("invalid_workspace_path")
+		}
+		path = rel
+	}
+	path = filepath.Clean(path)
+	if path == ".." || strings.HasPrefix(path, ".."+string(filepath.Separator)) || filepath.IsAbs(path) {
+		return "", errors.New("invalid_workspace_path")
+	}
+	return filepath.ToSlash(path), nil
+}
+
 // Entry 是目录里的一项。
 type Entry struct {
 	Name string `json:"name"`

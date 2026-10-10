@@ -118,6 +118,10 @@ func (a *App) registerWorkspace() {
 		if err := a.requireSession(id); err != nil {
 			return nil, err
 		}
+		stored, root, err := a.workspaceRoot(id)
+		if err != nil {
+			return nil, err
+		}
 		files, err := a.requireFiles()
 		if err != nil {
 			return nil, err
@@ -127,7 +131,12 @@ func (a *App) registerWorkspace() {
 		if hasTTL {
 			ttl = time.Duration(value * float64(time.Millisecond))
 		}
-		url, err := files.service.Link(id, p["path"].(string), ttl, hasTTL)
+		// 附件在消息里是 file: URI，绝对路径也要能签：先归一到相对工作区的路径，与 read/stat 一致。
+		rel, err := workspace.LinkPath(stored.Cwd, root, p["path"].(string))
+		if err != nil {
+			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		url, err := files.service.Link(id, rel, ttl, hasTTL)
 		if err != nil {
 			return nil, jsonrpc.InvalidParams(err.Error())
 		}

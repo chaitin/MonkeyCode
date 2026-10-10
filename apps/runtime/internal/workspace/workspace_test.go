@@ -107,3 +107,29 @@ func TestStatRejectsOutsidePath(t *testing.T) {
 		t.Fatalf("expected out-of-cwd path rejected, got %+v", info)
 	}
 }
+
+func TestLinkPathNormalizesToRelative(t *testing.T) {
+	root := t.TempDir()
+	relative := ".monkeyai/uploads/attachment-1/1-a.xlsx"
+	rel, err := LinkPath(root, root, relative)
+	if err != nil || rel != relative {
+		t.Fatalf("relative path: %q %v", rel, err)
+	}
+	abs := filepath.Join(root, filepath.FromSlash(relative))
+	rel2, err := LinkPath(root, root, abs)
+	if err != nil || rel2 != relative {
+		t.Fatalf("absolute path: %q %v", rel2, err)
+	}
+	uri := "file://" + filepath.ToSlash(abs)
+	rel3, err := LinkPath(root, root, uri)
+	if err != nil || rel3 != relative {
+		t.Fatalf("file uri: %q %v", rel3, err)
+	}
+}
+
+func TestLinkPathRejectsOutside(t *testing.T) {
+	root := t.TempDir()
+	if _, err := LinkPath(root, root, "../outside.txt"); err == nil {
+		t.Fatal("expected outside path rejected")
+	}
+}
