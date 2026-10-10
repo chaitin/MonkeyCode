@@ -1,4 +1,9 @@
-// Real Electron main process → Go runtime (monkeyai-runtime serve) → bundled engine. All data is temporary.
+/**
+ * [INPUT]: 依赖真实 Electron、Go runtime、引擎与回环控制面替身。
+ * [OUTPUT]: 验证桌面握手、资源配置、工具调用和来源隔离。
+ * [POS]: 桌面资源烟测；所有运行数据使用临时 profile。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
 // 页面一侧：隐藏窗口加载 app://monkeyai，用真实 Chromium 的 WebSocket 连运行时的本机 HTTP 面；外来来源的页面必须被拒。
 import assert from 'node:assert/strict'

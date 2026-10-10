@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 package-config 的输入校验、各平台构建器与资源、图标及签名校验器。
+ * [INPUT]: 依赖 package-config、各平台构建器与文件范围、资源、图标及签名校验器。
  * [OUTPUT]: 提供打包命令与产物验证；校验通过后整理更新目录。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,6 +15,7 @@ import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
 import { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
+import { appContentsProblems } from './package-contents.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 
@@ -55,6 +56,14 @@ export function webPayloadDir(output, target, productName = 'MonkeyAI') {
     ? target.arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked'
     : target.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'
   return join(output, unpacked, 'resources/web')
+}
+
+export function verifyAppContents(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  const problems = appContentsProblems(resources)
+  if (problems.length) throw new Error(`安装包的应用文件范围不正确：\n  ${problems.join('\n  ')}\n请检查各平台 files 的正向白名单；开发缓存不能随安装包分发。`)
+  console.log('[package] 应用文件白名单核对通过')
 }
 
 /** index.html 里引用的根路径资源；vite 的 base 是 '/'，app://monkeyai/ 同样按根解析 */
@@ -171,6 +180,7 @@ async function main() {
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
   prepareNative({ root, ...target })
   for (const command of commands.slice(1)) run(command)
+  verifyAppContents(root, target)
   verifyWebPayload(root, target)
   verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)

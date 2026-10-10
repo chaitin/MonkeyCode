@@ -1,5 +1,5 @@
 # [INPUT]: 依赖桌面构建产物、图标源图、web 资源和各平台运行时二进制。
-# [OUTPUT]: 生成安装包、更新元数据和 monkeyai 系统协议声明。
+# [OUTPUT]: 按应用文件白名单生成安装包、更新元数据和系统协议声明。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 appId: com.chaitin.monkeyai
@@ -12,7 +12,7 @@ directories:
   buildResources: resources
   output: dist
 files:
-  - out/**
+  - &app_output out/**
   # package 入口把目标平台的原生模块准备到 prebuilds，避免带入宿主机的 build/Release。
   - '!node_modules/node-pty/build/**/*'
 asar: true
@@ -68,10 +68,13 @@ npmRebuild: false
 # 与 ${os} 不同，所以分平台写；scripts/package-native.mjs 的 prebuildFilePatterns 与这里保持一致并有测试核对。
 # sharp（@img/*）、@neplex/vectorizer 同理：各平台的原生模块都装在本机，每个目标只留自己那份，
 # 对应 nativeModulePatterns；打包后 nativeModuleProblems 再读产物核对。
+# 平台 files 必须带上正向白名单。只有排除项时，builder 会另建 **/* 匹配器，
+# 把 .cache/dev-electron 中的完整开发包、源码和脚本也收进 app.asar。
 mac:
   icon: resources/icon-mac.png
   category: public.app-category.productivity
   files:
+    - *app_output
     - '!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*'
     - '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*'
@@ -94,6 +97,7 @@ mac:
 win:
   icon: resources/icon.png
   files:
+    - *app_output
     - '!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*'
     - '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(win32-${arch})/**/*'
@@ -107,6 +111,7 @@ nsis:
 linux:
   icon: resources/icon.png
   files:
+    - *app_output
     - '!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*'
     - '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*'

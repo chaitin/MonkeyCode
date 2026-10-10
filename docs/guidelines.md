@@ -10,7 +10,7 @@
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：桌面控制浏览器的技术方案与扩展位置。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口和能力边界。
-- `BUILDING.md`：本地构建准备、引擎版本、macOS 图标兼容检查与发布步骤。
+- `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本、macOS 图标兼容检查与发布步骤。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。

@@ -119,6 +119,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: ^1.4.0
         version: 1.4.0(zod@3.25.76)
+      '@electron/asar':
+        specifier: 3.4.1
+        version: 3.4.1
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0

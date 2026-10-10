@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖原生模块源码、平台二进制头及本机或 Docker 编译环境。
+ * [OUTPUT]: 提供原生模块准备、架构校验与各平台文件排除规则。
+ * [POS]: 打包的原生依赖边界；构建前准备目标模块，构建后核验随包文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'

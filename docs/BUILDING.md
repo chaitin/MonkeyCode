@@ -26,6 +26,16 @@ git submodule update --init --recursive
 
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
+## 安装包文件范围
+
+应用归档只允许 `out/`、生产 `node_modules/` 和 `package.json`。
+Web、运行时二进制和设计专家资源由 `extraResources` 单独复制。
+各平台的 `files` 必须继承同一正向白名单；只有排除项会触发 builder 的 `**/*` 默认匹配，误收整个桌面目录。
+
+本机的 `.cache/dev-electron/` 可以保留多个开发包，不属于发布内容。
+`scripts/package-contents.mjs` 在整理更新目录前读取 ASAR 目录，拒绝缓存、源码、测试脚本和其他应用根文件。
+`pnpm test:package` 使用真实 builder 过滤器覆盖 macOS、Windows、Linux 的两种架构，核对正式代码及原生依赖筛选。
+
 ## 开发版 OAuth 返回
 
 macOS 的 `pnpm dev` 会在 `apps/desktop/.cache/dev-electron/` 准备独立的 `MonkeyAI Dev.app`。启动器保留 Electron 可执行文件名和原有账号名称，因此仍运行开发代码并复用开发账号数据。系统冷启动也会加载当前工程的入口。

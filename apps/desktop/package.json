@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",
+    "@electron/asar": "3.4.1",
     "@electron/fuses": "1.8.0",
     "@monkeyai/capability-kit": "workspace:*",
     "@monkeyai/design-provider": "workspace:*",

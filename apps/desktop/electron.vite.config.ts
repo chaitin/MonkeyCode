@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 electron-vite 与宿主桥、设计能力等工作区包。
+ * [OUTPUT]: 构建 main、preload 和设计能力进程入口。
+ * [POS]: 桌面编译配置；out 产物和独立 Web 产物由 electron-builder 组合。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 
 // 桌面壳只构建 main 与 preload。前端是 apps/web，开发时加载它的 dev server，打包时把它的产物装进 Resources/web。
