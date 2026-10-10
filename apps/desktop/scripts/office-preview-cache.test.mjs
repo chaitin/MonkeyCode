@@ -36,13 +36,16 @@ test('returns a cached temp file only while the fingerprint matches', () => {
   assert.equal(f.module.cacheGet('/b.docx', '10:111'), null)
 })
 
-test('replacing an entry deletes the previous temp file', () => {
+test('replacing an entry keeps the previous temp file until swept past the grace period', () => {
   const f = fixture()
   const first = f.file('first.bin'), second = f.file('second.bin')
   f.module.cachePut('/a.docx', '10:1', first)
   f.module.cachePut('/a.docx', '11:2', second)
-  assert.equal(existsSync(first), false)
+  // 并发的另一次上传可能还在读旧文件，不能立刻删
+  assert.equal(existsSync(first), true)
   assert.equal(f.module.cacheGet('/a.docx', '11:2'), second)
+  f.module.cacheSweep(Date.now() + f.module.CACHE_REPLACE_GRACE_MS + 1)
+  assert.equal(existsSync(first), false)
 })
 
 test('sweep drops entries idle past the TTL and deletes their files', t => {
@@ -77,6 +80,7 @@ test('the LRU cap evicts the least recently used entry', () => {
   for (let i = 0; i < 17; i++) files.push(f.file(`${i}.bin`))
   for (let i = 0; i < 17; i++) f.module.cachePut(`/f${i}.docx`, `${i}:1`, files[i])
   assert.equal(f.module.cacheGet('/f0.docx', '0:1'), null, 'the oldest entry is gone')
+  f.module.cacheSweep(Date.now() + f.module.CACHE_REPLACE_GRACE_MS + 1)
   assert.equal(existsSync(files[0]), false)
   assert.equal(f.module.cacheGet('/f16.docx', '16:1'), files[16])
 })
