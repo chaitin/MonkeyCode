@@ -12,9 +12,6 @@ dist-dev/
 .eslintcache
 coverage/
 
-# Rust 构建产物（vendor/docserver 的 office 预览服务）
-vendor/docserver/**/target/
-
 # 运行时与日志
 *.log
 logs/
