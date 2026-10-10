@@ -7,23 +7,23 @@
 .app-sidebar[data-slot='sidebar-container'] {
   overflow: hidden;
   border-right-width: 0;
-  border-radius: 0 14px 14px 0;
+  border-radius: 0;
   /* 侧栏覆盖整个窗口，标题栏区域留在侧栏内部，和画布一样从窗口顶端开始。 */
   top: 0;
   height: 100svh;
 }
+/* 侧栏与画布之间不画分割线，靠底色和一点点阴影区分 */
 .app-sidebar [data-slot='sidebar-inner'] {
   box-sizing: border-box;
   overflow: hidden;
   padding-top: var(--titlebar-height);
-  border: 1px solid color-mix(in oklab, var(--sidebar-border) 65%, transparent);
-  border-left: 0;
+  border: 0;
   border-radius: 0;
   background: color-mix(in oklab, var(--sidebar) 94%, var(--muted));
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 
-/* 收起态是贴边的窄图标栏，不使用悬浮卡片的圆角和阴影。 */
+/* 收起态是贴边的窄图标栏，不带阴影。 */
 .group[data-collapsible='icon'] .app-sidebar[data-slot='sidebar-container'] {
   overflow: visible;
   border-radius: 0;
@@ -43,7 +43,7 @@
   height: 100svh;
   overflow: hidden;
   border: 0;
-  border-radius: 0 14px 14px 0;
+  border-radius: 0;
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 [data-slot='sidebar'][data-mobile='true'] > [data-slot='sidebar-inner'] {
