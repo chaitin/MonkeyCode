@@ -41,7 +41,8 @@ test('minimap renders radar waves for active nodes and highlights completed node
 
   const running = container.querySelector('[data-minimap-node="running"]')!
   assert.equal(running.getAttribute('data-minimap-state'), 'running')
-  assert.equal(running.querySelectorAll('.design-minimap-node-radar').length, 2)
+  assert.equal(running.querySelectorAll('.design-minimap-node-radar').length, 1)
+  assert.equal(container.querySelector('.design-canvas-minimap svg')?.getAttribute('viewBox'), '0 0 176 132')
   assert.equal(container.querySelector('[data-minimap-node="completed"]')?.getAttribute('data-minimap-state'), 'completed')
   assert.equal(container.querySelector('[data-minimap-node="focused"]')?.getAttribute('data-minimap-state'), 'focused')
 })

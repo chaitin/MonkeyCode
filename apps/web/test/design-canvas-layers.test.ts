@@ -37,7 +37,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
   const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], splits: any[] = []
-  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
+  let navigationProps: any
+  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
     load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
@@ -47,7 +48,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
-    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
     './CropSelection': { CropSelection: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
@@ -62,6 +63,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
+  state.processing.s = { background: true }
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
   assert.deepEqual([...imageToolbar.children].slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
   assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), true)

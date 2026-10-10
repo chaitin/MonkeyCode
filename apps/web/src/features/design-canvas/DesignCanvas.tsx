@@ -719,12 +719,14 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const setImage = (patch: Partial<Pick<ImageCanvasNode, 'rotation' | 'flipX' | 'flipY' | 'opacity'>> & { crop?: ImageCanvasNode['crop'] | null; mask?: ImageCanvasNode['mask'] | null }) => selectedImage && !isNodeLocked(selectedImage) && void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', ...patch } })
   const nodes = useMemo(() => document?.nodes.map(node => effectiveNode(node, interaction, pointer)).filter(node => !node.hidden && !(node.type === 'html' && node.draft)) ?? [], [document, interaction, pointer])
   const navigationNodes = useMemo(() => document?.nodes.filter(node => !(node.type === 'html' && node.draft) || agentRunning) ?? [], [agentRunning, document])
-  const minimapActiveNodeIds = useMemo(() => new Set([
-    ...Object.keys(processing ?? {}),
-    ...Object.values(splitting ?? {}).filter(task => task.status === 'running').map(task => task.nodeId),
-    ...(agentRunning ? selection.nodeIds : []),
-    ...(agentRunning ? navigationNodes.filter(node => node.type === 'html' && node.draft).map(node => node.id) : []),
-  ]), [agentRunning, navigationNodes, processing, selection.nodeIds, splitting])
+  const minimapActiveNodeIds = useMemo(() => {
+    const runningTasks = Object.values(splitting ?? {}).filter(task => task.status === 'running').map(task => task.nodeId)
+    return new Set([
+      ...(runningTasks.length ? runningTasks : Object.keys(processing ?? {})),
+      ...(agentRunning ? selection.nodeIds : []),
+      ...(agentRunning ? navigationNodes.filter(node => node.type === 'html' && node.draft).map(node => node.id) : []),
+    ])
+  }, [agentRunning, navigationNodes, processing, selection.nodeIds, splitting])
   const [minimapCompletedNodeIds, setMinimapCompletedNodeIds] = useState<ReadonlySet<string>>(new Set())
   const previousMinimapActiveNodeIds = useRef<ReadonlySet<string>>(new Set())
   useEffect(() => {
