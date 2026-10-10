@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖发行校验器、临时版本文件和发布说明。
+ * [OUTPUT]: 验证 tag、桌面版本与非空日志的一致性。
+ * [POS]: 发布输入回归；校验过程不改写版本文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

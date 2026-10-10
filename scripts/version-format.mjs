@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖日期、版本字符串与数值比较。
+ * [OUTPUT]: 提供日期版本的解析、校验、生成前缀和比较函数。
+ * [POS]: version 与 verify-release 共用的版本规则，不读写项目文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则。
 // 年两位不能以 0 开头，月日段不补零（9 月 4 日是 904，10 月 4 日是 1004），序号从 1 起。
 

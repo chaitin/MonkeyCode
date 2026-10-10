@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖版本规则、版本命令与临时工作区。
+ * [OUTPUT]: 验证日期合法性、递增顺序与版本文件写入边界。
+ * [POS]: 版本准备回归；无效输入不能修改已有发行版本。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
