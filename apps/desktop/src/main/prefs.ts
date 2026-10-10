@@ -25,6 +25,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
   designChatSide: value => value === 'left' || value === 'right',
+  workspaceChatSide: value => value === 'left' || value === 'right',
   designChatWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 320 && value <= 960,
   // 改过的全局快捷键：动作 ID → 组合键，写法由 host-bridge 统一判定
   shortcuts: value =>

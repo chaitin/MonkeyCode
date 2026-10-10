@@ -21,7 +21,7 @@ export const defaultIds: TranscriptIds = {
 
 function canvasNodeParts(value: unknown): Array<{ type: 'canvas_node' } & CanvasNodeReference> {
   if (!Array.isArray(value)) return []
-  return value.flatMap(node => node && typeof node === 'object' && typeof node.id === 'string' && typeof node.title === 'string' && (node.nodeType === 'image' || node.nodeType === 'html')
+  return value.flatMap(node => node && typeof node === 'object' && typeof node.id === 'string' && typeof node.title === 'string' && (node.nodeType === 'image' || node.nodeType === 'html' || node.nodeType === 'video')
     ? [{ type: 'canvas_node' as const, id: node.id, title: node.title, nodeType: node.nodeType }]
     : [])
 }

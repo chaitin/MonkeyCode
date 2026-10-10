@@ -13,6 +13,8 @@ export interface Prefs {
   sidebarOpen: boolean
   /** 设计会话里对话栏停在画布的哪一侧 */
   designChatSide: DesignChatSide
+  /** 普通任务打开工作区时，对话卡片停在哪一侧 */
+  workspaceChatSide: DesignChatSide
   /** 用户拖动过的设计会话对话栏宽度；未设置时继续使用响应式默认宽度 */
   designChatWidth?: number
   /** 改过的快捷键，动作 ID → 组合键；没改过的动作不出现在这里，用默认值 */
@@ -24,6 +26,7 @@ export const DEFAULT_PREFS: Prefs = {
   locale: 'zh-CN',
   sidebarOpen: true,
   designChatSide: 'right',
+  workspaceChatSide: 'left',
   shortcuts: {},
 }
 
@@ -37,7 +40,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
-    if (key === 'designChatSide' && value !== 'left' && value !== 'right') continue
+    if ((key === 'designChatSide' || key === 'workspaceChatSide') && value !== 'left' && value !== 'right') continue
     // 快捷键的合法性由 resolveHotkeys 兜底（认不出来的当没改过），这里只保证是个字符串字典
     if (key === 'shortcuts') {
       if (value && typeof value === 'object' && !Array.isArray(value)) {

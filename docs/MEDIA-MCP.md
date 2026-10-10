@@ -1,10 +1,10 @@
 # Media MCP 本地调试
 
-当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。Runtime 从服务端模型目录读取第一个图片模型，并统一通过 MonkeyAI 图片网关调用；上游具体模型、网关地址和短期调用凭证不会暴露给 OMA。VTracer 等本地处理工具不读取图片模型配置。
+当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。Runtime 从服务端模型目录分别读取第一个图片模型和视频模型，并统一通过 MonkeyAI 媒体网关调用；上游具体模型、网关地址和短期调用凭证不会暴露给 OMA。VTracer 等本地处理工具不读取媒体模型配置。
 
 ## 配置与启动
 
-图片模型目录、网关地址和调用凭证由 ConfigSync 从服务端同步。客户端不保存 Agnes、Grok 等上游 Provider 的直连地址或密钥，也不提供本地媒体模型选择入口。
+图片与视频模型目录、网关地址和调用凭证由 ConfigSync 从服务端同步。客户端不保存 Agnes、Grok、MiniMax 等上游 Provider 的直连地址或密钥，也不提供本地媒体模型选择入口。
 
 ## 端到端验证
 
@@ -25,6 +25,20 @@ media_generate_image
 ```
 
 生成记录保存在 `.monkeyai/media/records/<id>.json`，不包含凭证。Runtime 将通用的 `size`、`ratio` 参数转换为后端接口的 `quality`、`aspect_ratio`，实际支持范围由服务端图片模型校验。
+
+## 视频生成工具
+
+`media_generate_video` 统一封装 MonkeyAI 的异步视频 API：按需上传工作区参考图，提交任务，轮询至成功，再将同源网关输出下载到 `.monkeyai/media/generated/<id>.mp4` 或 `.webm`。返回值包含 `source_path`、宽高、时长、任务 ID、模型与生成模式；随后把这些字段传给 `canvas_create_video`，视频会复制进当前画布的 `assets/videos/` 并生成可播放的视频节点。
+
+支持模式：
+
+- `text_to_video`：不传参考图。
+- `image_to_video`：传一个 `first_frame`。
+- `last_frame_to_video`：传一个 `last_frame`。
+- `first_last_to_video`：各传一个 `first_frame` 和 `last_frame`。
+- `reference_image_to_video`：传 1–9 个 `reference_image`。
+
+可选参数是 `resolution`、`aspect_ratio` 和 `duration_seconds`。工具只暴露平台统一取值，当前模型是否支持具体模式与组合仍由视频网关校验。参考图仅支持 PNG/JPEG、单张最大 10 MB；输出限制为 MP4/WebM、最大 256 MB。任务默认最多等待 20 分钟。
 
 ## 图片处理工具
 
@@ -53,6 +67,7 @@ Runtime 将长边限制到 2048 像素，拒绝超过 10,000 条路径、超过 
 
 ## 当前边界
 
-- Media MCP 只调用 MonkeyAI 图片网关，不直连 Agnes、Grok 等上游 Provider。
-- Runtime 当前使用服务端模型目录中的第一个图片模型。
-- 尺寸、比例及上游模型能力由后端接口校验。
+- Media MCP 只调用 MonkeyAI 媒体网关，不直连 Agnes、Grok、MiniMax 等上游 Provider。
+- Runtime 当前分别使用服务端模型目录中的第一个图片模型和第一个视频模型。
+- 视频任务是异步协议；MCP 工具轮询期间会发送状态进度，等待终态后才返回本地产物路径，当前不提供取消。
+- 尺寸、比例、时长及上游模型能力由后端接口校验。

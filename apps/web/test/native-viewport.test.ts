@@ -99,6 +99,10 @@ test('native view stays under the browser chrome and clips to a rounded panel co
     assert.equal(covered.radius, 14)
     viewport.getBoundingClientRect = () => new dom.window.DOMRect(197, 97, 400, 400)
     assert.equal(nativeViewportBounds(viewport).radius, 0)
+    panel.className = 'workspace-panel'
+    panel.style.borderRadius = '14px'
+    viewport.getBoundingClientRect = () => new dom.window.DOMRect(9, 98, 798, 509)
+    assert.equal(nativeViewportBounds(viewport).radius, 14, 'workspace cards clip the native view to the same corner')
   } finally {
     if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous)
     else Reflect.deleteProperty(globalThis, 'getComputedStyle')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话、项目、设计选择与当前服务器的品牌状态。
- * [OUTPUT]: 提供 Work 与 Design 新建会话页面。
+ * [OUTPUT]: 提供 Work 与 Design 新建会话页面，并按任务类型展示模板与适用的设计资源。
  * [POS]: 页面组合层；收集初始偏好后交给会话 store 创建并导航。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -173,7 +173,8 @@ export function HomePage() {
               setDesignPrimary(primary)
               setDesignCategory(category)
               if (!styleStillFits) setSelectedStyle(null)
-              setDesign({ designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : 'image', designTypeSource: 'user', initialArtifactType: primary, templateRef: null, styleRef: styleStillFits ? design?.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design?.designSystemRef ?? null : null, mediaModelId: null })
+              if (primary !== 'prototype') setSelectedSystem(null)
+              setDesign({ designType: primary === 'pptx' ? 'slide_deck' : primary === 'prototype' ? 'prototype' : primary === 'video' ? 'video' : 'image', designTypeSource: 'user', initialArtifactType: primary, templateRef: null, styleRef: styleStillFits ? design?.styleRef ?? null : null, designSystemRef: primary === 'prototype' ? design?.designSystemRef ?? null : null, mediaModelId: null })
             }}
           />
         </div>}
@@ -183,8 +184,9 @@ export function HomePage() {
             ref={composer}
             draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
+            appearance={design?.designType === 'video' ? 'video' : 'default'}
             placeholder={designMode ? t('home.designPlaceholder') : undefined}
-            headerSlot={design && designPrimary ? <DesignSelectionChip
+            headerSlot={design && designPrimary && designPrimary !== 'video' ? <DesignSelectionChip
               primary={designPrimary}
               template={selectedTemplate && selectedTemplate.ref.id === design.templateRef?.id ? selectedTemplate : undefined}
               disabled={busy}

@@ -8,8 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai
 import { useSessions } from '@/features/sessions/store'
 import '@/shared/styles/design-task.css'
 
-export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
-export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx'
+export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
+export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
 
 export function DesignTaskPicker({ active, onChange, disabled }: { active: boolean; onChange(active: boolean): void; disabled?: boolean }) {
   const { t } = useTranslation()
@@ -27,8 +27,8 @@ export function DesignSelectionChip({ primary, template, onRemove, disabled }: {
   const { t } = useTranslation()
   return <div className="design-selection-chip">
     <span>
-      <HugeiconsIcon icon={primary === 'poster' || primary === 'image' ? Image02Icon : primary === 'prototype' ? Globe02Icon : primary === 'pptx' ? File01Icon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
-      {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : primary === 'image' ? 'design.imageGeneration' : 'design.logoDesign')}
+      <HugeiconsIcon icon={primary === 'poster' || primary === 'image' ? Image02Icon : primary === 'prototype' ? Globe02Icon : primary === 'pptx' ? File01Icon : primary === 'video' ? VideoAiIcon : PaintBoardIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
+      {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : primary === 'image' ? 'design.imageGeneration' : primary === 'video' ? 'design.videoGeneration' : 'design.logoDesign')}
     </span>
     {template && <span className="design-selection-template" title={template.name}>
       {template.previewUrl && <img src={template.previewUrl} alt="" />}
@@ -84,6 +84,7 @@ const categoryQueries: Record<DesignCategory, { mode: string; category?: string;
   image: { mode: 'image', category: 'products-ecommerce', query: '' },
   prototype: { mode: 'prototype', query: '' },
   pptx: { mode: 'deck', query: '' },
+  video: { mode: 'video', query: '' },
 }
 
 export function useDesignCatalog(designType: DesignType | undefined, category: DesignCategory | undefined) {
@@ -191,7 +192,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
               title={item.description || item.name}
               onClick={() => openDetail(item)}
             >
-              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck'} />
+              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck' || value.designType === 'video'} />
               <span className="design-example-name">{item.name}</span>
             </button>
           })}

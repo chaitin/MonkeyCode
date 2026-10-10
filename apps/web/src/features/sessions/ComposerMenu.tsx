@@ -7,13 +7,14 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 
-export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, picking }: {
+export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, picking, side = 'top' }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
-  onAddFiles(): void
+  onAddFiles?(): void
   /** 在光标处插入 @ 打开文件候选；没有可搜索的工作区时不给这一项 */
   onMention?(close: (focusTarget?: HTMLElement | null) => void): void
   filesDisabled?: boolean
   picking?: boolean
+  side?: 'top' | 'bottom'
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -26,14 +27,14 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, p
       <span className="composer-options-label">{t('composer.actions')}</span>
       {picking ? <Spinner className="size-3" /> : <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.6} className="composer-model-chevron composer-options-chevron" data-open={open || undefined} />}
     </DropdownMenuTrigger>
-    <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
-      <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
+    <DropdownMenuContent side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
+      {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
-      </DropdownMenuItem>
+      </DropdownMenuItem>}
       {onMention && <DropdownMenuItem onClick={() => onMention(close)} title={t('composer.mention.hint')}>
         <HugeiconsIcon icon={AtIcon} size={16} /><span>{t('composer.mention.menuItem')}</span>
       </DropdownMenuItem>}
-      <DropdownMenuSeparator />
+      {(onAddFiles || onMention) && <DropdownMenuSeparator />}
       {children?.(close)}
     </DropdownMenuContent>
   </DropdownMenu>

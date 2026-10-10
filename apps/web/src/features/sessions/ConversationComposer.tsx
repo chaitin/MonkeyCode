@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -26,6 +26,11 @@ import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts
 
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
+
+/** 候选浮层贴着输入区挂：平时浮在整块输入区的上/下方；展开态里输入区就是浮层本身，改锚在工具条上方，免得探出面板被裁掉。 */
+const menuOffset = (placement: { above: boolean; inset?: number }) => placement.inset === undefined
+  ? placement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }
+  : { bottom: `${placement.inset}px` }
 
 export type ComposerActivity = 'preparing' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -67,6 +72,7 @@ interface ComposerProps {
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
   designControls?: ReactNode
+  appearance?: 'default' | 'canvas' | 'video'
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
@@ -109,6 +115,7 @@ function ComposerBody({
   pendingSlot,
   headerSlot,
   designControls,
+  appearance = 'default',
   queueEditingIds,
   queueEventSeq,
   error,
@@ -127,6 +134,7 @@ function ComposerBody({
   const [draggingFiles, setDraggingFiles] = useState(false)
   const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const inFlight = useRef(false)
   const beginningEdit = useRef(false)
   const acceptedEdit = useRef<string | undefined>(undefined)
@@ -139,7 +147,7 @@ function ComposerBody({
   const [focused, setFocused] = useState(false)
   const [dismissedSlash, setDismissedSlash] = useState<string | null>(null)
   const [activeSkill, setActiveSkill] = useState(0)
-  const [skillPlacement, setSkillPlacement] = useState({ above: true, height: 280 })
+  const [skillPlacement, setSkillPlacement] = useState<{ above: boolean; height: number; inset?: number }>({ above: true, height: 280 })
   const query = slashQuery(draft.text, caret, selectionEnd)
   const queryKey = query ? `${query.start}:${query.query}` : null
   const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
@@ -162,6 +170,19 @@ function ComposerBody({
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
   }, [error, draftKey])
+  // 展开态是浮层：Escape 或点遮罩收起，展开后把光标送回输入框。
+  useEffect(() => {
+    if (!expanded) return
+    input.current?.focus()
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      // 浮层里的技能/文件菜单自己吃 Escape，不能连输入框一起收起来
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if ((event.target as Element | null)?.closest?.('[role="menu"], [role="listbox"]')) return
+      setExpanded(false)
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [expanded])
   const resetDrag = () => {
     dragDepth.current = 0
     setDraggingFiles(false)
@@ -275,12 +296,22 @@ function ComposerBody({
   useLayoutEffect(() => {
     if (!suggestionsOpen || !input.current) return
     const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
+    const menuHeight = (space: number) => Math.max(40, Math.min(280, space))
     const measure = () => {
       const rect = surface.getBoundingClientRect()
+      const toolbar = surface.querySelector('.composer-toolbar')
+      const toolbarTop = toolbar ? toolbar.getBoundingClientRect().top : rect.bottom
+      // 展开态里输入区就是整块浮层，候选挂到输入区外面会被面板裁掉；改成锚在工具条上方，高度也只按这段距离收。
+      if (expanded) {
+        const inset = Math.round(rect.bottom - toolbarTop + 8)
+        const height = menuHeight(toolbarTop - rect.top - 12)
+        setSkillPlacement(previous => previous.above && previous.inset === inset && previous.height === height ? previous : { above: true, height, inset })
+        return
+      }
       const above = Math.max(0, rect.top - 12), below = Math.max(0, window.innerHeight - rect.bottom - 12)
       const onTop = above >= 180 || above >= below
-      const height = Math.max(40, Math.min(280, onTop ? above : below))
-      setSkillPlacement(previous => previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
+      const height = menuHeight(onTop ? above : below)
+      setSkillPlacement(previous => !previous.inset && previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
     }
     measure()
     window.addEventListener('resize', measure)
@@ -288,7 +319,7 @@ function ComposerBody({
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     resize?.observe(surface)
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
-  }, [suggestionsOpen])
+  }, [suggestionsOpen, expanded])
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
@@ -459,6 +490,7 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
+  const canvasLayout = Boolean(newSession || appearance !== 'default')
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
@@ -550,7 +582,7 @@ function ComposerBody({
   const activeWork = currentActivity === 'preparing' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
 
   return (
-    <div className="conversation-composer" data-new-session={newSession || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
@@ -561,13 +593,17 @@ function ComposerBody({
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
         </Button>}
       </div>}
+      {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
       <div className="composer-frame">
+        <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
+          <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+        </Button>
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
-            loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+            loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
             activeIndex={selectedMention} onActiveChange={setActiveMention} onChoose={chooseMention} onRetry={() => mentionSearch.current?.retry()}
-            style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+            style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {draggingFiles && (
             <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
               <HugeiconsIcon icon={Attachment01Icon} size={20} />
@@ -616,13 +652,13 @@ function ComposerBody({
               {visibleFiles.length > 0 && (
                 <ul className="composer-attachments" aria-label={t('composer.attachments')}>
                   {visibleFiles.map((file) => (
-                    <li key={file.uri} className="composer-file" title={file.name}>
-                      {/* 图片不预读：点文件名才读取并放大。排队的附件已在工作区里经会话读，未发送的还在原位由宿主读 */}
+                    <li key={file.uri} className={isImageFile(file.name) && (file.queued ? sessionId : true) ? 'composer-file composer-file-image' : 'composer-file'} title={file.name}>
+                      {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
                       {isImageFile(file.name) && (file.queued ? sessionId : true)
-                        ? <AttachmentImage variant="chip" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name}>
-                            <HugeiconsIcon icon={Image01Icon} size={16} strokeWidth={1.6} />
+                        ? <>
+                            <AttachmentImage variant="thumb" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name} />
                             <span className="composer-file-name">{file.name}</span>
-                          </AttachmentImage>
+                          </>
                         : <>
                             <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
                             <span className="composer-file-name">{file.name}</span>
@@ -632,6 +668,7 @@ function ComposerBody({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
+                        className="composer-file-remove"
                         aria-label={t('composer.removeAttachment', { name: file.name })}
                         disabled={Boolean(draft.editing && submitting)}
                         onClick={() => {
@@ -650,7 +687,23 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              <ComposerMenu onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}
+              {canvasLayout && <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                className="composer-tool composer-attachment"
+                aria-label={t('composer.addAttachment')}
+                title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
+                disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                onClick={() => void pickFiles()}
+              >
+                {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
+              </Button>}
+              <ComposerMenu
+                side="top"
+                onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
+                filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                picking={canvasLayout ? undefined : picking}
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>

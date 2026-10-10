@@ -31,6 +31,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object(session, ['sessionId']) },
   { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点', inputSchema: object({ ...session, name: { type: 'string' }, dataUrl: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'name', 'dataUrl', 'x', 'y']) },
   { name: 'canvas_create_image', description: '在用户指定的位置创建空白图片容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_create_video', description: '在用户指定的位置创建空白视频容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
   { name: 'canvas_create_html', description: '在用户指定的位置创建可编辑的 HTML 容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
   { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
@@ -173,6 +174,12 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_create_image: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const result = await canvas.createBlankImage(sessionId, { x: Number(args.x), y: Number(args.y) })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: [result.node.id] }
+    },
+    canvas_create_video: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      const result = await canvas.createBlankVideo(sessionId, { x: Number(args.x), y: Number(args.y) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },

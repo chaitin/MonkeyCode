@@ -77,6 +77,18 @@ test('image tools expose exactly the image gateway request parameters', () => {
   assert.deepEqual(parameters.properties.count.enum, [1])
 })
 
+test('video tool exposes the platform modes, references, and normalized parameters', () => {
+  const generate = MEDIA_TOOLS.find(tool => tool.name === 'media_generate_video')!
+  assert.deepEqual(generate.inputSchema.required, ['prompt', 'mode'])
+  assert.deepEqual((generate.inputSchema.properties?.mode as Record<string, any>).enum, ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video'])
+  const references = generate.inputSchema.properties?.references as Record<string, any>
+  assert.equal(references.maxItems, 9)
+  assert.deepEqual(references.items.properties.role.enum, ['first_frame', 'last_frame', 'reference_image'])
+  const parameters = generate.inputSchema.properties?.parameters as Record<string, any>
+  assert.equal(parameters.additionalProperties, false)
+  assert.deepEqual(Object.keys(parameters.properties), ['resolution', 'aspect_ratio', 'duration_seconds'])
+})
+
 test('verbatim user-prompt tool sends session-owned text to the image provider', async t => {
   const f = await fixture()
   const original = '极简猴子头像 Logo，纯黑背景；白色圆环大眼，黑色圆瞳。'

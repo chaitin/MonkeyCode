@@ -114,8 +114,6 @@ const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widg
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
 const { SessionControls } = load(resolve(source, 'widgets/session-controls/SessionControls.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
-  mode: props.mode ?? 'auto', modeDisabled: props.modeDisabled, filesDisabled: props.filesDisabled,
-  onAddFiles: () => props.onAddFiles?.(), onModeChange: (mode: string) => props.onModeChange?.(mode),
   children: (close: () => void) => React.createElement(CapabilityItems, { ...props, onCloseMenu: close }),
 })
 
@@ -596,6 +594,26 @@ function activeSubmenu(): HTMLElement | null {
   return document.querySelector('.capability-submenu[data-open]')
 }
 
+test('composer actions preserve attachment and file reference entries', async t => {
+  const calls: string[] = []
+  const view = await mount(t, ComposerMenu, {}, {
+    onAddFiles: () => calls.push('attachment'),
+    onMention: (close: () => void) => { calls.push('mention'); close() },
+  })
+
+  await click(button('composer.actions', view))
+  let menu = document.querySelector('.composer-options-menu')!
+  assert.match(menu.textContent!, /composer.addAttachment/)
+  assert.match(menu.textContent!, /composer.mention.menuItem/)
+  await click(button('composer.addAttachment', menu))
+  assert.deepEqual(calls, ['attachment'])
+
+  await click(button('composer.actions', view))
+  menu = document.querySelector('.composer-options-menu')!
+  await click(button('composer.mention.menuItem', menu))
+  assert.deepEqual(calls, ['attachment', 'mention'])
+})
+
 test('rules menu replaces permissions, keeps required rules automatic and saves the rest per conversation', async t => {
   const { catalog, state } = capabilityFixture()
   catalog.resourceRules = [
@@ -609,12 +627,11 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
       calls.push([id, rule, enabled])
       settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, enabled: { ...state.preferences.enabled, [rule]: enabled } } } } })
     },
-  }, { sessionId: 'session', onManage: () => {}, onAddFiles: () => calls.push('files') })
+  }, { sessionId: 'session', onManage: () => {} })
   await click(button('composer.actions', view))
   const main = document.querySelector('.composer-options-menu')!
-  assert.doesNotMatch(main.textContent!, /composer.permissions/)
-  await click(button('composer.addAttachment', main))
-  assert.deepEqual(calls, ['files'])
+  assert.doesNotMatch(main.textContent!, /composer.permissions|composer.addAttachment/)
+  await click(button('composer.actions', view))
   await openCapabilities(view, 'rules')
   const menu = activeSubmenu()!
   assert.match(menu.textContent!, /Team language/)
@@ -625,11 +642,11 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
   assert.deepEqual([...choices].map(choice => [choice.textContent!.includes('Team tone'), choice.getAttribute('aria-checked')]),
     [[true, 'true'], [false, 'false']], 'a team rule the server leaves optional starts on and stays switchable')
   await click(choices[0] as HTMLElement)
-  assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false]])
+  assert.deepEqual(calls, [['session', 'rule/server/optional', false]])
   const remaining = activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal([...remaining].find(item => item.textContent!.includes('Team tone'))!.getAttribute('aria-checked'), 'false')
   await click([...remaining].find(item => item.textContent!.includes('My writing style'))! as HTMLElement)
-  assert.deepEqual(calls, ['files', ['session', 'rule/server/optional', false], ['session', 'rule/server/personal', true]])
+  assert.deepEqual(calls, [['session', 'rule/server/optional', false], ['session', 'rule/server/personal', true]])
   assert.equal(activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')[0].getAttribute('aria-checked'), 'true', 'the selected personal rule is first without an ownership group')
 })
 

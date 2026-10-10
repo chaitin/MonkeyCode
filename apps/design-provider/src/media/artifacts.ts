@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { GeneratedMediaArtifact, MediaSource, SaveMediaArtifactInput } from './types.ts'
 import type { DesignSessions } from '../sessions.ts'
 
-// 媒体产物落在设计会话工作区的 .monkeyai/media：图片在 generated/，生成记录在 records/。读源图只读工作区内的普通文件。
+// 媒体产物落在设计会话工作区的 .monkeyai/media：图片和视频在 generated/，生成记录在 records/。读参考图只读工作区内的普通文件。
 export class MediaArtifactStore {
   private readonly sessions: DesignSessions
 
@@ -21,10 +21,10 @@ export class MediaArtifactStore {
     const records = safeDirectory(media, 'records')
     const extension = extensionFor(input.mimeType)
     const id = randomUUID()
-    const imagePath = join(generated, `${id}.${extension}`)
-    atomicWrite(imagePath, input.data)
-    atomicWrite(join(records, `${id}.json`), Buffer.from(JSON.stringify({ schemaVersion: 1, id, model: input.model, prompt: input.prompt, ...(input.revisedPrompt ? { revisedPrompt: input.revisedPrompt } : {}), mimeType: input.mimeType, bytes: input.data.length, createdAt: Date.now() }, null, 2) + '\n'))
-    const sourcePath = relative(workspace, imagePath).split(sep).join('/')
+    const artifactPath = join(generated, `${id}.${extension}`)
+    atomicWrite(artifactPath, input.data)
+    atomicWrite(join(records, `${id}.json`), Buffer.from(JSON.stringify({ schemaVersion: 1, id, model: input.model, prompt: input.prompt, ...(input.revisedPrompt ? { revisedPrompt: input.revisedPrompt } : {}), ...(input.metadata ? { metadata: input.metadata } : {}), mimeType: input.mimeType, bytes: input.data.length, createdAt: Date.now() }, null, 2) + '\n'))
+    const sourcePath = relative(workspace, artifactPath).split(sep).join('/')
     return { sourcePath, mimeType: input.mimeType, size: input.data.length }
   }
 
@@ -65,12 +65,14 @@ function safeDirectory(parent: string, name: string): string {
   return path
 }
 
-function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'svg' {
+function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'svg' | 'mp4' | 'webm' {
   if (mimeType === 'image/png') return 'png'
   if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') return 'jpg'
   if (mimeType === 'image/webp') return 'webp'
   if (mimeType === 'image/svg+xml') return 'svg'
-  throw new Error('unsupported_generated_image_type')
+  if (mimeType === 'video/mp4') return 'mp4'
+  if (mimeType === 'video/webm') return 'webm'
+  throw new Error('unsupported_generated_media_type')
 }
 
 function atomicWrite(path: string, data: Buffer): void {

@@ -156,3 +156,43 @@ test('a resync retries a canvas that failed to load and leaves unread canvases t
   assert.deepEqual(store.getState().documents.s.nodes.map((item: CanvasNode) => item.id), ['a'])
   assert.equal(store.getState().errors.s, undefined)
 })
+
+test('rapid canvas moves stay optimistic and commit in pointer-release order', async () => {
+  let authoritative = canvas(['a'], 1)
+  const releases: Array<() => void> = []
+  const calls: unknown[] = []
+  let store: ReturnType<typeof canvasStore>
+  store = canvasStore(async (tool, args) => {
+    if (tool === 'canvas_get') return { document: authoritative }
+    assert.equal(tool, 'canvas_apply')
+    calls.push(args.operation)
+    await new Promise<void>(resolve => releases.push(resolve))
+    const operations = args.operation.type === 'node.batch' ? args.operation.operations : [args.operation]
+    const move = operations.find((operation: any) => operation.type === 'node.move')
+    authoritative = {
+      ...authoritative,
+      nodes: authoritative.nodes.map(item => item.id === move.nodeId ? { ...item, x: move.x, y: move.y } : item),
+      updatedAt: authoritative.updatedAt + 1,
+    }
+    store.getState().changed({ sessionId: 's', canvasId: authoritative.id, operation: args.operation, document: authoritative })
+    return { document: authoritative }
+  })
+  store.getState().changed({ sessionId: 's', canvasId: authoritative.id, operation: { type: 'node.create', node: node('a') }, document: authoritative })
+
+  const first = store.getState().apply('s', { type: 'node.batch', operations: [{ type: 'node.move', nodeId: 'a', x: 100, y: 20 }] })
+  const second = store.getState().apply('s', { type: 'node.batch', operations: [{ type: 'node.move', nodeId: 'a', x: 200, y: 40 }] })
+  assert.deepEqual([store.getState().documents.s.nodes[0]?.x, store.getState().documents.s.nodes[0]?.y], [200, 40], '松手位置立即留在画布上，不回跳旧坐标')
+  await settle()
+  assert.equal(calls.length, 1, '同一画布的写入按用户操作顺序提交')
+
+  releases.shift()?.()
+  await first
+  assert.deepEqual([store.getState().documents.s.nodes[0]?.x, store.getState().documents.s.nodes[0]?.y], [200, 40], '前一次响应和通知不能覆盖后一次拖动预览')
+  await settle()
+  assert.equal(calls.length, 2)
+
+  releases.shift()?.()
+  await second
+  assert.deepEqual([store.getState().documents.s.nodes[0]?.x, store.getState().documents.s.nodes[0]?.y], [200, 40])
+  assert.deepEqual([authoritative.nodes[0]?.x, authoritative.nodes[0]?.y], [200, 40])
+})

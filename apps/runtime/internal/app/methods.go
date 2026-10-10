@@ -782,6 +782,38 @@ func (a *App) registerConfig() {
 		}
 		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "headers": headers}, nil
 	})
+	a.withParams("_monkeyai/gateway/video-model", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "capability_only"}}
+		}
+		if a.configSync == nil {
+			return nil, nil
+		}
+		model := a.configSync.VideoModel()
+		gateway := a.configSync.Gateway()
+		key := a.configSync.Key()
+		if model == nil || gateway == nil || key == nil {
+			_ = a.configSync.Refresh(ctx)
+			model, gateway, key = a.configSync.VideoModel(), a.configSync.Gateway(), a.configSync.Key()
+		}
+		if model == nil || gateway == nil || key == nil {
+			return nil, nil
+		}
+		headers := map[string]string{}
+		if id, _ := p["sessionId"].(string); id != "" {
+			info, err := a.store.Get(id)
+			if err != nil || info == nil {
+				return nil, jsonrpc.ResourceNotFound(id)
+			}
+			if a.reporting.Enabled() && a.reporting.Enrolled(id) {
+				headers["X-MAI-Session-ID"] = id
+				if info.Parent != nil {
+					headers["X-MAI-Parent-Session-ID"] = info.Parent.SessionID
+				}
+			}
+		}
+		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "headers": headers}, nil
+	})
 	a.withParams("_monkeyai/capabilities/register", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		manifest, err := capability.Parse(p["manifest"])
 		if err != nil {

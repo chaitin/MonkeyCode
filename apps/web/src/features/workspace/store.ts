@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
 export type BrowserBackend = 'personal' | 'embedded'
@@ -31,6 +32,8 @@ export const useWorkspacePanel = create<{
   views: Record<string, WorkspaceView>
   show(scope: WorkspaceScope, tab?: WorkspaceTab): void
   close(): void
+  /** 切回会话时恢复上次是否打开，不改写别的会话已经记住的开关。 */
+  restore(scope: WorkspaceScope): void
   selectFile(scope: WorkspaceScope, file: FileSelection): void
   fileMode(scope: WorkspaceScope, mode: FileMode): void
   fileList(scope: WorkspaceScope): void
@@ -39,14 +42,31 @@ export const useWorkspacePanel = create<{
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
-  const update = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
-    set((state) => ({ visible: true, scope, views: { ...state.views, [key(scope)]: { ...EMPTY_WORKSPACE, ...state.views[key(scope)], ...change } } }))
+  const update = (scope: WorkspaceScope, change: Partial<WorkspaceView>) => {
+    const next = { ...EMPTY_WORKSPACE, ...get().views[key(scope)], ...change }
+    set((state) => ({ visible: true, scope, views: { ...state.views, [key(scope)]: next } }))
+    writeSessionUiState(scope.sessionId, { workspaceOpen: true, workspaceTab: next.tab, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) })
+  }
   return {
     visible: false,
     scope: null,
     views: {},
     show: (scope, tab) => update(scope, tab ? { tab } : {}),
-    close: () => set({ visible: false }),
+    close: () => {
+      const scope = get().scope
+      set({ visible: false })
+      if (scope) writeSessionUiState(scope.sessionId, { workspaceOpen: false })
+    },
+    restore: (scope) => {
+      const saved = readSessionUiState(scope.sessionId)
+      if (!saved.workspaceOpen) {
+        if (get().scope?.sessionId !== scope.sessionId) set({ visible: false })
+        return
+      }
+      const existing = get().views[key(scope)]
+      update(scope, { ...(existing?.tab ? {} : saved.workspaceTab ? { tab: saved.workspaceTab } : {}), ...(existing?.browserBackend ? {} : saved.browserBackend ? { browserBackend: saved.browserBackend } : {}) })
+      if (!existing?.navigation && saved.workspaceTab === 'browser' && saved.browserBackend === 'embedded' && saved.browserUrl) get().browse(scope, saved.browserUrl)
+    },
     selectFile: (scope, file) => {
       const tab = file.source === 'workspace' ? 'files' : 'changes'
       update(scope, { tab, [tab]: file, ...(file.source === 'workspace' ? {} : { changesSource: file.source }) })

@@ -29,6 +29,7 @@ test('every client→runtime method in the table answers, and rejects malformed 
     table[method] = { notObject, empty }
   }
   table['_monkeyai/gateway/image-model as a capability'] = await outcome(capability, '_monkeyai/gateway/image-model', {})
+  table['_monkeyai/gateway/video-model as a capability'] = await outcome(capability, '_monkeyai/gateway/video-model', {})
   table['unknown _monkeyai method'] = await outcome(page, '_monkeyai/not/a/method', {})
   expectGolden('conformance', n.value(table))
 })

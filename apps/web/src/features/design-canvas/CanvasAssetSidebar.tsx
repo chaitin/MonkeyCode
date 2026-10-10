@@ -50,10 +50,10 @@ export interface CanvasLayerItem {
 /** 画布图层，从上到下。每个节点单独一行，顺序就是叠放顺序。 */
 export function canvasLayers(nodes: CanvasNode[], designPath: string, lockedIds: ReadonlySet<string> = new Set()): CanvasLayerItem[] {
   return [...nodes].sort((a, b) => b.zIndex - a.zIndex).map(node => {
-    const relative = node.type === 'html' ? node.entry : node.source
+    const relative = node.type === 'html' ? node.entry : node.type === 'image' ? node.source : node.source ?? ''
     return {
       id: node.id,
-      name: node.title || fileName(relative) || (node.type === 'html' ? '文字容器' : '图片容器'),
+      name: node.title || fileName(relative) || (node.type === 'html' ? '文字容器' : node.type === 'video' ? '视频容器' : '图片容器'),
       path: relative ? `${designPath}/${relative}` : '',
       image: node.type === 'image' || IMAGE_FILE.test(relative),
       locked: lockedIds.has(node.id),

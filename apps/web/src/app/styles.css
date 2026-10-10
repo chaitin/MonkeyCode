@@ -40,11 +40,158 @@
   padding-top: var(--titlebar-height);
 }
 .app-viewport {
+  isolation: isolate;
   height: calc(100svh - var(--titlebar-height));
 }
 
 .chat-page {
   container-type: inline-size;
+}
+
+/* 普通任务打开工作区时，对话和工作区是两张圆角卡片，中间留出画布同款间隙。
+   未打开时槽位不生成盒子，避免把分栏从侧栏内容区里拆出去。 */
+.workspace-stage-slot {
+  display: contents;
+}
+
+.workspace-stage {
+  --workspace-panel-radius: 14px;
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  /* 左侧紧贴收起的导航栏；导航图标到卡片的留白只由导航栏自身提供，避免视觉上右边比左边多 8px。 */
+  padding: 8px 8px 8px 0;
+  background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
+}
+
+.workspace-stage.is-chat-right > [data-group] > #workspace { order: 0; }
+.workspace-stage.is-chat-right > [data-group] > .workspace-stage-gap { order: 1; }
+.workspace-stage.is-chat-right > [data-group] > #conversation { order: 2; }
+
+.workspace-stage.is-docking::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  bottom: 8px;
+  width: var(--workspace-chat-dock-preview-width, 40%);
+  border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
+  border-radius: var(--workspace-panel-radius);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  pointer-events: none;
+}
+
+.workspace-stage.is-docking[data-dock-preview='left']::after { left: 0; }
+.workspace-stage.is-docking[data-dock-preview='right']::after { right: 8px; }
+
+.workspace-stage > [data-group] {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.workspace-stage-card {
+  position: relative;
+}
+
+.workspace-stage-card,
+.workspace-stage .workspace-panel {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
+  border-radius: var(--workspace-panel-radius);
+  background: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -20px rgb(0 0 0 / 0.28);
+}
+
+.workspace-stage .workspace-panel {
+  height: 100%;
+}
+
+/* 对话栏里的输入框展开成浮层时，对话栏要压在另一侧的工作区卡片之上：两张卡片同级时按绘制顺序，
+   工作区在后就会盖掉浮层的一半（对话栏停靠左侧，或停靠右侧但浮层探到工作区下面时都可能遇到）。 */
+.workspace-stage:has(.conversation-composer[data-expanded]) > [data-group] > #conversation {
+  z-index: 2;
+}
+
+.workspace-stage .chat-page > [data-slot='page-header'] {
+  margin: 0;
+  padding-left: 56px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 0;
+  background: var(--background);
+}
+
+.workspace-chat-dock {
+  position: absolute;
+  z-index: 8;
+  top: 10px;
+  left: 10px;
+  width: 32px;
+  height: 32px;
+}
+
+.workspace-chat-dock-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--background) 96%, white);
+  color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
+  cursor: grab;
+  touch-action: none;
+}
+
+.workspace-chat-dock-handle:hover,
+.workspace-chat-dock-handle.is-dragging {
+  color: var(--foreground);
+}
+
+.workspace-chat-dock-handle.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.16);
+}
+
+.workspace-chat-dock-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+body.is-chat-dragging .workspace-stage-gap {
+  width: 0;
+}
+
+.workspace-stage-gap {
+  position: relative;
+  flex: none;
+  width: 8px;
+  background: transparent;
+}
+
+.workspace-stage-gap::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 2px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.workspace-stage-gap:hover::after,
+.workspace-stage-gap[data-separator='active']::after,
+.workspace-stage-gap[data-resize-handle-active]::after {
+  opacity: 0.75;
 }
 
 .design-chat-page {

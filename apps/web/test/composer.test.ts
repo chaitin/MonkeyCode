@@ -18,6 +18,7 @@ new Function('require', 'exports', 'module', skillCode)((name: string) => name =
 const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
+const composerCss = readFileSync(new URL('../src/features/sessions/composer.css', import.meta.url), 'utf8')
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 // @ 搜索有 100ms 防抖，等它发出请求并拿到结果
 const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
@@ -151,16 +152,16 @@ function fixture() {
             .find((node) => node.type === 'textarea')
             .props.onChange({ target: { value: text, selectionStart: text.length, selectionEnd: text.length } }),
         button: (label: string) => {
-          if (label === 'composer.addAttachment') {
-            const menu = nodes().find(node => node.type === 'ComposerMenu')
-            return { props: { onClick: menu.props.onAddFiles, disabled: menu.props.filesDisabled } }
-          }
-          return nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label)
+          const rendered = nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label)
+          if (rendered || label !== 'composer.addAttachment') return rendered
+          const menu = nodes().find(node => node.type === 'ComposerMenu')
+          return { props: { onClick: menu.props.onAddFiles, disabled: menu.props.filesDisabled } }
         },
         filenames: () =>
           nodes()
             .filter((node) => node.props.className === 'composer-file-name')
             .map((node) => node.props.children),
+        attachmentImages: () => nodes().filter((node) => node.type === 'AttachmentImage'),
         key: (options: Record<string, unknown> = {}) => {
           let prevented = false
           nodes()
@@ -194,6 +195,47 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
+test('image attachments match the add control without visible metadata', () => {
+  assert.match(composerCss, /\.composer-file-image\s*\{[^}]*width:\s*var\(--composer-attachment-size, 36px\)[^}]*height:\s*var\(--composer-attachment-size, 36px\)/s)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-size\s*\{\s*display:\s*none/)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-remove\s*\{[^}]*top:\s*2px[^}]*right:\s*2px[^}]*width:\s*16px[^}]*height:\s*16px/s)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-attachments\s*\{\s*padding:\s*16px 56px 0 64px/)
+})
+
+test('canvas attachment is compact and aligned to the text inset', () => {
+  assert.match(composerCss, /--composer-attachment-size:\s*36px/)
+  assert.match(composerCss, /left:\s*var\(--composer-canvas-inset\)/)
+  assert.match(composerCss, /padding:\s*calc\(var\(--composer-canvas-inset\) \+ var\(--composer-attachment-size\) \+ 12px\) var\(--composer-canvas-inset\)/)
+  assert.match(composerCss, /\[data-canvas-layout\]:has\(\.composer-attachments\) \.composer-input\s*\{\s*padding-top:\s*var\(--composer-canvas-inset\)/)
+  const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
+})
+
+test('canvas composers do not clip file and skill suggestions', () => {
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-frame\s*\{[^}]*overflow:\s*visible/s)
+  assert.match(composerCss, /\[data-expanded\] \.composer-frame\s*\{[^}]*overflow:\s*hidden/s)
+})
+
+test('composer actions and hints share the input text inset', () => {
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*padding-left:\s*0/)
+  assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-canvas-inset\) 8px/)
+})
+
+test('expand control stays in the top-right of every composer', () => {
+  const expand = composerCss.match(/\.composer-expand\s*\{[^}]*\}/s)
+  assert.ok(expand)
+  assert.match(expand[0], /position:\s*absolute/)
+  assert.match(expand[0], /top:\s*8px/)
+  assert.match(expand[0], /right:\s*8px/)
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-expand\s*\{[^}]*position:\s*absolute/s)
+})
+
+test('canvas composers keep the labeled more-actions trigger at every width', () => {
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-options-(?:icon|label|chevron)/)
+  assert.match(composerCss, /\.conversation-composer:not\(\[data-canvas-layout\]\) \.composer-options-label/)
+})
+
 test('composer activity follows running and approval states while preserving the next draft', () => {
   const composer = fixture().mount('activity', { running: true })
   composer.text('Next message')
@@ -203,6 +245,42 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.input().props.value, 'Next message')
   Object.assign(composer.props, { running: false, activity: undefined })
   assert.equal(composer.activity(), undefined)
+})
+
+test('all composer variants preserve actions while new tasks and design promote attachments', () => {
+  const f = fixture()
+  const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
+      const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      const menu = composer.find('ComposerMenu')[0]
+      const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
+      const promotesAttachments = newSession || appearance !== 'default'
+      assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
+      assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
+      assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
+      assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
+      const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
+      assert.equal(Boolean(root.props['data-canvas-layout']), promotesAttachments)
+      assert.equal(composer.inputs().length, 1)
+      assert.equal(composer.mainButtons().length, 1)
+      assert.ok(composer.button('composer.expandInput'), `${appearance} newSession=${newSession} 也要有展开入口`)
+    }
+  }
+
+  // 四种变体都能展开成浮层：按钮换成收起、出现遮罩，点遮罩就收回去。
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
+      const composer = f.mount(`expanded-${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      composer.button('composer.expandInput').props.onClick()
+      assert.ok(composer.button('composer.collapseInput'), `${appearance} newSession=${newSession} 展开后按钮换成收起`)
+      const scrim = () => composer.find('div').find((node: any) => node.props.className === 'composer-scrim')
+      assert.ok(scrim(), `${appearance} newSession=${newSession} 展开后要有可以点走的遮罩`)
+      scrim().props.onClick()
+      assert.ok(composer.button('composer.expandInput'))
+      assert.equal(scrim(), undefined)
+    }
+  }
 })
 
 test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', async () => {
@@ -427,6 +505,11 @@ test('file drops merge path metadata with existing attachments, preserve text, a
   assert.equal(composer.dragging(), undefined)
   assert.deepEqual(f.drops, [nativeFiles])
   assert.deepEqual(composer.filenames(), [first.name, second.name])
+  assert.deepEqual(composer.attachmentImages().map(image => image.props), [{
+    variant: 'thumb',
+    source: { kind: 'host', uri: first.uri },
+    name: first.name,
+  }], 'images render as thumbnails before the message is sent')
   assert.equal(composer.input().props.value, 'Existing draft')
   assert.deepEqual(sent, [])
   composer.button('session.send').props.onClick()
@@ -840,14 +923,16 @@ test('the context ring opens a menu with the compaction action when a session ca
   assert.equal(elements(plain.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem'), undefined, 'new conversations have no compaction menu')
 })
 
-test('image attachments open a viewer from their chip: new files are read through the host and queued ones through the session', async () => {
+test('image attachments show thumbnails before sending: new files are read through the host and queued ones through the session', async () => {
   const f = fixture()
   f.files([{ name: 'shot.png', uri: 'file:///tmp/shot.png', size: 10 }, { name: 'notes.md', uri: 'file:///tmp/notes.md', size: 5 }])
   const composer = f.mount('images', { sessionId: 's1' })
   composer.button('composer.addAttachment').props.onClick()
   await tick()
   assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
-  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'chip', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become clickable, read by the host when opened')
+  assert.equal(composer.find('li').find((node) => node.props.title === 'shot.png').props.className, 'composer-file composer-file-image')
+  assert.equal(composer.find('li').find((node) => node.props.title === 'notes.md').props.className, 'composer-file')
+  assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'thumb', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become thumbnails, read by the host when visible')
   const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
   await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
   assert.deepEqual(editing.filenames(), ['a.png', 'b.txt'])

@@ -316,7 +316,7 @@ export default {
   },
   mode: { auto: '部分信任', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {
-    actions: '更多操作', backToActions: '返回操作菜单',
+    actions: '更多操作', backToActions: '返回操作菜单', expandInput: '展开输入框', collapseInput: '收起输入框',
     activity: {
       preparing: '正在准备会话…',
       submitting: '正在发送…',

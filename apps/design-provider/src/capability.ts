@@ -49,7 +49,7 @@ export interface DesignCapabilityOptions {
   /** runtime 的本机 HTTP 面；截图经它的 /cap 调渲染能力 */
   endpoint(): RuntimeEndpoint | null
   log(line: string): void
-  /** 测试替身：生图请求 */
+  /** 测试替身：媒体网关请求 */
   fetch?: typeof globalThis.fetch
 }
 
@@ -75,6 +75,10 @@ export class DesignCapability implements CapabilityProvider {
       resolveModel: async sessionId => {
         const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId) })
         return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, headers: model.headers } : null
+      },
+      resolveVideoModel: async sessionId => {
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> } | null>(M.gatewayVideoModel.name, { sessionId: this.sessions.owner(sessionId) })
+        return model ? { id: model.id, protocol: 'monkeyai_video', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, headers: model.headers } : null
       },
       readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
       saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),

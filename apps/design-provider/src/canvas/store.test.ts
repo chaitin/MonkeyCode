@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CanvasDocument, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
+import type { CanvasDocument, HtmlCanvasNode, ImageCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, applyCanvasOperation, parseCanvasDocument, parseCanvasOperation } from './store.ts'
 
 const image = (overrides: Partial<ImageCanvasNode> = {}): ImageCanvasNode => ({
@@ -11,6 +11,9 @@ const image = (overrides: Partial<ImageCanvasNode> = {}): ImageCanvasNode => ({
 })
 const html = (overrides: Partial<HtmlCanvasNode> = {}): HtmlCanvasNode => ({
   id: 'html-1', type: 'html', x: 20, y: 30, width: 1440, height: 900, zIndex: 1, entry: 'artifacts/html-1/index.html', ...overrides,
+})
+const video = (overrides: Partial<VideoCanvasNode> = {}): VideoCanvasNode => ({
+  id: 'video-1', type: 'video', x: 0, y: 0, width: 800, height: 450, zIndex: 2, source: 'assets/videos/clip.mp4', durationMs: 6000, trimStartMs: 0, trimEndMs: 6000, parameters: { aspectRatio: '16:9', durationSeconds: 6 }, versions: [], ...overrides,
 })
 const document = (): CanvasDocument => ({ schemaVersion: 1, id: 'canvas-1', title: 'Canvas', nodes: [], createdAt: 10, updatedAt: 10 })
 
@@ -65,6 +68,17 @@ test('HTML nodes preserve validated empty state, pass-through interaction and co
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ empty: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_empty')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ passThrough: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_pass_through')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ contentWidth: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_content_width')
+})
+
+test('video nodes validate non-destructive trim ranges and version history', () => {
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: video() })
+  const version = { id: 'version-1', source: 'assets/videos/clip.mp4', createdAt: 20, action: 'generated' as const, durationMs: 6000, parameters: { aspectRatio: '16:9' } }
+  const trimmed = applyCanvasOperation(created, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', trimStartMs: 1000, trimEndMs: 4500, versions: [version] } })
+  const node = trimmed.nodes[0] as VideoCanvasNode
+  assert.deepEqual([node.trimStartMs, node.trimEndMs], [1000, 4500])
+  assert.deepEqual(node.versions, [version])
+  assert.throws(() => applyCanvasOperation(created, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', trimStartMs: 5000, trimEndMs: 4000 } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_trim')
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: video({ source: '../clip.mp4' }) }), (error: CanvasError) => error.reason === 'invalid_canvas_video_source')
 })
 
 test('image nodes accept controlled preview paths', () => {
@@ -153,6 +167,17 @@ test('canvas store creates the controlled layout and persists operations', (t) =
   assert.deepEqual(store.get({ workspace, canvasId: 'canvas-1' }), updated)
   const onDisk = JSON.parse(readFileSync(join(workspace, '.monkeyai', 'design', 'canvas-1', 'canvas.json'), 'utf8'))
   assert.equal(onDisk.updatedAt, 200)
+})
+
+test('canvas store imports workspace videos into controlled video assets', (t) => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'Video' })
+  const bytes = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70])
+  writeFileSync(join(workspace, 'generated.mp4'), bytes)
+  const imported = store.importVideo({ workspace, canvasId: 'canvas-1' }, 'generated.mp4')
+  assert.match(imported.source, /^assets\/videos\/[a-f0-9-]+\.mp4$/)
+  assert.deepEqual(readFileSync(imported.absolutePath), bytes)
+  assert.throws(() => store.importVideo({ workspace, canvasId: 'canvas-1' }, '../outside.mp4'), (error: CanvasError) => error.reason === 'invalid_canvas_video_source')
 })
 
 test('canvas store imports workspace images into one HTML artifact without escaping its boundary', (t) => {

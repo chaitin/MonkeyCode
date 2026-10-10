@@ -6,13 +6,19 @@ import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
 import { bounds, fitSessionView, hitMinimapNode, nodeBounds, type Point, type Rect } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, appearance, onAppearance, onView, onFocusNode }: {
+const MINIMAP_WIDTH = 176
+const MINIMAP_HEIGHT = 132
+const MINIMAP_PADDING = 26
+
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
   scale: number
   fitMode: boolean
   focusedNodeId?: string
+  activeNodeIds?: ReadonlySet<string>
+  completedNodeIds?: ReadonlySet<string>
   appearance: CanvasAppearance
   onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
@@ -56,12 +62,12 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
   }, [fitMode, onView, preferred, rects, size, viewportReady])
   const visible: Rect = { x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale }
   const area = dragProjection?.area ?? bounds([...rects, visible])
-  const factor = dragProjection?.factor ?? Math.min(224 / Math.max(1, area.width), 144 / Math.max(1, area.height))
-  const origin = dragProjection?.origin ?? { x: (248 - area.width * factor) / 2, y: (168 - area.height * factor) / 2 }
+  const factor = dragProjection?.factor ?? Math.min((MINIMAP_WIDTH - MINIMAP_PADDING * 2) / Math.max(1, area.width), (MINIMAP_HEIGHT - MINIMAP_PADDING * 2) / Math.max(1, area.height))
+  const origin = dragProjection?.origin ?? { x: (MINIMAP_WIDTH - area.width * factor) / 2, y: (MINIMAP_HEIGHT - area.height * factor) / 2 }
   const project = (r: Rect) => ({ x: origin.x + (r.x - area.x) * factor, y: origin.y + (r.y - area.y) * factor, width: r.width * factor, height: r.height * factor })
   const canvasPoint = (event: PointerEvent<SVGSVGElement>, box: DOMRect) => {
-    const unitsX = 248 / box.width / factor
-    const unitsY = 168 / box.height / factor
+    const unitsX = MINIMAP_WIDTH / box.width / factor
+    const unitsY = MINIMAP_HEIGHT / box.height / factor
     return {
       unitsX, unitsY,
       point: { x: area.x + (event.clientX - box.left) * unitsX - origin.x / factor, y: area.y + (event.clientY - box.top) * unitsY - origin.y / factor },
@@ -129,7 +135,7 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
     </div>
     {settings && <CanvasSettingsPanel appearance={appearance} onChange={onAppearance} onClose={() => setSettings(false)} />}
     {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '') + (hoverNodeId && !dragProjection ? ' is-node-target' : '')}>
-      <svg viewBox="0 0 248 168" tabIndex={0} role="group" aria-label="画布小地图，拖动平移，点击容器聚焦" onKeyDown={event => {
+      <svg viewBox={`0 0 ${MINIMAP_WIDTH} ${MINIMAP_HEIGHT}`} tabIndex={0} role="group" aria-label="画布小地图，拖动平移，点击容器聚焦" onKeyDown={event => {
         const delta = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[event.key]
         event.stopPropagation()
         if (delta) { event.preventDefault(); onView({ x: offset.x - delta[0]!, y: offset.y - delta[1]! }, scale, 'custom') }
@@ -155,12 +161,19 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
         const next = hitMinimapNode(mapNodes, canvasPoint(event, box).point, 4 / factor)
         setHoverNodeId(current => current === next ? current : next)
       }} onPointerLeave={() => { if (!drag.current) setHoverNodeId(undefined) }} onPointerUp={endMap} onPointerCancel={endMap} onLostPointerCapture={endMap}>
+        <rect {...project(visible)} className="design-minimap-viewport" />
         {mapNodes.map(node => {
           const shape = project(node.rect)
-          const state = node.id === focusedNodeId ? ' is-focused' : node.id === hoverNodeId ? ' is-hover' : ''
-          return <rect key={node.id} {...shape} rx={Math.min(3, shape.width / 5, shape.height / 5)} className={'design-minimap-node' + state} />
+          const active = activeNodeIds?.has(node.id) === true
+          const completed = !active && completedNodeIds?.has(node.id) === true
+          const state = active ? 'running' : completed ? 'completed' : node.id === focusedNodeId ? 'focused' : 'idle'
+          const classes = `design-minimap-node is-${state}${node.id === hoverNodeId ? ' is-hover' : ''}`
+          const radius = Math.min(3, shape.width / 5, shape.height / 5)
+          return <g key={node.id} data-minimap-node={node.id} data-minimap-state={state}>
+            {active && <rect {...shape} rx={radius} className="design-minimap-node-radar" />}
+            <rect {...shape} rx={radius} className={classes} />
+          </g>
         })}
-        <rect {...project(visible)} className="design-minimap-viewport" />
       </svg>
     </div>}
   </div>

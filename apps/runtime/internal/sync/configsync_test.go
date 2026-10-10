@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync 与分页模型目录 HTTP 替身。
- * [OUTPUT]: 验证对话之外的模型类型保留展示、只有对话模型可选。
+ * [OUTPUT]: 验证非对话模型保留展示、视频能力校验，以及只有对话模型可选。
  * [POS]: sync 模型目录同步的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 )
@@ -36,13 +37,32 @@ func otherModel(id, kind, protocol string) map[string]any {
 	return map[string]any{"id": id, "model": id, "display_name": id, "kind": kind, "protocol": protocol, "ownership_type": "system", "context_window_tokens": 0.0, "max_output_tokens": 0.0, "supports_vision": false, "credit_multiplier": 1.0}
 }
 
+func validVideoModelConfig() map[string]any {
+	return map[string]any{
+		"modes": []any{"text_to_video", "image_to_video"},
+		"defaults": map[string]any{
+			"text_to_video": map[string]any{"resolution": "720p", "aspect_ratio": "16:9", "duration_seconds": float64(6)},
+		},
+		"params": []any{
+			map[string]any{"name": "resolution", "type": "string", "choices": []any{"480p", "720p"}},
+			map[string]any{"name": "duration_seconds", "type": "integer", "min": float64(1), "max": float64(15)},
+		},
+		"references":            []any{},
+		"reference_modes":       []any{},
+		"prompt_max_characters": float64(2000),
+	}
+}
+
 func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t *testing.T) {
 	rows := make([]any, 0, 108)
 	for i := 0; i < 100; i++ {
 		rows = append(rows, chatModel(fmt.Sprintf("chat-%d", i)))
 	}
 	// 第二页：服务端新增的类型、将来可能出现的类型、桌面端不认识的对话协议——都保留给设置页展示
-	rows = append(rows, otherModel("video-1", "video", "video_generation"))
+	video := otherModel("video-1", "video", "video_generation")
+	video["video_config"] = validVideoModelConfig()
+	video["video_pricing"] = map[string]any{"rates": []any{}}
+	rows = append(rows, video)
 	rows = append(rows, otherModel("audio-1", "audio", "audio_generation"))
 	rows = append(rows, otherModel("future-chat", "text", "some_new_chat_protocol"))
 	rows = append(rows, otherModel("image-1", "image", "image_generation"))
@@ -123,5 +143,53 @@ func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t 
 	}
 	if strings.Contains(joined, "video-1") || strings.Contains(joined, "audio-1") {
 		t.Fatalf("kept models must not be reported as skipped:\n%s", joined)
+	}
+}
+
+func TestConfigSyncAcceptsVideoModel(t *testing.T) {
+	directory := controlplane.Document{
+		"version":       "video-v1",
+		"model_gateway": map[string]any{"base_url": "https://gateway.example/v1", "authentication": "api_key"},
+		"models": []any{map[string]any{
+			"id": "video-1", "model": "grok-imagine-video-1.5@video-1", "display_name": "Video", "ownership_type": "system",
+			"kind": "video", "protocol": "video_generation", "video_config": validVideoModelConfig(), "video_pricing": map[string]any{"rates": []any{}},
+			"credit_multiplier": float64(1), "context_window_tokens": float64(0), "max_output_tokens": float64(0),
+		}},
+	}
+	syncer := New(Options{})
+	validated, err := syncer.validateDirectory(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := validated["models"].([]any); len(rows) != 1 {
+		t.Fatalf("models=%v", validated["models"])
+	}
+	syncer.directory.Seed(validated)
+	model := syncer.VideoModel()
+	if model == nil || model.ID != "video-1" || model.Protocol != "video_generation" || len(model.VideoConfig) == 0 {
+		t.Fatalf("video model=%+v", model)
+	}
+	if syncer.ImageModel() != nil || model.IsChat() {
+		t.Fatal("video model leaked into image or chat selection")
+	}
+}
+
+func TestConfigSyncRejectsMalformedVideoCapabilities(t *testing.T) {
+	directory := controlplane.Document{
+		"version":       "video-v1",
+		"model_gateway": map[string]any{"base_url": "https://gateway.example/v1", "authentication": "api_key"},
+		"models": []any{map[string]any{
+			"id": "video-1", "model": "video@video-1", "display_name": "Video", "ownership_type": "system",
+			"kind": "video", "protocol": "video_generation", "video_config": map[string]any{"modes": []any{}},
+			"credit_multiplier": float64(1), "context_window_tokens": float64(0), "max_output_tokens": float64(0),
+		}},
+	}
+	syncer := New(Options{})
+	validated, err := syncer.validateDirectory(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := validated["models"].([]any); len(rows) != 0 {
+		t.Fatalf("malformed video model was retained: %v", rows)
 	}
 }

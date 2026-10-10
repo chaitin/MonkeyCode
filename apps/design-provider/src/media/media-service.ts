@@ -7,8 +7,9 @@ import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
 import { extractBoundedSubject, extractMaskedLayer, prepareBackgroundLayer } from './layer-mask.ts'
-import type { GenerateImageInput, GeneratedImage, MediaServiceDeps, MediaSource, ResolvedMediaModel } from './types.ts'
+import type { GenerateImageInput, GeneratedImage, GenerateVideoInput, MediaServiceDeps, MediaSource, ResolvedMediaModel, ResolvedVideoModel, VideoReferenceInput } from './types.ts'
 import { vectorizeImage, type VectorizeDetail, type VectorizeMode } from './vectorize.ts'
+import { generateBackendVideo } from './video-backend.ts'
 
 export type LayerProgress = { stage: 'generating' | 'compositing'; current?: number; total?: number }
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -22,6 +23,24 @@ export class MediaService {
   async generate(sessionId: string, args: Record<string, unknown>) {
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_generate_image')
     return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args) })
+  }
+
+  async generateVideo(sessionId: string, args: Record<string, unknown>, progress?: (status: string, elapsedMs: number) => void) {
+    const prompt = requiredString(args.prompt, 2_000, 'invalid_media_generate_video')
+    const mode = videoMode(args.mode)
+    const references = await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath))
+    validateVideoReferences(mode, references)
+    const config = await this.videoModel(sessionId)
+    const input: GenerateVideoInput = { prompt, mode, parameters: mediaParameters(args), references }
+    const generated = await generateBackendVideo(config, input, this.deps.fetch, this.deps.log, progress)
+    const artifact = await this.deps.saveArtifact(sessionId, {
+      data: generated.data,
+      mimeType: generated.mimeType,
+      model: config.model,
+      prompt,
+      metadata: { width: generated.width, height: generated.height, durationMs: generated.durationMs, taskId: generated.taskId, mode },
+    })
+    return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, width: generated.width, height: generated.height, duration_ms: generated.durationMs, task_id: generated.taskId, mode, model: config.id, provider_model: config.model, generation_parameters: { model: config.id, ...input.parameters } }
   }
 
   async edit(sessionId: string, args: Record<string, unknown>) {
@@ -197,6 +216,13 @@ export class MediaService {
     return config
   }
 
+  private async videoModel(sessionId: string): Promise<ResolvedVideoModel> {
+    const config = await this.deps.resolveVideoModel?.(sessionId)
+    if (!config) throw new Error('media_video_model_not_configured')
+    validateVideoConfig(config)
+    return config
+  }
+
   private async run(config: ResolvedMediaModel, input: GenerateImageInput): Promise<GeneratedImage> {
     return generateBackendImage(config, input, this.deps.fetch, this.deps.log)
   }
@@ -208,10 +234,37 @@ export class MediaService {
 
 }
 
-function validateConfig(config: ResolvedMediaModel): void { if (config.protocol !== 'monkeyai_image' || !config.apiKey || !config.model) throw new Error('invalid_media_model_config'); let url: URL; try { url = new URL(config.baseUrl) } catch { throw new Error('invalid_media_model_config') } if (!url.hostname || !['https:', 'http:'].includes(url.protocol)) throw new Error('invalid_media_model_config') }
+function validateConfig(config: ResolvedMediaModel): void { if (config.protocol !== 'monkeyai_image' || !config.apiKey || !config.model) throw new Error('invalid_media_model_config'); validateGatewayUrl(config.baseUrl, 'invalid_media_model_config') }
+function validateVideoConfig(config: ResolvedVideoModel): void { if (config.protocol !== 'monkeyai_video' || !config.apiKey || !config.model) throw new Error('invalid_media_video_model_config'); validateGatewayUrl(config.baseUrl, 'invalid_media_video_model_config') }
+function validateGatewayUrl(value: string, error: string): void { let url: URL; try { url = new URL(value) } catch { throw new Error(error) } if (!url.hostname || !['https:', 'http:'].includes(url.protocol)) throw new Error(error) }
 function requiredString(value: unknown, max: number, error: string): string { if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(error); return value.trim() }
 function optionalString(value: unknown, max: number, error: string): string | undefined { if (value === undefined) return undefined; return requiredString(value, max, error) }
 function mediaParameters(args: Record<string, unknown>): Record<string, unknown> { if (args.parameters === undefined) return {}; if (!record(args.parameters)) throw new Error('invalid_media_parameters'); return args.parameters }
+function videoMode(value: unknown): GenerateVideoInput['mode'] {
+  if (value === 'text_to_video' || value === 'image_to_video' || value === 'last_frame_to_video' || value === 'first_last_to_video' || value === 'reference_image_to_video') return value
+  throw new Error('invalid_media_generate_video')
+}
+async function videoReferences(value: unknown, read: (sourcePath: string) => Promise<MediaSource> | MediaSource): Promise<VideoReferenceInput[]> {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 9) throw new Error('invalid_media_video_references')
+  return Promise.all(value.map(async item => {
+    if (!record(item) || Object.keys(item).some(key => key !== 'role' && key !== 'source_path')) throw new Error('invalid_media_video_references')
+    const role = item.role
+    if (role !== 'first_frame' && role !== 'last_frame' && role !== 'reference_image') throw new Error('invalid_media_video_references')
+    const sourcePath = requiredString(item.source_path, 2_000, 'invalid_media_video_references')
+    return { role, source: await read(sourcePath) }
+  }))
+}
+function validateVideoReferences(mode: GenerateVideoInput['mode'], references: VideoReferenceInput[]): void {
+  const roles = references.map(reference => reference.role)
+  const count = (role: VideoReferenceInput['role']) => roles.filter(value => value === role).length
+  const valid = mode === 'text_to_video' ? references.length === 0
+    : mode === 'image_to_video' ? references.length === 1 && count('first_frame') === 1
+      : mode === 'last_frame_to_video' ? references.length === 1 && count('last_frame') === 1
+        : mode === 'first_last_to_video' ? references.length === 2 && count('first_frame') === 1 && count('last_frame') === 1
+          : references.length >= 1 && references.length <= 9 && count('reference_image') === references.length
+  if (!valid) throw new Error('invalid_media_video_references')
+}
 function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
 async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedImage> {
   const { data, info } = await sharp(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })

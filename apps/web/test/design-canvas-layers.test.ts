@@ -37,7 +37,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
   const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], splits: any[] = []
-  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
+  let navigationProps: any
+  const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
     load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
@@ -47,7 +48,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
-    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
     './CropSelection': { CropSelection: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
@@ -62,8 +63,16 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const createMenuViewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  await React.act(async () => createMenuViewport.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, clientX: 240, clientY: 150 })))
+  const videoContainerOption = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes('视频容器'))!
+  assert.equal(videoContainerOption.disabled, true, '视频容器入口暂时置灰且不可点击')
+  assert.equal(videoContainerOption.title, '暂不可用')
+  await React.act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
+  state.processing.s = { background: true }
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
-  assert.deepEqual([...imageToolbar.children].slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
+  assert.deepEqual([...imageToolbar.children].filter(child => !child.classList.contains('design-canvas-image-toolbar-divider')).slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
   assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), true)
   const removeBackground = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '消除背景') as HTMLButtonElement
   assert.ok(removeBackground, '图片工具栏应显示带图标的消除背景入口')
@@ -311,7 +320,7 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   const prototypeToolbar = container.querySelector('[aria-label="容器工具"]')!
   assert.ok(prototypeToolbar, '进入网页交互编辑后工具栏仍应显示')
   assert.equal(prototypeToolbar.classList.contains('design-canvas-editing-toolbar'), true, '网页原型与 PPT 应共用工具栏样式')
-  assert.deepEqual([...prototypeToolbar.children].slice(0, 3).map(child => child.textContent), ['详情页', '预览', '完成'], '网页原型工具栏顺序应为标题、预览、完成')
+  assert.deepEqual([...prototypeToolbar.children].filter(child => !child.classList.contains('design-canvas-image-toolbar-divider')).slice(0, 3).map(child => child.textContent), ['详情页', '预览', '完成'], '网页原型工具栏顺序应为标题、预览、完成')
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', onPreview: () => {} })))
   assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '预览'), true, '任意 HTML 容器都应显示浏览器预览')
   assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '图像分层'), true, '旧海报可从已保存的预览图生成分层副本')

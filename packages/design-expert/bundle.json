@@ -16,6 +16,7 @@
       "canvas_capture_preview",
       "design_jury_submit",
       "canvas_create_image",
+      "canvas_create_video",
       "canvas_create_layer_group",
       "canvas_update_node",
       "canvas_delete_node",

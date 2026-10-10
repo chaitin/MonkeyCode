@@ -10,6 +10,7 @@ export const DESIGN_CANVAS_TOOLS = [
   'canvas_capture_preview',
   'design_jury_submit',
   'canvas_create_image',
+  'canvas_create_video',
   'canvas_create_layer_group',
   'canvas_update_node',
   'canvas_delete_node',
@@ -36,6 +37,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_selected_sources',
   'canvas_import_image',
   'canvas_create_image',
+  'canvas_create_video',
   'canvas_create_html',
   'canvas_update_html',
   'canvas_html_image_media',
@@ -60,7 +62,7 @@ export interface CanvasDocument {
 
 export interface CanvasNodeBase {
   id: string
-  type: 'image' | 'html'
+  type: 'image' | 'html' | 'video'
   x: number
   y: number
   width: number
@@ -106,7 +108,38 @@ export interface HtmlCanvasNode extends CanvasNodeBase {
   contentHeight?: number
 }
 
-export type CanvasNode = ImageCanvasNode | HtmlCanvasNode
+export interface VideoGenerationParameters {
+  model?: string
+  aspectRatio?: string
+  resolution?: string
+  durationSeconds?: number
+  fps?: number
+}
+
+export interface VideoCanvasVersion {
+  id: string
+  source: string
+  createdAt: number
+  action: 'generated' | 'trimmed' | 'restored'
+  durationMs?: number
+  trimStartMs?: number
+  trimEndMs?: number
+  parameters?: VideoGenerationParameters
+}
+
+export interface VideoCanvasNode extends CanvasNodeBase {
+  type: 'video'
+  /** 空白视频容器在生成结果写回前没有 source。 */
+  source?: string
+  empty?: boolean
+  durationMs?: number
+  trimStartMs?: number
+  trimEndMs?: number
+  parameters?: VideoGenerationParameters
+  versions?: VideoCanvasVersion[]
+}
+
+export type CanvasNode = ImageCanvasNode | HtmlCanvasNode | VideoCanvasNode
 
 export interface CanvasNodeCommonPatch {
   x?: number
@@ -122,6 +155,7 @@ export interface CanvasNodeCommonPatch {
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
+  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[] })
 
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }
