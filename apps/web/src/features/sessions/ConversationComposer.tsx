@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, PlusSignIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -129,7 +129,7 @@ function ComposerBody({
   const [draggingFiles, setDraggingFiles] = useState(false)
   const dragDepth = useRef(0)
   const [submitting, setSubmitting] = useState(false)
-  const [videoExpanded, setVideoExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const inFlight = useRef(false)
   const beginningEdit = useRef(false)
   const acceptedEdit = useRef<string | undefined>(undefined)
@@ -165,6 +165,19 @@ function ComposerBody({
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
   }, [error, draftKey])
+  // 展开态是浮层：Escape 或点遮罩收起，展开后把光标送回输入框。
+  useEffect(() => {
+    if (!expanded) return
+    input.current?.focus()
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      // 浮层里的技能/文件菜单自己吃 Escape，不能连输入框一起收起来
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if ((event.target as Element | null)?.closest?.('[role="menu"], [role="listbox"]')) return
+      setExpanded(false)
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [expanded])
   const resetDrag = () => {
     dragDepth.current = 0
     setDraggingFiles(false)
@@ -462,7 +475,7 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
-  const standaloneAttachment = Boolean(newSession || appearance === 'video')
+  const canvasLayout = Boolean(newSession || appearance === 'video')
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
@@ -554,7 +567,7 @@ function ComposerBody({
   const activeWork = currentActivity === 'preparing' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
 
   return (
-    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-video-expanded={videoExpanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {activeWork ? <Spinner className="composer-activity-icon" /> : <span className="composer-activity-dot" aria-hidden="true" />}
@@ -565,10 +578,8 @@ function ComposerBody({
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
         </Button>}
       </div>}
+      {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
       <div className="composer-frame">
-        {appearance === 'video' && <Button type="button" variant="ghost" size="icon-sm" className="composer-video-expand" aria-label={t(videoExpanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(videoExpanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setVideoExpanded(value => !value)}>
-          <HugeiconsIcon icon={Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
-        </Button>}
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
@@ -657,7 +668,7 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              {standaloneAttachment && <Button
+              {canvasLayout && <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
@@ -671,9 +682,9 @@ function ComposerBody({
               </Button>}
               <ComposerMenu
                 side="top"
-                onAddFiles={standaloneAttachment ? undefined : () => void pickFiles()}
+                onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
                 filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
-                picking={standaloneAttachment ? undefined : picking}
+                picking={canvasLayout ? undefined : picking}
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>
@@ -689,6 +700,18 @@ function ComposerBody({
                 {modelControl}
                 <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
               </div>
+              {/* 每个输入框都能长出一块浮层写长提示词：画布式布局把它放到右上角，紧凑工具栏里排在发送键前面。 */}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="composer-expand"
+                aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')}
+                title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')}
+                onClick={() => setExpanded(value => !value)}
+              >
+                <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+              </Button>
               <Button
                 type="button"
                 size="icon-sm"

@@ -218,15 +218,27 @@ test('all composer variants preserve actions while new tasks and video promote a
       assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
       assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
       assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
+      const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
+      assert.equal(Boolean(root.props['data-canvas-layout']), promotesAttachments)
       assert.equal(composer.inputs().length, 1)
       assert.equal(composer.mainButtons().length, 1)
-      assert.equal(Boolean(composer.button('composer.expandInput')), appearance === 'video')
+      assert.ok(composer.button('composer.expandInput'), `${appearance} newSession=${newSession} 也要有展开入口`)
     }
   }
 
-  const video = f.mount('video-expanded', { appearance: 'video', searchFiles })
-  video.button('composer.expandInput').props.onClick()
-  assert.ok(video.button('composer.collapseInput'))
+  // 四种变体都能展开成浮层：按钮换成收起、出现遮罩，点遮罩就收回去。
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'video'] as const) {
+      const composer = f.mount(`expanded-${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      composer.button('composer.expandInput').props.onClick()
+      assert.ok(composer.button('composer.collapseInput'), `${appearance} newSession=${newSession} 展开后按钮换成收起`)
+      const scrim = () => composer.find('div').find((node: any) => node.props.className === 'composer-scrim')
+      assert.ok(scrim(), `${appearance} newSession=${newSession} 展开后要有可以点走的遮罩`)
+      scrim().props.onClick()
+      assert.ok(composer.button('composer.expandInput'))
+      assert.equal(scrim(), undefined)
+    }
+  }
 })
 
 test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', async () => {
