@@ -149,6 +149,13 @@ mod tests {
     }
 
     #[test]
+    fn accepts_legacy_font_dir_single_directory() {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let dirs = font_dirs_from(None, Some(manifest.to_str().unwrap()), None, &[]);
+        assert_eq!(dirs, vec![manifest], "FONT_DIR 旧变量按单目录继续生效");
+    }
+
+    #[test]
     fn missing_dirs_are_filtered_out() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let missing = manifest.join("fonts-does-not-exist");
