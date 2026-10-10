@@ -319,7 +319,7 @@ test('design session initializes its local workspace and its canvas and media to
   assert.equal(blockedJury.result?.passed, false)
   assert.equal(blockedJury.result?.mustFixCount, 1)
 
-  const generated = await f.agentTool<{ source_path?: string; mime_type?: string; model?: string }>(id, 'monkeyai-media', 'media_generate_image', { prompt: 'A polished product hero', parameters: { size: '1K', ratio: '16:9' } })
+  const generated = await f.agentTool<{ source_path?: string; mime_type?: string; model?: string }>(id, 'monkeyai-media', 'media_generate_image', { prompt: 'A polished product hero', parameters: { quality: '1K', aspect_ratio: '16:9' } })
   assert.equal(mediaAuthorization, 'gateway-secret', 'the gateway key came from the runtime')
   assert.equal(generated.result?.model, 'image-model')
   assert.equal(generated.result?.mime_type, 'image/png')
