@@ -69,14 +69,15 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.ok(removeBackground, '图片工具栏应显示带图标的消除背景入口')
   assert.equal(container.querySelector('[aria-label="消除背景主体"]'), null, '只选中容器时不出现消除背景输入框')
   await React.act(async () => removeBackground.click())
-  const subject = container.querySelector('[aria-label="消除背景主体"]') as HTMLInputElement
+  const subject = container.querySelector('[aria-label="消除背景主体"]') as HTMLTextAreaElement
   assert.ok(subject, '点击消除背景后，容器下方才出现主体描述输入框')
+  assert.equal(subject.tagName, 'TEXTAREA', '提示应换行展示，不能使用单行输入框')
   assert.match(subject.placeholder, /不填则自动识别/)
   const composer = subject.closest('form') as HTMLElement
   assert.equal(composer.style.left, '100px', '输入框应以容器水平中心为锚点')
   assert.equal(composer.style.transform, 'translateX(-50%)', '输入框相对容器居中')
   assert.deepEqual(splits, [], '点消除背景只打开输入框，不立刻开跑')
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(subject, '只要耳机'); subject.dispatchEvent(new window.Event('input', { bubbles: true })) })
   const start = container.querySelector('[aria-label="开始消除背景"]') as HTMLButtonElement
   await React.act(async () => start.click())
@@ -84,14 +85,14 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
 
   const splitLayers = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '图像分层') as HTMLButtonElement
   await React.act(async () => splitLayers.click())
-  const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLInputElement
+  const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLTextAreaElement
   assert.match(layerRequirement.placeholder, /描述希望分成几层.*如果不输入，模型将自主判断层数/)
   await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始图像分层"]') as HTMLButtonElement).click())
 
   const repair = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '修复') as HTMLButtonElement
   await React.act(async () => repair.click())
-  const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLInputElement
+  const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLTextAreaElement
   assert.match(repairRequirement.placeholder, /哪个部分/)
   await React.act(async () => { setter?.call(repairRequirement, '重点修复人物面部'); repairRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始修复"]') as HTMLButtonElement).click())
