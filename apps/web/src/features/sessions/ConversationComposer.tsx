@@ -652,7 +652,7 @@ function ComposerBody({
               {visibleFiles.length > 0 && (
                 <ul className="composer-attachments" aria-label={t('composer.attachments')}>
                   {visibleFiles.map((file) => (
-                    <li key={file.uri} className="composer-file" title={file.name}>
+                    <li key={file.uri} className={isImageFile(file.name) && (file.queued ? sessionId : true) ? 'composer-file composer-file-image' : 'composer-file'} title={file.name}>
                       {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
                       {isImageFile(file.name) && (file.queued ? sessionId : true)
                         ? <>
@@ -668,6 +668,7 @@ function ComposerBody({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
+                        className="composer-file-remove"
                         aria-label={t('composer.removeAttachment', { name: file.name })}
                         disabled={Boolean(draft.editing && submitting)}
                         onClick={() => {

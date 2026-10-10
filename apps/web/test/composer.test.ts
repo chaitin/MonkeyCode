@@ -195,10 +195,18 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
+test('image attachments match the add control without visible metadata', () => {
+  assert.match(composerCss, /\.composer-file-image\s*\{[^}]*width:\s*var\(--composer-attachment-size, 36px\)[^}]*height:\s*var\(--composer-attachment-size, 36px\)/s)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-size\s*\{\s*display:\s*none/)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-remove\s*\{[^}]*top:\s*2px[^}]*right:\s*2px[^}]*width:\s*16px[^}]*height:\s*16px/s)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-attachments\s*\{\s*padding:\s*16px 56px 0 64px/)
+})
+
 test('canvas attachment is compact and aligned to the text inset', () => {
   assert.match(composerCss, /--composer-attachment-size:\s*36px/)
   assert.match(composerCss, /left:\s*var\(--composer-canvas-inset\)/)
   assert.match(composerCss, /padding:\s*calc\(var\(--composer-canvas-inset\) \+ var\(--composer-attachment-size\) \+ 12px\) var\(--composer-canvas-inset\)/)
+  assert.match(composerCss, /\[data-canvas-layout\]:has\(\.composer-attachments\) \.composer-input\s*\{\s*padding-top:\s*var\(--composer-canvas-inset\)/)
   const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
 })
@@ -922,6 +930,8 @@ test('image attachments show thumbnails before sending: new files are read throu
   composer.button('composer.addAttachment').props.onClick()
   await tick()
   assert.deepEqual(composer.filenames(), ['shot.png', 'notes.md'])
+  assert.equal(composer.find('li').find((node) => node.props.title === 'shot.png').props.className, 'composer-file composer-file-image')
+  assert.equal(composer.find('li').find((node) => node.props.title === 'notes.md').props.className, 'composer-file')
   assert.deepEqual(composer.find('AttachmentImage').map((node) => [node.props.name, node.props.variant, node.props.source]), [['shot.png', 'thumb', { kind: 'host', uri: 'file:///tmp/shot.png' }]], 'only images become thumbnails, read by the host when visible')
   const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
   await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
