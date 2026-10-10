@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
-import { officePreviewBinaryPath, officePreviewFontPath, stageOfficePreviewFont } from './office-preview-server.mjs'
+import { cargoInvocation, officePreviewBinaryPath, officePreviewFontPath, stageOfficePreviewFont } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
@@ -272,6 +272,28 @@ test('a package without the office preview server for its target is rejected', t
     writeFileSync(executable, binary(target.os, target.arch))
     verifyOfficePreviewPayload(root, target)
   }
+})
+
+test('windows targets cross-compile with cargo-xwin off windows and build natively on windows', () => {
+  const linux = { os: 'linux', arch: 'x64' }
+  const windows = { os: 'win', arch: 'x64' }
+  assert.deepEqual(cargoInvocation(windows, linux), {
+    triple: 'x86_64-pc-windows-msvc',
+    cross: true,
+    viaXwin: true,
+    args: ['xwin', 'build', '--release', '--target', 'x86_64-pc-windows-msvc'],
+  })
+  // Windows 主机原生 MSVC：不装 xwin，也不需要 --target
+  assert.deepEqual(cargoInvocation(windows, windows), {
+    triple: 'x86_64-pc-windows-msvc',
+    cross: false,
+    viaXwin: false,
+    args: ['build', '--release'],
+  })
+  assert.deepEqual(cargoInvocation(linux, linux).args, ['build', '--release'])
+  // 非 Windows 的跨目标仍走普通 --target
+  assert.deepEqual(cargoInvocation({ os: 'linux', arch: 'arm64' }, linux).args, ['build', '--release', '--target', 'aarch64-unknown-linux-gnu'])
+  assert.throws(() => cargoInvocation({ os: 'solaris', arch: 'x64' }, linux), /unsupported target/)
 })
 
 test('the font substitution map ships next to the office preview server binary', t => {

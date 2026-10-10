@@ -3,9 +3,13 @@
 // electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。
 //
 //   node scripts/office-preview-server.mjs                      当前平台
-//   node scripts/office-preview-server.mjs --os win --arch x64  交叉编译（需 rustup 装有对应 target）
+//   node scripts/office-preview-server.mjs --os win --arch x64  交叉编译
 //
-// 与 runtime-go.mjs 不同，Rust 的交叉编译依赖 target 工具链，非本机目标会走 `cargo build --target`。
+// 与 runtime-go.mjs 不同，Rust 交叉编译依赖工具链：
+//   - 非 Windows 主机交叉到 Windows：走 `cargo xwin build`（msvc 目标，clang-cl/lld-link/llvm-lib 链接，
+//     自动下载 Windows SDK）。前置：cargo install cargo-xwin、LLVM 工具、rustup target add <triple>。
+//   - Windows 主机：原生 MSVC，直接 `cargo build [--target <triple>]`。
+//   - 其余目标：`cargo build --target <triple>`（mac 只能在 macOS 上打）。
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -48,6 +52,33 @@ export function stageOfficePreviewFont(project, { os, arch }) {
   return dest
 }
 
+/** 计算 cargo 调用：Windows 目标在非 Windows 主机走 cargo-xwin（msvc 目标），本机目标直接 build */
+export function cargoInvocation(target, hostPlatform = host) {
+  const key = `${target.os}-${target.arch}`
+  const triple = RUST_TARGETS[key]
+  if (!triple) throw new Error(`unsupported target ${key}`)
+  const cross = key !== `${hostPlatform.os}-${hostPlatform.arch}`
+  const viaXwin = target.os === 'win' && hostPlatform.os !== 'win'
+  const args = [...(viaXwin ? ['xwin'] : []), 'build', '--release', ...(cross ? ['--target', triple] : [])]
+  return { triple, cross, viaXwin, args }
+}
+
+/** 交叉到 Windows 的前置检查：cargo-xwin 与 msvc target 缺一就直说 */
+function preflightXwin(triple) {
+  try {
+    execFileSync('cargo', ['xwin', '--version'], { stdio: 'pipe' })
+  } catch {
+    throw new Error('交叉编译 Windows 需要 cargo-xwin 与 LLVM 工具：先运行 cargo install cargo-xwin，并确保有 clang-cl、lld-link、llvm-lib')
+  }
+  let installed = ''
+  try {
+    installed = execFileSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' })
+  } catch {
+    return
+  }
+  if (!installed.split('\n').map(line => line.trim()).includes(triple)) throw new Error(`缺少 Rust 目标 ${triple}：先运行 rustup target add ${triple}`)
+}
+
 /** 编译 office-preview-server 并复制到 resources/bin；返回产物路径 */
 export function buildOfficePreview(project, { os, arch }) {
   const key = `${os}-${arch}`
@@ -56,9 +87,9 @@ export function buildOfficePreview(project, { os, arch }) {
   const crate = resolve(project, 'vendor', 'docserver', 'office-preview-server')
   const out = officePreviewBinaryPath(project, { os, arch })
   mkdirSync(dirname(out), { recursive: true })
-  const cross = key !== `${host.os}-${host.arch}`
-  const args = ['build', '--release', ...(cross ? ['--target', triple] : [])]
-  console.log(`building office-preview-server for ${key}${cross ? ` (${triple})` : ''} → ${out}`)
+  const { cross, viaXwin, args } = cargoInvocation({ os, arch })
+  if (viaXwin) preflightXwin(triple)
+  console.log(`building office-preview-server for ${key}${cross ? ` (${triple}${viaXwin ? ', cargo-xwin' : ''})` : ''} → ${out}`)
   try {
     execFileSync('cargo', args, { cwd: crate, stdio: 'inherit' })
   } catch (error) {
