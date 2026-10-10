@@ -72,7 +72,7 @@ interface ComposerProps {
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
   designControls?: ReactNode
-  appearance?: 'default' | 'video'
+  appearance?: 'default' | 'canvas' | 'video'
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
@@ -490,7 +490,7 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
-  const canvasLayout = Boolean(newSession || appearance === 'video')
+  const canvasLayout = Boolean(newSession || appearance !== 'default')
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current

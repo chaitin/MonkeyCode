@@ -284,7 +284,7 @@ export function SessionPage() {
             />}
             <ConversationComposer
               ref={composerRef}
-              appearance={view.design?.designType === 'video' ? 'video' : 'default'}
+              appearance="canvas"
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               headerSlot={view.design && selectedCanvasNodes.length > 0 ? <div className="composer-canvas-selection" role="status">

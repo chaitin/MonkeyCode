@@ -19,7 +19,9 @@
 
 .composer-options {
   gap: 6px;
-  padding-inline: 6px;
+  /* 左侧贴齐输入文字；右侧留给箭头。窄宽度收成图标时再单独补回左右内边距。 */
+  padding-left: 0;
+  padding-right: 6px;
 }
 .composer-options-icon {
   display: none;
@@ -391,7 +393,11 @@
   min-height: 88px;
 }
 
-/* 视频任务把素材入口、描述区和生成操作收进同一块大画布，避免沿用普通对话的紧凑工具栏。 */
+/* 设计任务把素材入口、描述区和生成操作收进同一块大画布，避免沿用普通对话的紧凑工具栏。 */
+.conversation-composer[data-canvas-layout] {
+  --composer-canvas-inset: 16px;
+  --composer-attachment-size: 36px;
+}
 .conversation-composer[data-canvas-layout] .composer-frame {
   position: relative;
   overflow: hidden;
@@ -417,22 +423,22 @@
 .conversation-composer[data-canvas-layout][data-new-session] .composer-input {
   min-height: 210px;
   max-height: min(52vh, 520px);
-  padding: 76px 16px 16px;
+  padding: calc(var(--composer-canvas-inset) + var(--composer-attachment-size) + 12px) var(--composer-canvas-inset) 16px;
   font-size: var(--text-base);
   line-height: 1.6;
 }
 .conversation-composer[data-canvas-layout] .composer-toolbar {
   margin-top: auto;
-  padding: 0 8px 8px;
+  padding: 0 var(--composer-canvas-inset) 8px;
 }
 .conversation-composer[data-canvas-layout] .composer-attachment {
   position: absolute;
   z-index: 3;
-  top: 8px;
-  left: 8px;
+  top: var(--composer-canvas-inset);
+  left: var(--composer-canvas-inset);
   display: inline-flex;
-  width: 48px;
-  height: 48px;
+  width: var(--composer-attachment-size);
+  height: var(--composer-attachment-size);
   justify-content: center;
   padding: 0;
   border: 1px dashed var(--border);
@@ -444,8 +450,8 @@
   background: color-mix(in srgb, var(--muted) 48%, transparent);
 }
 .conversation-composer[data-canvas-layout] .composer-attachment-icon {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
 }
 .conversation-composer[data-canvas-layout] .composer-actions {
   width: 100%;
@@ -460,7 +466,7 @@
   color: var(--primary-foreground);
   background: var(--primary);
 }
-/* 展开键统一在卡片右上角，不再跟发送键并排。 */
+/* 展开键统一在卡片右上角。画布式布局和左上角的素材入口同一条内边距，紧凑输入框贴着圆角内侧。 */
 .composer-frame {
   position: relative;
 }
@@ -471,6 +477,10 @@
   right: 8px;
   color: var(--muted-foreground);
 }
+.conversation-composer[data-canvas-layout] .composer-expand {
+  top: var(--composer-canvas-inset);
+  right: var(--composer-canvas-inset);
+}
 .conversation-composer:not([data-canvas-layout]) .composer-input,
 .conversation-composer:not([data-canvas-layout]) .composer-canvas-selection,
 .conversation-composer:not([data-canvas-layout]) .composer-attachments {
@@ -480,15 +490,15 @@
   display: none;
 }
 .conversation-composer[data-canvas-layout] .composer-canvas-selection {
-  padding-right: 48px;
-  padding-left: 68px;
+  padding-right: 56px;
+  padding-left: 64px;
 }
 .conversation-composer[data-canvas-layout] .design-selection-chip {
-  margin-right: 48px;
-  margin-left: 68px;
+  margin-right: 56px;
+  margin-left: 64px;
 }
 .conversation-composer[data-canvas-layout] .composer-attachments {
-  padding: 10px 56px 0 68px;
+  padding: 10px 56px 0 64px;
 }
 /* 展开态：不分外观都变成居中浮层，只放大到够写长提示词，不铺满整屏、不把画布和侧栏盖成白板。
    层级压在菜单/提示浮层（z-index 50）之下，展开时工具条上弹的菜单和提示才不会被面板盖住。 */
@@ -905,7 +915,7 @@
   justify-content: flex-end;
   gap: 12px;
   min-width: 0;
-  padding: 9px 6px 0;
+  padding: 9px 10px 0;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
 }

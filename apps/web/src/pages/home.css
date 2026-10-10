@@ -96,7 +96,7 @@
   border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
 }
-.new-session-entry .composer-input {
+.new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-input {
   min-height: 122px;
   padding: 18px 44px 18px 20px;
   font-size: 16px;
@@ -142,7 +142,7 @@
   .new-session-entry .composer-frame { border-radius: 22px; }
   .new-session-resource + .new-session-entry { margin-top: 0; }
   .new-session-entry .composer-surface { border-radius: 21px; }
-  .new-session-entry .composer-input { min-height: 108px; padding: 14px 40px 14px 15px; font-size: 14px; }
+  .new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-input { min-height: 108px; padding: 14px 40px 14px 15px; font-size: 14px; }
   .new-session-entry .composer-footnote { padding-inline: 12px; border-radius: 0 0 21px 21px; }
   .new-session-entry .composer-project-hint { display: none; }
 }

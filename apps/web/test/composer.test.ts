@@ -195,6 +195,20 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
+test('canvas attachment is compact and aligned to the text inset', () => {
+  assert.match(composerCss, /--composer-attachment-size:\s*36px/)
+  assert.match(composerCss, /left:\s*var\(--composer-canvas-inset\)/)
+  assert.match(composerCss, /padding:\s*calc\(var\(--composer-canvas-inset\) \+ var\(--composer-attachment-size\) \+ 12px\) var\(--composer-canvas-inset\)/)
+  const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
+})
+
+test('composer actions and hints share the input text inset', () => {
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*padding-left:\s*0/)
+  assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-canvas-inset\) 8px/)
+})
+
 test('expand control stays in the top-right of every composer', () => {
   const expand = composerCss.match(/\.composer-expand\s*\{[^}]*\}/s)
   assert.ok(expand)
@@ -220,15 +234,15 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('all composer variants preserve actions while new tasks and video promote attachments', () => {
+test('all composer variants preserve actions while new tasks and design promote attachments', () => {
   const f = fixture()
   const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
   for (const newSession of [true, false]) {
-    for (const appearance of ['default', 'video'] as const) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
       const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
       const menu = composer.find('ComposerMenu')[0]
       const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
-      const promotesAttachments = newSession || appearance === 'video'
+      const promotesAttachments = newSession || appearance !== 'default'
       assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
       assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
       assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
@@ -243,7 +257,7 @@ test('all composer variants preserve actions while new tasks and video promote a
 
   // 四种变体都能展开成浮层：按钮换成收起、出现遮罩，点遮罩就收回去。
   for (const newSession of [true, false]) {
-    for (const appearance of ['default', 'video'] as const) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
       const composer = f.mount(`expanded-${appearance}-${newSession}`, { appearance, newSession, searchFiles })
       composer.button('composer.expandInput').props.onClick()
       assert.ok(composer.button('composer.collapseInput'), `${appearance} newSession=${newSession} 展开后按钮换成收起`)

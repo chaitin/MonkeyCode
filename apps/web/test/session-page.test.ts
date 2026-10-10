@@ -6,9 +6,14 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/pages/SessionPage.tsx', import.meta.url), 'utf8'), {
+const source = readFileSync(new URL('../src/pages/SessionPage.tsx', import.meta.url), 'utf8')
+const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
+
+test('every task session uses the canvas composer appearance', () => {
+  assert.match(source, /appearance="canvas"/)
+})
 
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
   const settings: { config: { models: { all: unknown[] } } | null; loading: boolean } = { config: null, loading: false }
