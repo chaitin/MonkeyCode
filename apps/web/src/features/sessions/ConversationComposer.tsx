@@ -462,6 +462,7 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
+  const standaloneAttachment = Boolean(newSession || appearance === 'video')
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
@@ -656,7 +657,7 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              {appearance === 'video' && <Button
+              {standaloneAttachment && <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
@@ -670,9 +671,9 @@ function ComposerBody({
               </Button>}
               <ComposerMenu
                 side="top"
-                onAddFiles={appearance === 'video' ? undefined : () => void pickFiles()}
+                onAddFiles={standaloneAttachment ? undefined : () => void pickFiles()}
                 filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
-                picking={appearance === 'video' ? undefined : picking}
+                picking={standaloneAttachment ? undefined : picking}
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>

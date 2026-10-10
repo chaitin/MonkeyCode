@@ -205,7 +205,7 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('all composer variants preserve the same actions while video alone promotes attachments', () => {
+test('all composer variants preserve actions while new tasks and video promote attachments', () => {
   const f = fixture()
   const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
   for (const newSession of [true, false]) {
@@ -213,10 +213,11 @@ test('all composer variants preserve the same actions while video alone promotes
       const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
       const menu = composer.find('ComposerMenu')[0]
       const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
+      const promotesAttachments = newSession || appearance === 'video'
       assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
       assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
-      assert.equal(typeof menu.props.onAddFiles, appearance === 'video' ? 'undefined' : 'function', `${appearance} attachment menu placement`)
-      assert.equal(standaloneAttachments.length, appearance === 'video' ? 1 : 0, `${appearance} standalone attachment placement`)
+      assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
+      assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
       assert.equal(composer.inputs().length, 1)
       assert.equal(composer.mainButtons().length, 1)
       assert.equal(Boolean(composer.button('composer.expandInput')), appearance === 'video')
