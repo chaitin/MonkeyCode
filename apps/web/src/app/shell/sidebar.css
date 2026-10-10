@@ -151,11 +151,14 @@
   top: 4px;
 }
 
-/* 会话行行尾常驻一个槽位，和 ⋯ 严丝合缝地重叠：静止时里面是状态点，鼠标浮上来或菜单展开时状态点
-   让开、⋯ 顶上来。槽位不随状态有无伸缩，所以整列标题的右边缘始终齐平。 */
+/* 会话行行尾的槽位和 ⋯ 严丝合缝地重叠：静止时里面是状态点，鼠标浮上来或菜单展开时状态点让开、⋯ 顶上来。
+   槽位只在有状态点时才常驻；没有状态点也没有悬停时，标题一直用到行尾，不给空槽位留一块空白。
+   这时悬停浮上来的 ⋯ 会压在标题上，由下面的淡出规则让位。 */
 .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
-  padding-right: 26px;
   color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
+}
+.app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
+  padding-right: 26px;
 }
 .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible, [data-active], [data-selected]),
 .app-sidebar .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
@@ -189,9 +192,12 @@
     display: none;
   }
 }
-/* 窄屏下 ⋯ 是常显的，抢不到同一个槽：状态点往左挪一格，行尾多留一格，两者并排 */
+/* 窄屏下 ⋯ 是常显的，总要给它留一格；有状态点时状态点往左挪一格，两者并排 */
 @media (width < 48rem) {
   .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+    padding-right: 26px;
+  }
+  .app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
     padding-right: 50px;
   }
   .app-sidebar .sidebar-status {
@@ -217,7 +223,7 @@
   initial-value: 0px;
 }
 .app-sidebar .sidebar-title {
-  /* 淡出区间：距右边 fade 处开始淡，到 clear 处彻底没有。平时一直淡到边沿；hover 时 ⋯ 压住最后 16px，
+  /* 淡出区间：距右边 fade 处开始淡，到 clear 处彻底没有。平时一直淡到行尾；hover 时 ⋯ 压住最后 16px，
      文字必须在够到它之前就透明——半透明的字叠在图标上，字和图标就都看不清了。 */
   --sidebar-title-fade: 26px;
   --sidebar-title-clear: 0px;
@@ -234,9 +240,9 @@
   display: inline-block;
   transition: transform 180ms ease;
 }
-/* 会话行的行尾槽位是常驻的，⋯ 落在留白里压不到标题，不需要额外让位；项目行没有槽位，还得靠淡出躲开 */
-.app-sidebar [data-sidebar='menu-item']:not(.sidebar-session) > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
-.app-sidebar [data-sidebar='menu-item']:not(.sidebar-session) > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
+/* 悬停时 ⋯ 浮上来：没有槽位的行（项目行、没有状态点的会话行）靠淡出躲开它；有槽位的行一并拉宽，只是收尾更柔和 */
+.app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
+.app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
   --sidebar-title-fade: 34px;
   --sidebar-title-clear: 18px;
 }
