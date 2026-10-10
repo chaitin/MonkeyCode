@@ -124,7 +124,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
     currentChanges = draft
     if (!scope) return createElement(ToolsSection)
     return createElement(Fragment, null,
-      createElement(ComposerMenu, { onAddFiles() {}, children: (close: () => void) => createElement(ConversationCapabilities, {
+      createElement(ComposerMenu, { children: (close: () => void) => createElement(ConversationCapabilities, {
         ...(scope === 'session' ? { sessionId: 'session' } : { draft: { changes: draft, onChange: (change: any) => { changes.push(change); setDraft(previous => replaceDraftChange(previous, change)) }, onExpertChange() {} } }),
         onCloseMenu: close, onManage: (section: string) => messages.push('manage:' + section),
       }) }),

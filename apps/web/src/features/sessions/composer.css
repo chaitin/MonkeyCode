@@ -425,13 +425,11 @@
   margin-top: auto;
   padding: 0 8px 8px;
 }
-.conversation-composer[data-appearance='video'] .composer-tools {
+.conversation-composer[data-appearance='video'] .composer-attachment {
   position: absolute;
   z-index: 3;
   top: 8px;
   left: 8px;
-}
-.conversation-composer[data-appearance='video'] .composer-options {
   display: inline-flex;
   width: 48px;
   height: 48px;
@@ -441,19 +439,23 @@
   border-radius: 9px;
   background: transparent;
 }
-.conversation-composer[data-appearance='video'] .composer-options:hover,
-.conversation-composer[data-appearance='video'] .composer-options[aria-expanded='true'] {
+.conversation-composer[data-appearance='video'] .composer-attachment:hover {
   border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
   background: color-mix(in srgb, var(--muted) 48%, transparent);
 }
-.conversation-composer[data-appearance='video'] .composer-options-icon {
-  display: block;
+.conversation-composer[data-appearance='video'] .composer-attachment-icon {
   width: 17px;
   height: 17px;
+}
+.conversation-composer[data-appearance='video'] .composer-options-icon {
+  display: block;
 }
 .conversation-composer[data-appearance='video'] .composer-options-label,
 .conversation-composer[data-appearance='video'] .composer-options-chevron {
   display: none;
+}
+.conversation-composer[data-appearance='video'] .composer-options {
+  padding-inline: 6px;
 }
 .conversation-composer[data-appearance='video'] .composer-actions {
   width: 100%;

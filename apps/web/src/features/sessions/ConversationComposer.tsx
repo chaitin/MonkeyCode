@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, PlusSignIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -656,7 +656,23 @@ function ComposerBody({
           )}
           <InputGroupAddon align="block-end" className="composer-toolbar">
             <div className="composer-tools">
-              <ComposerMenu side={appearance === 'video' ? 'bottom' : 'top'} onAddFiles={() => void pickFiles()} filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'} picking={picking}
+              {appearance === 'video' && <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                className="composer-tool composer-attachment"
+                aria-label={t('composer.addAttachment')}
+                title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
+                disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                onClick={() => void pickFiles()}
+              >
+                {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
+              </Button>}
+              <ComposerMenu
+                side="top"
+                onAddFiles={appearance === 'video' ? undefined : () => void pickFiles()}
+                filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                picking={appearance === 'video' ? undefined : picking}
                 onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                 {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
               </ComposerMenu>

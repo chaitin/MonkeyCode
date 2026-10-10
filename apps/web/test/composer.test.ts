@@ -151,11 +151,10 @@ function fixture() {
             .find((node) => node.type === 'textarea')
             .props.onChange({ target: { value: text, selectionStart: text.length, selectionEnd: text.length } }),
         button: (label: string) => {
-          if (label === 'composer.addAttachment') {
-            const menu = nodes().find(node => node.type === 'ComposerMenu')
-            return { props: { onClick: menu.props.onAddFiles, disabled: menu.props.filesDisabled } }
-          }
-          return nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label)
+          const rendered = nodes().find((node) => node.type === 'button' && node.props['aria-label'] === label)
+          if (rendered || label !== 'composer.addAttachment') return rendered
+          const menu = nodes().find(node => node.type === 'ComposerMenu')
+          return { props: { onClick: menu.props.onAddFiles, disabled: menu.props.filesDisabled } }
         },
         filenames: () =>
           nodes()
@@ -206,17 +205,27 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('video composer uses a canvas layout with a lower attachment menu and expandable input', () => {
-  const video = fixture().mount('video', { appearance: 'video' })
-  assert.equal(video.find('ComposerMenu')[0].props.side, 'bottom')
-  const expand = video.button('composer.expandInput')
-  assert.ok(expand)
-  expand.props.onClick()
-  assert.ok(video.button('composer.collapseInput'))
+test('all composer variants preserve the same actions while video alone promotes attachments', () => {
+  const f = fixture()
+  const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'video'] as const) {
+      const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      const menu = composer.find('ComposerMenu')[0]
+      const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
+      assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
+      assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
+      assert.equal(typeof menu.props.onAddFiles, appearance === 'video' ? 'undefined' : 'function', `${appearance} attachment menu placement`)
+      assert.equal(standaloneAttachments.length, appearance === 'video' ? 1 : 0, `${appearance} standalone attachment placement`)
+      assert.equal(composer.inputs().length, 1)
+      assert.equal(composer.mainButtons().length, 1)
+      assert.equal(Boolean(composer.button('composer.expandInput')), appearance === 'video')
+    }
+  }
 
-  const regular = fixture().mount('regular')
-  assert.equal(regular.find('ComposerMenu')[0].props.side, 'top')
-  assert.equal(regular.button('composer.expandInput'), undefined)
+  const video = f.mount('video-expanded', { appearance: 'video', searchFiles })
+  video.button('composer.expandInput').props.onClick()
+  assert.ok(video.button('composer.collapseInput'))
 })
 
 test('permission clicks toggle auto and full trust, wait for the current mode, and respect disabled controls', async () => {
