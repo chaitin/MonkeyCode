@@ -2184,14 +2184,19 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   border-radius: 999px;
-  padding: 2px 5px 2px 4px;
-  font-size: 10px;
-  font-weight: 600;
+  padding: 3px 7px 3px 5px;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 1;
 }
-.design-canvas-node-type svg { width: 11px; height: 11px; }
+.design-canvas-node-type svg { width: 14px; height: 14px; }
+.design-canvas-node-type.is-side {
+  position: absolute;
+  z-index: 2147483646;
+  white-space: nowrap;
+}
 .design-canvas-node-type.is-image { color: #8f4e2f; background: color-mix(in oklab, #b86e46 16%, var(--background)); }
 .design-canvas-node-type.is-video { color: #2f5f86; background: color-mix(in oklab, #3d7eae 16%, var(--background)); }
 .design-canvas-node-type.is-html { color: #3d6b4f; background: color-mix(in oklab, #4f8f68 16%, var(--background)); }
@@ -2210,10 +2215,6 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   color: white;
   cursor: move;
   opacity: 1;
-}
-.design-canvas-node.is-selected .design-canvas-node-type {
-  background: rgb(255 255 255 / 0.18);
-  color: white;
 }
 .design-canvas-node-preview {
   flex: none;
