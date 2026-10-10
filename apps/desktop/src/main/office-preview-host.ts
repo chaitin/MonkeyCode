@@ -92,14 +92,17 @@ function streamPostToPreview(baseUrl: string, token: string, id: string, file: s
     // Content-Length 让服务端算出上传百分比，供预览页显示读取进度。
     const headers: Record<string, string> = { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' }
     try { headers['content-length'] = String(statSync(file).size) } catch { /* 读不到大小就让服务端按不确定进度处理 */ }
-    const request = clientFor(target).request(target, { method: 'POST', headers }, response => response.resume())
+    const request = clientFor(target).request(target, { method: 'POST', headers }, response => {
+      console.warn(`[office-preview] upload ${id} status=${response.statusCode}`)
+      response.resume()
+    })
     const source = createReadStream(file)
     upload.request = request
     upload.source = source
-    upload.controller.signal.addEventListener('abort', () => { source.destroy(); request.destroy() }, { once: true })
-    request.on('error', finish)
-    request.on('close', finish)
-    source.on('error', () => { request.destroy(); finish() })
+    upload.controller.signal.addEventListener('abort', () => { console.warn(`[office-preview] upload ${id} aborted`); source.destroy(); request.destroy() }, { once: true })
+    request.on('error', error => { console.warn(`[office-preview] upload ${id} error ${error.message}`); finish() })
+    request.on('close', () => { console.warn(`[office-preview] upload ${id} closed`); finish() })
+    source.on('error', error => { console.warn(`[office-preview] upload ${id} source error ${error.message}`); request.destroy(); finish() })
     source.pipe(request)
   })
 }
@@ -158,12 +161,14 @@ export class OfficePreviewHost {
     if ((stat.size ?? 0) > MAX_OFFICE_PREVIEW_BYTES) throw new Error(ErrorCode.previewTooLarge)
     const fingerprint = `${stat.size}:${stat.mtimeMs}`
     let source = cacheGet(path, fingerprint)
+    const cached = Boolean(source)
     if (!source) {
       const { url } = await runtimeRequest<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path })
       source = join(app.getPath('temp'), `monkeyai-office-${randomUUID()}${extname(path)}`)
       await downloadToFile(url, source)
       cachePut(path, fingerprint, source)
     }
+    if (!app.isPackaged) console.log(`[office-preview] source ${cached ? 'cache' : 'download'} size=${stat.size} → ${source}`)
     const { baseUrl, token } = await ensureOfficePreview()
     const id = randomUUID().replace(/-/g, '')
     const url = `${baseUrl}/p/${id}?t=${token}`
